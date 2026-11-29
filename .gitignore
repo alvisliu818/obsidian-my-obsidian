@@ -4,6 +4,8 @@ main.js
 # 直接引用；上面的全局 main.js 规则会误伤它，这里精确放行（宿主根 main.js
 # 构建产物仍被忽略）。
 !modules/sync-embeds/src/main.js
+# LMath 的上游构建产物 main.js 是宿主 require 桥的运行时依赖，必须随源码入库
+!modules/lmath/main.js
 # 聚合宿主 build 的副产物(esbuild 每次 build 都生成在仓库根,不部署、不入库)
 main.css
 styles.css.map
@@ -72,5 +74,3 @@ dist-release/
 
 # 嵌套独立仓：obsidian-llm-hub 整仓放在 modules/llm-hub（自带 .git 目录），本仓不跟踪
 /modules/llm-hub/
-# LMath v2.0.1（Lenin，MIT）：整仓嵌套在 modules/lmath（自带 .git），宿主只取上游构建产物
-/modules/lmath/

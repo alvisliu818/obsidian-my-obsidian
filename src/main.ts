@@ -112,7 +112,8 @@ try {
 		e,
 	);
 }
-// LMath v2.0.1（Lenin，MIT）：整仓嵌套在 modules/lmath（自带 .git，宿主忽略）。
+// LMath v2.0.1（Lenin，MIT）：整仓嵌套在 modules/lmath，源码与构建产物均随
+// 宿主 git 跟踪（原独立仓的 .git 已迁出备份，目录不再是嵌套仓库）。
 // 与 llm-hub 同款取上游**已构建产物** main.js：mathjs 依赖打进包、.ttf 字体靠
 // 上游 esbuild 的 dataurl loader 内嵌，源码直连会让宿主的 CSS loader 直接编译失败。
 // 改 lmath 源码后必须先在 modules/lmath 里 `npm run build`，再构建宿主。
