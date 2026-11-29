@@ -27,6 +27,7 @@ import { VIEW_LIFE_TASKS, LifeTasksView } from './views/tasks';
 import { VIEW_LIFE_TIMER, LifeTimerView } from './views/timer';
 import { VIEW_LIFE_TODO, LifeTodoView } from './views/todo';
 import { todayKey, genId } from './util';
+import { markReminderFired, reminderDue } from './taskModel';
 
 /** 面板注册表：viewType / 命令名 / 图标 / 中文显示（命令+ribbon+菜单共用）。 */
 export const LIFE_PANELS = [
@@ -50,6 +51,7 @@ export default class LifePlugin extends Plugin {
 	dayBaseline: VaultLogSnapshotFile | null = null;
 	private timerSentinel: number | null = null;
 	private vaultLogTimer: number | null = null;
+	private taskReminderTimer: number | null = null;
 
 	async onload(): Promise<void> {
 		this.store = new LifeStore(this, await this.loadData());
@@ -140,6 +142,13 @@ export default class LifePlugin extends Plugin {
 	this.vaultLogTimer = window.setInterval(() => void this.vaultLogTick(), 30000);
 	this.register(() => {
 		if (this.vaultLogTimer !== null) window.clearInterval(this.vaultLogTimer);
+	});
+
+	// 单任务提醒哨兵(2026-11-29 用户):30s 一查,到期日 HH:mm 过点弹 Notice,
+	// firedFor 记 due 防同日重复;面板关着也跑。
+	this.taskReminderTimer = window.setInterval(() => this.taskReminderTick(), 30000);
+	this.register(() => {
+		if (this.taskReminderTimer !== null) window.clearInterval(this.taskReminderTimer);
 	});
 
 	// 今日番茄计数跨天清零：挂一个低频检查（每次 file-open 顺手看）
@@ -291,6 +300,21 @@ export default class LifePlugin extends Plugin {
 			await this.store.flush();
 			new Notice(run.kind === 'pomodoro' ? '休息结束' : `⏰ 倒计时到点${run.label ? '：' + run.label : ''}`);
 		}
+	}
+
+	/** 单任务提醒 tick(30s):due 当天 HH:mm 过点,未完成且该 due 未提醒过 → Notice。
+	 * firedFor 落盘,同日/重启都不重弹；重复任务生成的下一实例 firedFor 为空会重新提醒。 */
+	private taskReminderTick(): void {
+		const now = new Date();
+		let changed = false;
+		for (const t of this.store.settings.tasks) {
+			if (!reminderDue(t, now)) continue;
+			markReminderFired(t, t.due);
+			changed = true;
+			const tags = t.tags?.length ? ` #${t.tags.join(' #')}` : '';
+			new Notice(`⏰ 任务提醒：${t.title}${tags}`);
+		}
+		if (changed) this.store.scheduleSave();
 	}
 
 	async onunload(): Promise<void> {

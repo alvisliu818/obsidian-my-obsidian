@@ -63352,6 +63352,47 @@ body.is-mobile
 .life-plans__time { flex: none; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; min-width: 40px; }
 .life-plans__group.is-past .life-plans__row:not(.is-done) { opacity: 0.6; }
 
+/* 任务面板七件套（2026-11-29）：视图切换 / 标签筛选 / 看板 / 子任务 / 徽标 */
+.life-tasks__row { flex-wrap: wrap; }
+.life-tasks__actions { display: flex; align-items: center; gap: 6px; }
+.life-tasks__seg { display: inline-flex; border: 1px solid var(--background-modifier-border); border-radius: 6px; overflow: hidden; }
+.life-tasks__seg-btn { border: none; border-radius: 0; box-shadow: none; padding: 3px 10px; font-size: 12px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.life-tasks__seg-btn.is-active { background: var(--interactive-accent); color: var(--text-on-accent); }
+.life-tasks__group-select { width: auto; min-width: 76px; font-size: 12px; padding: 2px 4px; }
+.life-tasks__filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 2px 8px; }
+.life-tasks__filter { font-size: 11px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--background-modifier-border); background: transparent; color: var(--text-muted); cursor: pointer; }
+.life-tasks__filter.is-active { border-color: var(--interactive-accent); color: var(--text-accent); background: var(--background-modifier-hover); }
+.life-tasks__fold { flex: none; width: 14px; color: var(--text-faint); cursor: pointer; font-size: 11px; }
+.life-tasks__row.is-sub { padding-left: 22px; }
+.life-tasks__row.is-sub .life-tasks__title { font-size: 13px; }
+.life-tasks__tag { flex: none; font-size: 10px; padding: 0 6px; border-radius: 8px; background: var(--background-modifier-hover); color: var(--text-accent); cursor: pointer; }
+.life-tasks__meta { flex: none; font-size: 10.5px; color: var(--text-faint); }
+.life-tasks__status { flex: none; font-size: 10px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--interactive-accent); color: var(--text-accent); }
+.life-tasks__note { flex-basis: 100%; font-size: 11.5px; color: var(--text-faint); padding: 1px 0 3px 24px; cursor: pointer; white-space: pre-wrap; }
+.life-tasks__note.is-open { color: var(--text-muted); }
+.life-tasks__board { display: flex; gap: 10px; align-items: flex-start; overflow-x: auto; padding-bottom: 8px; }
+.life-tasks__col { flex: 1 0 190px; min-width: 190px; border: 1px solid var(--background-modifier-border); border-radius: 10px; padding: 6px; background: var(--background-primary-alt); }
+.life-tasks__col-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 8px; font-size: 12px; font-weight: 600; }
+.life-tasks__col-title { flex: 1; }
+.life-tasks__col-count { color: var(--text-faint); font-weight: 400; }
+.life-tasks__col-add { padding: 0 8px; font-size: 14px; line-height: 18px; }
+.life-tasks__col-body { display: flex; flex-direction: column; gap: 6px; min-height: 40px; border-radius: 8px; transition: background 120ms ease; }
+.life-tasks__col-body.is-dragover { background: var(--background-modifier-hover); outline: 1px dashed var(--interactive-accent); }
+.life-tasks__card { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 7px 8px; background: var(--background-primary); cursor: grab; }
+.life-tasks__card.is-dragging { opacity: 0.5; }
+.life-tasks__card:hover { border-color: var(--interactive-accent); }
+.life-tasks__card-top { display: flex; align-items: center; gap: 6px; }
+.life-tasks__card-title { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.life-tasks__card.is-done .life-tasks__card-title { color: var(--text-faint); text-decoration: line-through; }
+.life-tasks__card-sub { font-size: 11px; color: var(--text-faint); padding: 3px 0 0 26px; }
+.life-tasks__card-meta { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px 0 0 26px; }
+
+/* 任务表单多选 chips（周几/月号，2026-11-29） */
+.life-prompt-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.life-prompt-chip { font-size: 11.5px; min-width: 26px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background: transparent; color: var(--text-muted); cursor: pointer; }
+.life-prompt-chip:hover { border-color: var(--interactive-accent); }
+.life-prompt-chip.is-active { background: var(--interactive-accent); color: var(--text-on-accent); border-color: transparent; }
+
 .life-dday__list { display: flex; flex-direction: column; gap: 6px; }
 .life-dday__row {
   display: flex;

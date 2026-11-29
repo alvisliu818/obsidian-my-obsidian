@@ -6,6 +6,7 @@
 import { ItemView, type WorkspaceLeaf } from 'obsidian';
 import type LifePlugin from '../main';
 import { monthGrid, sumLedgerMonth, todayKey, WEEKDAY_LABELS } from '../util';
+import { completeTask } from '../taskModel';
 import { LifeTasksView } from './tasks';
 import { LifePlansView } from './plans';
 
@@ -131,8 +132,10 @@ export class LifeCalendarView extends ItemView {
 				box.setText(t.done ? '☑' : '☐');
 				box.addEventListener('click', (ev) => {
 					ev.stopPropagation();
-					t.done = !t.done;
-					t.doneAt = t.done ? Date.now() : undefined;
+					const s = this.plugin.store.settings;
+					completeTask(s.tasks, t.id, (ids) => {
+						s.tasks = s.tasks.filter((x) => !ids.includes(x.id));
+					});
 					this.plugin.store.scheduleSave();
 					this.render();
 				});

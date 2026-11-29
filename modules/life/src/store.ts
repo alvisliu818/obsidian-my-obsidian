@@ -8,6 +8,7 @@
 import type { LifeSettings } from './types';
 import { DEFAULT_LIFE_SETTINGS, DEFAULT_VAULT_LOG_SETTINGS } from './types';
 import { normalizeHomeSectionOrder } from './homeSections';
+import { normalizeTask } from './taskModel';
 
 export interface LifeStoreHost {
 	loadData(): Promise<unknown>;
@@ -24,7 +25,8 @@ export function lifeSettingsFrom(raw: unknown): LifeSettings {
 			? o.timerCountdownPresets.filter((n) => typeof n === 'number' && n > 0)
 			: DEFAULT_LIFE_SETTINGS.timerCountdownPresets,
 		todos: Array.isArray(o.todos) ? o.todos : [],
-		tasks: Array.isArray(o.tasks) ? o.tasks : [],
+		// 逐字段清洗：旧数据无新字段也能加载，新字段非法值回落默认
+		tasks: Array.isArray(o.tasks) ? o.tasks.map(normalizeTask) : [],
 		habits: Array.isArray(o.habits) ? o.habits : [],
 		ddays: Array.isArray(o.ddays) ? o.ddays : [],
 		plans: Array.isArray(o.plans) ? o.plans : [],
@@ -51,6 +53,10 @@ export function lifeSettingsFrom(raw: unknown): LifeSettings {
 		// HOME 大日历文件变化开关(缺省都显示)
 		homeCalendarShowAdded: o.homeCalendarShowAdded !== false,
 		homeCalendarShowModified: o.homeCalendarShowModified !== false,
+		// 任务面板视图/分组（2026-11-29 用户，缺省 list/date）
+		tasksViewMode: o.tasksViewMode === 'kanban' ? 'kanban' : 'list',
+		tasksGroupBy:
+			o.tasksGroupBy === 'tag' || o.tasksGroupBy === 'status' ? o.tasksGroupBy : 'date',
 	};
 }
 

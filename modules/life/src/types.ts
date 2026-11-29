@@ -21,6 +21,34 @@ export interface TodoItem {
 
 export type TaskPriority = 0 | 1 | 2; // 低 / 中 / 高
 
+/** 看板列（2026-11-29 用户）。done 仍是「完成」的唯一权威字段：
+ * status='done' ⇔ done=true；'todo'/'doing' 只对未完成任务有意义。 */
+export type TaskStatus = 'todo' | 'doing' | 'done';
+
+/** 重复规则（2026-11-29 用户）。完成一次后按 due 推下一次到期并生成新实例。
+ * freq + interval 表达「每 N 天/周/月/年」；until 是重复终止日（含），空 = 无限。
+ *
+ * 按 freq 可再指定「落在哪几天」（多选；都空 = 沿用 due 当天的星期/日/月日）：
+ * - weekly + weekdays：0=周一 … 6=周日（与 WEEKDAY_LABELS 对齐），如 [0,2,4]=每周一三五；
+ *   interval>1 时按「每 N 周」在这些星期里跳。
+ * - monthly + monthDays：1-31，如 [1,15]=每月 1 号与 15 号；超过当月天数钳到月末。
+ * - yearly + yearDates：如 [{month:3,day:15}] = 每年 3/15；2/29 遇平年落 2/28。 */
+export interface TaskRecurrence {
+	freq: 'daily' | 'weekly' | 'monthly' | 'yearly';
+	interval: number;
+	until?: string;
+	weekdays?: number[];
+	monthDays?: number[];
+	yearDates?: Array<{ month: number; day: number }>;
+}
+
+/** 单任务提醒（2026-11-29 用户）：在 due 当天 HH:mm 弹 Notice。
+ * firedFor = 已提醒过的 due 键（防同日/同实例重复提醒；改时间或改 due 会清空）。 */
+export interface TaskReminder {
+	time: string; // HH:mm
+	firedFor?: string;
+}
+
 export interface TaskItem {
 	id: string;
 	title: string;
@@ -30,7 +58,25 @@ export interface TaskItem {
 	done: boolean;
 	createdAt: number;
 	doneAt?: number;
+	// ↓ 2026-11-29 新增，全部可选——旧 data.json 无这些字段也能正常加载
+	/** 看板列；缺省按 done 推导（done→done，否则 todo） */
+	status?: TaskStatus;
+	/** 标签（去空去重，大小写敏感） */
+	tags?: string[];
+	/** 备注（多行文本） */
+	note?: string;
+	/** 父任务 id——子任务；顶层任务无此字段。删除父任务时子任务被提升为顶层。 */
+	parentId?: string;
+	recurrence?: TaskRecurrence;
+	reminder?: TaskReminder;
+	/** 由「完成重复任务」派生的下一实例 id——撤销完成时精确回收，避免误删同名任务 */
+	spawnedId?: string;
 }
+
+/** 任务面板视图模式（2026-11-29 用户）：list = 原分组列表；kanban = 三列看板。 */
+export type TasksViewMode = 'list' | 'kanban';
+/** 列表/看板的分组依据：date = 今天/明天/本周/稍后；tag = 按标签；status = 看板列 */
+export type TasksGroupBy = 'date' | 'tag' | 'status';
 
 export interface HabitItem {
 	id: string;
@@ -133,6 +179,10 @@ export interface LifeSettings {
 	homeCalendarShowAdded: boolean;
 	/** HOME 大日历当日明细:是否显示当天修改的文件 */
 	homeCalendarShowModified: boolean;
+	/** 任务面板视图模式（缺省 list） */
+	tasksViewMode: TasksViewMode;
+	/** 任务分组依据（缺省 date） */
+	tasksGroupBy: TasksGroupBy;
 }
 
 /** 库记录:相对上一次记录的文件变化(2026-11-19 阶段 C)。 */
@@ -232,4 +282,6 @@ export const DEFAULT_LIFE_SETTINGS: LifeSettings = {
 	homeSectionOrder: DEFAULT_HOME_SECTION_ORDER,
 	homeCalendarShowAdded: true,
 	homeCalendarShowModified: true,
+	tasksViewMode: 'list',
+	tasksGroupBy: 'date',
 };
