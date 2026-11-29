@@ -8,7 +8,6 @@
 import { ItemView, type WorkspaceLeaf } from 'obsidian';
 import type LifePlugin from '../main';
 import { VIEW_LIFE_VAULTLOG } from './homeTypes';
-import { formatDuration } from '../util';
 import {
 	renderRecordListInto,
 	renderVaultLogSettingsInto,
@@ -25,14 +24,6 @@ export class LifeVaultLogView extends ItemView {
 	private settingsOpen = false;
 	/** 日期筛选选择(yyyy-mm-dd,''=全部);只存视图 UI state,不落盘 */
 	private filterDate = '';
-	/** 运行态摘要(计时卡片与 HOME 同款数据源) */
-	private get timerSummary(): string {
-		const run = this.plugin.store.settings.timerRun;
-		if (!run || run.paused) return '(未运行)';
-		const remain =
-			run.kind === 'stopwatch' ? Date.now() - run.startedAt : Math.max(0, run.baseMs - (Date.now() - run.startedAt));
-		return `${run.kind === 'pomodoro' ? '番茄' : run.kind === 'countdown' ? '倒计时' : '正计时'} ${formatDuration(remain)}${run.label ? ' · ' + run.label : ''}`;
-	}
 
 	constructor(leaf: WorkspaceLeaf, private plugin: LifePlugin) {
 		super(leaf);
@@ -98,10 +89,6 @@ export class LifeVaultLogView extends ItemView {
 			this.settingsOpen = !this.settingsOpen;
 			this.render();
 		});
-
-		// ---- 运行态摘要(计时卡片与 HOME 同款,一行) ----
-		const runRow = contentEl.createDiv({ cls: 'life-home-rec-summary' });
-		runRow.createSpan({ cls: 'life-home-card-title', text: '⏱ ' + this.timerSummary });
 
 		// ---- 设置(折叠) ----
 		if (this.settingsOpen) {
