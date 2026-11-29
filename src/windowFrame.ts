@@ -64,18 +64,21 @@ function disable(item: unknown, off: boolean): void {
 export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void {
 	if (!Platform.isDesktopApp) return;
 
-	// 整条标签栏空白区都改 no-drag；标签页本体保留 drag（原生拖动/右键菜单）
-	const headerSel = '.workspace-tabs.mod-top .workspace-tab-header-container-inner, .workspace-tabs.mod-top .workspace-tab-header-container, .workspace-tab-header-spacer';
-	const tabSel = '.workspace-tabs.mod-top .workspace-tab-header';
+	// 整条顶栏空白区都改 no-drag。Obsidian 自身 CSS 里标签页本体、tab-list、
+	// 按钮都已 no-drag；drag 只剩空白区容器/inner/spacer/titlebar 本身。
+	// 注意：绝不能反过来把标签页强制成 drag——上一版那么做导致右键标签弹
+	// Windows 原生菜单，右键空白弹自绘菜单，表现为「有时原生有时自绘」。
+	const headerSel = '.titlebar, .workspace-tabs.mod-top .workspace-tab-header-container-inner, .workspace-tabs.mod-top .workspace-tab-header-container, .workspace-tab-header-spacer, .workspace-tabs.mod-top .workspace-tab-header-tab-list';
 	const style = document.createElement('style');
-	style.textContent = `${headerSel} { -webkit-app-region: no-drag !important; }
-${tabSel} { -webkit-app-region: drag !important; }`;
+	style.textContent = `${headerSel} { -webkit-app-region: no-drag !important; }`;
 
-	/** 是否落在「标签栏空白区」：在容器里、但不在标签页本体/按钮上。 */
+	/** 交互元素（标签本体/按钮/输入）一律放行，走 Obsidian 自己的右键菜单。 */
+	const interactiveSel = '.workspace-tab-header, button, .clickable-icon, .titlebar-button-container, input, select, textarea, [role="button"]';
+	/** 是否落在「顶栏空白区」：titlebar 或标签栏容器里的非交互区域。 */
 	const inBlank = (target: EventTarget | null): boolean => {
 		if (!(target instanceof Element)) return false;
-		if (!target.closest('.workspace-tabs.mod-top .workspace-tab-header-container')) return false;
-		return !target.closest(tabSel) && !target.closest('button, .clickable-icon');
+		if (target.closest(interactiveSel)) return false;
+		return target.closest('.titlebar, .workspace-tabs.mod-top .workspace-tab-header-container') !== null;
 	};
 
 	// ---------------- 右键：自绘完整系统菜单 ----------------
