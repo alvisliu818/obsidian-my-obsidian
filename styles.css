@@ -63285,13 +63285,18 @@ body.is-mobile
 .life-timer__tabs button { border: 1px solid var(--background-modifier-border); background: none; color: var(--text-muted); border-radius: 8px; padding: 3px 12px; cursor: pointer; }
 .life-timer__tabs button.is-active { background: var(--interactive-accent); color: var(--text-on-accent); border-color: transparent; }
 .life-timer__big {
-  font-size: 56px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
   text-align: center;
   padding: 18px 0 6px;
 }
+.life-timer__digits {
+  font-size: 56px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.life-timer__state { color: var(--text-muted); font-size: 12px; min-height: 16px; }
 .life-timer__sub { text-align: center; color: var(--text-faint); font-size: 12px; min-height: 16px; }
+.life-timer__stage-host { display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .life-timer__stage { display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .life-timer__presets { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 .life-timer__presets button, .life-timer__actions button {

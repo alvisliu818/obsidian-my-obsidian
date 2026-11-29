@@ -20,7 +20,12 @@ export class LifeTimerView extends ItemView {
 	private tab: Tab = 'countdown';
 	private ticker: number | null = null;
 	private bigEl: HTMLElement | null = null;
+	/** 走针只改这两个节点——绝不能碰 stage/host,否则每 250ms 把预设按钮冲掉
+	 * （2026-11-29 用户报「切到计时面板时间选项闪一下就没了」根因）。 */
+	private digitsEl: HTMLElement | null = null;
+	private stateEl: HTMLElement | null = null;
 	private subEl: HTMLElement | null = null;
+	private stageHostEl: HTMLElement | null = null;
 	private lapListEl: HTMLElement | null = null;
 	/** 正计时圈数（会话内存即可,不入盘） */
 	private laps: number[] = [];
@@ -63,7 +68,10 @@ export class LifeTimerView extends ItemView {
 		}
 		this.renderTabs();
 		this.bigEl = this.contentEl.createDiv({ cls: 'life-timer__big' });
+		this.digitsEl = this.bigEl.createDiv({ cls: 'life-timer__digits' });
+		this.stateEl = this.bigEl.createDiv({ cls: 'life-timer__state' });
 		this.subEl = this.contentEl.createDiv({ cls: 'life-timer__sub' });
+		this.stageHostEl = this.contentEl.createDiv({ cls: 'life-timer__stage-host' });
 		this.lapListEl = this.contentEl.createDiv({ cls: 'life-timer__laps' });
 		this.renderStage();
 		this.ticker = window.setInterval(() => this.onTick(), 250);
@@ -100,11 +108,12 @@ export class LifeTimerView extends ItemView {
 	}
 
 	private renderStage(): void {
-		if (!this.bigEl || !this.subEl) return;
-		this.bigEl.empty();
+		if (!this.digitsEl || !this.stateEl || !this.subEl || !this.stageHostEl) return;
+		// 只清控件容器；digits/state 由 onTick 持续维护，sub 由 idle 分支写提示
 		this.subEl.empty();
+		this.stageHostEl.empty();
 		if (this.lapListEl) this.lapListEl.empty();
-		const stage = this.bigEl.createDiv({ cls: 'life-timer__stage' });
+		const stage = this.stageHostEl.createDiv({ cls: 'life-timer__stage' });
 		const r = this.run();
 		if (this.tab === 'countdown') {
 			if (r && r.kind === 'countdown') {
@@ -290,7 +299,7 @@ export class LifeTimerView extends ItemView {
 
 	private onTick(): void {
 		const r = this.run();
-		if (!this.bigEl) return;
+		if (!this.digitsEl || !this.stateEl) return;
 		let big = '';
 		let sub = '';
 		if (!r) {
@@ -307,8 +316,8 @@ export class LifeTimerView extends ItemView {
 				return;
 			}
 		}
-		this.bigEl.setText(big);
-		if (this.subEl) this.subEl.setText(sub);
+		this.digitsEl.setText(big);
+		this.stateEl.setText(sub);
 	}
 
 	/** 倒计时/番茄到点：本地收尾 + 提醒（全局哨兵兜底见 main.ts）。 */
