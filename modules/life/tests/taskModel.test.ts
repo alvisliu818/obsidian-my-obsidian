@@ -10,6 +10,7 @@ import {
 	matchTagFilter,
 	parseMonthDaysInput,
 	nextOccurrence,
+	nextTaskDate,
 	normalizeTask,
 	parseHHmm,
 	parseTags,
@@ -245,6 +246,27 @@ describe('taskDatesInRange 重复任务日历展开', () => {
 	it('无 due 且无重复规则的任务不出现在日历里', () => {
 		expect(taskDatesInRange(mk(), '2026-12-01', '2026-12-31')).toEqual([]);
 	});
+	it('长历史每日任务（锚点 5 年前）不在 2000 次上限处截断', () => {
+		const t = mk({ due: '2021-01-01', recurrence: { freq: 'daily', interval: 1 } });
+		// 2021-01-01 → 2026-12-04 超 2100 天，旧实现 2000 次迭代达不到
+		expect(taskDatesInRange(t, '2026-12-02', '2026-12-04')).toEqual([
+			'2026-12-02', '2026-12-03', '2026-12-04',
+		]);
+	});
+	it('跨年快进不改变每 2 周的周相位', () => {
+		// 两个任务相位相同，仅锚点远近不同 → 同一区间结果必须一致
+		const near = mk({ due: '2026-11-20', recurrence: { freq: 'weekly', interval: 2, weekdays: [4] } });
+		const far = mk({ due: '2026-01-02', recurrence: { freq: 'weekly', interval: 2, weekdays: [4] } });
+		const range = taskDatesInRange(near, '2026-12-01', '2027-01-31');
+		expect(range.length).toBeGreaterThan(0);
+		expect(taskDatesInRange(far, '2026-12-01', '2027-01-31')).toEqual(range);
+	});
+	it('月末钳制类规则（每月 31 号）长历史仍正确展开', () => {
+		const t = mk({ due: '2021-01-31', recurrence: { freq: 'monthly', interval: 1, monthDays: [31] } });
+		expect(taskDatesInRange(t, '2026-11-01', '2026-12-31')).toEqual([
+			'2026-11-30', '2026-12-31',
+		]);
+	});
 });
 
 describe('completeTask 完成与重复生成', () => {
@@ -396,6 +418,37 @@ describe('groupTasks 分组', () => {
 		const groups = groupTasks(tasks, 'status');
 		expect(groups.map((g) => g.label)).toEqual(['待办', '进行中', '已完成']);
 		expect(groups.map((g) => g.items.length)).toEqual([1, 1, 1]);
+	});
+	it('无 due 的每周五任务按下一个周五落格，不再永远「稍后」', () => {
+		const today = '2026-01-09'; // 周五
+		const tasks = [
+			mk({ id: 'fri', createdAt: new Date(2026, 0, 5, 12).getTime(), recurrence: { freq: 'weekly', interval: 1, weekdays: [4] } }),
+			mk({ id: 'sat', createdAt: new Date(2026, 0, 5, 12).getTime(), recurrence: { freq: 'weekly', interval: 1, weekdays: [5] } }),
+		];
+		const groups = groupTasks(tasks, 'date', today);
+		expect(groups.map((g) => g.items.map((t) => t.id))).toEqual([
+			['fri'], ['sat'], [], [], [],
+		]);
+	});
+});
+
+describe('nextTaskDate 下一个周期点', () => {
+	it('无 due 每周五任务返回今天之后的第一个周五', () => {
+		const t = mk({
+			createdAt: new Date(2026, 10, 29, 12).getTime(), // 周日
+			recurrence: { freq: 'weekly', interval: 1, weekdays: [4] },
+		});
+		expect(nextTaskDate(t, '2026-12-04')).toBe('2026-12-04');
+		expect(nextTaskDate(t, '2026-12-05')).toBe('2026-12-11');
+	});
+	it('有 due 的任务返回 due 本身，不改写分组语义', () => {
+		const t = mk({ due: '2026-01-01', recurrence: { freq: 'weekly', interval: 1, weekdays: [4] } });
+		expect(nextTaskDate(t, '2026-12-01')).toBe('2026-01-01');
+	});
+	it('无规则/已完成返回空或 due', () => {
+		expect(nextTaskDate(mk(), '2026-12-01')).toBe('');
+		const done = mk({ done: true, recurrence: { freq: 'daily', interval: 1 } });
+		expect(nextTaskDate(done, '2026-12-01')).toBe('');
 	});
 });
 

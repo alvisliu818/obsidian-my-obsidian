@@ -32,6 +32,7 @@ import {
 	deleteTask,
 	groupTasks,
 	matchTagFilter,
+	nextTaskDate,
 	parseHHmm,
 	parseTags,
 	parseWeekdaysInput,
@@ -316,7 +317,14 @@ export class LifeTasksView extends ItemView {
 			const overdue = !t.done && diff !== null && diff < 0;
 			host.createSpan({ cls: 'life-tasks__due' + (overdue ? ' is-overdue' : ''), text: t.due });
 		}
-		if (t.recurrence) host.createSpan({ cls: 'life-tasks__meta', text: '↻' });
+		if (t.recurrence) {
+			host.createSpan({ cls: 'life-tasks__meta', text: '↻' });
+			// 无 due 的重复任务：显示下一个周期点，否则用户看不出它排在那天
+			if (!t.due && !t.done) {
+				const next = nextTaskDate(t);
+				if (next) host.createSpan({ cls: 'life-tasks__due', text: `下次 ${next.slice(5)}` });
+			}
+		}
 		if (t.reminder) host.createSpan({ cls: 'life-tasks__meta', text: `⏰${t.reminder.time}` });
 		if (childCount) host.createSpan({ cls: 'life-tasks__meta', text: `子${childCount}` });
 		const st = taskStatus(t);

@@ -19,7 +19,7 @@ import { VIEW_LIFE_HOME } from './homeTypes';
 import { SnapshotPreviewModal } from './snapshotPreview';
 import { monthGrid, todayKey, formatDuration, dateKey, parseDateKey, daysInMonth } from '../util';
 import { normalizeHomeSectionOrder } from '../homeSections';
-import { taskDatesInRange } from '../taskModel';
+import { taskOccursOn } from '../taskModel';
 import { changeSummary, filterVaultLogRecordsByDate, sortVaultLogRecordsDesc, scanVaultSig, diffWithRenames } from '../vaultLog';
 import type { VaultLogRecord } from '../types';
 import {
@@ -794,7 +794,7 @@ export class LifeHomeView extends ItemView {
 					(cell.key === this.calSelectedKey ? ' is-selected' : ''),
 			});
 			cellEl.createSpan({ cls: 'life-home-cal-day', text: String(cell.day) });
-			const taskCount = s.tasks.filter((t) => !t.done && taskDatesInRange(t, cell.key, cell.key).includes(cell.key)).length;
+			const taskCount = s.tasks.filter((t) => !t.done && taskOccursOn(t, cell.key)).length;
 			const planCount = s.plans.filter((p) => p.date === cell.key).length;
 			if (taskCount > 0) cellEl.createSpan({ cls: 'life-home-cal-dot is-task', text: String(taskCount) });
 			if (planCount > 0) cellEl.createSpan({ cls: 'life-home-cal-dot is-plan', text: String(planCount) });
@@ -839,7 +839,7 @@ export class LifeHomeView extends ItemView {
 		const detail = container.createDiv({ cls: 'life-home-cal-detail' });
 		detail.createDiv({ cls: 'life-home-cal-detail-title', text: `${key} 明细` });
 
-		const tasks = s.tasks.filter((t) => taskDatesInRange(t, key, key).includes(key));
+		const tasks = s.tasks.filter((t) => taskOccursOn(t, key));
 		const plans = s.plans.filter((p) => p.date === key);
 		if (!tasks.length && !plans.length) {
 			detail.createDiv({ cls: 'life-home-muted', text: '当天没有任务和计划。' });

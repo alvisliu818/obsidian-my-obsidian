@@ -319,6 +319,27 @@ function anchorMatchesRule(anchor: Date, rule: TaskRecurrence): boolean {
 }
 
 /**
+ * 把重复任务的游标快进到 from 之前、且与锚点同相位的周期点。
+ * daily / weekly 的周期是固定天数，按整周期跳不会改变相位（weekly 含 weekdays
+ * 时 mondayOf 也跟着平移 n 周，% n 结果不变），可安全跳过 from 之前的空转。
+ * monthly / yearly 受月末钳制影响（31 号→2/28 会改变后续 day），不做算术跳跃。
+ */
+function skipRecurrenceCursor(anchorKey: string, from: string, rule: TaskRecurrence): string {
+	const freq = rule?.freq;
+	if (freq !== 'daily' && freq !== 'weekly') return anchorKey;
+	const diff = daysBetween(anchorKey, from);
+	if (diff === null || diff <= 0) return anchorKey;
+	const n = Math.max(1, Math.floor(rule.interval || 1));
+	const period = freq === 'daily' ? n : 7 * n;
+	const steps = Math.floor(diff / period) - 1; // 留一整个周期余量，绝不跳过 from 内的命中点
+	if (steps <= 0) return anchorKey;
+	const d = parseDateKey(anchorKey);
+	if (!d) return anchorKey;
+	d.setDate(d.getDate() + steps * period);
+	return dateKey(d);
+}
+
+/**
  * 任务在 [from, to] 区间内应显示的日期（含 due 本身 + 重复展开）。
  * 大日历/HOME 小日历用它把「每周五」这类重复任务铺到每个周期格，
  * 而不是只在第一个实例的 due 那天显示（2026-11-29 用户报）。
@@ -332,7 +353,10 @@ function anchorMatchesRule(anchor: Date, rule: TaskRecurrence): boolean {
  * - **due 为空但设了重复规则**（表单里截止日可选，如「每周五 xx」）→ 以创建日
  *   为锚点展开：指定周几/月号/年月日时锚点命中才算一个周期点，否则锚点即首点。
  *   否则这类任务在日历里永远不出现（2026-11-29 第二次用户报）。
- * 上限 2000 次（防脏规则死循环，日重复 5 年也就 ~1800 次）。
+ *
+ * 长历史（如 2021 年创建的每日任务查 2026 年某格）：daily/weekly 先按整周期
+ * 快进，避免几千次空转；迭代上限按区间跨度算——[from,to] 内的命中点最多
+ * 一天一个，spanDays+10 足够，同时兜住脏规则死循环。
  */
 export function taskDatesInRange(t: TaskItem, from: string, to: string): string[] {
 	if (!from || !to || from > to) return [];
@@ -341,25 +365,53 @@ export function taskDatesInRange(t: TaskItem, from: string, to: string): string[
 		if (t.due && t.due >= from && t.due <= to) out.push(t.due);
 		return out;
 	}
-	let cursor: string;
+	let anchorKey: string;
 	if (t.due) {
 		if (t.due > to) return out;
 		if (t.due >= from) out.push(t.due);
-		cursor = t.due;
+		anchorKey = t.due;
 	} else {
-		const anchorKey = t.createdAt > 0 ? dateKey(new Date(t.createdAt)) : todayKey();
+		anchorKey = t.createdAt > 0 ? dateKey(new Date(t.createdAt)) : todayKey();
 		if (anchorKey > to) return out;
 		const anchor = parseDateKey(anchorKey);
 		if (anchor && anchorMatchesRule(anchor, t.recurrence) && anchorKey >= from) out.push(anchorKey);
-		cursor = anchorKey;
 	}
-	for (let i = 0; i < 2000; i++) {
-		const next = nextOccurrence(cursor, t.recurrence);
+	const cursor = skipRecurrenceCursor(anchorKey, from, t.recurrence);
+	const gapDays = daysBetween(anchorKey, from) ?? 0;
+	const spanDays = daysBetween(from, to) ?? 0;
+	// 月/年规则没快进，仍要从锚点走到 from；上限必须覆盖这段，否则老任务被截断
+	const maxIter = Math.max(2000, gapDays + spanDays + 10);
+	let step = cursor;
+	for (let i = 0; i < maxIter; i++) {
+		const next = nextOccurrence(step, t.recurrence);
 		if (!next || next > to) break;
 		if (next >= from) out.push(next);
-		cursor = next;
+		step = next;
 	}
 	return out;
+}
+
+/** 单日命中判定：日历格子/明细/提醒共用，语义 = taskDatesInRange(t, key, key)。 */
+export function taskOccursOn(t: TaskItem, key: string): boolean {
+	return taskDatesInRange(t, key, key).includes(key);
+}
+
+/**
+ * 无 due 的重复任务的下一个周期点（yyyy-mm-dd），供分组/任务行显示用。
+ * 有 due 的任务一律返回 due 本身——保持既有分组语义，不因重复规则改动归类。
+ */
+export function nextTaskDate(t: TaskItem, from = todayKey()): string {
+	if (t.done || !t.recurrence || t.due) return t.due || '';
+	const n = Math.max(1, Math.floor(t.recurrence.interval || 1));
+	const horizonDays =
+		t.recurrence.freq === 'daily' ? n + 1 :
+		t.recurrence.freq === 'weekly' ? 7 * n + 8 :
+		t.recurrence.freq === 'monthly' ? 32 * (n + 1) :
+		366 * (n + 1);
+	const horizon = parseDateKey(from);
+	if (!horizon) return '';
+	horizon.setDate(horizon.getDate() + horizonDays);
+	return taskDatesInRange(t, from, dateKey(horizon))[0] ?? '';
 }
 
 /**
@@ -445,8 +497,10 @@ export function groupTasks(
 	today = todayKey(),
 ): TaskGroup[] {
 	const roots = rootTasks(tasks);
+	/** 分组用的有效日期：无 due 的重复任务取其下一个周期点（否则永远落「稍后」）。 */
+	const groupDue = (t: TaskItem) => t.due || (t.done ? '' : nextTaskDate(t, today));
 	const cmp = (a: TaskItem, b: TaskItem) =>
-		b.priority - a.priority || (a.due || '9999').localeCompare(b.due || '9999');
+		b.priority - a.priority || (groupDue(a) || '9999').localeCompare(groupDue(b) || '9999');
 
 	if (groupBy === 'status') {
 		return STATUS_ORDER.map((s) => ({
@@ -476,11 +530,12 @@ export function groupTasks(
 			groups[4].items.push(t);
 			continue;
 		}
-		if (!t.due) {
+		const effectiveDue = groupDue(t);
+		if (!effectiveDue) {
 			groups[3].items.push(t);
 			continue;
 		}
-		const diff = daysBetween(today, t.due);
+		const diff = daysBetween(today, effectiveDue);
 		if (diff === null) groups[3].items.push(t);
 		else if (diff <= 0) groups[0].items.push(t);
 		else if (diff === 1) groups[1].items.push(t);
