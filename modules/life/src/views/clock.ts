@@ -45,8 +45,11 @@ export class LifeClockView extends ItemView {
 		const face = wrap.createDiv({ cls: 'life-clock__face' });
 		for (let i = 1; i <= 12; i++) {
 			const tick = face.createDiv({ cls: 'life-clock__tick', text: String(i) });
-			const ang = i * 30 - 60;
-			tick.style.transform = `rotate(${ang}deg) translateY(-76px)`;
+			// 12 在正上：rotate(0) + translateY(-76) = (0,-76)。之前减 60
+			// 让 12 跑到左上、数字整体歪两格（2026-11-29 用户报「样式不对」）。
+			const ang = i * 30;
+			// 末尾反向旋转抵消外层 rotate，让数字保持正立（否则 3/6/9 横躺）
+			tick.style.transform = `rotate(${ang}deg) translateY(-76px) rotate(${-ang}deg)`;
 		}
 		this.hourHand = face.createDiv({ cls: 'life-clock__hand life-clock__hand--hour' });
 		this.minHand = face.createDiv({ cls: 'life-clock__hand life-clock__hand--min' });

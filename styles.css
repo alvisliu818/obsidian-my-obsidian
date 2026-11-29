@@ -63255,7 +63255,10 @@ body.is-mobile
   position: absolute;
   left: 50%;
   top: 50%;
-  transform-origin: 0 0;
+  /* 指针底端在表盘中心：以底边中点旋转，指针绕中心正确走动。
+     之前 transform-origin:0 0 + 负 margin 让轴心跑到中心上方 48px，
+     指针歪斜甩出表盘（2026-11-29 用户报「时钟样式不对」）。 */
+  transform-origin: 50% 100%;
   background: var(--text-normal);
   border-radius: 3px;
 }
