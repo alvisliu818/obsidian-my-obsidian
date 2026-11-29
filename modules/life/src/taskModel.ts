@@ -247,13 +247,16 @@ export function completeTask(
 	tasks: TaskItem[],
 	id: string,
 	onUndoRemove?: (ids: string[]) => void,
+	/** 日历里勾选「展开出来的周期日」时传该格日期：下一实例从此日推进，
+	 *  而非从原始 due（可能已隔了几周）。任务面板直接勾选则不传。 */
+	anchorDate?: string,
 ): { changed: boolean; next?: TaskItem } {
 	const t = tasks.find((x) => x.id === id);
 	if (!t) return { changed: false };
 	if (!t.done) {
 		setTaskDone(t, true);
 		if (!t.recurrence) return { changed: true };
-		const nextDue = nextOccurrence(t.due || todayKey(), t.recurrence);
+		const nextDue = nextOccurrence(anchorDate || t.due || todayKey(), t.recurrence);
 		if (!nextDue) return { changed: true };
 		const next: TaskItem = {
 			id: genId(),
@@ -290,6 +293,34 @@ function matchesSpawn(candidate: TaskItem, parent: TaskItem): boolean {
 	if (candidate.title !== parent.title || !parent.recurrence) return false;
 	const expected = nextOccurrence(parent.due || todayKey(), parent.recurrence);
 	return !!expected && candidate.due === expected;
+}
+
+/**
+ * 任务在 [from, to] 区间内应显示的日期（含 due 本身 + 重复展开）。
+ * 大日历/HOME 小日历用它把「每周五」这类重复任务铺到每个周期格，
+ * 而不是只在第一个实例的 due 那天显示（2026-11-29 用户报）。
+ *
+ * 规则：
+ * - 无 recurrence → 只有 due（在范围内才返回）。
+ * - 已完成的重复任务 → 也只返回 due：其下一实例是独立记录（completeTask
+ *   生成，due=下一周期），由那个实例继续展开，避免同一周期被两条记录重复计数。
+ * - 未完成 + 有 recurrence → 从 due 反复 nextOccurrence，收集落在区间内的日期；
+ *   until / 月末钳制 / 周几月号年月日都由 nextOccurrence 统一处理。
+ * 上限 2000 次（防脏规则死循环，日重复 5 年也就 ~1800 次）。
+ */
+export function taskDatesInRange(t: TaskItem, from: string, to: string): string[] {
+	if (!t.due || t.due > to) return [];
+	const out: string[] = [];
+	if (t.due >= from) out.push(t.due);
+	if (t.done || !t.recurrence) return out;
+	let cursor = t.due;
+	for (let i = 0; i < 2000; i++) {
+		const next = nextOccurrence(cursor, t.recurrence);
+		if (!next || next > to) break;
+		if (next >= from) out.push(next);
+		cursor = next;
+	}
+	return out;
 }
 
 /** 提醒到期：任务未完成、有 due 与提醒时刻、当日已过点、且该 due 未提醒过。 */

@@ -18,6 +18,7 @@ import {
 	setTaskDone,
 	setTaskStatus,
 	subtasksOf,
+	taskDatesInRange,
 	taskStatus,
 	parseWeekdaysInput,
 	parseYearDatesInput,
@@ -184,6 +185,39 @@ describe('nextOccurrence 指定周几/月号/年月日', () => {
 	});
 });
 
+describe('taskDatesInRange 重复任务日历展开', () => {
+	it('非重复任务只有 due，且受区间裁剪', () => {
+		const t = mk({ due: '2026-12-04' });
+		expect(taskDatesInRange(t, '2026-12-01', '2026-12-31')).toEqual(['2026-12-04']);
+		expect(taskDatesInRange(t, '2026-12-10', '2026-12-31')).toEqual([]);
+	});
+	it('每周五任务铺满区间内每个周五', () => {
+		// 2026-12-04 是周五
+		const t = mk({ due: '2026-12-04', recurrence: { freq: 'weekly', interval: 1, weekdays: [4] } });
+		expect(taskDatesInRange(t, '2026-12-01', '2026-12-31')).toEqual([
+			'2026-12-04', '2026-12-11', '2026-12-18', '2026-12-25',
+		]);
+	});
+	it('已完成重复任务只在 due 显示（下一实例独立展开，避免重复计数）', () => {
+		const t = mk({
+			due: '2026-12-04', done: true,
+			recurrence: { freq: 'weekly', interval: 1, weekdays: [4] },
+		});
+		expect(taskDatesInRange(t, '2026-12-01', '2026-12-31')).toEqual(['2026-12-04']);
+	});
+	it('until 到点后不再展开', () => {
+		const t = mk({
+			due: '2026-12-04',
+			recurrence: { freq: 'weekly', interval: 1, weekdays: [4], until: '2026-12-11' },
+		});
+		expect(taskDatesInRange(t, '2026-12-01', '2026-12-31')).toEqual(['2026-12-04', '2026-12-11']);
+	});
+	it('区间不从 due 开始时只返回区间内的周期点', () => {
+		const t = mk({ due: '2026-12-04', recurrence: { freq: 'daily', interval: 1 } });
+		expect(taskDatesInRange(t, '2026-12-10', '2026-12-12')).toEqual(['2026-12-10', '2026-12-11', '2026-12-12']);
+	});
+});
+
 describe('completeTask 完成与重复生成', () => {
 	it('普通任务只切 done', () => {
 		const tasks = [mk({ due: '2026-01-10' })];
@@ -227,6 +261,12 @@ describe('completeTask 完成与重复生成', () => {
 		completeTask(tasks, parent.id, (ids) => removed.push(...ids));
 		expect(removed).toHaveLength(1);
 		expect(tasks[0].done).toBe(false);
+	});
+	it('日历勾选展开日：下一实例从该格推进，而非从原始 due', () => {
+		const parent = mk({ due: '2026-12-04', recurrence: { freq: 'weekly', interval: 1, weekdays: [4] } });
+		const tasks = [parent];
+		const r = completeTask(tasks, parent.id, undefined, '2026-12-18');
+		expect(r.next?.due).toBe('2026-12-25'); // 从 12/18 推进，不是 12/11
 	});
 	it('until 到点后不再生成', () => {
 		const parent = mk({

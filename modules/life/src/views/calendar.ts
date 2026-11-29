@@ -6,7 +6,7 @@
 import { ItemView, type WorkspaceLeaf } from 'obsidian';
 import type LifePlugin from '../main';
 import { monthGrid, sumLedgerMonth, todayKey, WEEKDAY_LABELS } from '../util';
-import { completeTask } from '../taskModel';
+import { completeTask, taskDatesInRange } from '../taskModel';
 import { LifeTasksView } from './tasks';
 import { LifePlansView } from './plans';
 
@@ -49,10 +49,15 @@ export class LifeCalendarView extends ItemView {
 		this.render();
 	}
 
+	/** 当天任务：due 精确命中 + 重复任务展开到该日（2026-11-29 用户报每周五不显示）。 */
+	private tasksOn(key: string): import('../types').TaskItem[] {
+		return this.plugin.store.settings.tasks.filter((t) => taskDatesInRange(t, key, key).includes(key));
+	}
+
 	private collect(key: string): DayDots {
 		const s = this.plugin.store.settings;
 		return {
-			tasks: s.tasks.filter((t) => !t.done && t.due === key).length,
+			tasks: s.tasks.filter((t) => !t.done && taskDatesInRange(t, key, key).includes(key)).length,
 			plans: s.plans.filter((p) => p.date === key).length,
 			habits: s.habits.filter((h) => h.logs[key]).length,
 			dday: s.ddays.some((d) => d.date === key),
@@ -121,7 +126,7 @@ export class LifeCalendarView extends ItemView {
 		const detail = contentEl.createDiv({ cls: 'life-cal__detail' });
 		detail.createDiv({ cls: 'life-cal__detail-title', text: `${key} 明细` });
 
-		const tasks = s.tasks.filter((t) => t.due === key);
+		const tasks = this.tasksOn(key);
 		const plans = s.plans.filter((p) => p.date === key);
 		if (!tasks.length && !plans.length) {
 			detail.createDiv({ cls: 'life-empty', text: '当天没有任务/计划。下面快捷添加。' });
@@ -135,7 +140,7 @@ export class LifeCalendarView extends ItemView {
 					const s = this.plugin.store.settings;
 					completeTask(s.tasks, t.id, (ids) => {
 						s.tasks = s.tasks.filter((x) => !ids.includes(x.id));
-					});
+					}, key);
 					this.plugin.store.scheduleSave();
 					this.render();
 				});
