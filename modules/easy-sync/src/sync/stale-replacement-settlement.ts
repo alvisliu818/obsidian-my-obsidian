@@ -43,6 +43,7 @@ interface SelectProvablyReplacedIdentityRetirementInputV2 {
   skippedLarge: readonly string[];
   maxFileSizeBytes?: number;
   largeFileExceptions?: readonly string[];
+  pathScopeExceptions?: readonly string[];
   localMoveHints?: readonly LocalFolderMoveHintV1[];
   localFolderDeleteHints?: readonly LocalFolderDeleteHintV1[];
   remoteEntries: readonly RemoteFileEntry[];
@@ -148,6 +149,9 @@ export async function selectNextProvablyReplacedIdentityRetirementV2(
           : {}),
         ...(input.largeFileExceptions
           ? { largeFileExceptions: input.largeFileExceptions }
+          : {}),
+        ...(input.pathScopeExceptions
+          ? { pathScopeExceptions: input.pathScopeExceptions }
           : {}),
         ...(input.localMoveHints
           ? { localMoveHints: input.localMoveHints }

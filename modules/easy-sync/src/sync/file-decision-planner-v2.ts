@@ -55,6 +55,8 @@ export interface FileDecisionFactsV2 {
   /** Device-local patterns lifting the size gate for matching paths.
    *  Same syntax as the scanner's largeFileExceptions; scope rules still win. */
   largeFileExceptions?: readonly string[];
+  /** Range-whitelist exceptions: matching paths bypass the size gate too. */
+  pathScopeExceptions?: readonly string[];
 }
 
 /** Build a lookup map from path to the immutable input entry. */
@@ -181,6 +183,7 @@ export function generateFileDecisionPlanV2(
     configDir,
     maxFileSizeBytes,
     largeFileExceptions,
+    pathScopeExceptions,
   } = facts;
   const localMap = toMap(localEntries);
   const remoteMap = toMap(remoteEntries);
@@ -282,6 +285,7 @@ export function generateFileDecisionPlanV2(
       configDir,
       maxFileSizeBytes,
       largeFileExceptions,
+      pathScopeExceptions,
     );
     if (item) plan.push(item);
   }
@@ -309,6 +313,7 @@ function classifyFileDecision(
   configDir: string,
   maxFileSizeBytes: number | undefined,
   largeFileExceptions?: readonly string[],
+  pathScopeExceptions?: readonly string[],
 ): SyncPlanItem | null {
   const gatedDownload = (localEntry?: LocalFileEntry): SyncPlanItem => {
     if (
@@ -317,6 +322,7 @@ function classifyFileDecision(
       && Number.isFinite(remote.size)
       && remote.size > (maxFileSizeBytes as number)
       && !isPathMatchedByPatterns(path, largeFileExceptions)
+      && !isPathMatchedByPatterns(path, pathScopeExceptions)
     ) {
       return { type: SyncActionType.SkipLargeFile, path, reason: "reason.fileExceedsSizeLimit" };
     }

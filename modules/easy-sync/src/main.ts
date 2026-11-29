@@ -11655,9 +11655,9 @@ export default class EasySyncPlugin extends Plugin {
     return true;
   }
 
-  /** Public write surface for the virtual-tree context menu. Add the exact
-   *  path to the range-whitelist exception list; an oversized file also gains
-   *  a size exemption. Existing exclusion rules stay untouched. Conservative
+  /** Public write surface for the virtual-tree context menu. One exact path
+   *  in the range-whitelist exception list bypasses both scope rules and the
+   *  size gate; existing exclusion rules stay untouched. Conservative
    *  sync-scope transaction is reused because adding an exception widens
    *  scope. */
   async includeVaultPathInSync(rawPath: string): Promise<void> {
@@ -11678,17 +11678,6 @@ export default class EasySyncPlugin extends Plugin {
       pathScopeExceptions: this.pathScopeExceptions,
     });
     await this.updateSyncPathSettings(patch);
-
-    const file = this.app.vault.getAbstractFileByPath(path);
-    if (
-      file instanceof TFile
-      && this.scanner.isLargeFile(path, file.stat.size)
-    ) {
-      await this.updateLargeFileExceptions([
-        ...this.largeFileExceptions,
-        path,
-      ]);
-    }
   }
 
   // ---- Status bar ----

@@ -5446,6 +5446,7 @@ export class SyncExecutor {
         skippedLarge: scan.skippedLarge,
         maxFileSizeBytes: this.scanner.getMaxFileSize?.(),
         largeFileExceptions: this.scanner.getLargeFileExceptions?.(),
+        pathScopeExceptions: this.scanner.getPathScopeExceptions?.(),
         localMoveHints: this.state.localFolderMoveHints,
         localFolderDeleteHints: this.state.localFolderDeleteHints,
         includeFilePath: scope.includeFilePath,
@@ -9630,6 +9631,7 @@ export class SyncExecutor {
         skippedLarge,
         maxFileSizeBytes: this.scanner.getMaxFileSize?.(),
         largeFileExceptions: this.scanner.getLargeFileExceptions?.(),
+        pathScopeExceptions: this.scanner.getPathScopeExceptions?.(),
         localMoveHints: this.state.localFolderMoveHints,
         localFolderDeleteHints: this.state.localFolderDeleteHints,
         localFileMoveHints: this.state.localFileMoveHints,
@@ -9652,6 +9654,7 @@ export class SyncExecutor {
         skippedLarge,
         maxFileSizeBytes: this.scanner.getMaxFileSize?.(),
         largeFileExceptions: this.scanner.getLargeFileExceptions?.(),
+        pathScopeExceptions: this.scanner.getPathScopeExceptions?.(),
         localMoveHints: this.state.localFolderMoveHints,
         localFolderDeleteHints: this.state.localFolderDeleteHints,
         localFileMoveHints: this.state.localFileMoveHints,
@@ -9808,6 +9811,7 @@ export class SyncExecutor {
           skippedLarge: args.skippedLarge,
           maxFileSizeBytes: this.scanner.getMaxFileSize?.(),
           largeFileExceptions: this.scanner.getLargeFileExceptions?.(),
+          pathScopeExceptions: this.scanner.getPathScopeExceptions?.(),
           localMoveHints: this.state.localFolderMoveHints,
           localFolderDeleteHints: this.state.localFolderDeleteHints,
           remoteEntries: args.remoteEntries,
@@ -12150,6 +12154,7 @@ export class SyncExecutor {
           skippedLarge: continuationScan.skippedLarge,
           maxFileSizeBytes: this.scanner.getMaxFileSize?.(),
           largeFileExceptions: this.scanner.getLargeFileExceptions?.(),
+          pathScopeExceptions: this.scanner.getPathScopeExceptions?.(),
           localMoveHints: this.state.localFolderMoveHints,
           localFolderDeleteHints: this.state.localFolderDeleteHints,
           localFileMoveHints: this.state.localFileMoveHints,
@@ -25996,6 +26001,7 @@ export class SyncExecutor {
       skippedLarge: scan.skippedLarge,
       maxFileSizeBytes: this.scanner.getMaxFileSize?.(),
       largeFileExceptions: this.scanner.getLargeFileExceptions?.(),
+      pathScopeExceptions: this.scanner.getPathScopeExceptions?.(),
       localMoveHints: [],
       includeFilePath: (path) =>
         this.shouldIncludeRemotePath(path)
@@ -28931,6 +28937,7 @@ export class SyncExecutor {
       skippedLarge: scan.skippedLarge,
       maxFileSizeBytes: this.scanner.getMaxFileSize?.(),
       largeFileExceptions: this.scanner.getLargeFileExceptions?.(),
+      pathScopeExceptions: this.scanner.getPathScopeExceptions?.(),
       localMoveHints: [],
       includeFilePath: (path) =>
         this.shouldIncludeRemotePath(path)

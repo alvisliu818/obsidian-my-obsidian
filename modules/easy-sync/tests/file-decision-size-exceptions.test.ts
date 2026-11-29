@@ -22,7 +22,11 @@ function remoteFile(path: string, size: number): RemoteFileEntry {
   } as unknown as RemoteFileEntry;
 }
 
-function plan(path: string, exceptions?: readonly string[]) {
+function plan(
+  path: string,
+  exceptions?: readonly string[],
+  scopeExceptions?: readonly string[],
+) {
   const remote = remoteFile(path, 2048);
   return generateFileDecisionPlanV2({
     localEntries: [],
@@ -32,6 +36,7 @@ function plan(path: string, exceptions?: readonly string[]) {
     configDir: ".obsidian",
     maxFileSizeBytes: 1024,
     largeFileExceptions: exceptions,
+    pathScopeExceptions: scopeExceptions,
   });
 }
 
@@ -67,5 +72,14 @@ describe("generateFileDecisionPlanV2 × 大文件例外", () => {
     const items = plan("notes/a.md", ["assets"]);
     expect(items.items).toHaveLength(1);
     expect(items.items[0].type).toBe(SyncActionType.SkipLargeFile);
+  });
+
+  it("范围白名单例外同样放行超大文件的下载", () => {
+    const items = plan("assets/big.zip", undefined, ["assets"]);
+    expect(items.items).toHaveLength(1);
+    expect(items.items[0]).toMatchObject({
+      type: SyncActionType.Download,
+      path: "assets/big.zip",
+    });
   });
 });

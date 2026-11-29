@@ -654,17 +654,23 @@ export class LocalScanner {
     return this.config.maxFileSize;
   }
 
+  /** Device-local range-whitelist exceptions (already normalized). */
+  getPathScopeExceptions(): readonly string[] {
+    return this.config.pathScopeExceptions ?? [];
+  }
+
   /** Device-local size-exemption patterns (already normalized). */
   getLargeFileExceptions(): readonly string[] {
     return this.config.largeFileExceptions ?? [];
   }
 
-  /** True only when the size gate actually applies. The exemption is a
-   *  narrow overlay: it lifts the size ceiling but never re-admits a path
-   *  rejected by the blacklist/whitelist or any other scope rule. */
+  /** True only when the size gate actually applies. Both the dedicated
+   *  large-file exceptions and the range-whitelist exceptions lift the
+   *  ceiling; scope rules are handled separately by isExcluded. */
   isLargeFile(path: string, size: number): boolean {
     return size > this.config.maxFileSize
-      && !isPathMatchedByPatterns(path, this.config.largeFileExceptions);
+      && !isPathMatchedByPatterns(path, this.config.largeFileExceptions)
+      && !isPathMatchedByPatterns(path, this.config.pathScopeExceptions);
   }
 
   shouldSyncPath(path: string): boolean {

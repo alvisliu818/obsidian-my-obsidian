@@ -100,6 +100,8 @@ interface CanonicalPlanFactsV2 {
   maxFileSizeBytes?: number;
   /** Device-local patterns that lift the size gate for matching paths. */
   largeFileExceptions?: readonly string[];
+  /** Range-whitelist exceptions also lift the size gate. */
+  pathScopeExceptions?: readonly string[];
   localMoveHints?: readonly LocalFolderMoveHintV1[];
   localFolderDeleteHints?: readonly LocalFolderDeleteHintV1[];
   localFileMoveHints?: readonly LocalFolderMoveHintV1[];
@@ -314,6 +316,7 @@ export function buildCanonicalPlanCandidateFromStateV2(
     configDir: input.configDir,
     maxFileSizeBytes: input.maxFileSizeBytes,
     largeFileExceptions: input.largeFileExceptions,
+    pathScopeExceptions: input.pathScopeExceptions,
   });
 
   return composeCanonicalActionsV2({

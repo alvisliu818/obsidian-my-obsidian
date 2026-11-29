@@ -137,6 +137,15 @@ describe("LocalScanner 范围白名单例外", () => {
     expect(scanner.shouldSyncPath("项目/子/a.md")).toBe(true);
   });
 
+  it("命中例外的大文件同样越过大小闸门", () => {
+    const scanner = makeScanner({
+      maxFileSize: 1024,
+      pathScopeExceptions: ["附件/大文件.zip"],
+    });
+    expect(scanner.isLargeFile("附件/大文件.zip", 4096)).toBe(false);
+    expect(scanner.isLargeFile("附件/其它.zip", 4096)).toBe(true);
+  });
+
   it("空例外列表不改变任何排除语义", () => {
     const scanner = makeScanner({
       excludedFolders: ["项目"],
