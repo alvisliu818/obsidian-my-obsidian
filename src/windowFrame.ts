@@ -1,32 +1,33 @@
 /**
- * 标题栏 spacer 接管，受「顶栏右键窗口菜单」开关控制（2026-11-21 终版）。
+ * 顶栏标签栏空白区的窗口菜单接管，受「顶栏右键窗口菜单」开关控制。
  *
- * 背景:Obsidian 1.14+ 的 frameless 标题栏里,标签栏空白区
- * (.workspace-tab-header-spacer)是 `-webkit-app-region: drag`——drag 区域
- * 右键由 Chromium 弹 Windows 完整系统窗口菜单（还原/移动/大小/最小化/
- * 最大化/关闭）,样式与 Obsidian 界面格格不入（2026-11-20 用户报「很丑」）。
+ * 背景:Obsidian 1.14+ 的 frameless 顶栏里，标签条空白区有多处
+ * `-webkit-app-region: drag`：
+ *   - .workspace-tab-header-spacer
+ *   - .workspace-tab-header-container-inner
+ *   - frameless 下的 .workspace-tab-header-container
+ * 之前只把 spacer 改成 no-drag，右键落在 container/inner 上时 inSpacer=false，
+ * 原生菜单照弹（2026-11-29 用户报「开了还是原生菜单」）。现在整条标签栏空白区
+ * 都接管；标签页本体(.workspace-tab-header)仍是 drag，保留原生标签拖动/右键菜单。
  *
- * 开关语义（用户 2026-11-21「主窗口本来就有完整系统菜单,不需要写代码」）:
- *  - 开（suppressTitlebarMenu=true）→ 接管 spacer:改 no-drag(根除原生菜单),
- *    右键弹 Obsidian 简版菜单（最小化/最大化·还原/关闭;关闭走 window.close()
- *    与标题栏 X 同路,保留未保存三选一流程）,左键拖窗自实现（no-drag 后
- *    spacer 失去原生拖窗;electron.remote 同步 IPC,按 rAF 节流;最大化状态
- *    跳过,不模拟系统「拖动即还原」）。
- *  - 关（false/缺省）→ **完全放手**:样式与监听器全部撤除,spacer 恢复
- *    drag——右键完整系统菜单、左键拖窗都是主窗口原生行为,零代码。
- *
- * 标签页本体与其余 titlebar 区域永远不动:拖窗口、标签操作、标签右键菜单
- * 两种状态下都原样。
+ * 开关语义:
+ *  - 开（suppressTitlebarMenu=true）→ 空白区 no-drag（根除原生菜单），右键弹
+ *    Obsidian 自绘菜单，完整对齐 Windows 系统菜单六项：
+ *      还原(R) / 移动(M) / 大小(S) / 最小化(N) / 最大化(X) / 关闭(C) Alt+F4
+ *    + 「关闭 Obsidian 和内核」；左键拖窗/快捷键移动缩放自实现。
+ *  - 关（false/缺省）→ 样式与监听器全部撤除，恢复原生 drag 行为，零代码。
  */
-import { Menu, Platform, type Plugin } from 'obsidian';
+import { Menu, Notice, Platform, type Plugin } from 'obsidian';
 
 interface ElectronWin {
 	isMaximized?: () => boolean;
+	isMinimized?: () => boolean;
 	minimize?: () => void;
 	maximize?: () => void;
 	unmaximize?: () => void;
+	restore?: () => void;
 	getBounds?: () => { x: number; y: number; width: number; height: number };
-	setBounds?: (b: { x: number; y: number }) => void;
+	setBounds?: (b: { x: number; y: number; width?: number; height?: number }) => void;
 }
 
 function currentWindow(): ElectronWin | null {
@@ -51,53 +52,131 @@ export function setExitAllHandler(fn: (() => void) | null): void {
 	exitAllHandler = fn;
 }
 
+/** 置灰包装：setDisabled 在 1.14/1.15 都有，个别老版缺则跳过。 */
+function disable(item: unknown, off: boolean): void {
+	try {
+		(item as { setDisabled?: (v: boolean) => void }).setDisabled?.(off);
+	} catch {
+		/* 老版 Obsidian 无 setDisabled */
+	}
+}
+
 export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void {
 	if (!Platform.isDesktopApp) return;
-	const spacerSel = '.workspace-tab-header-spacer';
 
-	// spacer → no-drag(根除 Chromium 原生系统菜单;关=撤样式恢复 drag)
+	// 整条标签栏空白区都改 no-drag；标签页本体保留 drag（原生拖动/右键菜单）
+	const headerSel = '.workspace-tabs.mod-top .workspace-tab-header-container-inner, .workspace-tabs.mod-top .workspace-tab-header-container, .workspace-tab-header-spacer';
+	const tabSel = '.workspace-tabs.mod-top .workspace-tab-header';
 	const style = document.createElement('style');
-	style.textContent = `${spacerSel} { -webkit-app-region: no-drag !important; }`;
+	style.textContent = `${headerSel} { -webkit-app-region: no-drag !important; }
+${tabSel} { -webkit-app-region: drag !important; }`;
 
-	const inSpacer = (target: EventTarget | null): boolean =>
-		target instanceof Element && target.closest(spacerSel) !== null;
+	/** 是否落在「标签栏空白区」：在容器里、但不在标签页本体/按钮上。 */
+	const inBlank = (target: EventTarget | null): boolean => {
+		if (!(target instanceof Element)) return false;
+		if (!target.closest('.workspace-tabs.mod-top .workspace-tab-header-container')) return false;
+		return !target.closest(tabSel) && !target.closest('button, .clickable-icon');
+	};
 
-	// 右键:自定义窗口菜单
+	// ---------------- 右键：自绘完整系统菜单 ----------------
 	const onCtx = (ev: MouseEvent): void => {
-		if (!inSpacer(ev.target)) return;
+		if (!inBlank(ev.target)) return; // 标签本体/按钮 → 原生菜单照旧
 		ev.preventDefault();
 		ev.stopPropagation();
 		const win = currentWindow();
 		if (!win) return;
-		const menu = new Menu();
-		menu.addItem((item) => item.setTitle('最小化').onClick(() => win.minimize?.()));
 		const maxed = win.isMaximized?.() ?? false;
-		menu.addItem((item) => item.setTitle(maxed ? '还原' : '最大化').onClick(() => (maxed ? win.unmaximize?.() : win.maximize?.())));
+		const minned = win.isMinimized?.() ?? false;
+		const menu = new Menu();
+
+		menu.addItem((item) => {
+			item.setTitle('还原').setIcon('copy').onClick(() => {
+				if (minned) win.restore?.();
+				else if (maxed) win.unmaximize?.();
+			});
+			disable(item, !maxed && !minned);
+		});
+		menu.addItem((item) =>
+			item.setTitle('移动').setIcon('move').onClick(() => beginMouseMode('move')),
+		);
+		menu.addItem((item) =>
+			item.setTitle('大小').setIcon('maximize-2').onClick(() => beginMouseMode('size')),
+		);
+		menu.addItem((item) =>
+			item.setTitle('最小化').setIcon('minimize').onClick(() => win.minimize?.()),
+		);
+		menu.addItem((item) => {
+			item.setTitle('最大化').setIcon('maximize').onClick(() => win.maximize?.());
+			disable(item, maxed);
+		});
 		menu.addSeparator();
 		menu.addItem((item) =>
-			item
-				.setTitle('关闭 Obsidian 和内核')
-				.setIcon('power')
-				.onClick(() => exitAllHandler?.()),
+			item.setTitle('关闭 Obsidian 和内核').setIcon('power').onClick(() => exitAllHandler?.()),
 		);
-		menu.addItem((item) => item.setTitle('关闭').setIcon('x').onClick(() => window.close()));
+		menu.addItem((item) =>
+			item.setTitle('关闭').setIcon('x').onClick(() => window.close()),
+		);
 		menu.showAtMouseEvent(ev);
 	};
 
-	// 左键拖动:自实现拖窗(rAF 节流,同步 IPC 每帧至多一次)
+	// ---------------- 左键拖窗 / 菜单触发的移动·大小 ----------------
 	let drag: { mx: number; my: number; wx: number; wy: number } | null = null;
+	/** 菜单「移动/大小」触发的跟随模式：鼠标移动即移动/缩放窗口，点击或 Esc 结束。 */
+	type Bounds = { x: number; y: number; width: number; height: number };
+	let mouseMode: { mode: 'move' | 'size'; sx: number; sy: number; b: Bounds } | null = null;
 	let pendingFrame = 0;
+	let lastMouse = { x: 0, y: 0 };
+
+	const endMouseMode = (): void => {
+		mouseMode = null;
+		document.body.removeClass('life-titlebar-mouse-mode');
+	};
+
+	const beginMouseMode = (mode: 'move' | 'size'): void => {
+		const win = currentWindow();
+		const b = win?.getBounds?.();
+		if (!b) {
+			new Notice('当前窗口不支持该操作');
+			return;
+		}
+		mouseMode = { mode, sx: lastMouse.x, sy: lastMouse.y, b };
+		document.body.addClass('life-titlebar-mouse-mode');
+		new Notice(mode === 'move' ? '移动窗口：移动鼠标，单击或 Esc 结束' : '缩放窗口：移动鼠标，单击或 Esc 结束');
+	};
+
+	const onTrack = (ev: MouseEvent): void => {
+		lastMouse = { x: ev.screenX, y: ev.screenY };
+	};
+
 	const onDown = (ev: MouseEvent): void => {
-		if (!inSpacer(ev.target) || ev.button !== 0) return;
+		if (mouseMode) {
+			ev.preventDefault();
+			ev.stopPropagation();
+			endMouseMode();
+			return; // 结束键的那次按下不启动拖窗
+		}
+		if (!inBlank(ev.target) || ev.button !== 0) return;
 		const win = currentWindow();
 		if (!win?.getBounds || win.isMaximized?.()) return;
 		const b = win.getBounds();
 		drag = { mx: ev.screenX, my: ev.screenY, wx: b.x, wy: b.y };
 	};
+
 	const onMove = (ev: MouseEvent): void => {
-		if (!drag || pendingFrame) return;
+		if (!drag && !mouseMode) return;
+		if (pendingFrame) return;
 		pendingFrame = window.requestAnimationFrame(() => {
 			pendingFrame = 0;
+			if (mouseMode) {
+				const dx = ev.screenX - mouseMode.sx;
+				const dy = ev.screenY - mouseMode.sy;
+				const b = mouseMode.b;
+				const patch = mouseMode.mode === 'move'
+					? { x: b.x + dx, y: b.y + dy, width: b.width, height: b.height }
+					: { x: b.x, y: b.y, width: Math.max(400, b.width + dx), height: Math.max(300, b.height + dy) };
+				currentWindow()?.setBounds?.(patch);
+				return;
+			}
 			if (!drag) return;
 			const dx = ev.screenX - drag.mx;
 			const dy = ev.screenY - drag.my;
@@ -105,10 +184,18 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			currentWindow()?.setBounds?.({ x: drag.wx + dx, y: drag.wy + dy });
 		});
 	};
+
 	const onUp = (): void => {
 		if (pendingFrame) window.cancelAnimationFrame(pendingFrame);
 		pendingFrame = 0;
 		drag = null;
+	};
+
+	const onKey = (ev: KeyboardEvent): void => {
+		if (ev.key === 'Escape' && mouseMode) {
+			ev.preventDefault();
+			endMouseMode();
+		}
 	};
 
 	let applied = false;
@@ -118,15 +205,20 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		if (on) {
 			document.head.appendChild(style);
 			document.addEventListener('contextmenu', onCtx, true);
+			document.addEventListener('mousemove', onTrack, true);
 			document.addEventListener('mousedown', onDown, true);
 			document.addEventListener('mousemove', onMove, true);
 			document.addEventListener('mouseup', onUp, true);
+			document.addEventListener('keydown', onKey, true);
 		} else {
 			style.remove();
+			endMouseMode();
 			document.removeEventListener('contextmenu', onCtx, true);
+			document.removeEventListener('mousemove', onTrack, true);
 			document.removeEventListener('mousedown', onDown, true);
 			document.removeEventListener('mousemove', onMove, true);
 			document.removeEventListener('mouseup', onUp, true);
+			document.removeEventListener('keydown', onKey, true);
 		}
 	};
 	apply(initial);

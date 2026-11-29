@@ -64031,6 +64031,9 @@ body.is-mobile
 .setting-search-group-gear { flex: 0 0 auto; }
 .setting-search-node.setting-item { border: none; padding-top: 6px; padding-bottom: 6px; }
 
+/* 顶栏菜单「移动/大小」跟随模式光标（2026-11-29） */
+body.life-titlebar-mouse-mode, body.life-titlebar-mouse-mode * { cursor: move !important; }
+
 /* 查询阈值(og 80ms)慢查询标记:超预算的结果容器边角提示 */
 [data-slow-query='1'] .prolog-meta,
 [data-slow-query='1'] .query-more,

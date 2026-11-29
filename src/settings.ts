@@ -422,8 +422,41 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 		this.display();
 	}
 
+	/**
+	 * 宿主级设置（不属任何模块页，直接铺在 display() 的 listEl 里）此前不在
+	 * 搜索索引里——爬虫只爬 capturedTabs。这里用 detached 节点重建一份同款
+	 * 开关（onChange 与 display() 完全一致），并入索引（2026-11-29 用户报
+	 * 「搜顶栏右键窗口菜单搜不到」）。不搬 display() 里的活节点：主页面
+	 * 不会像模块页那样自动重建，搬走就缺行。
+	 */
+	private collectHostEntries(): SettingSearchEntry[] {
+		const host = createDiv();
+		new SettingCtor(host)
+			.setName("顶栏右键窗口菜单")
+			.setDesc(
+				"开启后,无边框窗口顶栏的标签条空白区右键弹「还原/移动/大小/最小化/最大化/关闭 Obsidian 和内核/关闭」Obsidian 自绘菜单;关闭则恢复 Windows 原生完整系统菜单。标签本身的右键菜单不受影响。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.host.settings.suppressTitlebarMenu === true).onChange(async (value) => {
+					this.host.settings.suppressTitlebarMenu = value;
+					setTitlebarMenuSuppressed(value);
+					await this.host.save();
+				}),
+			);
+		const node = host.querySelector<HTMLElement>(".setting-item");
+		if (!node) return [];
+		return [{
+			moduleId: "__host__",
+			moduleLabel: "My Obsidian",
+			name: "顶栏右键窗口菜单",
+			desc: "开启后接管标签栏空白区，右键弹自绘系统菜单；关闭则恢复 Windows 原生菜单",
+			node,
+		}];
+	}
+
 	/** 离散爬取全部模块设置项(每模块之间让出主线程;单模块失败不影响整体)。 */
 	private async crawlSettingIndex(): Promise<SettingSearchEntry[]> {
+		const entries: SettingSearchEntry[] = this.collectHostEntries();
 		const items: Array<{ id: string; label: string; tab: CrawlableTab }> = [];
 		for (const m of this.host.descriptors) {
 			const tab = this.host.capturedTabs.get(m.id) as CrawlableTab | undefined;
@@ -449,7 +482,6 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 				tab: tab as CrawlableTab,
 			});
 		}
-		const entries: SettingSearchEntry[] = [];
 		for (const it of items) {
 			this.crawlOneTab(it, entries);
 			await new Promise((r) => setTimeout(r, 0));
@@ -527,12 +559,14 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 		for (const [, g] of groups) {
 			const header = resultsEl.createDiv({ cls: "setting-search-group-header" });
 			header.createSpan({ cls: "setting-search-group-name", text: g.label });
-			const gear = header.createEl("button", {
-				cls: "setting-search-group-gear clickable-icon",
-				attr: { "aria-label": `打开 ${g.label} 设置页` },
-			});
-			setIcon(gear, "settings-2");
-			gear.addEventListener("click", () => this.openModulePage(g.items[0].moduleId, g.label));
+			if (g.items[0].moduleId !== "__host__") {
+				const gear = header.createEl("button", {
+					cls: "setting-search-group-gear clickable-icon",
+					attr: { "aria-label": `打开 ${g.label} 设置页` },
+				});
+				setIcon(gear, "settings-2");
+				gear.addEventListener("click", () => this.openModulePage(g.items[0].moduleId, g.label));
+			}
 			for (const item of g.items) {
 				const wrap = resultsEl.createDiv({ cls: "setting-search-hit" });
 				wrap.appendChild(item.node);
