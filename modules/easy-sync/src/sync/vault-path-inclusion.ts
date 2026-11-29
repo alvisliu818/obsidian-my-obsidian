@@ -12,12 +12,11 @@ export interface VaultPathScopeSettings {
   excludedFolders: readonly string[];
   pathBlacklist: readonly string[];
   pathWhitelist: readonly string[];
+  pathScopeExceptions: readonly string[];
 }
 
 export interface VaultPathScopePatch {
-  excludedFolders: string[];
-  pathBlacklist: string[];
-  pathWhitelist: string[];
+  pathScopeExceptions: string[];
 }
 
 /** Normalize a vault-relative path supplied by another module's menu. */
@@ -26,11 +25,13 @@ export function normalizeVaultPathForSyncApi(raw: string): string {
     .replace(/^\/+|\/+$/g, "");
 }
 
-/** Scope-only inclusion check (the scanner remains the runtime authority). */
+/** Scope-only inclusion check (the scanner remains the runtime authority).
+ *  A range-whitelist exception wins before any other scope rule. */
 export function isVaultPathInSyncScope(
   path: string,
   settings: VaultPathScopeSettings,
 ): boolean {
+  if (isPathMatchedByPatterns(path, settings.pathScopeExceptions)) return true;
   return !isPathExcludedByFolders(path, settings.excludedFolders)
     && !isPathMatchedByPatterns(path, settings.pathBlacklist)
     && (
@@ -40,32 +41,17 @@ export function isVaultPathInSyncScope(
 }
 
 /**
- * Build the patch that removes every scope rule blocking `path`.
- *
- * Ancestor folder exclusions have to be removed outright — `isExcluded`
- * checks them before any whitelist/includePaths resurrection, so there is no
- * narrower way to admit a descendant. Regex blacklist entries that happen to
- * match the path are also removed: leaving them would keep the path hidden.
- * A non-empty whitelist gains the exact path, never a broad pattern.
+ * Build the smallest patch: append the exact path to the range-whitelist
+ * exception list, idempotently. Existing blacklist/whitelist/folder exclusions
+ * stay untouched — the scanner consults exceptions before all of them.
  */
 export function buildVaultPathInclusionPatch(
   path: string,
   settings: VaultPathScopeSettings,
 ): VaultPathScopePatch {
-  const pathWhitelist = [...settings.pathWhitelist];
-  if (
-    pathWhitelist.length > 0
-    && !isPathMatchedByPatterns(path, pathWhitelist)
-  ) {
-    pathWhitelist.push(path);
+  const pathScopeExceptions = [...settings.pathScopeExceptions];
+  if (!isPathMatchedByPatterns(path, pathScopeExceptions)) {
+    pathScopeExceptions.push(path);
   }
-  return {
-    excludedFolders: settings.excludedFolders.filter(
-      (folder) => !isPathExcludedByFolders(path, [folder]),
-    ),
-    pathBlacklist: settings.pathBlacklist.filter(
-      (entry) => !isPathMatchedByPatterns(path, [entry]),
-    ),
-    pathWhitelist,
-  };
+  return { pathScopeExceptions };
 }

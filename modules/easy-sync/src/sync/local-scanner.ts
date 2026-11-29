@@ -273,6 +273,12 @@ function isDefaultExcludedFileName(fileName: string): boolean {
 function isExcluded(path: string, config: ScanConfig, configDir: string, pluginId: string): boolean {
   const paths = getEasySyncPaths(configDir, pluginId);
   if (isEasySyncInternalPath(path, configDir, pluginId)) return true;
+  // 范围白名单例外：命中即放行，越过排除文件夹/黑名单/白名单等范围规则。
+  // 插件目录由自己的同步范围开关管辖，不被例外绕过。
+  if (
+    !path.startsWith(paths.pluginRoot)
+    && isPathMatchedByPatterns(path, config.pathScopeExceptions)
+  ) return false;
   if (isPathExcludedByFolders(path, config.excludedFolders)) return true;
   if (isPathExcludedByPatterns(path, config.pathBlacklist)) return true;
 
@@ -340,6 +346,13 @@ function isExcludedDirectory(path: string, config: ScanConfig, configDir: string
     || path === candidate.stateV2IndexedDbRecoveryDir
     || path.startsWith(`${candidate.stateV2IndexedDbRecoveryDir}/`);
   if (isInternalDirectory(paths) || isInternalDirectory(legacyPaths)) return true;
+  // 目录也要按「可能包含命中例外」保守放行，否则祖先目录会在走到文件之前
+  // 被排除文件夹/黑名单剪掉。空列表不能走这条分支，否则所有排除都失效。
+  if (
+    !path.startsWith(paths.pluginRoot)
+    && config.pathScopeExceptions?.length
+    && isFolderPathKeptByWhitelist(path, config.pathScopeExceptions)
+  ) return false;
   if (isPathExcludedByFolders(path, config.excludedFolders)) return true;
   if (isFolderExcludedByPatterns(path, config.pathBlacklist)) return true;
 
@@ -397,6 +410,8 @@ export interface FolderSyncScopeSnapshotV1 {
   /** User whitelist patterns (obsidian-my-obsidian extension). Optional for
    *  the same backward-compatibility reason as pathBlacklist. */
   pathWhitelist?: string[];
+  /** Range-whitelist exceptions that override all scope filters. */
+  pathScopeExceptions?: string[];
   includePaths: string[];
   includeOwnPluginCode: boolean;
   includePluginCode: boolean;
@@ -433,6 +448,7 @@ export function createFolderSyncScopeSnapshotV1(
     ),
     pathBlacklist: normalizePathPatterns(config.pathBlacklist ?? []),
     pathWhitelist: normalizePathPatterns(config.pathWhitelist ?? []),
+    pathScopeExceptions: normalizePathPatterns(config.pathScopeExceptions ?? []),
     includePaths: [...(config.includePaths ?? [])],
     includeOwnPluginCode: config.includeOwnPluginCode === true,
     includePluginCode,
@@ -482,12 +498,18 @@ export function readFolderSyncScopeSnapshotV1(
         !Array.isArray(value.pathWhitelist)
         || !value.pathWhitelist.every((path) => typeof path === "string")
       ))
+    || (value.pathScopeExceptions !== undefined
+      && (
+        !Array.isArray(value.pathScopeExceptions)
+        || !value.pathScopeExceptions.every((path) => typeof path === "string")
+      ))
   ) return null;
   return createFolderSyncScopeSnapshotV1({
     excludePaths: value.excludePaths,
     excludedFolders: value.excludedFolders,
     pathBlacklist: value.pathBlacklist ?? [],
     pathWhitelist: value.pathWhitelist ?? [],
+    pathScopeExceptions: value.pathScopeExceptions ?? [],
     includePaths: value.includePaths,
     includeOwnPluginCode: value.includeOwnPluginCode,
     includePluginCode: value.includePluginCode,
@@ -516,6 +538,7 @@ export function isFolderPathInSyncScopeSnapshot(
     excludedFolders: [...snapshot.excludedFolders],
     pathBlacklist: snapshot.pathBlacklist ?? [],
     pathWhitelist: snapshot.pathWhitelist ?? [],
+    pathScopeExceptions: snapshot.pathScopeExceptions ?? [],
     includePaths: [...snapshot.includePaths],
     maxFileSize: DEFAULT_SCAN_CONFIG.maxFileSize,
     includeOwnPluginCode: snapshot.includeOwnPluginCode,
@@ -569,6 +592,11 @@ export class LocalScanner {
       pathWhitelist: normalizePathPatterns(
         config.pathWhitelist ?? DEFAULT_SCAN_CONFIG.pathWhitelist ?? [],
       ),
+      pathScopeExceptions: normalizePathPatterns(
+        config.pathScopeExceptions
+        ?? DEFAULT_SCAN_CONFIG.pathScopeExceptions
+        ?? [],
+      ),
       largeFileExceptions: normalizePathPatterns(
         config.largeFileExceptions
         ?? DEFAULT_SCAN_CONFIG.largeFileExceptions
@@ -604,6 +632,13 @@ export class LocalScanner {
         : {}),
       ...(config.pathWhitelist
         ? { pathWhitelist: normalizePathPatterns(config.pathWhitelist) }
+        : {}),
+      ...(config.pathScopeExceptions
+        ? {
+            pathScopeExceptions: normalizePathPatterns(
+              config.pathScopeExceptions,
+            ),
+          }
         : {}),
       ...(config.largeFileExceptions
         ? {

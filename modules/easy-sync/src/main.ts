@@ -384,6 +384,8 @@ const KEY_SYNC_EXCLUDED_FOLDERS = "sync-excluded-folders";
 // 见 sync/path-pattern-filter.ts 的语法与语义说明）。
 const KEY_SYNC_PATH_BLACKLIST = "sync-path-blacklist";
 const KEY_SYNC_PATH_WHITELIST = "sync-path-whitelist";
+/** 范围白名单例外：命中即越过黑/白名单与排除文件夹（设备本地）。 */
+const KEY_SYNC_PATH_SCOPE_EXCEPTIONS = "sync-path-scope-exceptions";
 /** 大文件例外的路径/正则模式（设备本地，与黑/白名单同语法）。 */
 const KEY_LARGE_FILE_EXCEPTIONS = "sync-large-file-exceptions";
 const KEY_AUTO_SYNC_PAUSED = "auto-sync-paused";
@@ -505,6 +507,8 @@ export interface SyncPathSettings {
   pathBlacklist: string[];
   /** obsidian-my-obsidian extension: user whitelist patterns. */
   pathWhitelist: string[];
+  /** obsidian-my-obsidian extension:范围白名单例外，命中即越过范围过滤。 */
+  pathScopeExceptions: string[];
 }
 
 function syncPathSettingsFingerprint(
@@ -542,6 +546,7 @@ function syncPathSettingsFingerprint(
     excludedFolders: [...settings.excludedFolders].sort(),
     pathBlacklist: [...settings.pathBlacklist].sort(),
     pathWhitelist: [...settings.pathWhitelist].sort(),
+    pathScopeExceptions: [...settings.pathScopeExceptions].sort(),
   });
 }
 
@@ -657,7 +662,11 @@ function syncPathSettingsExpandFileScope(
     // 条目的覆盖范围无法用前缀关系证明，一律按扩张处理）；白名单新增
     // 任何条目都可能把原先不在白名单内的路径纳入范围。
     || pathBlacklistExpands(previous.pathBlacklist, candidate.pathBlacklist)
-    || pathWhitelistExpands(previous.pathWhitelist, candidate.pathWhitelist);
+    || pathWhitelistExpands(previous.pathWhitelist, candidate.pathWhitelist)
+    || pathWhitelistExpands(
+      previous.pathScopeExceptions,
+      candidate.pathScopeExceptions,
+    );
 }
 
 /** Pattern-list expansion check, keyed like normalizePathPatterns' dedupe
@@ -918,6 +927,8 @@ export default class EasySyncPlugin extends Plugin {
   /** obsidian-my-obsidian 扩展：白名单模式（设备本地）。非空时内容文件
    *  须至少命中一条才参与同步；插件/配置文件仍由同步范围开关管辖。 */
   pathWhitelist: string[] = [];
+  /** 范围白名单例外：命中即越过范围过滤（设备本地）。 */
+  pathScopeExceptions: string[] = [];
   /** 大文件排除例外的模式（纯路径或 /正则/flags）。命中只豁免大小限制，
    *  不影响黑/白名单和其它同步范围规则。 */
   largeFileExceptions: string[] = [];
@@ -7698,6 +7709,11 @@ export default class EasySyncPlugin extends Plugin {
           ? data[KEY_SYNC_PATH_WHITELIST]
           : [],
       );
+      this.pathScopeExceptions = normalizePathPatterns(
+        Array.isArray(data[KEY_SYNC_PATH_SCOPE_EXCEPTIONS])
+          ? data[KEY_SYNC_PATH_SCOPE_EXCEPTIONS]
+          : [],
+      );
       this.largeFileExceptions = normalizePathPatterns(
         Array.isArray(data[KEY_LARGE_FILE_EXCEPTIONS])
           ? data[KEY_LARGE_FILE_EXCEPTIONS]
@@ -7895,6 +7911,7 @@ export default class EasySyncPlugin extends Plugin {
       this.writeSyncPathSettingsData(data, this.captureSyncPathSettings());
       data[KEY_AUTO_SYNC_PAUSED] = this.autoSyncPaused;
       data[KEY_MAX_FILE_SIZE_MB] = this.syncMaxFileSizeMb;
+      data[KEY_SYNC_PATH_SCOPE_EXCEPTIONS] = [...this.pathScopeExceptions];
       data[KEY_LARGE_FILE_EXCEPTIONS] = [...this.largeFileExceptions];
       data[KEY_AUTOMATIC_HANDLING_POLICY] = { ...this.automaticHandlingPolicy };
       data[KEY_SYNC_DIRECTION] = this.syncDirection;
@@ -7922,6 +7939,7 @@ export default class EasySyncPlugin extends Plugin {
       excludedFolders: [...this.excludedFolders],
       pathBlacklist: [...this.pathBlacklist],
       pathWhitelist: [...this.pathWhitelist],
+      pathScopeExceptions: [...this.pathScopeExceptions],
     };
   }
 
@@ -7959,6 +7977,7 @@ export default class EasySyncPlugin extends Plugin {
     data[KEY_SYNC_EXCLUDED_FOLDERS] = [...settings.excludedFolders];
     data[KEY_SYNC_PATH_BLACKLIST] = [...settings.pathBlacklist];
     data[KEY_SYNC_PATH_WHITELIST] = [...settings.pathWhitelist];
+    data[KEY_SYNC_PATH_SCOPE_EXCEPTIONS] = [...settings.pathScopeExceptions];
   }
 
   private publishSyncPathSettings(settings: Readonly<SyncPathSettings>): void {
@@ -7977,6 +7996,7 @@ export default class EasySyncPlugin extends Plugin {
     this.excludedFolders = [...settings.excludedFolders];
     this.pathBlacklist = [...settings.pathBlacklist];
     this.pathWhitelist = [...settings.pathWhitelist];
+    this.pathScopeExceptions = [...settings.pathScopeExceptions];
     this.applySyncPathSettings();
     if (typeof this.syncExecutor?.setCommunityPluginSyncPolicy === "function") {
       this.syncExecutor.setCommunityPluginSyncPolicy(
@@ -8027,6 +8047,12 @@ export default class EasySyncPlugin extends Plugin {
     if (whitelistValidation.invalid.length > 0) {
       throw new SyncPathSettingsUpdateError("invalid-pattern");
     }
+    const scopeExceptionValidation = validatePathPatterns(
+      patch.pathScopeExceptions ?? previous.pathScopeExceptions,
+    );
+    if (scopeExceptionValidation.invalid.length > 0) {
+      throw new SyncPathSettingsUpdateError("invalid-pattern");
+    }
     const candidate: SyncPathSettings = {
       ...previous,
       ...patch,
@@ -8036,6 +8062,7 @@ export default class EasySyncPlugin extends Plugin {
       ),
       pathBlacklist: blacklistValidation.normalized,
       pathWhitelist: whitelistValidation.normalized,
+      pathScopeExceptions: scopeExceptionValidation.normalized,
     };
     if (patch.communityPluginSyncPolicy) {
       candidate.communityPluginSyncPolicy = readCommunityPluginSyncPolicy(
@@ -8092,6 +8119,10 @@ export default class EasySyncPlugin extends Plugin {
       )
       && samePathPatternList(previous.pathBlacklist, candidate.pathBlacklist)
       && samePathPatternList(previous.pathWhitelist, candidate.pathWhitelist)
+      && samePathPatternList(
+        previous.pathScopeExceptions,
+        candidate.pathScopeExceptions,
+      )
     ) return;
 
     await this.ensureStateLoaded();
@@ -8816,6 +8847,7 @@ export default class EasySyncPlugin extends Plugin {
       excludedFolders: [...settings.excludedFolders],
       pathBlacklist: [...settings.pathBlacklist],
       pathWhitelist: [...settings.pathWhitelist],
+      pathScopeExceptions: [...settings.pathScopeExceptions],
       includeOwnPluginCode: settings.syncPluginFiles,
       includePluginCode: settings.syncCommunityPlugins,
       includePluginData: settings.syncPluginData,
@@ -10958,6 +10990,13 @@ export default class EasySyncPlugin extends Plugin {
         lines.push(`- \`${pattern.replace(/`/g, "\\`")}\``);
       }
     }
+    lines.push(`**范围白名单例外**: ${this.pathScopeExceptions.length} 条`);
+    if (this.pathScopeExceptions.length > 0) {
+      lines.push("");
+      for (const pattern of this.pathScopeExceptions) {
+        lines.push(`- \`${pattern.replace(/`/g, "\\`")}\``);
+      }
+    }
     lines.push(`**大文件例外模式**: ${this.largeFileExceptions.length} 条`);
     if (this.largeFileExceptions.length > 0) {
       lines.push("");
@@ -11616,11 +11655,11 @@ export default class EasySyncPlugin extends Plugin {
     return true;
   }
 
-  /** Public write surface for the virtual-tree context menu. Remove every
-   *  scope rule currently blocking the path; a non-empty whitelist gains the
-   *  exact path, and an oversized file gains a size exemption. Conservative
-   *  sync-scope transaction is intentionally reused (removing blacklist /
-   *  excluded-folder entries can widen scope). */
+  /** Public write surface for the virtual-tree context menu. Add the exact
+   *  path to the range-whitelist exception list; an oversized file also gains
+   *  a size exemption. Existing exclusion rules stay untouched. Conservative
+   *  sync-scope transaction is reused because adding an exception widens
+   *  scope. */
   async includeVaultPathInSync(rawPath: string): Promise<void> {
     const path = normalizeVaultPathForSyncApi(rawPath);
     if (!path || !this.scanner) throw new Error("empty vault path");
@@ -11636,6 +11675,7 @@ export default class EasySyncPlugin extends Plugin {
       excludedFolders: this.excludedFolders,
       pathBlacklist: this.pathBlacklist,
       pathWhitelist: this.pathWhitelist,
+      pathScopeExceptions: this.pathScopeExceptions,
     });
     await this.updateSyncPathSettings(patch);
 

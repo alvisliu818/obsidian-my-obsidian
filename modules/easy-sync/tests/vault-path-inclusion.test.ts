@@ -14,6 +14,7 @@ const base: VaultPathScopeSettings = {
   excludedFolders: [],
   pathBlacklist: [],
   pathWhitelist: [],
+  pathScopeExceptions: [],
 };
 
 describe("normalizeVaultPathForSyncApi", () => {
@@ -41,47 +42,44 @@ describe("isVaultPathInSyncScope", () => {
       ...base,
       pathWhitelist: ["其他"],
     })).toBe(false);
-    expect(isVaultPathInSyncScope("项目/a.md", {
-      ...base,
-      pathWhitelist: ["项目"],
-    })).toBe(true);
+  });
+
+  it("范围白名单例外命中即放行，压过上述所有范围规则", () => {
+    const settings: VaultPathScopeSettings = {
+      excludedFolders: ["项目"],
+      pathBlacklist: ["项目/a.md", "/\\.md$/i"],
+      pathWhitelist: ["其他"],
+      pathScopeExceptions: ["项目/a.md"],
+    };
+    expect(isVaultPathInSyncScope("项目/a.md", settings)).toBe(true);
+    expect(isVaultPathInSyncScope("项目/b.md", settings)).toBe(false);
   });
 });
 
 describe("buildVaultPathInclusionPatch", () => {
-  it("移除命中路径的祖先排除文件夹，但保留无关条目", () => {
-    const patch = buildVaultPathInclusionPatch("项目/子/a.md", {
-      ...base,
-      excludedFolders: ["项目", "私人"],
-    });
-    expect(patch.excludedFolders).toEqual(["私人"]);
-    expect(patch.pathBlacklist).toEqual([]);
-  });
-
-  it("移除命中路径的纯文本与正则黑名单条目", () => {
+  it("只补一条精确路径到范围白名单例外，不改动原有排除规则", () => {
     const patch = buildVaultPathInclusionPatch("项目/a.md", {
       ...base,
-      pathBlacklist: ["项目/a.md", "/\\.md$/i", "其他"],
-    });
-    expect(patch.pathBlacklist).toEqual(["其他"]);
-  });
-
-  it("白名单非空且未命中时只补该路径，已命中则原样保留", () => {
-    const added = buildVaultPathInclusionPatch("项目/a.md", {
-      ...base,
+      excludedFolders: ["项目"],
+      pathBlacklist: ["/\\.md$/i"],
       pathWhitelist: ["其他"],
     });
-    expect(added.pathWhitelist).toEqual(["其他", "项目/a.md"]);
-
-    const kept = buildVaultPathInclusionPatch("项目/a.md", {
-      ...base,
-      pathWhitelist: ["项目"],
-    });
-    expect(kept.pathWhitelist).toEqual(["项目"]);
+    expect(patch).toEqual({ pathScopeExceptions: ["项目/a.md"] });
   });
 
-  it("空白名单不会被这一操作改成限制列表", () => {
-    const patch = buildVaultPathInclusionPatch("项目/a.md", base);
-    expect(patch.pathWhitelist).toEqual([]);
+  it("已命中例外时幂等，不重复添加", () => {
+    const patch = buildVaultPathInclusionPatch("项目/a.md", {
+      ...base,
+      pathScopeExceptions: ["项目"],
+    });
+    expect(patch).toEqual({ pathScopeExceptions: ["项目"] });
+  });
+
+  it("正则例外也能命中并避免重复", () => {
+    const patch = buildVaultPathInclusionPatch("项目/a.md", {
+      ...base,
+      pathScopeExceptions: ["/\\.md$/i"],
+    });
+    expect(patch).toEqual({ pathScopeExceptions: ["/\\.md$/i"] });
   });
 });

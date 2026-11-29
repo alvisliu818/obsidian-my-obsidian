@@ -115,6 +115,47 @@ describe("LocalScanner.shouldSyncFolderPath × 黑/白名单", () => {
   });
 });
 
+describe("LocalScanner 范围白名单例外", () => {
+  it("命中即越过排除文件夹、黑名单与非空白名单", () => {
+    const scanner = makeScanner({
+      excludedFolders: ["项目"],
+      pathBlacklist: ["/\\.md$/i"],
+      pathWhitelist: ["其他"],
+      pathScopeExceptions: ["项目/a.md"],
+    });
+    expect(scanner.shouldSyncPath("项目/a.md")).toBe(true);
+    expect(scanner.shouldSyncPath("项目/b.md")).toBe(false);
+  });
+
+  it("祖先目录保守放行，避免剪掉命中例外的后代", () => {
+    const scanner = makeScanner({
+      excludedFolders: ["项目"],
+      pathScopeExceptions: ["项目/子/a.md"],
+    });
+    expect(scanner.shouldSyncFolderPath("项目")).toBe(true);
+    expect(scanner.shouldSyncFolderPath("项目/子")).toBe(true);
+    expect(scanner.shouldSyncPath("项目/子/a.md")).toBe(true);
+  });
+
+  it("空例外列表不改变任何排除语义", () => {
+    const scanner = makeScanner({
+      excludedFolders: ["项目"],
+      pathScopeExceptions: [],
+    });
+    expect(scanner.shouldSyncFolderPath("项目")).toBe(false);
+    expect(scanner.shouldSyncPath("项目/a.md")).toBe(false);
+  });
+
+  it("内部路径与插件目录不被例外放行", () => {
+    const scanner = makeScanner({
+      pathScopeExceptions: ["/.*/"],
+    });
+    expect(
+      scanner.shouldSyncPath(".obsidian/plugins/test-plugin/data.json"),
+    ).toBe(false);
+  });
+});
+
 describe("LocalScanner 大文件例外（大小闸门）", () => {
   it("默认无例外：超过阈值的文件仍是大文件", () => {
     const scanner = makeScanner({ maxFileSize: 1024 });

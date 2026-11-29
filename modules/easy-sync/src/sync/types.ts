@@ -974,6 +974,12 @@ export interface ScanConfig {
    *  files keep their own sync-scope switches (checked before the
    *  whitelist layer in the scanner). */
   pathWhitelist?: string[];
+  /** Device-local "scope whitelist exception" patterns (obsidian-my-obsidian
+   *  extension). Same syntax as pathWhitelist; a matching vault path is
+   *  admitted outright, overriding excludedFolders / blacklist / whitelist /
+   *  other scope rules. EasySync internal paths and plugin/config scope
+   *  switches are not overridable. */
+  pathScopeExceptions?: string[];
   /** Paths that override exclusions. Checked before excludePaths —
    *  a path matching any includePath is never excluded. */
   includePaths: string[];
@@ -1021,6 +1027,7 @@ export const DEFAULT_SCAN_CONFIG: ScanConfig = {
   excludedFolders: [],
   pathBlacklist: [],
   pathWhitelist: [],
+  pathScopeExceptions: [],
   largeFileExceptions: [],
   includePaths: [],
   maxFileSize: DEFAULT_MAX_FILE_SIZE_MB * 1024 * 1024,
