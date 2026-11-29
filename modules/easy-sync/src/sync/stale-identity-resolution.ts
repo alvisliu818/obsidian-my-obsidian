@@ -86,6 +86,7 @@ interface StaleIdentityResolutionFactsV1 {
   skippedLarge: readonly string[];
   /** Device large-file exclusion threshold in bytes; absent disables the download gate. */
   maxFileSizeBytes?: number;
+  largeFileExceptions?: readonly string[];
   localMoveHints?: readonly LocalFolderMoveHintV1[];
   localFolderDeleteHints?: readonly LocalFolderDeleteHintV1[];
   includeFilePath?: (path: string) => boolean;

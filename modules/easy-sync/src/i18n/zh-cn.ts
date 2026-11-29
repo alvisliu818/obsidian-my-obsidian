@@ -234,6 +234,8 @@ const zhCN: LocaleStrings = {
   "settings.maxFileSize.optionCustom": "自定义…",
   "settings.maxFileSize.customPlaceholder": "大小（MB）",
   "settings.maxFileSize.invalidValue": "请输入正整数（单位 MB）。",
+  "settings.largeFileExceptions.name": "大文件例外",
+  "settings.largeFileExceptions.desc": "命中这些路径或 /正则/flags 的文件不受上方大小限制；同步排除的黑名单、白名单及其它范围规则仍然优先。",
   "settings.localOnlyIgnored.name": "不再提醒的文件",
   "settings.localOnlyIgnored.desc": "单向同步期间，你有 {count} 个文件选择了“留在本机”。重置后，它会重新出现在同步面板，可再次选择上传到云端或留在本机。",
   "settings.localOnlyIgnored.button": "重置",

@@ -237,6 +237,8 @@ export interface LocaleStrings {
   "settings.maxFileSize.optionCustom": string;
   "settings.maxFileSize.customPlaceholder": string;
   "settings.maxFileSize.invalidValue": string;
+  "settings.largeFileExceptions.name": string;
+  "settings.largeFileExceptions.desc": string;
   "settings.localOnlyIgnored.name": string;
   "settings.localOnlyIgnored.desc": string;
   "settings.localOnlyIgnored.button": string;

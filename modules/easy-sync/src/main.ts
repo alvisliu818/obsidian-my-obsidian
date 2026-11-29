@@ -380,6 +380,8 @@ const KEY_SYNC_EXCLUDED_FOLDERS = "sync-excluded-folders";
 // 见 sync/path-pattern-filter.ts 的语法与语义说明）。
 const KEY_SYNC_PATH_BLACKLIST = "sync-path-blacklist";
 const KEY_SYNC_PATH_WHITELIST = "sync-path-whitelist";
+/** 大文件例外的路径/正则模式（设备本地，与黑/白名单同语法）。 */
+const KEY_LARGE_FILE_EXCEPTIONS = "sync-large-file-exceptions";
 const KEY_AUTO_SYNC_PAUSED = "auto-sync-paused";
 const KEY_LAST_RESET_FACTS = "last-reset-facts";
 const KEY_RS_ADOPTION_MARKER = "rs-adoption-marker";
@@ -912,6 +914,9 @@ export default class EasySyncPlugin extends Plugin {
   /** obsidian-my-obsidian 扩展：白名单模式（设备本地）。非空时内容文件
    *  须至少命中一条才参与同步；插件/配置文件仍由同步范围开关管辖。 */
   pathWhitelist: string[] = [];
+  /** 大文件排除例外的模式（纯路径或 /正则/flags）。命中只豁免大小限制，
+   *  不影响黑/白名单和其它同步范围规则。 */
+  largeFileExceptions: string[] = [];
   diagLogEnabled = false;
   autoSyncPaused = false;
   lastResetFacts: DiagnosticResetFacts | null = null;
@@ -7689,6 +7694,11 @@ export default class EasySyncPlugin extends Plugin {
           ? data[KEY_SYNC_PATH_WHITELIST]
           : [],
       );
+      this.largeFileExceptions = normalizePathPatterns(
+        Array.isArray(data[KEY_LARGE_FILE_EXCEPTIONS])
+          ? data[KEY_LARGE_FILE_EXCEPTIONS]
+          : [],
+      );
       if (typeof data[KEY_AUTO_SYNC_PAUSED] === "boolean") this.autoSyncPaused = data[KEY_AUTO_SYNC_PAUSED];
       this.lastResetFacts = parseDiagnosticResetFacts(data[KEY_LAST_RESET_FACTS]);
       this.rsAdoptionMarker = parseRsAdoptionMarker(data[KEY_RS_ADOPTION_MARKER]);
@@ -7881,6 +7891,7 @@ export default class EasySyncPlugin extends Plugin {
       this.writeSyncPathSettingsData(data, this.captureSyncPathSettings());
       data[KEY_AUTO_SYNC_PAUSED] = this.autoSyncPaused;
       data[KEY_MAX_FILE_SIZE_MB] = this.syncMaxFileSizeMb;
+      data[KEY_LARGE_FILE_EXCEPTIONS] = [...this.largeFileExceptions];
       data[KEY_AUTOMATIC_HANDLING_POLICY] = { ...this.automaticHandlingPolicy };
       data[KEY_SYNC_DIRECTION] = this.syncDirection;
       data[KEY_NOTIFICATION_POPUPS] = this.notificationPopups;
@@ -10943,6 +10954,13 @@ export default class EasySyncPlugin extends Plugin {
         lines.push(`- \`${pattern.replace(/`/g, "\\`")}\``);
       }
     }
+    lines.push(`**大文件例外模式**: ${this.largeFileExceptions.length} 条`);
+    if (this.largeFileExceptions.length > 0) {
+      lines.push("");
+      for (const pattern of this.largeFileExceptions) {
+        lines.push(`- \`${pattern.replace(/`/g, "\\`")}\``);
+      }
+    }
     lines.push("");
     lines.push("## 技术状态证据");
     lines.push("");
@@ -11556,7 +11574,22 @@ export default class EasySyncPlugin extends Plugin {
       maxFileSize: this.syncMaxFileSizeMb === UNLIMITED_MAX_FILE_SIZE_MB
         ? Number.POSITIVE_INFINITY
         : this.syncMaxFileSizeMb * 1024 * 1024,
+      largeFileExceptions: [...this.largeFileExceptions],
     });
+  }
+
+  /** Save the device-local large-file exception pattern list. Validation
+   *  mirrors the black/whitelist path: bad regex never reaches runtime.
+   *  Unlike sync-scope changes this does not need a conservative reset —
+   *  it only lifts a size ceiling, never changes path participation. */
+  async updateLargeFileExceptions(patterns: readonly string[]): Promise<void> {
+    const validation = validatePathPatterns(patterns);
+    if (validation.invalid.length > 0) {
+      throw new SyncPathSettingsUpdateError("invalid-pattern");
+    }
+    this.largeFileExceptions = validation.normalized;
+    this.applyMaxFileSize();
+    await this.saveSyncSettings();
   }
 
   // ---- Status bar ----

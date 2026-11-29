@@ -235,6 +235,8 @@ const en: LocaleStrings = {
   "settings.maxFileSize.optionCustom": "Custom…",
   "settings.maxFileSize.customPlaceholder": "Size (MB)",
   "settings.maxFileSize.invalidValue": "Enter a positive whole number (MB).",
+  "settings.largeFileExceptions.name": "Large file exceptions",
+  "settings.largeFileExceptions.desc": "Files matching these paths or /regex/flags entries ignore the size limit above. Sync-exclusion blacklist, whitelist, and all other scope rules still win.",
   "settings.localOnlyIgnored.name": "Files with reminders off",
   "settings.localOnlyIgnored.desc": "While One-way sync is on, you chose “Keep on this device” for {count} file(s). After you reset, they will appear in the sync panel again, where you can choose to upload them to the cloud or keep them on this device.",
   "settings.localOnlyIgnored.button": "Reset",

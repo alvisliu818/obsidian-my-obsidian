@@ -48,6 +48,7 @@ import {
   applyAutomaticHandlingRow,
   applyCommunityPluginScopeRow,
   applyExcludedFoldersRow,
+  applyLargeFileExceptionsRow,
   applyLocalOnlyIgnoredRow,
   applyMaxFileSizeRow,
   applyMobileStatusBarRow,
@@ -1082,6 +1083,10 @@ function buildScopePage(
       {
         name: t("settings.maxFileSize.name"),
         render: (setting) => applyMaxFileSizeRow(setting, host),
+      },
+      {
+        name: t("settings.largeFileExceptions.name"),
+        render: (setting) => applyLargeFileExceptionsRow(setting, host),
       },
       {
         type: "group",

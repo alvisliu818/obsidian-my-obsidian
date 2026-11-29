@@ -35,6 +35,7 @@ import {
   isFolderPathKeptByWhitelist,
   isPathExcludedByPatterns,
   isPathIncludedByWhitelist,
+  isPathMatchedByPatterns,
   normalizePathPatterns,
 } from "./path-pattern-filter";
 import type { DiagnosticLogger } from "./diagnostic-logger";
@@ -568,6 +569,11 @@ export class LocalScanner {
       pathWhitelist: normalizePathPatterns(
         config.pathWhitelist ?? DEFAULT_SCAN_CONFIG.pathWhitelist ?? [],
       ),
+      largeFileExceptions: normalizePathPatterns(
+        config.largeFileExceptions
+        ?? DEFAULT_SCAN_CONFIG.largeFileExceptions
+        ?? [],
+      ),
     };
     this.config.excludePaths = [
       ...(config.excludePaths
@@ -599,11 +605,31 @@ export class LocalScanner {
       ...(config.pathWhitelist
         ? { pathWhitelist: normalizePathPatterns(config.pathWhitelist) }
         : {}),
+      ...(config.largeFileExceptions
+        ? {
+            largeFileExceptions: normalizePathPatterns(
+              config.largeFileExceptions,
+            ),
+          }
+        : {}),
     };
   }
 
   getMaxFileSize(): number {
     return this.config.maxFileSize;
+  }
+
+  /** Device-local size-exemption patterns (already normalized). */
+  getLargeFileExceptions(): readonly string[] {
+    return this.config.largeFileExceptions ?? [];
+  }
+
+  /** True only when the size gate actually applies. The exemption is a
+   *  narrow overlay: it lifts the size ceiling but never re-admits a path
+   *  rejected by the blacklist/whitelist or any other scope rule. */
+  isLargeFile(path: string, size: number): boolean {
+    return size > this.config.maxFileSize
+      && !isPathMatchedByPatterns(path, this.config.largeFileExceptions);
   }
 
   shouldSyncPath(path: string): boolean {
@@ -1049,7 +1075,7 @@ export class LocalScanner {
         continue;
       }
 
-      if (stat.size > this.config.maxFileSize) {
+      if (this.isLargeFile(path, stat.size)) {
         skippedLarge.push(path);
         continue;
       }
@@ -1084,7 +1110,7 @@ export class LocalScanner {
       const hash = await sha256Hex(content);
       const quickXorHash = quickXorHashBase64(content);
       const size = resolveScannedFileSize(stat.size, content.byteLength);
-      if (size > this.config.maxFileSize) {
+      if (this.isLargeFile(path, size)) {
         skippedLarge.push(path);
         continue;
       }
@@ -1180,7 +1206,7 @@ export class LocalScanner {
     observedFilePaths.add(filePath);
     this.statNullSinglePathWarned.delete(filePath);
 
-    if (stat.size > this.config.maxFileSize) {
+    if (this.isLargeFile(filePath, stat.size)) {
       skippedLarge.push(filePath);
       return;
     }
@@ -1212,7 +1238,7 @@ export class LocalScanner {
     const hash = await sha256Hex(content);
     const quickXorHash = quickXorHashBase64(content);
     const size = resolveScannedFileSize(stat.size, content.byteLength);
-    if (size > this.config.maxFileSize) {
+    if (this.isLargeFile(filePath, size)) {
       skippedLarge.push(filePath);
       return;
     }
@@ -1352,7 +1378,7 @@ export class LocalScanner {
         continue;
       }
 
-      if (stat.size > this.config.maxFileSize) {
+      if (this.isLargeFile(path, stat.size)) {
         skippedLarge.push(path);
         continue;
       }
@@ -1384,7 +1410,7 @@ export class LocalScanner {
       const hash = await sha256Hex(content);
       const quickXorHash = quickXorHashBase64(content);
       const size = resolveScannedFileSize(stat.size, content.byteLength);
-      if (size > this.config.maxFileSize) {
+      if (this.isLargeFile(path, size)) {
         skippedLarge.push(path);
         continue;
       }
@@ -1441,7 +1467,7 @@ export class LocalScanner {
       return { status: "uncertain", reason: "stat" };
     }
     if (!stat) return { status: "missing" };
-    if (stat.size > this.config.maxFileSize) {
+    if (this.isLargeFile(path, stat.size)) {
       return { status: "uncertain", reason: "too-large" };
     }
 
@@ -1455,7 +1481,7 @@ export class LocalScanner {
     const hash = await sha256Hex(content);
     const quickXorHash = quickXorHashBase64(content);
     const size = resolveScannedFileSize(stat.size, content.byteLength);
-    if (size > this.config.maxFileSize) {
+    if (this.isLargeFile(path, size)) {
       return { status: "uncertain", reason: "too-large" };
     }
     const binary = size > 0 ? isBinary(content) : false;
@@ -1489,7 +1515,7 @@ export class LocalScanner {
       return { status: "uncertain", reason: "stat" };
     }
     if (!stat) return { status: "missing" };
-    if (stat.size > this.config.maxFileSize) {
+    if (this.isLargeFile(path, stat.size)) {
       return { status: "uncertain", reason: "too-large" };
     }
     return { status: "present", size: stat.size, mtime: stat.mtime ?? 0 };

@@ -98,6 +98,8 @@ interface CanonicalPlanFactsV2 {
   skippedLarge: readonly string[];
   /** Device large-file exclusion threshold in bytes; absent disables the download gate. */
   maxFileSizeBytes?: number;
+  /** Device-local patterns that lift the size gate for matching paths. */
+  largeFileExceptions?: readonly string[];
   localMoveHints?: readonly LocalFolderMoveHintV1[];
   localFolderDeleteHints?: readonly LocalFolderDeleteHintV1[];
   localFileMoveHints?: readonly LocalFolderMoveHintV1[];
@@ -311,6 +313,7 @@ export function buildCanonicalPlanCandidateFromStateV2(
     skippedLarge: input.skippedLarge.filter(includeFilePath),
     configDir: input.configDir,
     maxFileSizeBytes: input.maxFileSizeBytes,
+    largeFileExceptions: input.largeFileExceptions,
   });
 
   return composeCanonicalActionsV2({

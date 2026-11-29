@@ -5445,6 +5445,7 @@ export class SyncExecutor {
         localFolderScanComplete: scan.folderScanComplete,
         skippedLarge: scan.skippedLarge,
         maxFileSizeBytes: this.scanner.getMaxFileSize?.(),
+        largeFileExceptions: this.scanner.getLargeFileExceptions?.(),
         localMoveHints: this.state.localFolderMoveHints,
         localFolderDeleteHints: this.state.localFolderDeleteHints,
         includeFilePath: scope.includeFilePath,
@@ -9628,6 +9629,7 @@ export class SyncExecutor {
         localFolderScanComplete,
         skippedLarge,
         maxFileSizeBytes: this.scanner.getMaxFileSize?.(),
+        largeFileExceptions: this.scanner.getLargeFileExceptions?.(),
         localMoveHints: this.state.localFolderMoveHints,
         localFolderDeleteHints: this.state.localFolderDeleteHints,
         localFileMoveHints: this.state.localFileMoveHints,
@@ -9649,6 +9651,7 @@ export class SyncExecutor {
         localFolderScanComplete,
         skippedLarge,
         maxFileSizeBytes: this.scanner.getMaxFileSize?.(),
+        largeFileExceptions: this.scanner.getLargeFileExceptions?.(),
         localMoveHints: this.state.localFolderMoveHints,
         localFolderDeleteHints: this.state.localFolderDeleteHints,
         localFileMoveHints: this.state.localFileMoveHints,
@@ -9804,6 +9807,7 @@ export class SyncExecutor {
           localFolderScanComplete: args.localFolderScanComplete,
           skippedLarge: args.skippedLarge,
           maxFileSizeBytes: this.scanner.getMaxFileSize?.(),
+          largeFileExceptions: this.scanner.getLargeFileExceptions?.(),
           localMoveHints: this.state.localFolderMoveHints,
           localFolderDeleteHints: this.state.localFolderDeleteHints,
           remoteEntries: args.remoteEntries,
@@ -12145,6 +12149,7 @@ export class SyncExecutor {
           localFolderScanComplete: true,
           skippedLarge: continuationScan.skippedLarge,
           maxFileSizeBytes: this.scanner.getMaxFileSize?.(),
+          largeFileExceptions: this.scanner.getLargeFileExceptions?.(),
           localMoveHints: this.state.localFolderMoveHints,
           localFolderDeleteHints: this.state.localFolderDeleteHints,
           localFileMoveHints: this.state.localFileMoveHints,
@@ -25990,6 +25995,7 @@ export class SyncExecutor {
       localFolderScanComplete: true,
       skippedLarge: scan.skippedLarge,
       maxFileSizeBytes: this.scanner.getMaxFileSize?.(),
+      largeFileExceptions: this.scanner.getLargeFileExceptions?.(),
       localMoveHints: [],
       includeFilePath: (path) =>
         this.shouldIncludeRemotePath(path)
@@ -28924,6 +28930,7 @@ export class SyncExecutor {
       localFolderScanComplete: true,
       skippedLarge: scan.skippedLarge,
       maxFileSizeBytes: this.scanner.getMaxFileSize?.(),
+      largeFileExceptions: this.scanner.getLargeFileExceptions?.(),
       localMoveHints: [],
       includeFilePath: (path) =>
         this.shouldIncludeRemotePath(path)

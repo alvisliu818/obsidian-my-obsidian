@@ -114,3 +114,44 @@ describe("LocalScanner.shouldSyncFolderPath × 黑/白名单", () => {
     expect(scanner.shouldSyncPath("日记/2026-01-01.md")).toBe(true);
   });
 });
+
+describe("LocalScanner 大文件例外（大小闸门）", () => {
+  it("默认无例外：超过阈值的文件仍是大文件", () => {
+    const scanner = makeScanner({ maxFileSize: 1024 });
+    expect(scanner.isLargeFile("assets/a.zip", 2048)).toBe(true);
+    expect(scanner.isLargeFile("assets/a.zip", 512)).toBe(false);
+    expect(scanner.getLargeFileExceptions()).toEqual([]);
+  });
+
+  it("纯路径与正则命中都豁免大小，且列表被归一化", () => {
+    const scanner = makeScanner({
+      maxFileSize: 1024,
+      largeFileExceptions: [" 附件 ", "/\\.(zip|mp4)$/i"],
+    });
+    expect(scanner.getLargeFileExceptions()).toEqual([
+      "附件",
+      "/\\.(zip|mp4)$/i",
+    ]);
+    expect(scanner.isLargeFile("附件/a.iso", 10_000)).toBe(false);
+    expect(scanner.isLargeFile("assets/A.ZIP", 10_000)).toBe(false);
+    expect(scanner.isLargeFile("assets/note.md", 10_000)).toBe(true);
+  });
+
+  it("setConfig 更新例外后立刻生效", () => {
+    const scanner = makeScanner({ maxFileSize: 1024 });
+    expect(scanner.isLargeFile("assets/a.zip", 2048)).toBe(true);
+    scanner.setConfig({ largeFileExceptions: ["/\\.zip$/i"] });
+    expect(scanner.isLargeFile("assets/a.zip", 2048)).toBe(false);
+  });
+
+  it("豁免只抬大小闸门，黑名单仍压过例外", () => {
+    const scanner = makeScanner({
+      maxFileSize: 1024,
+      pathBlacklist: ["附件/机密"],
+      largeFileExceptions: ["附件"],
+    });
+    expect(scanner.isLargeFile("附件/机密/a.iso", 10_000)).toBe(false);
+    expect(scanner.shouldSyncPath("附件/机密/a.iso")).toBe(false);
+    expect(scanner.shouldSyncPath("附件/公开/a.iso")).toBe(true);
+  });
+});

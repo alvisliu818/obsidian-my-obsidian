@@ -979,6 +979,11 @@ export interface ScanConfig {
   includePaths: string[];
   /** Maximum file size in bytes (default DEFAULT_MAX_FILE_SIZE_MB, or unlimited) */
   maxFileSize: number;
+  /** Device-local patterns that exempt matching files from `maxFileSize`.
+   *  Same syntax as pathBlacklist/pathWhitelist (plain boundary path or
+   *  `/regex/flags`). Path blacklist/whitelist and all other scope rules
+   *  still win — an exemption only lifts the size gate. */
+  largeFileExceptions?: string[];
   /** Include EasySync's own main.js, manifest.json, and styles.css. */
   includeOwnPluginCode?: boolean;
   /** Include community plugin code files under the vault config dir plugin area. */
@@ -1016,6 +1021,7 @@ export const DEFAULT_SCAN_CONFIG: ScanConfig = {
   excludedFolders: [],
   pathBlacklist: [],
   pathWhitelist: [],
+  largeFileExceptions: [],
   includePaths: [],
   maxFileSize: DEFAULT_MAX_FILE_SIZE_MB * 1024 * 1024,
   // Pre-config fallback. The plugin applies the effective sync-path settings

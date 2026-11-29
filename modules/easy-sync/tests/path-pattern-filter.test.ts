@@ -12,6 +12,7 @@ import {
   isFolderPathKeptByWhitelist,
   isPathExcludedByPatterns,
   isPathIncludedByWhitelist,
+  isPathMatchedByPatterns,
   normalizePathPatterns,
   parsePathPattern,
   validatePathPatterns,
@@ -128,6 +129,29 @@ describe("isPathExcludedByPatterns", () => {
     const blacklist = ["/([unclosed/", "私人"];
     expect(isPathExcludedByPatterns("drafts/a.md", blacklist)).toBe(false);
     expect(isPathExcludedByPatterns("私人/x.md", blacklist)).toBe(true);
+  });
+});
+
+describe("isPathMatchedByPatterns（大文件例外共用原语）", () => {
+  it("空列表永不命中", () => {
+    expect(isPathMatchedByPatterns("assets/big.pdf", [])).toBe(false);
+    expect(isPathMatchedByPatterns("assets/big.pdf", undefined)).toBe(false);
+  });
+
+  it("纯路径按边界前缀匹配，可精确命中单文件", () => {
+    const patterns = ["附件", "assets/big.pdf"];
+    expect(isPathMatchedByPatterns("附件", patterns)).toBe(true);
+    expect(isPathMatchedByPatterns("附件/子/a.zip", patterns)).toBe(true);
+    expect(isPathMatchedByPatterns("附件2/a.zip", patterns)).toBe(false);
+    expect(isPathMatchedByPatterns("assets/big.pdf", patterns)).toBe(true);
+    expect(isPathMatchedByPatterns("assets/big.pdf.bak", patterns)).toBe(false);
+  });
+
+  it("/正则/flags 按整条路径匹配，坏条目按不匹配兜底", () => {
+    const patterns = ["/\\.(zip|mp4)$/i", "/([unclosed/"];
+    expect(isPathMatchedByPatterns("资料/A.ZIP", patterns)).toBe(true);
+    expect(isPathMatchedByPatterns("资料/clip.mp4", patterns)).toBe(true);
+    expect(isPathMatchedByPatterns("资料/note.md", patterns)).toBe(false);
   });
 });
 

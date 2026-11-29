@@ -173,22 +173,33 @@ function patternMayMatchInside(
     || lowerPrefix.startsWith(`${lowerFolder}/`);
 }
 
-/** File-level blacklist: any match excludes the path outright. Empty list
- *  (or every entry unusable) excludes nothing. */
-export function isPathExcludedByPatterns(
+/** Does the path match any entry in a pattern list? Shared primitive for
+ *  blacklist/whitelist and other pattern-driven exemptions (e.g. large-file
+ *  exceptions), so every list uses exactly the same entry syntax and
+ *  normalization. */
+export function isPathMatchedByPatterns(
   path: string,
-  blacklist: readonly string[] | undefined,
+  patterns: readonly string[] | undefined,
 ): boolean {
-  if (!blacklist?.length) return false;
+  if (!patterns?.length) return false;
   const normalizedPath = normalizeMatchPath(path);
   if (!normalizedPath) return false;
-  for (const raw of blacklist) {
+  for (const raw of patterns) {
     const parsed = parsePathPattern(raw);
     if (parsed.ok && patternMatchesPath(parsed.pattern, normalizedPath)) {
       return true;
     }
   }
   return false;
+}
+
+/** File-level blacklist: any match excludes the path outright. Empty list
+ *  (or every entry unusable) excludes nothing. */
+export function isPathExcludedByPatterns(
+  path: string,
+  blacklist: readonly string[] | undefined,
+): boolean {
+  return isPathMatchedByPatterns(path, blacklist);
 }
 
 /** File-level whitelist: an empty list imposes no restriction; otherwise

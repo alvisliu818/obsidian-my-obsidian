@@ -26,6 +26,7 @@ import {
   type SyncPlanItem,
 } from "./types";
 import { findOneDriveInvalidNameIssue } from "../onedrive/types";
+import { isPathMatchedByPatterns } from "./path-pattern-filter";
 
 /**
  * True when any path segment has a name OneDrive can never store (Graph
@@ -51,6 +52,9 @@ export interface FileDecisionFactsV2 {
    * the executable set, so missing evidence never widens exclusion.
    */
   maxFileSizeBytes?: number;
+  /** Device-local patterns lifting the size gate for matching paths.
+   *  Same syntax as the scanner's largeFileExceptions; scope rules still win. */
+  largeFileExceptions?: readonly string[];
 }
 
 /** Build a lookup map from path to the immutable input entry. */
@@ -176,6 +180,7 @@ export function generateFileDecisionPlanV2(
     skippedLarge,
     configDir,
     maxFileSizeBytes,
+    largeFileExceptions,
   } = facts;
   const localMap = toMap(localEntries);
   const remoteMap = toMap(remoteEntries);
@@ -276,6 +281,7 @@ export function generateFileDecisionPlanV2(
       base,
       configDir,
       maxFileSizeBytes,
+      largeFileExceptions,
     );
     if (item) plan.push(item);
   }
@@ -302,6 +308,7 @@ function classifyFileDecision(
   base: BaseFileEntry | undefined,
   configDir: string,
   maxFileSizeBytes: number | undefined,
+  largeFileExceptions?: readonly string[],
 ): SyncPlanItem | null {
   const gatedDownload = (localEntry?: LocalFileEntry): SyncPlanItem => {
     if (
@@ -309,6 +316,7 @@ function classifyFileDecision(
       && Number.isFinite(maxFileSizeBytes)
       && Number.isFinite(remote.size)
       && remote.size > (maxFileSizeBytes as number)
+      && !isPathMatchedByPatterns(path, largeFileExceptions)
     ) {
       return { type: SyncActionType.SkipLargeFile, path, reason: "reason.fileExceedsSizeLimit" };
     }

@@ -847,6 +847,36 @@ export function applyMaxFileSizeRow(
   refreshDesc();
 }
 
+/** 大文件例外模式行：与黑/白名单同语法，但只豁免大小阈值，不改同步范围。 */
+async function updateLargeFileExceptionsFromUi(
+  plugin: EasySyncPlugin,
+  patterns: readonly string[],
+): Promise<boolean> {
+  try {
+    await plugin.updateLargeFileExceptions(patterns);
+    return true;
+  } catch (error) {
+    noticeForSyncPathSettingsError(plugin, error);
+    return false;
+  }
+}
+
+export function applyLargeFileExceptionsRow(
+  setting: Setting,
+  host: SettingsPageRowHost,
+): void {
+  applyPathPatternFilterRow(setting, host, {
+    descKey: "settings.largeFileExceptions.desc",
+    emptyKey: "settings.syncExclusion.patterns.empty",
+    removeKey: "settings.syncExclusion.patterns.remove",
+    addPlaceholderKey: "settings.syncExclusion.patterns.addPlaceholder",
+    invalidEntryKey: "settings.syncExclusion.patterns.invalidEntry",
+    getCurrent: (plugin) => plugin.largeFileExceptions,
+    save: (plugin, patterns) =>
+      updateLargeFileExceptionsFromUi(plugin, patterns),
+  });
+}
+
 // ===========================================================================
 // 自动同步页
 // ===========================================================================
