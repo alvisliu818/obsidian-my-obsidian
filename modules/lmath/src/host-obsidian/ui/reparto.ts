@@ -53,6 +53,13 @@ export const SEMI_Y_VECTOR = 7;
 /** Alto del bloque en el reparto por COLUMNAS (el de siempre). */
 export const ALTO_PANEL = 261;
 
+/**
+ * 宿主并入版布局：公式与图像**上下排列**，不再左右分栏（也不再在窄容器里改成
+ * 浮层/二选一模式）。固定为 true，CSS 的 `.lmath-container` 同步改成 flex-column；
+ * 关掉它即可回到上游的左右分栏 + 窄屏浮层行为。
+ */
+export const MODO_VERTICAL = true;
+
 // ── Geometría del panel de fórmulas ────────────────────────────────────────────────────
 // Vive a nivel de módulo, y no dentro de `crearScrollerLatex`, porque hay un segundo
 // interesado: `obs-vector` apila UNA TARJETA POR LÍNEA y necesita saber cuánto alto pedir
@@ -257,10 +264,11 @@ export function aplicarCajaPanel(reparto: Reparto): void {
   // alto completo y de media anchura —y encima con el `right:0` descartado por sobrerrestricción—.
   // Es el fallo que tuvo el modo fórmula al nacer.
 
-  // COLUMNAS: la mitad izquierda del flujo, la de siempre.
+  // 上下排列（MODO_VERTICAL）：公式独占一行，图像在下一行；宽度必须是 100%，
+  // 不能再留列布局的 50%（否则公式只占半行，右边空出一块）。
   if (!reparto.estrecho) {
     panel.style.cssText =
-      "position:relative; width:50%; " +
+      "position:relative; width:100%; " +
       `height:${reparto.alto ?? ALTO_PANEL}px; padding:0; overflow:hidden;`;
     return;
   }

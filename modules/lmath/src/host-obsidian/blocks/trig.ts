@@ -16,7 +16,7 @@ import { MarkdownRenderChild, type MarkdownPostProcessorContext } from "obsidian
 // los paneles ⓘ. Vivían aquí dentro como métodos privados; no tocan el DOM, así que salieron
 // a su propio módulo y ahora se pueden probar sin montar un bloque.
 import {
-  ALTO_CONTROLES_TRIG, ALTO_PANEL, ANCHO_MINIMO_COLUMNAS, ladoChip, ladoIcono, aplicarCajaPanel,
+  ALTO_CONTROLES_TRIG, ALTO_PANEL, ANCHO_MINIMO_COLUMNAS, MODO_VERTICAL, ladoChip, ladoIcono, aplicarCajaPanel,
   esTemaOscuro, type Reparto,
 } from "../ui/reparto";
 import { CICLO_UNIDAD } from "../ui/iconos";
@@ -225,7 +225,7 @@ export async function procesarTrig(
   const aplicarReparto = () => {
     const ancho = contenedor.clientWidth;
     if (ancho <= 0) return;
-    const estrecho = ancho < ANCHO_MINIMO_COLUMNAS;
+    const estrecho = MODO_VERTICAL ? false : ancho < ANCHO_MINIMO_COLUMNAS;
     if (estrecho === reparto.estrecho && ancho === anchoAplicado) return;
     anchoAplicado = ancho;
     reparto.estrecho = estrecho;

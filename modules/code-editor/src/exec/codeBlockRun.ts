@@ -17,6 +17,12 @@ import type { RunBlockLike } from '../types';
 import { runCode, isRunnableLang as isRunnable, langFromTag } from './runner';
 import { stripANSI, type RunHandle } from './pythonRunner';
 import { appendRunOutput } from './runOutput';
+import {
+  cacheKeyForText,
+  deleteCachedRunOutput,
+  getCachedRunOutput,
+  saveCachedRunOutput,
+} from './runOutputCache';
 
 /** 语言门控:Python / JavaScript / Shell 三类可运行。 */
 export function isRunnableLang(lang: string): boolean {
@@ -34,32 +40,56 @@ interface RunState {
   collapsed: boolean;
   /** 面板 DOM(重渲染后失效,重挂时重建) */
   panel: HTMLElement | null;
+  /** 跨重启缓存的键（按代码文本指纹；块文本变了就换 key）。 */
+  cacheKey: string;
+  /** 所属 markdown 文件（vault 相对路径）；缓存文件与它同级。 */
+  sourcePath: string;
 }
 
 /** 按块记忆运行状态:块模型跨 patch 稳定,WeakMap 跟随块生命周期。 */
 const runStates = new WeakMap<RunBlockLike, RunState>();
 
-function stateOf(b: RunBlockLike): RunState {
+function stateOf(b: RunBlockLike, sourcePath: string): RunState {
   let st = runStates.get(b);
+  const cacheKey = cacheKeyForText(b.text);
+  // 块文本或所属文件改了 → 换 key/作用域，旧输出不能继续挂在新代码上。
+  if (st && !st.running && (st.cacheKey !== cacheKey || st.sourcePath !== sourcePath)) st = undefined;
   if (!st) {
-    st = { running: false, lang: '', handle: null, output: '', exitCode: null, collapsed: false, panel: null };
+    const cached = getCachedRunOutput(sourcePath, cacheKey);
+    st = {
+      running: false,
+      lang: '',
+      handle: null,
+      output: cached?.output ?? '',
+      exitCode: cached?.exitCode ?? null,
+      collapsed: false,
+      panel: null,
+      cacheKey,
+      sourcePath,
+    };
     runStates.set(b, st);
   }
   return st;
 }
 
 /** 供 renderTree 在静态渲染代码块时调用:有状态则把面板重新接上。 */
-export function mountRunUi(wrap: HTMLElement, lang: string, b: RunBlockLike): void {
+export function mountRunUi(wrap: HTMLElement, lang: string, b: RunBlockLike, sourcePath = ''): void {
   if (!isRunnableLang(lang)) return;
-  const st = runStates.get(b);
-  if (st && (st.running || st.output || st.exitCode !== null)) {
+  // 重启后 WeakMap 是空的；stateOf 会从磁盘缓存把已完成输出带回来。
+  const st = stateOf(b, sourcePath);
+  if (st.running || st.output || st.exitCode !== null) {
     const panel = buildPanel(b, st);
     wrap.appendChild(panel);
   }
 }
 
 /** 创建「▶ 运行」按钮(挂进代码块工具栏)。 */
-export function createRunButton(lang: string, getCode: () => string, b: RunBlockLike): HTMLElement | null {
+export function createRunButton(
+  lang: string,
+  getCode: () => string,
+  b: RunBlockLike,
+  sourcePath = '',
+): HTMLElement | null {
   if (!isRunnableLang(lang)) return null;
   const btn = document.createElement('span');
   btn.className = 'lgp-code-run';
@@ -68,20 +98,22 @@ export function createRunButton(lang: string, getCode: () => string, b: RunBlock
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
     e.preventDefault();
-    void runBlock(b, getCode(), lang);
+    void runBlock(b, getCode(), lang, sourcePath);
   });
   return btn;
 }
 
 /** 运行一个块的代码;面板会被创建/更新。 */
-async function runBlock(b: RunBlockLike, code: string, rawLang: string): Promise<void> {
-  const st = stateOf(b);
+async function runBlock(b: RunBlockLike, code: string, rawLang: string, sourcePath = ''): Promise<void> {
+  const st = stateOf(b, sourcePath);
   if (st.running) return;
   st.lang = rawLang || st.lang;
   st.running = true;
   st.exitCode = null;
   st.output = '';
   st.collapsed = false;
+  st.cacheKey = cacheKeyForText(code); // 重跑取的是最新代码，key 跟着走
+  deleteCachedRunOutput(st.sourcePath, st.cacheKey);
 
   let panel = st.panel;
   if (!panel || !panel.isConnected) {
@@ -110,6 +142,8 @@ async function runBlock(b: RunBlockLike, code: string, rawLang: string): Promise
         st.handle = null;
         st.running = false;
         st.exitCode = code;
+        // 跑完才落盘：运行中的进程不持久化；空输出不占缓存。
+        saveCachedRunOutput(st.sourcePath, st.cacheKey, st.output, code);
         renderPanel(b, st, 'done');
       },
     });
@@ -194,7 +228,7 @@ function renderPanelInto(panel: HTMLElement, b: RunBlockLike, st: RunState, _pha
     e.stopPropagation();
     if (st.running) return;
     // 从块模型取最新代码:面板存在但代码可能已被编辑
-    void runBlock(b, latestCodeOf(b), st.lang);
+    void runBlock(b, latestCodeOf(b), st.lang, st.sourcePath);
   });
   actions.appendChild(rerunBtn);
 

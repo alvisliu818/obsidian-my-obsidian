@@ -150,7 +150,7 @@ function buildCodeToolbar(wrap: HTMLElement, ctx: ToolbarCtx): HTMLElement {
   });
   bar.appendChild(copyBtn);
   // 「▶ 运行」+ 输出面板(仅 python/js/shell;按块记状态,重渲染后重挂)
-  const runBtn = createRunButton(ctx.info.lang, ctx.getCode, ctx.block);
+  const runBtn = createRunButton(ctx.info.lang, ctx.getCode, ctx.block, ctx.host.file?.path ?? '');
   if (runBtn) bar.appendChild(runBtn);
   // Esc 提示已按用户要求移除(2026-10-24):Esc 提交编辑的语义不变,只是不再
   // 在工具栏上显示按钮。
@@ -261,7 +261,7 @@ export function mountCodeBlockReadOnly(
   });
   wrap.appendChild(pre);
   registerCodeWrap(block, wrap);
-  mountRunUi(wrap, lang, block);
+  mountRunUi(wrap, lang, block, host.file?.path ?? '');
   // 度量:与编辑态同一份计算(覆盖层改过字号/行高时,阅读态跟着变)
   applyMetricsToPre(pre, blockCodeMetrics(hostFontSizeOf(wrap)));
   // 静态着色:同一 Monarch 分词器 + 同一主题规则 → 与编辑态同色。

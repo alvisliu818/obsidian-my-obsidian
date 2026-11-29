@@ -1,9 +1,9 @@
-import { Plugin, Notice } from "obsidian";
+import { Plugin } from "obsidian";
 
 import { GraphEngine } from "./src/engines/obs-graph/GraphEngine";
 import { MotorExperimental } from "./src/host-obsidian/MotorExperimental";
 import { registrarFuenteLora } from "./src/host-obsidian/fuentes";
-import { fijarIdioma, t } from "./src/i18n";
+import { fijarIdioma } from "./src/i18n";
 import {
   AJUSTES_POR_DEFECTO,
   PestanaAjustesLMath,
@@ -80,7 +80,6 @@ export default class LMathPlugin extends Plugin implements PluginConAjustes {
     // ANTES de cualquier texto de interfaz: `cargarAjustes` fija el idioma activo (i18n) a
     // partir de la preferencia guardada, así el aviso y la pestaña ya salen en ese idioma.
     await this.cargarAjustes();
-    new Notice(t().aviso.cargado);
 
     // Aquí hubo un aviso del renombrado en cada carga, mientras duró la transición a `_*`. Se
     // retiró con ella: la 2.0.0 es la versión que la 1.5.0 anunció, ya no registra los nombres

@@ -62264,6 +62264,7 @@ function exprExplicita(ecuaciones, sistema) {
 var ALTO_CONTROLES_TRIG = 86;
 var SEMI_Y_VECTOR = 7;
 var ALTO_PANEL = 261;
+var MODO_VERTICAL = true;
 var PAD_SUP_PANEL = 32;
 var PAD_LADO_PANEL = 8;
 var HUECO_TARJETAS = 10;
@@ -62299,7 +62300,7 @@ function aplicarCajaPanel(reparto) {
   if (!panel)
     return;
   if (!reparto.estrecho) {
-    panel.style.cssText = `position:relative; width:50%; height:${reparto.alto ?? ALTO_PANEL}px; padding:0; overflow:hidden;`;
+    panel.style.cssText = `position:relative; width:100%; height:${reparto.alto ?? ALTO_PANEL}px; padding:0; overflow:hidden;`;
     return;
   }
   const visible = reparto.abierto ? "flex" : "none";
@@ -65286,7 +65287,7 @@ async function procesarTrig(motor, source, el, ctx) {
     const ancho = contenedor.clientWidth;
     if (ancho <= 0)
       return;
-    const estrecho = ancho < ANCHO_MINIMO_COLUMNAS;
+    const estrecho = MODO_VERTICAL ? false : ancho < ANCHO_MINIMO_COLUMNAS;
     if (estrecho === reparto.estrecho && ancho === anchoAplicado)
       return;
     anchoAplicado = ancho;
@@ -66403,7 +66404,7 @@ async function procesarVector(motor, source, el, ctx) {
     const ancho = contenedor.clientWidth;
     if (ancho <= 0)
       return;
-    const estrecho = ancho < ANCHO_MINIMO_COLUMNAS || esMovilVertical();
+    const estrecho = MODO_VERTICAL ? false : ancho < ANCHO_MINIMO_COLUMNAS || esMovilVertical();
     if (estrecho === reparto.estrecho && ancho === anchoAplicado)
       return;
     anchoAplicado = ancho;
@@ -66839,7 +66840,7 @@ var MotorExperimental = class {
       const ancho = contenedor.clientWidth;
       if (ancho <= 0)
         return;
-      const estrecho = ancho < ANCHO_MINIMO_COLUMNAS || esMovilVertical();
+      const estrecho = MODO_VERTICAL ? false : ancho < ANCHO_MINIMO_COLUMNAS || esMovilVertical();
       if (estrecho === reparto.estrecho && ancho === anchoAplicado)
         return;
       anchoAplicado = ancho;
@@ -67304,7 +67305,6 @@ var LMathPlugin = class extends import_obsidian11.Plugin {
   }
   async onload() {
     await this.cargarAjustes();
-    new import_obsidian11.Notice(t().aviso.cargado);
     this.addSettingTab(new PestanaAjustesLMath(this.app, this));
     void registrarFuenteLora(this);
     const ajustes = () => this.ajustes;

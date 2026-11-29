@@ -37,6 +37,13 @@ import { langFromTag, runCode, type RunLang } from "./runner";
 import type { RunHandle } from "./pythonRunner";
 import { parseFences, type FenceBlock } from "./nativeFence";
 import { appendRunOutput, stripRunImages } from "./runOutput";
+import {
+	deleteCachedRunOutput,
+	getCachedRunOutput,
+	pruneCachedRunOutput,
+	saveCachedRunOutput,
+	textFingerprint,
+} from "./runOutputCache";
 
 // ---------------------------------------------------------------------
 // 运行状态：两个挂载面共用
@@ -54,7 +61,11 @@ interface NativeRunState {
 const states = new Map<string, NativeRunState>();
 const MAX_STATES = 300;
 
-function ensureState(key: string): NativeRunState {
+function sourcePathOf(entry: RootEntry): string {
+	return entry.surface.kind === 'md' ? entry.surface.sourcePath : entry.surface.file;
+}
+
+function ensureState(key: string, sourcePath: string): NativeRunState {
 	let st = states.get(key);
 	if (!st) {
 		// 容量兜底：淘汰最旧的非运行条目（Map 迭代按插入序）
@@ -66,7 +77,15 @@ function ensureState(key: string): NativeRunState {
 				}
 			}
 		}
-		st = { output: '', running: false, exitCode: null, collapsed: false, handle: null };
+		// 重启后从磁盘缓存恢复已完成输出（图片 data URI 一并回来）。
+		const cached = getCachedRunOutput(sourcePath, key);
+		st = {
+			output: cached?.output ?? '',
+			running: false,
+			exitCode: cached?.exitCode ?? null,
+			collapsed: false,
+			handle: null,
+		};
 		states.set(key, st);
 	}
 	return st;
@@ -75,7 +94,7 @@ function ensureState(key: string): NativeRunState {
 /** 面板重跑时怎么拿到最新代码：CM 现场重解析，阅读面用渲染时快照 */
 type RunSurface =
 	| { kind: 'cm'; view: EditorView; file: string }
-	| { kind: 'md'; code: string; lang: RunLang; cwd?: string };
+	| { kind: 'md'; code: string; lang: RunLang; cwd?: string; sourcePath: string };
 
 interface RootEntry {
 	key: string;
@@ -101,8 +120,9 @@ function registerRoot(key: string, entry: RootEntry): void {
 
 function renderPanelInto(entry: RootEntry): void {
 	const { key, root } = entry;
-	const st = states.get(key);
-	if (!st || (!st.running && st.exitCode === null && st.output === '')) {
+	// ensureState 会在首次挂载时从磁盘缓存恢复重启前的输出。
+	const st = ensureState(key, sourcePathOf(entry));
+	if (!st.running && st.exitCode === null && st.output === '') {
 		// 没跑过/已清除：空壳留着，display:none（装饰不用重建）
 		root.style.display = 'none';
 		root.innerHTML = '';
@@ -158,6 +178,7 @@ function renderPanelInto(entry: RootEntry): void {
 		mkBtn('清除', '清空输出并复位', () => {
 			if (st.running) st.handle?.interrupt();
 			states.delete(key);
+			deleteCachedRunOutput(sourcePathOf(entry), key);
 			syncPanels(key);
 		}),
 	);
@@ -237,7 +258,7 @@ function appendOutput(key: string): void {
 function rerun(entry: RootEntry): void {
 	const s = entry.surface;
 	if (s.kind === 'md') {
-		startRun(entry.key, s.code, s.lang, s.cwd);
+		startRun(entry.key, s.code, s.lang, s.cwd, s.sourcePath);
 		return;
 	}
 	// CM 面：从面板位置现场重解析块（代码可能已被编辑，行号也可能漂移）
@@ -250,13 +271,14 @@ function rerun(entry: RootEntry): void {
 	startRunForBlock(view.state, file, blk, entry.key);
 }
 
-function startRun(key: string, code: string, lang: RunLang, cwd?: string): void {
-	const st = ensureState(key);
+function startRun(key: string, code: string, lang: RunLang, cwd: string | undefined, sourcePath: string): void {
+	const st = ensureState(key, sourcePath);
 	if (st.running) return;
 	st.running = true;
 	st.exitCode = null;
 	st.output = '';
 	st.collapsed = false;
+	deleteCachedRunOutput(sourcePath, key); // 旧结果立即失效，别让重跑期间还显示上一轮
 	try {
 		st.handle = runCode({
 			code,
@@ -272,6 +294,7 @@ function startRun(key: string, code: string, lang: RunLang, cwd?: string): void 
 				st.handle = null;
 				st.running = false;
 				st.exitCode = exit;
+				saveCachedRunOutput(sourcePath, key, st.output, exit, textFingerprint(code));
 				syncPanels(key);
 			},
 		});
@@ -324,7 +347,7 @@ function startRunForBlock(state: EditorState, file: string, blk: FenceBlock, key
 	const parts: string[] = [];
 	for (let n = blk.open + 1; n < blk.close; n++) parts.push(doc.line(n).text);
 	const lang = langFromTag(blk.lang) ?? 'python';
-	startRun(key, parts.join('\n'), lang, cwdForFile(state, file));
+	startRun(key, parts.join('\n'), lang, cwdForFile(state, file), file);
 }
 
 class RunBtnWidget extends WidgetType {
@@ -430,6 +453,16 @@ function buildRunDecos(state: EditorState): DecorationSet {
 		const openLine = doc.line(blk.open);
 		const closeLine = doc.line(blk.close);
 		const key = keyOf(file, blk.ordinal);
+		const codeLines: string[] = [];
+		for (let n = blk.open + 1; n < blk.close; n++) codeLines.push(doc.line(n).text);
+		// 代码被改过 → 旧缓存与当前面板里的旧输出立刻失效；不等到下一次运行才清。
+		if (pruneCachedRunOutput(file, key, textFingerprint(codeLines.join('\n')))) {
+			const stale = states.get(key);
+			if (stale && !stale.running) {
+				stale.output = '';
+				stale.exitCode = null;
+			}
+		}
 		builder.add(openLine.to, openLine.to, Decoration.widget({ widget: new RunBtnWidget(key, blk.lang), side: 1 }));
 		builder.add(closeLine.to, closeLine.to, Decoration.widget({ widget: new OutWidget(key), block: true, side: 1 }));
 		added = true;
@@ -501,13 +534,17 @@ function nativeRunPostProcessor(plugin: Plugin): MarkdownPostProcessor {
 			btn.addEventListener('click', (e) => {
 				e.preventDefault();
 				e.stopPropagation();
-				startRun(key, codeText, lang, cwd);
+				startRun(key, codeText, lang, cwd, ctx.sourcePath);
 			});
 			bar.appendChild(btn);
 
 			const root = document.createElement('div');
 			root.className = 'lgp-cb-run lgp-md-cb-run';
-			const entry: RootEntry = { key, root, surface: { kind: 'md', code: codeText, lang, cwd } };
+			const entry: RootEntry = {
+				key,
+				root,
+				surface: { kind: 'md', code: codeText, lang, cwd, sourcePath: ctx.sourcePath },
+			};
 			registerRoot(key, entry);
 			renderPanelInto(entry);
 

@@ -19,7 +19,7 @@ import type { Viewport } from "../../core/contracts";
 // los paneles ⓘ. Vivían aquí dentro como métodos privados; no tocan el DOM, así que salieron
 // a su propio módulo y ahora se pueden probar sin montar un bloque.
 import {
-  SEMI_Y_VECTOR, ANCHO_MINIMO_COLUMNAS, PROPORCION_PLANO_FLOTANTE, altoPanelPorTarjetas,
+  SEMI_Y_VECTOR, ANCHO_MINIMO_COLUMNAS, MODO_VERTICAL, PROPORCION_PLANO_FLOTANTE, altoPanelPorTarjetas,
   ladoChip, ladoIcono, huecoChips, aplicarCajaPanel, avisarCambioDeReparto, esTemaOscuro,
   type Reparto,
 } from "../ui/reparto";
@@ -164,7 +164,7 @@ export async function procesarVector(
     if (ancho <= 0) return;
     // Mismos dos disparadores que en obs-graph: el ancho, y el móvil en vertical aunque pase del
     // umbral (ver `esMovilVertical`).
-    const estrecho = ancho < ANCHO_MINIMO_COLUMNAS || esMovilVertical();
+    const estrecho = MODO_VERTICAL ? false : (ancho < ANCHO_MINIMO_COLUMNAS || esMovilVertical());
     if (estrecho === reparto.estrecho && ancho === anchoAplicado) return;
     anchoAplicado = ancho;
     reparto.estrecho = estrecho;

@@ -55,6 +55,15 @@ function basePath(): string {
   return base;
 }
 
+/** 库根绝对路径（代码块运行缓存要落到 markdown 同级目录时用）。 */
+export function vaultBasePath(): string | null {
+  try {
+    return basePath();
+  } catch {
+    return null;
+  }
+}
+
 /** settings.json 的绝对路径;<configDir>/plugins/<插件目录>/settings.json。 */
 export function settingsJsonPath(host?: EditorSettingsHost): string {
   const h = host ?? cachedHost;

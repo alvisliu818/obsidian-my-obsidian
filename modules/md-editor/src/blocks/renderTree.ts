@@ -1244,7 +1244,9 @@ function enhanceCodeBlocks(holder: HTMLElement, b: Block, host: BlockRenderHost)
   const info = parseCodeFence(b.text);
   const single = pres.length === 1 && info ? info : null;
   for (const pre of pres) {
-    if (pre.closest('.lgp-code-block')) continue;
+    // 代码块运行面板也用 <pre> 输出（.lgp-cb-run__output）；它不是文档里的
+    // 代码块，误当代码块再包一层会改掉 class、丢掉图片，重启恢复时尤其明显。
+    if (pre.closest('.lgp-code-block, .lgp-cb-run') || pre.classList.contains('lgp-cb-run__output')) continue;
     const code = pre.querySelector('code');
     const lang = /language-([\w#+-]+)/.exec(code?.className ?? '')?.[1] ?? '';
     const wrap = document.createElement('div');

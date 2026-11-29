@@ -75258,9 +75258,10 @@ button.llm-hub-speech-btn {
   --lmath-sombra: var(--shadow-s, 0 2px 6px rgba(0, 0, 0, 0.35));
   --lmath-sombra-flotante: var(--shadow-l, 0 4px 12px rgba(0, 0, 0, 0.4));
 
+  /* 宿主并入版：公式在上、图像在下（MODO_VERTICAL）。 */
   display: flex;
-  flex-direction: row;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   /* Ancla del panel de la fórmula cuando el bloque es ESTRECHO: ahí el panel sale del flujo
      (`position:absolute`) y flota sobre el plano, con lo que el plano —que ya pide
      `width:100%`— se queda la fila entero. Ver `Reparto` en MotorExperimental.ts. */
@@ -75377,7 +75378,7 @@ button.llm-hub-speech-btn {
 }
 
 .lmath-container .lmath-latex {
-  width: 50%;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -75435,14 +75436,15 @@ button.llm-hub-speech-btn {
 }
 
 .lmath-grafica {
-  width: 50%;
+  width: 100%;
   height: 261px;
   position: relative;
   /* Superficie del PLANO. El lienzo ya no rellena su fondo (solo limpia), así que este
      color es el que se ve tras la rejilla: el plano es del mismo material que la nota y
      sigue al tema sin repintar. */
   background-color: var(--lmath-superficie);
-  border-left: 1px solid var(--lmath-borde);
+  /* 上下排列的接缝在顶部；左右分栏的 border-left 不再使用。 */
+  border-top: 1px solid var(--lmath-borde);
   overflow: hidden;
   box-sizing: border-box;
   /* Fuente Lora SOLO para el texto de la interfaz del plugin (popovers, etiquetas,

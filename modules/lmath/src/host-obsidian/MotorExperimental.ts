@@ -35,7 +35,7 @@ import {
   clasificarBloque, degeneradaDeEcuacion, exprExplicita,
 } from "./analysis/clasificacion";
 import {
-  ALTO_PANEL, ANCHO_MINIMO_COLUMNAS, PROPORCION_PLANO_FLOTANTE, ladoChip,
+  ALTO_PANEL, ANCHO_MINIMO_COLUMNAS, MODO_VERTICAL, PROPORCION_PLANO_FLOTANTE, ladoChip,
   ladoIcono, aplicarCajaPanel, avisarCambioDeReparto, esTemaOscuro, type Reparto,
 } from "./ui/reparto";
 // El chip ✎ y el salto al código: cromo del plano que solo existe en táctil. Era un método
@@ -286,7 +286,7 @@ export class MotorExperimental implements Motor {
       // Dos disparadores, no uno: el ancho (un panel lateral del escritorio también sufre) y el
       // móvil en vertical, que puede pasar del umbral y aun así no tener sitio para dos cosas.
       // Ver `esMovilVertical`.
-      const estrecho = ancho < ANCHO_MINIMO_COLUMNAS || esMovilVertical();
+      const estrecho = MODO_VERTICAL ? false : (ancho < ANCHO_MINIMO_COLUMNAS || esMovilVertical());
       // Con el reparto YA aplicado y el mismo ancho no hay nada que hacer. El ancho entra en
       // la comparación porque en flotante el ALTO del plano depende de él: cambiar de ancho
       // sin cruzar el umbral (girar entre dos tamaños estrechos) también obliga a recalcular.
