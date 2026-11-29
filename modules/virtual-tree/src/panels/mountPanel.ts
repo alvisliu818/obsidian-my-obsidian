@@ -90,6 +90,7 @@ import {
 } from '../features/mountFilter';
 import { runOpeners, type OpenerCtx } from '../openers';
 import { extOfName, openWithAppAt, openWithMatches, revealAbs } from '../features/openWith';
+import { syncKey } from '../features/syncToVault';
 import {
   MOUNT_FOLDER,
   createEmptyFile,
@@ -2400,6 +2401,40 @@ export class MountPanelView extends ItemView {
     return host?.moduleInstance?.(id);
   }
 
+  /** 文件/文件夹右键的「同步到 OneDrive」项：读写 EasySync 的设备本地
+   *  同步范围配置（排除文件夹 / 黑名单 / 白名单 / 大文件例外），不依赖
+   *  静态模块引用——兄弟模块缺席时整项不出现。 */
+  private addEasySyncMenuItems(menu: Menu, vaultPath: string): void {
+    if (!vaultPath) return;
+    const easySync = this.hostModule('easy-sync') as
+      | {
+          isVaultPathSynced?: (path: string) => boolean;
+          includeVaultPathInSync?: (path: string) => Promise<void>;
+        }
+      | undefined;
+    if (
+      typeof easySync?.isVaultPathSynced !== 'function'
+      || typeof easySync.includeVaultPathInSync !== 'function'
+    ) return;
+    const synced = easySync.isVaultPathSynced(vaultPath);
+    menu.addItem((item) =>
+      item
+        .setTitle(synced ? '已同步 OneDrive' : '同步到 OneDrive')
+        .setIcon((synced ? 'check' : 'cloud-upload') as never)
+        .setDisabled(synced)
+        .onClick(async () => {
+          if (synced) return;
+          try {
+            await easySync.includeVaultPathInSync!(vaultPath);
+            new Notice(`已将「${vaultPath}」加入 OneDrive 同步范围。`);
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            new Notice(`同步到 OneDrive 失败：${reason}`);
+          }
+        }),
+    );
+  }
+
   /**
    * 库内挂载行的右键菜单。与库外分支分开写而不是塞进同一个 if：两边语义
    * 差异太大（链接/系统编辑器/TExternalFile 转发 vs vault API），硬塞一个
@@ -2428,6 +2463,8 @@ export class MountPanelView extends ItemView {
       });
       menu.addSeparator();
       this.addVaultFileMenuItems(menu, mount, node);
+      // EasySync：把该库内路径纳入 OneDrive 同步范围（已在范围内则显示只读态）。
+      this.addEasySyncMenuItems(menu, vaultJoinPath(mount, node.rel));
       // 收藏(思源 favorites 对齐)
       this.addFavoriteMenuItems(menu, mount, node);
       if (node.isDir) {
@@ -2457,6 +2494,7 @@ export class MountPanelView extends ItemView {
     } else {
       // 挂载根：新建落在挂载根目录（重命名/删除归「编辑这个挂载…/卸载」管）。
       this.addVaultFileMenuItems(menu, mount, null);
+      this.addEasySyncMenuItems(menu, mount.path);
       // 挂载根 = 目录：打开方式里给文件管理器 + forDirs 自定义项。
       this.addOpenWithSubmenu(menu, {
         abs: this.vaultAbsPath(mount.path),
@@ -3079,6 +3117,13 @@ export class MountPanelView extends ItemView {
         // 「同步到库」：独立入口（可配置库内目标目录、跨盘文件降级符号链接、
         // 按记录取消），与上面的「链接到库」并存、互不影响。
         this.addSyncMenuItems(menu, node.abs, node.name, node.isDir);
+        // 已经链接进库内的库外条目同样可以纳入 OneDrive 同步：优先用「同步到库」
+        // 记录的库内相对路径，旧「链接到库」则固定落在 Mounts/<name>。
+        const syncRel = this.plugin.settings.syncLinks?.[syncKey(node.abs)];
+        if (syncRel) this.addEasySyncMenuItems(menu, syncRel);
+        else if (this.isLinked(node)) {
+          this.addEasySyncMenuItems(menu, `${MOUNT_FOLDER}/${safeSegment(node.name)}`);
+        }
         menu.addSeparator();
         // ---- file management on the external tree (思源文件树对齐) ----
         this.addTreeFileMenuItems(menu, mount, node);

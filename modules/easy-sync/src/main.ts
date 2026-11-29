@@ -59,6 +59,10 @@ import {
   validatePathPatterns,
 } from "./sync/path-pattern-filter";
 import {
+  buildVaultPathInclusionPatch,
+  normalizeVaultPathForSyncApi,
+} from "./sync/vault-path-inclusion";
+import {
   ConservativeResetBlockedError,
   StateManager,
   SyncPathMutationRecoveryError,
@@ -11590,6 +11594,61 @@ export default class EasySyncPlugin extends Plugin {
     this.largeFileExceptions = validation.normalized;
     this.applyMaxFileSize();
     await this.saveSyncSettings();
+  }
+
+  /** Public read surface for the virtual-tree context menu: is this path
+   *  already inside EasySync's effective sync scope (size gate included)? */
+  isVaultPathSynced(rawPath: string): boolean {
+    const path = normalizeVaultPathForSyncApi(rawPath);
+    if (!path || !this.scanner) return false;
+    if (
+      isEasySyncInternalPath(
+        path,
+        getConfigDir(this.app.vault),
+        this.manifest.id,
+      )
+    ) return false;
+    if (!this.scanner.shouldSyncPath(path)) return false;
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (file instanceof TFile && this.scanner.isLargeFile(path, file.stat.size)) {
+      return false;
+    }
+    return true;
+  }
+
+  /** Public write surface for the virtual-tree context menu. Remove every
+   *  scope rule currently blocking the path; a non-empty whitelist gains the
+   *  exact path, and an oversized file gains a size exemption. Conservative
+   *  sync-scope transaction is intentionally reused (removing blacklist /
+   *  excluded-folder entries can widen scope). */
+  async includeVaultPathInSync(rawPath: string): Promise<void> {
+    const path = normalizeVaultPathForSyncApi(rawPath);
+    if (!path || !this.scanner) throw new Error("empty vault path");
+    if (
+      isEasySyncInternalPath(
+        path,
+        getConfigDir(this.app.vault),
+        this.manifest.id,
+      )
+    ) throw new Error("EasySync internal path cannot be synced");
+
+    const patch = buildVaultPathInclusionPatch(path, {
+      excludedFolders: this.excludedFolders,
+      pathBlacklist: this.pathBlacklist,
+      pathWhitelist: this.pathWhitelist,
+    });
+    await this.updateSyncPathSettings(patch);
+
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (
+      file instanceof TFile
+      && this.scanner.isLargeFile(path, file.stat.size)
+    ) {
+      await this.updateLargeFileExceptions([
+        ...this.largeFileExceptions,
+        path,
+      ]);
+    }
   }
 
   // ---- Status bar ----
