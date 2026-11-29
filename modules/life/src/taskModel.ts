@@ -295,25 +295,64 @@ function matchesSpawn(candidate: TaskItem, parent: TaskItem): boolean {
 	return !!expected && candidate.due === expected;
 }
 
+/** 无 due 的重复任务以创建日为周期锚点：锚点自身是否命中规则。 */
+function anchorMatchesRule(anchor: Date, rule: TaskRecurrence): boolean {
+	const freq = rule?.freq;
+	if (freq !== 'daily' && freq !== 'weekly' && freq !== 'monthly' && freq !== 'yearly') return false;
+	const key = dateKey(anchor);
+	if (rule.until && key > rule.until) return false;
+	if (freq === 'weekly' && rule.weekdays?.length) {
+		return normalizedWeekdays(rule.weekdays).includes(anchor.getDay());
+	}
+	if (freq === 'monthly' && rule.monthDays?.length) {
+		const days = normalizedMonthDays(rule.monthDays);
+		const last = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0).getDate();
+		return days.some((day) => Math.min(day, last) === anchor.getDate());
+	}
+	if (freq === 'yearly' && rule.yearDates?.length) {
+		const dates = normalizedYearDates(rule.yearDates);
+		const last = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0).getDate();
+		return dates.some((x) => x.month === anchor.getMonth() + 1 && Math.min(x.day, last) === anchor.getDate());
+	}
+	// 无指定天（每 N 天/周/月/年）→ 锚点即第一个周期点
+	return true;
+}
+
 /**
  * 任务在 [from, to] 区间内应显示的日期（含 due 本身 + 重复展开）。
  * 大日历/HOME 小日历用它把「每周五」这类重复任务铺到每个周期格，
  * 而不是只在第一个实例的 due 那天显示（2026-11-29 用户报）。
  *
  * 规则：
- * - 无 recurrence → 只有 due（在范围内才返回）。
+ * - 无 recurrence → 只有 due（在范围内才返回）；无 due 则不显示。
  * - 已完成的重复任务 → 也只返回 due：其下一实例是独立记录（completeTask
  *   生成，due=下一周期），由那个实例继续展开，避免同一周期被两条记录重复计数。
  * - 未完成 + 有 recurrence → 从 due 反复 nextOccurrence，收集落在区间内的日期；
  *   until / 月末钳制 / 周几月号年月日都由 nextOccurrence 统一处理。
+ * - **due 为空但设了重复规则**（表单里截止日可选，如「每周五 xx」）→ 以创建日
+ *   为锚点展开：指定周几/月号/年月日时锚点命中才算一个周期点，否则锚点即首点。
+ *   否则这类任务在日历里永远不出现（2026-11-29 第二次用户报）。
  * 上限 2000 次（防脏规则死循环，日重复 5 年也就 ~1800 次）。
  */
 export function taskDatesInRange(t: TaskItem, from: string, to: string): string[] {
-	if (!t.due || t.due > to) return [];
+	if (!from || !to || from > to) return [];
 	const out: string[] = [];
-	if (t.due >= from) out.push(t.due);
-	if (t.done || !t.recurrence) return out;
-	let cursor = t.due;
+	if (t.done || !t.recurrence) {
+		if (t.due && t.due >= from && t.due <= to) out.push(t.due);
+		return out;
+	}
+	let cursor: string;
+	if (t.due) {
+		if (t.due > to) return out;
+		if (t.due >= from) out.push(t.due);
+		cursor = t.due;
+	} else {
+		const anchorKey = t.createdAt > 0 ? dateKey(new Date(t.createdAt)) : todayKey();
+		if (anchorKey > to) return out;
+		const anchor = parseDateKey(anchorKey);
+		if (anchor && anchorMatchesRule(anchor, t.recurrence) && anchorKey >= from) out.push(anchorKey);
+		cursor = anchorKey;
+	}
 	for (let i = 0; i < 2000; i++) {
 		const next = nextOccurrence(cursor, t.recurrence);
 		if (!next || next > to) break;

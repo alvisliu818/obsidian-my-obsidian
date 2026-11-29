@@ -216,6 +216,34 @@ describe('taskDatesInRange 重复任务日历展开', () => {
 		const t = mk({ due: '2026-12-04', recurrence: { freq: 'daily', interval: 1 } });
 		expect(taskDatesInRange(t, '2026-12-10', '2026-12-12')).toEqual(['2026-12-10', '2026-12-11', '2026-12-12']);
 	});
+	it('无 due 的每周五任务以创建日为锚点铺到后续周五', () => {
+		const t = mk({
+			createdAt: new Date(2026, 10, 29, 12, 0).getTime(), // 2026-11-29 周日
+			recurrence: { freq: 'weekly', interval: 1, weekdays: [4] },
+		});
+		expect(taskDatesInRange(t, '2026-12-01', '2026-12-31')).toEqual([
+			'2026-12-04', '2026-12-11', '2026-12-18', '2026-12-25',
+		]);
+	});
+	it('无 due 且创建日命中周几时，创建日自身也是周期点', () => {
+		const t = mk({
+			createdAt: new Date(2026, 11, 4, 12, 0).getTime(), // 2026-12-04 周五
+			recurrence: { freq: 'weekly', interval: 1, weekdays: [4] },
+		});
+		expect(taskDatesInRange(t, '2026-12-01', '2026-12-12')).toEqual(['2026-12-04', '2026-12-11']);
+	});
+	it('无 due 的每 N 天任务以创建日为第一个周期点', () => {
+		const t = mk({
+			createdAt: new Date(2026, 11, 1, 12, 0).getTime(),
+			recurrence: { freq: 'daily', interval: 2 },
+		});
+		expect(taskDatesInRange(t, '2026-12-01', '2026-12-06')).toEqual([
+			'2026-12-01', '2026-12-03', '2026-12-05',
+		]);
+	});
+	it('无 due 且无重复规则的任务不出现在日历里', () => {
+		expect(taskDatesInRange(mk(), '2026-12-01', '2026-12-31')).toEqual([]);
+	});
 });
 
 describe('completeTask 完成与重复生成', () => {
