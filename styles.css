@@ -4889,7 +4889,32 @@ span.lgp-hdr-ctx-open {
 .lgp-cb-run__output .lgp-cb-run__img {
   display: block; max-width: 100%; height: auto; margin: 6px 0 10px;
   border: 1px solid var(--background-modifier-border); border-radius: 4px;
-  background: var(--background-primary);
+  background: var(--background-primary); cursor: zoom-in;
+}
+.lgp-cb-run__lightbox {
+  position: fixed; inset: 0; z-index: 10002; display: flex; flex-direction: column;
+  background: color-mix(in srgb, var(--background-primary) 88%, transparent);
+  backdrop-filter: blur(3px);
+}
+.lgp-cb-run__lightbox-bar {
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  padding: 8px 12px; border-bottom: 1px solid var(--background-modifier-border);
+  color: var(--text-muted); font-size: 12px;
+}
+.lgp-cb-run__lightbox-btn {
+  cursor: pointer; padding: 2px 8px; border-radius: 4px;
+  border: 1px solid var(--background-modifier-border);
+}
+.lgp-cb-run__lightbox-btn:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.lgp-cb-run__lightbox-zoom { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+.lgp-cb-run__lightbox-stage {
+  flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex;
+  align-items: center; justify-content: center; cursor: grab;
+}
+.lgp-cb-run__lightbox-stage:active { cursor: grabbing; }
+.lgp-cb-run__lightbox-stage img {
+  max-width: 96vw; max-height: 88vh; transform-origin: center center;
+  user-select: none; -webkit-user-drag: none;
 }
 .lgp-cb-run__stdin { padding: 4px 8px 8px; }
 .lgp-cb-run__stdin input { width: 100%; }

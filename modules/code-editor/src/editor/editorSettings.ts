@@ -64,6 +64,10 @@ export interface EditorSettings {
   // ---- 补全 ----
   quickSuggestions: boolean;
   wordBasedSuggestions: WordBasedSuggestionsMode;
+  // ---- 代码块运行输出 ----
+  /** auto = 高度等于内容高度、不滚动；max = 限高 max-height 并可滚动。 */
+  runOutputHeightMode: 'auto' | 'max';
+  runOutputMaxHeight: number;
 }
 
 /**
@@ -107,6 +111,10 @@ export const EDITOR_SETTINGS_DEFAULTS: EditorSettings = {
 
   quickSuggestions: true,
   wordBasedSuggestions: 'currentDocument',
+
+  // 代码块输出：默认沿用旧的 320px 限高；图片可点开缩放。
+  runOutputHeightMode: 'max',
+  runOutputMaxHeight: 320,
 };
 
 // ---------------------------------------------------------------------
@@ -122,6 +130,7 @@ const WORD_WRAP: readonly WordWrapMode[] = ['', 'off', 'on', 'wordWrapColumn', '
 const WORD_BASED: readonly WordBasedSuggestionsMode[] = ['off', 'currentDocument', 'matchingDocuments', 'allDocuments'];
 const FOLDING_CONTROLS: readonly ShowFoldingControlsMode[] = ['always', 'never', 'mouseover'];
 const SCROLLBAR_STYLES: readonly ScrollbarStyle[] = ['custom', 'native'];
+const RUN_OUTPUT_HEIGHT_MODES = ['auto', 'max'] as const;
 
 function pickEnum<T extends string>(raw: unknown, allowed: readonly T[], fallback: T): T {
   return typeof raw === 'string' && (allowed as readonly string[]).includes(raw) ? (raw as T) : fallback;
@@ -187,6 +196,8 @@ export function editorSettingsFrom(raw: unknown): { settings: EditorSettings; un
 
   out.quickSuggestions = pickBool(o.quickSuggestions, d.quickSuggestions);
   out.wordBasedSuggestions = pickEnum(o.wordBasedSuggestions, WORD_BASED, d.wordBasedSuggestions);
+  out.runOutputHeightMode = pickEnum(o.runOutputHeightMode, RUN_OUTPUT_HEIGHT_MODES, d.runOutputHeightMode);
+  out.runOutputMaxHeight = pickInt(o.runOutputMaxHeight, 80, 4000, d.runOutputMaxHeight);
   return { settings: out, unknownKeys };
 }
 

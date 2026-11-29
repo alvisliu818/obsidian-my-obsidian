@@ -22,6 +22,7 @@ import {
   type EditorSettingsHost,
 } from './editorSettingsStore';
 import { enumFontFamiliesViaFs } from './fontsEnum';
+import { refreshRunOutputStyles } from '../exec/runOutput';
 
 // electron shell 懒加载(同 openWith.ts 的理由:顶层 require 会拖 node 内建进单测)
 type Requirer = (id: string) => unknown;
@@ -287,6 +288,26 @@ const ROW_GROUPS: RowDef[][] = [
       desc: '没有语言服务时，从文档里的单词收集补全候选的范围。',
     },
   ],
+  [
+    {
+      key: 'runOutputHeightMode',
+      name: '代码输出高度',
+      type: 'enum',
+      options: [
+        { v: 'auto', label: '自适应（内容高度，不滚动）' },
+        { v: 'max', label: '最大高度（超出滚动）' },
+      ],
+      desc: '代码块运行面板的高度方式。自适应 = 面板高度等于内容高度，没有滚动条；最大高度 = 超过设定高度后内部滚动。',
+    },
+    {
+      key: 'runOutputMaxHeight',
+      name: '输出最大高度 (px)',
+      type: 'int',
+      min: 80,
+      max: 4000,
+      desc: '仅「最大高度」模式生效。代码块运行面板超过此高度后出现滚动条；默认 320。',
+    },
+  ],
 ];
 
 const EDITOR_ROWS: RowDef[] = ROW_GROUPS.flat();
@@ -297,6 +318,7 @@ function patch(key: keyof EditorSettings, value: boolean | number | string): voi
   (next as Record<keyof EditorSettings, boolean | number | string>)[key] = value;
   saveEditorSettings(next);
   applyEditorSettings();
+  refreshRunOutputStyles();
 }
 
 async function openSettingsJson(plugin: EditorSettingsHost): Promise<void> {
@@ -518,6 +540,7 @@ export function renderEditorSettingsRows(el: HTMLElement, plugin: EditorSettings
       b.setButtonText('重载').onClick(() => {
         const res = loadEditorSettings(plugin);
         applyEditorSettings();
+        refreshRunOutputStyles();
         if (res.unknownKeys > 0) {
           new Notice(`settings.json 里有 ${res.unknownKeys} 个未识别的键，已忽略。`);
         }

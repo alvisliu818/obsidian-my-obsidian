@@ -69,6 +69,16 @@ describe('editorSettingsFrom 清洗', () => {
     );
   });
 
+  it('代码输出高度:auto/max 合法且最大高度钳制在 80~4000', () => {
+    expect(EDITOR_SETTINGS_DEFAULTS.runOutputHeightMode).toBe('max');
+    expect(EDITOR_SETTINGS_DEFAULTS.runOutputMaxHeight).toBe(320);
+    expect(editorSettingsFrom({ runOutputHeightMode: 'auto' }).settings.runOutputHeightMode).toBe('auto');
+    expect(editorSettingsFrom({ runOutputHeightMode: 'fill' }).settings.runOutputHeightMode).toBe('max');
+    expect(editorSettingsFrom({ runOutputMaxHeight: 10 }).settings.runOutputMaxHeight).toBe(80);
+    expect(editorSettingsFrom({ runOutputMaxHeight: 9999 }).settings.runOutputMaxHeight).toBe(4000);
+    expect(editorSettingsFrom({ runOutputMaxHeight: '640' }).settings.runOutputMaxHeight).toBe(640);
+  });
+
   it('滚动条样式:custom/native 合法,非法与缺失回退 custom,旧 settings.json 不受影响', () => {
     expect(EDITOR_SETTINGS_DEFAULTS.scrollbarStyle).toBe('custom');
     expect(editorSettingsFrom({ scrollbarStyle: 'native' }).settings.scrollbarStyle).toBe('native');
