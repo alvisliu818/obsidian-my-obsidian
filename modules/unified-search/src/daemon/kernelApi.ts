@@ -93,6 +93,9 @@ export type KernelOp =
   /** 请宿主（Obsidian）退出，内核自身不停（托盘「退出内核并退出 Obsidian」=
    *  本 op 的广播 + 既定停机路径；也可被外部脚本/探针单独调用验证）。 */
   | { op: 'hostQuit' }
+  /** 完整「退出内核并退出 Obsidian」（2026-11-29 顶栏退出菜单）：等价于托盘
+   *  第 5 项——先广播 quitApp 请宿主正常退出，等宿主断连（10s 上限）后停内核。 */
+  | { op: 'exitAll' }
   /** dataview 页面缓存直通 op（2026-11-23 收编）：dv_pages 表（parsePage 产物
    *  权威存储，全量重建不清）。渲染端 dataviewBridge 经 daemonClient 的 dv*
    *  方法调用；dvPage 命中新鲜行直接回，否则现解析并落库。 */
@@ -114,6 +117,7 @@ export const OP_TIMEOUT_MS: Record<string, number> = {
   setConfig: 5_000,
   open: 10_000,
   hostQuit: 5_000,
+  exitAll: 12_000,
 };
 
 /**

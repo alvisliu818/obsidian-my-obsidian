@@ -253,7 +253,7 @@ import { registerFreeExtensions } from "./extensionRegistry";
 // 原生 markdown 编辑器（实时预览/源码模式）+ 阅读模式的代码块「▶ 运行」。
 // 执行层与库内代码文件共用 exec/runner（真子进程 + 临时文件，stdin 可用）。
 import { registerNativeCodeBlockRun } from "../modules/code-editor/src/exec/nativeCodeBlockRun";
-import { setupTitlebarWindowMenu } from "./windowFrame";
+import { setExitAllHandler, setupTitlebarWindowMenu } from "./windowFrame";
 import { registerRuntimeBootstrap } from "./remoteBootstrap";
 import { langFromExt } from "../modules/code-editor/src/exec/runner";
 // 原生 Markdown 编辑器的 @ 检索：文件名模糊匹配 + omnisearch 全文兜底，
@@ -1131,6 +1131,16 @@ export default class MyObsidianPlugin extends Plugin {
 		// 顶栏右键窗口菜单(用户 2026-11-21 终版):开=接管 spacer 弹自定义简版
 		// 菜单;关(默认)=完全放手,主窗口 drag 区原生完整系统菜单/拖窗免费回归。
 		setupTitlebarWindowMenu(this, this.settings.suppressTitlebarMenu === true);
+		// 顶栏「关闭 Obsidian 和内核」：md-editor 持有内核客户端，走 exitAll op
+		// （广播 quitApp → 宿主退出 → 内核等断连后停机）。模块未启用时退化为只退宿主。
+		// 同时挂命令面板——原生 Windows 系统菜单无法从网页代码加项，设置里
+		// 「顶栏右键窗口菜单」关着时仍可从命令面板执行同一动作。
+		setExitAllHandler(() => this.closeHostAndKernel());
+		this.addCommand({
+			id: "close-obsidian-and-kernel",
+			name: "关闭 Obsidian 和内核",
+			callback: () => this.closeHostAndKernel(),
+		});
 		// BRAT/市场裸装(只装三件套)时自动下载运行附属(Terminal 先例模式)
 		registerRuntimeBootstrap(this);
 	}
@@ -1233,6 +1243,35 @@ export default class MyObsidianPlugin extends Plugin {
 	 */
 	moduleInstance(id: string): SubPluginLike | undefined {
 		return this.live.get(id);
+	}
+
+	/** 关闭 Obsidian 和内核（顶栏菜单项 + 命令面板共用）。 */
+	private closeHostAndKernel(): void {
+		const md = this.moduleInstance("md-editor") as
+			| (SubPluginLike & { closeHostAndKernel?: () => Promise<void> })
+			| undefined;
+		if (md?.closeHostAndKernel) void md.closeHostAndKernel();
+		else this.quitHostFallback();
+	}
+
+	/** md-editor 未启用时的退出兜底：只退宿主（内核本就不在或不受管）。 */
+	private quitHostFallback(): void {
+		try {
+			const electron = (window as unknown as {
+				require?: (m: string) => { remote?: { app?: { quit?: () => void } } };
+			}).require?.('electron');
+			if (typeof electron?.remote?.app?.quit === 'function') {
+				electron.remote.app.quit();
+				return;
+			}
+		} catch {
+			/* 无 electron/remote → 关窗 */
+		}
+		try {
+			window.close();
+		} catch {
+			/* 保持运行 */
+		}
 	}
 
 	onunload(): void {

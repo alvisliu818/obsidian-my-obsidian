@@ -44,6 +44,13 @@ export function setTitlebarMenuSuppressed(on: boolean): void {
 	applyTakeover?.(on);
 }
 
+/** 退出内核并退出 Obsidian 的回调（宿主在 onload 注入；菜单项点击时调用）。 */
+let exitAllHandler: (() => void) | null = null;
+
+export function setExitAllHandler(fn: (() => void) | null): void {
+	exitAllHandler = fn;
+}
+
 export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void {
 	if (!Platform.isDesktopApp) return;
 	const spacerSel = '.workspace-tab-header-spacer';
@@ -67,7 +74,13 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		const maxed = win.isMaximized?.() ?? false;
 		menu.addItem((item) => item.setTitle(maxed ? '还原' : '最大化').onClick(() => (maxed ? win.unmaximize?.() : win.maximize?.())));
 		menu.addSeparator();
-		menu.addItem((item) => item.setTitle('关闭').onClick(() => window.close()));
+		menu.addItem((item) =>
+			item
+				.setTitle('关闭 Obsidian 和内核')
+				.setIcon('power')
+				.onClick(() => exitAllHandler?.()),
+		);
+		menu.addItem((item) => item.setTitle('关闭').setIcon('x').onClick(() => window.close()));
 		menu.showAtMouseEvent(ev);
 	};
 

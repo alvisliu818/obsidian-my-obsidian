@@ -354,6 +354,16 @@ export class BlockIndexDaemonClient {
     });
   }
 
+  /** 完整「退出内核并退出 Obsidian」（顶栏退出菜单 2026-11-29）：内核广播
+   *  quitApp → 宿主正常退出 → 内核等断连后停机。内核不在时返回 null。 */
+  async exitAll(): Promise<{ ok: boolean } | null> {
+    try {
+      return await this.call<{ ok: boolean }>('exitAll', {}, 12_000);
+    } catch {
+      return null;
+    }
+  }
+
   /** VACUUM 碎片回收(2026-11-19):主库实测 freelist 237MB;1.6GB 库约
    *  1-2 分钟,超时放宽到 10 分钟。失败(null)= 守护进程未运行/忙。 */
   async vacuum(): Promise<{ ms: number } | null> {

@@ -1298,6 +1298,21 @@ export default class LogseqEditorPlugin extends Plugin {
    * workspace 'quit' 链路，save-control 的保存三选一与多库退出协调照常生效。
    * remote 拿不到（未来 Electron 移除 remote）时回落关当前窗口。
    */
+  /**
+   * 顶栏退出菜单「关闭 Obsidian 和内核」（2026-11-29 用户）：宿主发起的完整退出。
+   * 经内核 exitAll op 走托盘第 5 项同一条链路（广播 quitApp → 宿主正常退出 →
+   * 内核等断连后 gracefulStop）；内核不在/未启用时退化为只退宿主。
+   */
+  async closeHostAndKernel(): Promise<void> {
+    if (Platform.isMobileApp) return;
+    const client = this.daemonIndex;
+    if (client) {
+      const res = await client.exitAll();
+      if (res?.ok) return; // 内核已接管：quitApp 广播会回调 quitHostFromKernel
+    }
+    this.quitHostFromKernel();
+  }
+
   quitHostFromKernel(): void {
     if (Platform.isMobileApp) return;
     try {

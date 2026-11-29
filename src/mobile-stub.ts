@@ -34,6 +34,7 @@ export function registerAtLinkSuggest(): void {}
 export function registerFreeExtensions(): void {}
 export function setupTitlebarWindowMenu(): void {}
 export function setTitlebarMenuSuppressed(): void {}
+export function setExitAllHandler(): void {}
 export function registerRuntimeBootstrap(): void {}
 
 // dataview 索引桥（main.ts startModule/onunload 里的 dataview 分支已被 descriptors 裁剪短路）

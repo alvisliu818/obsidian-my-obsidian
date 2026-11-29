@@ -695,7 +695,7 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 		new SettingCtor(listEl)
 			.setName("顶栏右键窗口菜单")
 			.setDesc(
-				"开启后,无边框窗口顶栏的标签条空白区右键弹「最小化/还原/关闭」Obsidian 简版菜单;关闭则恢复 Windows 原生完整系统菜单（还原/移动/大小/最小化/最大化/关闭）。标签本身的右键菜单不受影响。",
+				"开启后,无边框窗口顶栏的标签条空白区右键弹「最小化/还原/关闭 Obsidian 和内核/关闭」Obsidian 简版菜单（「关闭 Obsidian 和内核」先让 Obsidian 正常退出,再停索引内核）;关闭则恢复 Windows 原生完整系统菜单（还原/移动/大小/最小化/最大化/关闭）。标签本身的右键菜单不受影响。",
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.host.settings.suppressTitlebarMenu === true).onChange(async (value) => {

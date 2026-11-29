@@ -1166,6 +1166,12 @@ async function main(): Promise<void> {
         // 只请宿主退出，内核自身不停（「退出内核并退出 Obsidian」的组合动作
         // 由托盘/调用方决定后续停机）。宿主不在时广播无人接收，返回 0。
         return { clients: hostQuit?.() ?? 0 };
+      case 'exitAll':
+        // 完整「退出内核并退出 Obsidian」（顶栏退出菜单 2026-11-29）：走托盘
+        // 第 5 项同一条 exitKernelWithHost —— 广播 quitApp → 等断连(10s) → 停机。
+        // 先回包再停机（exitKernelWithHost 内部是 setInterval 异步），宿主能收到应答。
+        exitKernelWithHost();
+        return { ok: true };
       case 'rebuild':
         return mutate(() => idx.rebuild());
       case 'turbo': {
