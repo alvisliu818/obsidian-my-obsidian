@@ -592,12 +592,15 @@ export function createEditor(
     hover: { enabled: true, delay: 200 },
     automaticLayout: true,
     scrollBeyondLastLine: !opts.autoHeight,
-    // 概览标尺区关掉:Monaco 默认 lanes=3 + border=true,且标尺画布宽度=滚动条宽
-    // (布局层 overviewRuler:{width:verticalScrollbarWidth, right:0}),正好叠在滚动条
-    // 区上画出一条 14px 的空白带(用户 2026-10-29 报「最右侧一条空白」)。块内分支
-    // 早就是同款三连,文件视图这里补齐;搜索命中仍会在正文里高亮,不损失功能。
-    overviewRulerLanes: 0,
-    hideCursorInOverviewRuler: true,
+    // 概览标尺:保留滚动条上的光标位置标记,且与 Obsidian 原生观感一致
+    // (2026-11-29 用户两轮反馈:先「少了一点东西」,恢复后「竖条宽一点」)。
+    // 2026-10-29 曾整条关掉(lanes=0)以消掉默认 3 lane + border 画出的 14px
+    // 空白带;真正碍事的是 border,标尺背景本就透明(minimap 关 + 主题无
+    // editorOverviewRulerBackground)。现恢复默认 3 lane + 显示光标 + 无边框:
+    // 光标横线走 Full 车道=整条滚动条宽,中间车道装饰(竖条)只占 1/3 宽,
+    // 与原生一致;空白带不会回来。搜索命中仍会在正文里高亮,不损失功能。
+    overviewRulerLanes: 3,
+    hideCursorInOverviewRuler: false,
     overviewRulerBorder: false,
     // 滚动条用 Monaco 自带的(用户 2026-11-21 终版「用 monaco 自带的原生滚动条」
     // ——此前两版(观感仿制/原生代理条带)都被驳回):不传 scrollbar 选项,一切
