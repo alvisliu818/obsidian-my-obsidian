@@ -20,6 +20,8 @@
 import { Menu, Notice, Platform, type Plugin } from 'obsidian';
 
 interface ElectronWin {
+	/** Electron BrowserWindow.id：主窗口恒为 1，弹窗创建时递增。 */
+	id?: number;
 	isMaximized?: () => boolean;
 	isMinimized?: () => boolean;
 	minimize?: () => void;
@@ -63,14 +65,28 @@ function disable(item: unknown, off: boolean): void {
 
 export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void {
 	if (!Platform.isDesktopApp) return;
+	// 只接管主窗口。Obsidian 1.15 的弹窗（设置页、打开到新窗口的标签页）也是
+	// about:blank 渲染进程，但同样会加载插件；在此前版本里它们也就跟着注入了
+	// no-drag 样式与 contextmenu 捕获监听，把弹窗自己的原生系统菜单一起吃掉了
+	// （2026-11-29 用户实报）。主窗口地址恒为 app://obsidian.md/index.html，
+	// 所有弹窗都是 about:blank——用地址精确区分，弹窗一律完全放手。
+	if (!/^app:\/\/obsidian\.md\/index\.html(?:[?#]|$)/.test(location.href)) return;
+	// 弹窗加载插件时地址栏可能还没从 index.html 切到 about:blank，单看 location
+	// 会漏；Electron 的窗口 id 更可靠：主窗口第一个创建，恒为 1。
+	if (currentWindow()?.id !== 1) return;
 
 	// 整条顶栏空白区都改 no-drag。Obsidian 自身 CSS 里标签页本体、tab-list、
 	// 按钮都已 no-drag；drag 只剩空白区容器/inner/spacer/titlebar 本身。
 	// 注意：绝不能反过来把标签页强制成 drag——上一版那么做导致右键标签弹
 	// Windows 原生菜单，右键空白弹自绘菜单，表现为「有时原生有时自绘」。
 	const headerSel = '.titlebar, .workspace-tabs.mod-top .workspace-tab-header-container-inner, .workspace-tabs.mod-top .workspace-tab-header-container, .workspace-tab-header-spacer, .workspace-tabs.mod-top .workspace-tab-header-tab-list';
+	// Obsidian 1.15 会把主文档的 <style> 节点**和 body class** 同步到弹窗
+	// （设置页 / 新窗口标签页）；实测只有 <html> 上的自定义 data 属性不同步。
+	// 所以样式用 html[data-myobsidian-titlebar] 限定主窗口，否则弹窗标题栏也
+	// 被改成 no-drag，原生系统菜单跟着消失（2026-11-29 用户实报）。
+	const scope = 'html[data-myobsidian-titlebar] ';
 	const style = document.createElement('style');
-	style.textContent = `${headerSel} { -webkit-app-region: no-drag !important; }`;
+	style.textContent = `${scope}${headerSel.replace(/,\s*/g, `, ${scope}`)} { -webkit-app-region: no-drag !important; }`;
 
 	/** 交互元素（标签本体/按钮/输入）一律放行，走 Obsidian 自己的右键菜单。 */
 	const interactiveSel = '.workspace-tab-header, button, .clickable-icon, .titlebar-button-container, input, select, textarea, [role="button"]';
@@ -206,6 +222,7 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		if (on === applied) return;
 		applied = on;
 		if (on) {
+			document.documentElement.setAttribute('data-myobsidian-titlebar', '1');
 			document.head.appendChild(style);
 			document.addEventListener('contextmenu', onCtx, true);
 			document.addEventListener('mousemove', onTrack, true);
@@ -215,6 +232,7 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			document.addEventListener('keydown', onKey, true);
 		} else {
 			style.remove();
+			document.documentElement.removeAttribute('data-myobsidian-titlebar');
 			endMouseMode();
 			document.removeEventListener('contextmenu', onCtx, true);
 			document.removeEventListener('mousemove', onTrack, true);

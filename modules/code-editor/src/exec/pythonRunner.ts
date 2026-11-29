@@ -19,6 +19,7 @@
 
 import { resolvePythonInterpreter } from './pythonInterpreter';
 import { spawnEnvFor, type PythonEnv } from './pythonEnvs';
+import { needsPlotHook, PLOT_HOOK_PY } from './pythonPlotHook';
 
 export interface RunHandle {
   /** 向 stdin 写一行(input() 会消费掉它) */
@@ -91,7 +92,9 @@ export function runPythonCode(options: RunOptions): RunHandle {
   const script = `${tempScriptDir()}\\run-${runId}.py`;
   // BOM 必须写:Windows 上 Python 3 默认按本地代码页读源文件,
   // 没有 BOM 会把 UTF-8 中文当 GBK 解,报出来的语法错误莫名其妙。
-  fs.writeFileSync(script, '\ufeff' + options.code.replace(/\r\n/g, '\n'), { encoding: 'utf8' });
+  // matplotlib 图形采集：只在用户代码可能画图时注入，不碰普通脚本的启动耗时。
+  const body = options.code.replace(/\r\n/g, '\n');
+  fs.writeFileSync(script, '\ufeff' + (needsPlotHook(body) ? PLOT_HOOK_PY + '\n' : '') + body, { encoding: 'utf8' });
 
   // 临时文件跑完即删;磁盘文件(runPythonFile)永不删。
   return spawnPython(python.cmd, [...python.args, '-u', script], options.cwd || options.env?.rootDir || undefined, options.env ?? null, options.onOutput, options.onExit, {
@@ -148,6 +151,7 @@ function spawnPython(
       ...childEnv,
       PYTHONIOENCODING: 'utf-8', // 双保险:输出固定 UTF-8
       PYTHONNOUSERSITE: '1',
+      MPLBACKEND: 'Agg', // headless 子进程不弹 GUI；show 由注入钩子改成 PNG 输出
     },
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],

@@ -388,6 +388,7 @@ export class MountPanelView extends ItemView {
           i.setTitle('从收藏中移除').setIcon('x' as never).onClick(() => {
             this.plugin.settings.favorites = removeFavorite(this.plugin.settings.favorites ?? [], fav.mountId, fav.rel);
             void this.plugin.saveSettings();
+            this.plugin.refreshNewTabViews();
             this.render();
           }),
         );
@@ -417,7 +418,27 @@ export class MountPanelView extends ItemView {
           this.plugin.settings.favorites = r.list;
           await this.plugin.saveSettings();
           if (r.added) new Notice(`已收藏「${node.name}」(面板顶部可见)`);
+          this.plugin.refreshNewTabViews();
           this.render();
+        }),
+    );
+    // 新标签页「固定」区：与收藏同形状、独立成组（思源 start-page pinned 对齐）。
+    const pinned = isFavorited(this.plugin.settings.newTabPinned ?? [], mount.id, node.rel);
+    menu.addItem((item) =>
+      item
+        .setTitle(pinned ? '从新标签页取消固定' : '固定到新标签页')
+        .setIcon(pinned ? 'pin-off' : 'pin')
+        .onClick(async () => {
+          const r = toggleFavorite(this.plugin.settings.newTabPinned ?? [], {
+            mountId: mount.id,
+            rel: node.rel,
+            name: node.name,
+            isDir: node.isDir,
+          });
+          this.plugin.settings.newTabPinned = r.list;
+          await this.plugin.saveSettings();
+          this.plugin.refreshNewTabViews();
+          new Notice(r.added ? `已固定「${node.name}」到新标签页` : `已取消固定「${node.name}」`);
         }),
     );
   }

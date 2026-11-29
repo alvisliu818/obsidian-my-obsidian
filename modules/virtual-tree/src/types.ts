@@ -629,6 +629,17 @@ export interface VirtualTreeSettings {
   /** 面板标签筛选激活的标签 id（空 = 不筛选）。 */
   activeTagFilter?: string[];
   /** 文件级收藏（面板顶部「收藏」区 + 树行右键「收藏」，思源 favorites 对齐）。 */
+  /**
+   * 新标签页（启动台）设置。数据与思源版本同款：固定独立成组，收藏/最近打开
+   * 直接复用 favorites / recentOpen。replacePlus 关掉后「+」恢复 Obsidian 原生。
+   */
+  newTabReplacePlus?: boolean;
+  newTabShowPinned?: boolean;
+  newTabShowRecent?: boolean;
+  newTabShowFavorites?: boolean;
+  newTabSectionOrder?: string;
+  newTabOpenOnStartup?: boolean;
+  newTabPinned?: FavoriteEntry[];
   /** 新建文件对话框记忆的上次扩展名（不含点；缺省 md）。 */
   newFileLastExt?: string;
   /**
@@ -778,6 +789,14 @@ export const DEFAULT_VIRTUAL_TREE_SETTINGS: VirtualTreeSettings = {
   codeWordWrap: false,
   codeLineNumbers: true,
   recentOpen: [],
+  // 新标签页：默认接管主区「+」，四个分区全开，不抢启动时的首页。
+  newTabReplacePlus: true,
+  newTabShowPinned: true,
+  newTabShowRecent: true,
+  newTabShowFavorites: true,
+  newTabSectionOrder: 'pinned,recent,favorites',
+  newTabOpenOnStartup: false,
+  newTabPinned: [],
   // 库外 md 默认 Obsidian 原生编辑器(用户 2026-10-25 决策);块编辑器保留在
   // 右键菜单,文件自己的 editor 属性可逐文件覆盖。
   externalMarkdownEditor: 'native',
@@ -968,6 +987,17 @@ export function virtualTreeSettingsFrom(raw: unknown): VirtualTreeSettings {
   s.trashPath = typeof o.trashPath === 'string' ? o.trashPath.trim() : '';
   // 文件级收藏:非法记录丢弃,超限截断(favoritesFrom)。
   s.favorites = favoritesFrom(o.favorites);
+  // 新标签页：缺席按默认（接管「+」、分区全开、启动不自动开）。
+  s.newTabReplacePlus = o.newTabReplacePlus !== false;
+  s.newTabShowPinned = o.newTabShowPinned !== false;
+  s.newTabShowRecent = o.newTabShowRecent !== false;
+  s.newTabShowFavorites = o.newTabShowFavorites !== false;
+  s.newTabOpenOnStartup = o.newTabOpenOnStartup === true;
+  s.newTabSectionOrder =
+    typeof o.newTabSectionOrder === 'string' && o.newTabSectionOrder.trim()
+      ? o.newTabSectionOrder.trim()
+      : DEFAULT_VIRTUAL_TREE_SETTINGS.newTabSectionOrder;
+  s.newTabPinned = favoritesFrom(o.newTabPinned);
   // 新建文件记忆扩展名（非字符串回落 undefined→默认 md）
   s.newFileLastExt = typeof o.newFileLastExt === 'string' && o.newFileLastExt.trim() ? o.newFileLastExt.trim() : undefined;
   // 定位优先策略：非法值回落 'expanded'（默认已展开路径优先）

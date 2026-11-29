@@ -112,6 +112,22 @@ try {
 		e,
 	);
 }
+// LMath v2.0.1（Lenin，MIT）：整仓嵌套在 modules/lmath（自带 .git，宿主忽略）。
+// 与 llm-hub 同款取上游**已构建产物** main.js：mathjs 依赖打进包、.ttf 字体靠
+// 上游 esbuild 的 dataurl loader 内嵌，源码直连会让宿主的 CSS loader 直接编译失败。
+// 改 lmath 源码后必须先在 modules/lmath 里 `npm run build`，再构建宿主。
+let LMathPlugin: ModuleDescriptor["cls"] | null = null;
+try {
+	const lmathEntry = require("../modules/lmath/main.js") as {
+		default: new (app: unknown, manifest: unknown) => SubPluginLike;
+	};
+	LMathPlugin = lmathEntry.default as unknown as ModuleDescriptor["cls"];
+} catch (e) {
+	console.error(
+		"[my-obsidian] lmath: 预构建产物载入失败（先在 modules/lmath 里 npm run build）",
+		e,
+	);
+}
 // Advanced URI v2.2.1（Vinzent03，MIT）：require 桥（见 modules/advanced-uri/NOTICE）。
 // 上游 tsconfig 非 strict 且其构建不过 tsc，直连会在宿主严格配置下爆 175 处
 // 类型噪音（obsidian 类型版本漂移 + strictNullChecks）——同 media-extended/
@@ -410,6 +426,23 @@ export default class MyObsidianPlugin extends Plugin {
 						// 曾作为独立插件装在库里的话，首次启动继承它的 data.json（API key 等）。
 						migrateFrom: "llm-hub",
 						cls: LlmHubPlugin,
+					} satisfies ModuleDescriptor,
+				]
+			: []),
+		// LMath v2.0.1（2026-11-29 并入）：六个交互数学代码块
+		// （_graph / _system / _derivate / _integral / _trig / _vector）。
+		// 产物载入失败时整段消失，其余模块照常；曾装独立版时继承它的 settings。
+		...(LMathPlugin
+			? [
+					{
+						id: "lmath",
+						name: "LMath",
+						summary:
+							"交互数学代码块：函数/参数/极坐标曲线、方程组与交点、符号导数、定积分、单位圆与向量记号；支持参数滑块与 KaTeX 面板。上游 Lenin（MIT）。",
+						desktopOnly: false,
+						manifest: { version: "2.0.1" },
+						migrateFrom: "lmath",
+						cls: LMathPlugin,
 					} satisfies ModuleDescriptor,
 				]
 			: []),

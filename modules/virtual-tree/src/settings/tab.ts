@@ -133,6 +133,70 @@ export class VirtualTreeSettingTab extends PluginSettingTab {
     this.renderViewersSection(containerEl);
     containerEl.createEl('h3', { text: '代码编辑器（库外代码文件）' });
     this.renderCodeEditorSection(containerEl);
+    containerEl.createEl('h3', { text: '新标签页' });
+    this.renderNewTabSection(containerEl);
+  }
+
+  /** 新标签页（启动台）：接管「+」、分区显隐与顺序、启动时自动打开。 */
+  private renderNewTabSection(containerEl: HTMLElement): void {
+    const s = this.plugin.settings;
+    new Setting(containerEl)
+      .setName('接管主区「+」按钮')
+      .setDesc('点击主工作区标签条右侧的「+」打开新标签页（搜索 / 固定 / 最近打开 / 收藏）；关闭后恢复 Obsidian 原生新建空标签。')
+      .addToggle((t) =>
+        t.setValue(s.newTabReplacePlus !== false).onChange(async (v) => {
+          s.newTabReplacePlus = v;
+          await this.plugin.saveSettings();
+        }),
+      );
+    new Setting(containerEl)
+      .setName('启动时自动打开')
+      .setDesc('Obsidian 布局就绪后打开一次新标签页；已有启动台时只聚焦，不重复开。')
+      .addToggle((t) =>
+        t.setValue(s.newTabOpenOnStartup === true).onChange(async (v) => {
+          s.newTabOpenOnStartup = v;
+          await this.plugin.saveSettings();
+        }),
+      );
+    new Setting(containerEl)
+      .setName('显示「固定」区')
+      .addToggle((t) =>
+        t.setValue(s.newTabShowPinned !== false).onChange(async (v) => {
+          s.newTabShowPinned = v;
+          await this.plugin.saveSettings();
+          this.plugin.refreshNewTabViews();
+        }),
+      );
+    new Setting(containerEl)
+      .setName('显示「最近打开」区')
+      .addToggle((t) =>
+        t.setValue(s.newTabShowRecent !== false).onChange(async (v) => {
+          s.newTabShowRecent = v;
+          await this.plugin.saveSettings();
+          this.plugin.refreshNewTabViews();
+        }),
+      );
+    new Setting(containerEl)
+      .setName('显示「收藏」区')
+      .addToggle((t) =>
+        t.setValue(s.newTabShowFavorites !== false).onChange(async (v) => {
+          s.newTabShowFavorites = v;
+          await this.plugin.saveSettings();
+          this.plugin.refreshNewTabViews();
+        }),
+      );
+    new Setting(containerEl)
+      .setName('分区顺序')
+      .setDesc('逗号分隔：pinned, recent, favorites。未列出或写错的分区不显示。')
+      .addText((tx) =>
+        tx
+          .setValue(s.newTabSectionOrder || 'pinned,recent,favorites')
+          .onChange(async (v) => {
+            s.newTabSectionOrder = v.trim() || 'pinned,recent,favorites';
+            await this.plugin.saveSettings();
+            this.plugin.refreshNewTabViews();
+          }),
+      );
   }
 
   /** 代码编辑器（库外代码文件）设置（思源虚拟文档树「代码编辑器」节对齐，

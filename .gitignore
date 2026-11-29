@@ -72,3 +72,5 @@ dist-release/
 
 # 嵌套独立仓：obsidian-llm-hub 整仓放在 modules/llm-hub（自带 .git 目录），本仓不跟踪
 /modules/llm-hub/
+# LMath v2.0.1（Lenin，MIT）：整仓嵌套在 modules/lmath（自带 .git），宿主只取上游构建产物
+/modules/lmath/

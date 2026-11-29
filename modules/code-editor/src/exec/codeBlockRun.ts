@@ -16,6 +16,7 @@
 import type { RunBlockLike } from '../types';
 import { runCode, isRunnableLang as isRunnable, langFromTag } from './runner';
 import { stripANSI, type RunHandle } from './pythonRunner';
+import { appendRunOutput } from './runOutput';
 
 /** 语言门控:Python / JavaScript / Shell 三类可运行。 */
 export function isRunnableLang(lang: string): boolean {
@@ -101,7 +102,8 @@ async function runBlock(b: RunBlockLike, code: string, rawLang: string): Promise
       lang,
       onOutput: (chunk) => {
         st.output += chunk;
-        if (st.output.length > 200_000) st.output = st.output.slice(-100_000);
+        // 一张 PNG 的 base64 常 100KB+；旧 200KB 上限会把图裁成半截哨兵。
+        if (st.output.length > 2_000_000) st.output = st.output.slice(-1_000_000);
         renderPanel(b, st, 'running');
       },
       onExit: (code) => {
@@ -214,7 +216,7 @@ function renderPanelInto(panel: HTMLElement, b: RunBlockLike, st: RunState, _pha
   // 输出区
   const out = document.createElement('pre');
   out.className = 'lgp-cb-run__output';
-  out.textContent = st.output || (st.running ? '' : '(无输出)');
+  appendRunOutput(out, st.output, st.running ? '' : '(无输出)');
   panel.appendChild(out);
 
   // stdin 行:只在运行中显示(思源侧同款:程序等输入时才出现)

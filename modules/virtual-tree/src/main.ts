@@ -13,13 +13,19 @@
  * plugin table (legacy alias ids), never through static imports.
  */
 
-import { Menu, Notice, Platform, Plugin, TFile, WorkspaceLeaf, type PaneType } from 'obsidian';
+import { Menu, Notice, Platform, Plugin, TFile, WorkspaceLeaf, type PaneType, type WorkspaceTabs } from 'obsidian';
 import { startTitleRenameObserver } from './titleRename';
 import { around } from 'monkey-around';
 import { VirtualTreeSettingTab } from './settings/tab';
 import { MountPanelView, VIEW_TYPE_MOUNT_PANEL } from './panels/mountPanel';
 import { GitRepoBrowserView, VIEW_TYPE_GIT_REPO_BROWSER, openGitRepoBrowserFor } from './panels/gitRepoBrowser';
 import { RecentOpenPanelView, VIEW_TYPE_RECENT_OPEN_PANEL } from './panels/recentOpenPanel';
+import {
+  NewTabView,
+  VIEW_TYPE_NEW_TAB,
+  installNewTabHijack,
+  openNewTab,
+} from './panels/newTab';
 import { TagFilterPanelView, VIEW_TYPE_TAG_FILTER_PANEL } from './panels/tagFilterPanel';
 import { MountEditorModal, MountListModal, MountPositionModal, VaultMountPickModal } from './panels/mountModals';
 import { ImageView, VIEW_TYPE_IMAGE, IMAGE_EXTENSIONS, isImageFile } from './views/ImageView';
@@ -224,7 +230,17 @@ export default class VirtualTreePlugin extends Plugin {
     this.registerView(VIEW_TYPE_MOUNT_PANEL, (leaf) => new MountPanelView(leaf, this));
     this.registerView(VIEW_TYPE_GIT_REPO_BROWSER, (leaf) => new GitRepoBrowserView(leaf, this));
     this.registerView(VIEW_TYPE_RECENT_OPEN_PANEL, (leaf) => new RecentOpenPanelView(leaf, this));
+    this.registerView(VIEW_TYPE_NEW_TAB, (leaf) => new NewTabView(leaf, this));
     this.registerView(VIEW_TYPE_TAG_FILTER_PANEL, (leaf) => new TagFilterPanelView(leaf, this));
+    // 接管主区标签条「+」(设置可关)。返回注销函数交给 Plugin.register，避免
+    // disable/enable 后 document 上残留旧监听，点一次开出两个新标签页。
+    this.register(installNewTabHijack(this, () => this.settings.newTabReplacePlus !== false));
+    this.addCommand({
+      id: 'open-new-tab',
+      name: '打开新标签页',
+      callback: () => void this.openNewTab(),
+    });
+
     this.registerView(VIEW_TYPE_IMAGE, (leaf) => new ImageView(leaf, this));
     this.registerView(VIEW_TYPE_OFFICE, (leaf) => new OfficeView(leaf, this));
     this.registerView(VIEW_TYPE_VIDEO, (leaf) => new VideoView(leaf, this));
@@ -266,6 +282,12 @@ export default class VirtualTreePlugin extends Plugin {
       // 属性标签（tags）：首屏后预取一次（daemon 可能比宿主晚起，面板 onOpen
       // 还会再拉一次兜底），树行徽标才有数据。
       void this.refreshPropTags();
+      // 新标签页可选启动自动打开（默认关）：已有启动台叶则复用，不重复开。
+      if (this.settings.newTabOpenOnStartup === true) {
+        window.setTimeout(() => {
+          if (!this.app.workspace.getLeavesOfType(VIEW_TYPE_NEW_TAB).length) void this.openNewTab();
+        }, 600);
+      }
     });
     // 文件属性（含 tags）在别处改了——属性浏览器/编辑弹窗/原生右键——树行徽标
     // 与标签筛选缓存跟着刷新（同一个 file_props 表，两处内存快照）。
@@ -1498,6 +1520,19 @@ menu.addItem((item) =>
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RECENT_OPEN_PANEL)) {
       (leaf.view as { render?: () => void }).render?.();
     }
+    this.refreshNewTabViews();
+  }
+
+  /** 固定/收藏/最近打开变化后重画所有新标签页（搜索框输入不在此列）。 */
+  refreshNewTabViews(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_NEW_TAB)) {
+      (leaf.view as { render?: () => void }).render?.();
+    }
+  }
+
+  /** 命令 / 启动 / 探针入口；newTab=true 时总在所点标签组里建新叶。 */
+  async openNewTab(opts?: { newTab?: boolean; group?: WorkspaceTabs | null }): Promise<void> {
+    await openNewTab(this, opts);
   }
 
   /** True when a link for this entry is already present in the vault. */

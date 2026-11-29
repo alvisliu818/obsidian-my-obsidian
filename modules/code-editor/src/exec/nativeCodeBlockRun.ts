@@ -36,6 +36,7 @@ import { RangeSetBuilder, StateField, type EditorState, type Extension } from "@
 import { langFromTag, runCode, type RunLang } from "./runner";
 import type { RunHandle } from "./pythonRunner";
 import { parseFences, type FenceBlock } from "./nativeFence";
+import { appendRunOutput, stripRunImages } from "./runOutput";
 
 // ---------------------------------------------------------------------
 // 运行状态：两个挂载面共用
@@ -150,7 +151,7 @@ function renderPanelInto(entry: RootEntry): void {
 	}
 	actions.appendChild(
 		mkBtn('复制', '复制全部输出（纯文本）', () => {
-			void navigator.clipboard.writeText(st.output);
+			void navigator.clipboard.writeText(stripRunImages(st.output));
 		}),
 	);
 	actions.appendChild(
@@ -167,7 +168,7 @@ function renderPanelInto(entry: RootEntry): void {
 
 	const out = document.createElement('pre');
 	out.className = 'lgp-cb-run__output';
-	out.textContent = st.output || (st.running ? '' : '(无输出)');
+	appendRunOutput(out, st.output, st.running ? '' : '(无输出)');
 	root.appendChild(out);
 
 	// stdin 输入框跟着运行态走（程序 input() 等输入时才有）；先渲染后登记
@@ -227,7 +228,7 @@ function appendOutput(key: string): void {
 		if (st.collapsed) continue;
 		const out = entry.root.querySelector<HTMLElement>('.lgp-cb-run__output');
 		if (out) {
-			out.textContent = st.output;
+			appendRunOutput(out, st.output);
 			out.scrollTop = out.scrollHeight;
 		}
 	}
@@ -263,7 +264,8 @@ function startRun(key: string, code: string, lang: RunLang, cwd?: string): void 
 			cwd,
 			onOutput: (chunk) => {
 				st.output += chunk;
-				if (st.output.length > 200_000) st.output = st.output.slice(-100_000);
+				// PNG base64 常 100KB+，旧 200KB 上限会截断图片哨兵。
+				if (st.output.length > 2_000_000) st.output = st.output.slice(-1_000_000);
 				appendOutput(key);
 			},
 			onExit: (exit) => {
