@@ -19,6 +19,7 @@ import {
 	setTaskStatus,
 	subtasksOf,
 	taskDatesInRange,
+	taskReminderKey,
 	taskStatus,
 	parseWeekdaysInput,
 	parseYearDatesInput,
@@ -321,9 +322,23 @@ describe('reminderDue 提醒到期', () => {
 		markReminderFired(t, '2026-01-10');
 		expect(reminderDue(t, new Date(2026, 0, 10, 10, 0))).toBe(false);
 	});
-	it('非法时刻/无 due 不提醒', () => {
+	it('非法时刻/无 due 且无规则不提醒', () => {
 		expect(reminderDue(mk({ due: '2026-01-10', reminder: { time: '99:00' } }), new Date(2026, 0, 10, 10))).toBe(false);
 		expect(reminderDue(mk({ reminder: { time: '09:00' } }), new Date(2026, 0, 10, 10))).toBe(false);
+	});
+	it('无 due 的每周五任务只在周五过点提醒，同日不重弹、下周五再响', () => {
+		const t = mk({
+			createdAt: new Date(2026, 10, 29, 12, 0).getTime(),
+			recurrence: { freq: 'weekly', interval: 1, weekdays: [4] },
+			reminder: { time: '21:00' },
+		});
+		const fri = new Date(2026, 11, 4, 21, 0); // 2026-12-04 周五
+		expect(reminderDue(t, new Date(2026, 11, 3, 21, 0))).toBe(false);
+		expect(reminderDue(t, new Date(2026, 11, 4, 20, 59))).toBe(false);
+		expect(reminderDue(t, fri)).toBe(true);
+		markReminderFired(t, taskReminderKey(t, fri));
+		expect(reminderDue(t, fri)).toBe(false);
+		expect(reminderDue(t, new Date(2026, 11, 11, 21, 0))).toBe(true);
 	});
 });
 

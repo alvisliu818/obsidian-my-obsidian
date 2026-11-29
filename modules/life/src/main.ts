@@ -27,7 +27,7 @@ import { VIEW_LIFE_TASKS, LifeTasksView } from './views/tasks';
 import { VIEW_LIFE_TIMER, LifeTimerView } from './views/timer';
 import { VIEW_LIFE_TODO, LifeTodoView } from './views/todo';
 import { todayKey, genId } from './util';
-import { markReminderFired, reminderDue } from './taskModel';
+import { markReminderFired, reminderDue, taskReminderKey } from './taskModel';
 
 /** 面板注册表：viewType / 命令名 / 图标 / 中文显示（命令+ribbon+菜单共用）。 */
 export const LIFE_PANELS = [
@@ -302,14 +302,15 @@ export default class LifePlugin extends Plugin {
 		}
 	}
 
-	/** 单任务提醒 tick(30s):due 当天 HH:mm 过点,未完成且该 due 未提醒过 → Notice。
-	 * firedFor 落盘,同日/重启都不重弹；重复任务生成的下一实例 firedFor 为空会重新提醒。 */
+	/** 单任务提醒 tick(30s):到期日 HH:mm 过点,未完成且该日未提醒过 → Notice。
+	 * 无 due 的重复任务按 taskReminderKey 判定今天是否为周期点；firedFor 落盘,
+	 * 同日/重启都不重弹；重复任务生成的下一实例 firedFor 为空会重新提醒。 */
 	private taskReminderTick(): void {
 		const now = new Date();
 		let changed = false;
 		for (const t of this.store.settings.tasks) {
 			if (!reminderDue(t, now)) continue;
-			markReminderFired(t, t.due);
+			markReminderFired(t, taskReminderKey(t, now));
 			changed = true;
 			const tags = t.tags?.length ? ` #${t.tags.join(' #')}` : '';
 			new Notice(`⏰ 任务提醒：${t.title}${tags}`);

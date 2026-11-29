@@ -362,13 +362,26 @@ export function taskDatesInRange(t: TaskItem, from: string, to: string): string[
 	return out;
 }
 
-/** 提醒到期：任务未完成、有 due 与提醒时刻、当日已过点、且该 due 未提醒过。 */
+/**
+ * 今天要提醒的周期点 key：有 due 时只认 due 当天；无 due 但设了重复规则时
+ * 按 taskDatesInRange 判断今天是否为周期点（如「每周五」只在周五响）。
+ * 不是今天 / 已完成 / 无规则 → ''。markReminderFired 必须用同一个 key。
+ */
+export function taskReminderKey(t: TaskItem, now: Date): string {
+	if (t.done || !t.reminder) return '';
+	const key = dateKey(now);
+	if (t.due) return t.due === key ? key : '';
+	if (!t.recurrence) return '';
+	return taskDatesInRange(t, key, key).includes(key) ? key : '';
+}
+
+/** 提醒到期：当天命中周期点、有提醒时刻、已过点、且该周期点未提醒过。 */
 export function reminderDue(t: TaskItem, now: Date): boolean {
-	if (t.done || !t.due || !t.reminder) return false;
-	const mins = parseHHmm(t.reminder.time);
+	const key = taskReminderKey(t, now);
+	if (!key) return false;
+	const mins = parseHHmm(t.reminder!.time);
 	if (mins === null) return false;
-	if (t.due !== dateKey(now)) return false;
-	if (t.reminder.firedFor === t.due) return false;
+	if (t.reminder!.firedFor === key) return false;
 	return now.getHours() * 60 + now.getMinutes() >= mins;
 }
 
