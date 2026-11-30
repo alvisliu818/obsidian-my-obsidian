@@ -1527,8 +1527,8 @@ export class MountPanelView extends ItemView {
    * 扫描与忽略规则归 find-unlinked-files 模块（它拥有 resolvedLinks /
    * Canvas 解析与设置页），虚拟树只贡献入口——跨模块经 hostModule 取实例，
    * 不静态 import；模块被关掉时整项给出提示，不静默失败。
-   * 库外/remote 挂载不在库内链接索引里，「未引用」无从判定，因此只在库内
-   * 分支出现。
+   * 库外/remote 挂载不在库内链接索引里；但「库外挂载、磁盘位置在库根内」的
+   * 重叠挂载（如主库 260817）会先折算成库内相对路径，再走同一入口。
    */
   private openUnreferencedPanel(vaultPath: string): void {
     const module = this.hostModule('find-unlinked-files') as
@@ -3088,6 +3088,10 @@ export class MountPanelView extends ItemView {
       }
 
       if (node) {
+        // 重叠挂载：挂载形态是「库外」，但磁盘位置其实落在库根内（主库的
+        // 260817 就是这种）。这类文件 Obsidian 照常索引，折算成库内相对
+        // 路径后与库内文件夹同一套「未引用」口径。
+        const insideVaultRel = node.isDir ? this.vaultRelFromAbs(node.abs) : null;
         const text = !node.isDir && isTextMount(extOf(node.name));
         const linked = this.isLinked(node);
         const md = !node.isDir && node.name.toLowerCase().endsWith('.md');
@@ -3262,6 +3266,14 @@ export class MountPanelView extends ItemView {
             .setIcon('search' as never)
             .onClick(() => this.openSearchInDir(mount, node.isDir ? node.rel : parentRelOf(node.rel))),
         );
+        if (insideVaultRel) {
+          menu.addItem((item) =>
+            item
+              .setTitle('查找未引用文件（面板）')
+              .setIcon('unlink' as never)
+              .onClick(() => this.openUnreferencedPanel(insideVaultRel)),
+          );
+        }
         // 挂载为独立条目：把这个深层目录/文件提升成面板上自己的挂载，
         // 位置由用户在弹窗里选（面板顺序，不动磁盘）。
         menu.addItem((item) =>
@@ -3352,6 +3364,18 @@ export class MountPanelView extends ItemView {
         menu.addItem((item) =>
           item.setTitle('在此目录搜索').setIcon('search' as never).onClick(() => this.openSearchInDir(mount, '')),
         );
+        // 重叠挂载头：挂载根本身是库内文件夹时同样给「未引用」入口。
+        const insideVaultFolder = isDirectory(mount.path)
+          ? this.vaultRelFromAbs(mount.path)
+          : null;
+        if (insideVaultFolder) {
+          menu.addItem((item) =>
+            item
+              .setTitle('查找未引用文件（面板）')
+              .setIcon('unlink' as never)
+              .onClick(() => this.openUnreferencedPanel(insideVaultFolder)),
+          );
+        }
         // Git 管理(思源 git 面板对齐):挂载头行 = 挂载根目录
         menu.addItem((item) =>
           item
