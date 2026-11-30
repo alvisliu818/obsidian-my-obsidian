@@ -41,6 +41,7 @@ import { buildExternalPaneMenu } from '../../../virtual-tree/src/features/extern
 import { isMarkdownFile } from '../../../virtual-tree/src/features/mountFilter';
 import { applyMarkedTabIcons, markLeafTabIcon } from '../../../virtual-tree/src/features/tabIcon';
 import { buildDiffOverlayDom } from '../../../virtual-tree/src/features/diffOverlayDom';
+import { vaultFileFromAbs } from '../../../virtual-tree/src/features/vaultPath';
 import { runFile, langFromExt } from '../../../code-editor/src/exec/runner';
 import type { RunHandle } from '../../../code-editor/src/exec/pythonRunner';
 
@@ -508,8 +509,10 @@ export class ExternalCodeView extends FileView {
     if (typeof s.name === 'string') this.fileName = s.name;
     // 库记录修改对比:库内相对路径(库外文件无 → 不参与装点)
     this.vaultPath = typeof s.file === 'string' && s.file ? s.file : null;
-    // 切换成库外文件时不能留下上一个库内文件的 TFile（活动文件/反链会指错）。
+    // 切换成库外文件时不能留下上一个库内文件的 TFile/来源标记
+    // （活动文件/反链会指错）。
     this.vaultFile = null;
+    this.inVault = false;
     if (typeof s.content === 'string') this.lastDiskData = s.content;
     if (typeof s.mountPath === 'string') this.mountPath = s.mountPath;
     if (typeof s.mountLabel === 'string') this.mountLabel = s.mountLabel;
@@ -542,6 +545,16 @@ export class ExternalCodeView extends FileView {
       }
       const resolved = this.plugin.app.vault.getAbstractFileByPath(s.file);
       this.vaultFile = resolved instanceof TFile ? resolved : null;
+    }
+    // 重叠挂载：external mount 指向库内目录时只有 abs，但文件其实有 TFile。
+    // 反查后按库内文件处理（活动文件/反链/保存历史），与 Image/Video 同源。
+    if (this.abs) {
+      const fromAbs = vaultFileFromAbs(this.plugin.app, this.abs);
+      if (fromAbs) {
+        this.inVault = true;
+        this.vaultFile = fromAbs;
+        this.vaultPath = fromAbs.path;
+      }
     }
     // state 没带 mountPath（部分打开入口不传、老页签恢复）或挂载已挪位 →
     // 按最长前缀从挂载配置找回：否则 displayPath 退成裸文件名，头部面包屑
