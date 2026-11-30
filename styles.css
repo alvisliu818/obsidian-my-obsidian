@@ -62536,6 +62536,54 @@ body.is-phone .modal .easy-sync-settings-about-contact-setting .setting-item-con
   min-width: 0;
 }
 
+/* 库外同步根（2026-11-30 用户反馈「空白太大」）：这一行的内容是一整块列表＋
+   添加表单，而宿主设置行是「说明列 + 控件列」左右两栏。控件列按内容宽度把说明
+   列压成 0 宽（1.15.1 实测：info 0×759px，说明被逐字折行成一列隐形空白），
+   控件列又继承 text-align:end，整块贴右——左侧与下方各出现一大片空白。改为
+   整块纵向：标题说明占满一行，控件另起一行铺满宽度、内容左对齐；分组标题已由
+   设置页的分组提供，行标题不再重复显示。 */
+.setting-item.easy-sync-external-roots-setting {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.setting-item.easy-sync-external-roots-setting > .setting-item-info {
+  margin-inline-end: 0;
+}
+
+.setting-item.easy-sync-external-roots-setting > .setting-item-info > .setting-item-name {
+  display: none;
+}
+
+.setting-item.easy-sync-external-roots-setting > .setting-item-control {
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  margin-top: var(--size-4-1);
+}
+
+.easy-sync-external-roots {
+  text-align: start;
+}
+
+/* 嵌套行（总开关、每个根、添加表单）在块内不再额外缩进，与上方说明同轴；
+   行距收一档，避免三行内容被宿主 20px 内边距撑出多余的纵向空白。 */
+.setting-item.easy-sync-external-roots-setting .easy-sync-external-roots > .setting-item {
+  padding: var(--size-4-2) 0;
+}
+
+/* 添加表单铺满整行：两个路径输入框等分剩余宽度，添加按钮贴右。 */
+.easy-sync-external-roots > .setting-item:last-child > .setting-item-control {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.easy-sync-external-roots > .setting-item:last-child .setting-item-control input[type="text"] {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 /* 根页底部（2026-11-10 用户拍板）：三组导航之后是「支持 EasySync」入口组，
    再下面是页脚（四入口＋版权/许可）。支持组是导航组；页脚不是设置组：无卡片
    底色、无边框、无外侧标题、不进设置搜索；只放根页。布局＝设置页容器纵向 flex＋

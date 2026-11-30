@@ -79,6 +79,8 @@ export function applyExternalRootsRow(
   host: SettingsPageRowHost,
 ): void {
   const { plugin, t } = host;
+  // 行类把宿主的两栏设置行改成整块全宽（规则见 styles.css）。
+  setting.setClass("easy-sync-external-roots-setting");
   setting
     .setName(t("settings.externalRoots.name"))
     .setDesc(t("settings.externalRoots.desc"));
