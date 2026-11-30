@@ -239,20 +239,31 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 			new Notice("当前 Obsidian 版本不支持设置二级页（需要 1.15+）");
 			return;
 		}
-		// 复用单例 page：openPage 拒绝重复 push 同一对象，换模块时先出栈。
-		// 栈条目形状不假设（{page} 包装或裸 page 都认——形状猜错会让 closePage
-		// 永远不被调、openPage 拒绝重复 push，模块页打不开（用户实报「有时
-		// 打不开」的候选根因）。
+
+		/*
+		 * 每次进模块都重建二级页（用户实报「点开一次、返回后点不开」的根治）：
+		 * 之前复用单例 modulePage，页面从栈里弹出后 rootEl 会留在旧设置容器的
+		 * 动画层里；框架的 page 对象又按声明式定义复用，第二次 openPage
+		 * 可能把 rootEl 挂回一个已经脱离文档的容器，表现就是点了齿轮/设置项没
+		 * 反应。重建 rootEl 让每次进入都是干净的 DOM 与 pageStack 状态；模块
+		 * tab 的 containerEl 随后被搬进新 rootEl，模块状态本身不丢。
+		 */
 		if (this.modulePage) {
 			this.cancelModulePageDetach();
-			const inStack = (api.pageStack ?? []).some(
-				(e) => e === this.modulePage || (e as { page?: unknown })?.page === this.modulePage,
-			);
-			if (inStack) api.closePage?.();
+			const isModulePageInStack = (): boolean =>
+				(api.pageStack ?? []).some(
+					(e) => e === this.modulePage || (e as { page?: unknown })?.page === this.modulePage,
+				);
+			// 二级页可能还压在模块页上面（例如从模块内又打开了 Obsidian 的
+			// 其它页）；逐层弹出，最多 8 层，避免异常栈把设置页卡死。
+			for (let guard = 0; isModulePageInStack() && guard < 8; guard++) {
+				api.closePage?.();
+			}
+			this.cancelModulePageDetach();
+			this.disposeModulePage();
 		}
-		if (!this.modulePage) {
-			this.modulePage = this.buildModulePage();
-		}
+
+		this.modulePage = this.buildModulePage();
 		this.modulePageTab = tab;
 		this.modulePage.title = `${moduleName} 设置`;
 		try {
@@ -315,6 +326,14 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 				// 二级页后与 .setting-page 的滚动叠加成双滚动条（实测）。加标
 				// 记类取消它的高度约束与滚动，滚动职责上交 .setting-page。
 				tab.containerEl.addClass("module-page-embed");
+				// 每次挂载前清空旧渲染并重置框架的 renderedItems：声明式设置
+				// 的 page 行点击监听是渲染时挂的，保留上一次的 DOM 会让返回后
+				// 的行变成「有样子、点了没反应」的空壳（用户实报的点不开）。
+				tab.containerEl.empty();
+				const renderedTab = tab as { renderedItems?: unknown[] };
+				if (Array.isArray(renderedTab.renderedItems)) {
+					renderedTab.renderedItems.length = 0;
+				}
 				self.ensureTabAutoRefresh(tab);
 				self.renderTabNow(tab);
 			},
@@ -342,6 +361,23 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 				}, 250);
 			},
 		};
+	}
+
+	/**
+	 * 拆掉当前模块二级页，供下次进入时重建。
+	 *
+	 * 只 detach rootEl；模块 tab 的 containerEl 仍在 rootEl 的 content 里，下一次
+	 * display() 会把它搬到新 rootEl，模块自身状态（设置控件、滚动位置）保留。
+	 */
+	private disposeModulePage(): void {
+		const page = this.modulePage;
+		this.modulePage = null;
+		this.modulePageTab = null;
+		try {
+			page?.rootEl.detach();
+		} catch {
+			/* already detached */
+		}
 	}
 
 	/**
