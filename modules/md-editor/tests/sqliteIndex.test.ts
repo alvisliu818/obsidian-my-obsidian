@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { setWasmProvider } from '../src/index/waSqlite';
 import { SqliteIndex, type SqliteFileSource, type SqliteSnapshotStore } from '../src/index/sqliteIndex';
+import { SCHEMA_VERSION } from '../src/index/sqliteSchema';
 
 beforeAll(() => {
   // PnP 下没有 node_modules 目录——用包说明符解析出 wa-sqlite 的实际位置
@@ -296,7 +297,7 @@ describe('persistence — the snapshot is disposable', () => {
     const second = mk(vault, snap);
     await second.open();
     const v = await second.query("SELECT value FROM meta WHERE key = 'schema_version'");
-    expect(v.rows[0][0]).toBe('1');
+    expect(v.rows[0][0]).toBe(String(SCHEMA_VERSION));
     const rebuilt = await second.sync();
     expect(rebuilt.blocks).toBe(5);
     await second.close();

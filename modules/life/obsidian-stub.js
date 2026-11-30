@@ -1,7 +1,7 @@
 
 class Plugin { constructor(){}; registerEvent(){}; addCommand(){}; addSettingTab(){}; registerView(){}; addRibbonIcon(){}; async loadData(){ return {}; } async saveData(){} }
 module.exports = {
-  Plugin, PluginSettingTab: class {}, ItemView: class {}, Modal: class {},
+  Plugin, PluginSettingTab: class {}, View: class {}, ItemView: class {}, FileView: class {}, Modal: class {},
   FuzzySuggestModal: class {}, Setting: class {}, Notice: class {},
   TFile: class {}, TFolder: class {}, TAbstractFile: class {},
   // remoteHttp 默认传输走 requestUrl;测试注入假传输层后不会走到这里

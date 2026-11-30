@@ -108,6 +108,35 @@ export class BacklinkPanelView extends ItemView {
     }
   }
 
+  /**
+   * 文件级反链兜底（宿主 metadataCache）：块索引没有结果时用。
+   * 返回 true = 已渲染（哪怕只有一条），false = 确实没有任何引用。
+   */
+  private renderMetadataBacklinks(list: HTMLElement, file: import('obsidian').TFile): boolean {
+    let paths: string[] = [];
+    try {
+      const map = this.app.metadataCache.getBacklinksForFile(file);
+      paths = [...map.keys()]
+        .filter((p) => p.toLowerCase() !== file.path.toLowerCase())
+        .sort((a, b) => a.localeCompare(b));
+    } catch {
+      return false;
+    }
+    if (paths.length === 0) return false;
+    list.createEl('div', {
+      cls: 'logseq-panel-empty',
+      text: `文件级引用（${paths.length}）· 块级索引暂无结果`,
+    });
+    for (const p of paths) {
+      const item = list.createEl('div', { cls: 'logseq-panel-item' });
+      item.createEl('span', { cls: 'logseq-panel-item-text', text: p });
+      item.addEventListener('click', () => {
+        void this.plugin.app.workspace.openLinkText(p, '', false);
+      });
+    }
+    return true;
+  }
+
   private renderList(): void {
     const list = this.listEl ?? this.contentEl.querySelector('.logseq-panel-list');
     if (!list) return;
@@ -127,6 +156,11 @@ export class BacklinkPanelView extends ItemView {
 
     const entries = idx.backlinksTo(file.path);
     if (entries.length === 0) {
+      // daemon 模式的块级反链 SQL 还没接线（syncIndex.backlinksTo 恒空），
+      // 图片/附件这类没有块级引用的文件也永远为空。回落到宿主 metadataCache
+      // 的文件级反链，至少能列出「哪些笔记引用了它」——图片必需（2026-11-30
+      // 用户实报 ft-img01.png 反链找不到）。
+      if (this.renderMetadataBacklinks(list, file)) return;
       list.createEl('div', { cls: 'logseq-panel-empty', text: 'No backlinks to this file.' });
       return;
     }

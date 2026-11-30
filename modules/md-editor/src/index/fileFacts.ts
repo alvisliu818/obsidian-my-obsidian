@@ -29,6 +29,21 @@ export const SYNTHETIC_PREFIX = '~';
 
 const TAG_RE = /(?:^|[\s(])#([\p{L}\d][\p{L}\d_/-]*)/gu;
 const LINK_RE = /\[\[([^\]]+)\]\]/g;
+/**
+ * Markdown 链接/图片：`[note](sub/X.md)`、`![alt](assets/img.png)`、
+ * `<...>` 包路径的写法。块索引早先只认 `[[wiki]]`，导致用 Markdown 相对
+ * 路径嵌入的图片/笔记在 Linked references 面板里查不到反链（2026-11-30
+ * 用户实报 ft-img01.png）。
+ */
+const MD_LINK_RE = /!?\[[^\]]*\]\(\s*(?:<([^>\n]*)>|([^)\s]+))(?:\s+["'][^"']*["'])?\s*\)/g;
+
+function decodeLinkTarget(raw: string): string {
+	try {
+		return decodeURIComponent(raw);
+	} catch {
+		return raw;
+	}
+}
 /** Block reference scan: ((uuid)) occurrences in block text.
  *  正则本体在 core/refs.ts（三处消费方共享；本处用容忍尾随 } 的变体）。
  *  导出名保持 BLOCK_REF_RE（外部测试文件 import 它）。 */
@@ -91,12 +106,22 @@ export function bkeyOf(path: string, ord: number, id: string): string {
 }
 
 function collectTags(text: string): string[] {
-  const bare = text.replace(LINK_RE, ' '); // tags inside [[...]] don't count
+  // 标签不能来自链接目标：[[note#tag]] 与 [x](#tag) 里的 # 都不算标签。
+  const bare = text.replace(LINK_RE, ' ').replace(MD_LINK_RE, ' ');
   return [...new Set([...bare.matchAll(TAG_RE)].map((m) => m[1].toLowerCase()))];
 }
 
 function collectLinks(text: string): string[] {
-  return [...new Set([...text.matchAll(LINK_RE)].map((m) => normalizeLinkTarget(m[1])))].filter(Boolean);
+  const out: string[] = [];
+  for (const m of text.matchAll(LINK_RE)) out.push(normalizeLinkTarget(m[1]));
+  for (const m of text.matchAll(MD_LINK_RE)) {
+    const raw = decodeLinkTarget((m[1] ?? m[2] ?? '').trim());
+    if (!raw || raw.startsWith('#')) continue; // 同页锚点不是文件引用
+    // 外部 URL 跳过；file: 仍按路径处理（本地文件引用）
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^file:/i.test(raw)) continue;
+    out.push(normalizeLinkTarget(raw));
+  }
+  return [...new Set(out)].filter(Boolean);
 }
 
 function collectRefs(text: string, selfId: string): string[] {

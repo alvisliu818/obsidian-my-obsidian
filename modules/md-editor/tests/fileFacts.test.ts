@@ -74,6 +74,23 @@ describe('extractFile — refs out of the text', () => {
   it('does not count tags written inside [[...]]', () => {
     expect(extractFile('a.md', '- [[note#heading]]\n').blocks[0].tags).toEqual([]);
   });
+
+  it('collects Markdown links and image embeds as links', () => {
+    const f = extractFile(
+      'a.md',
+      '- ![流程](assets/ft-img01.png) and [note](<sub/My Note.md>)\n',
+    );
+    expect(f.blocks[0].links).toEqual(['ft-img01.png', 'my note']);
+  });
+
+  it('ignores external URLs and same-page anchors from Markdown links', () => {
+    const f = extractFile(
+      'a.md',
+      '- [web](https://example.com/x) [锚](#heading) [mail](mailto:a@b.c)\n',
+    );
+    expect(f.blocks[0].links).toEqual([]);
+    expect(f.blocks[0].tags).toEqual([]);
+  });
 });
 
 describe('extractFile — properties', () => {

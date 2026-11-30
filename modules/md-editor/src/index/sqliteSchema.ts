@@ -9,8 +9,12 @@
  * rebuilt from the .md files; nothing here is authoritative.
  */
 
-/** Bump when the DDL changes — a mismatch forces a full rebuild. */
-export const SCHEMA_VERSION = 1;
+/**
+ * Bump when the DDL **or the derived-facts semantics** change — a mismatch
+ * forces a full rebuild. v2: fileFacts.collectLinks 开始收集 Markdown 链接/
+ * 图片（此前只认 [[wiki]]），旧库必须整库重算才能让图片反链出现。
+ */
+export const SCHEMA_VERSION = 2;
 
 export const META_SCHEMA_KEY = 'schema_version';
 export const META_BUILT_KEY = 'built_at';
