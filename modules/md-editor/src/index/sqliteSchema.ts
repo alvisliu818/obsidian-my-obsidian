@@ -13,9 +13,10 @@
  * Bump when the DDL **or the derived-facts semantics** change — a mismatch
  * forces a full rebuild. v2: fileFacts.collectLinks 开始收集 Markdown 链接/
  * 图片（此前只认 [[wiki]]）；v3: 补引用式链接、HTML src/href 与未编码空格/
- * 括号路径。派生 facts 语义每次变化都必须整库重算。
+ * 括号路径；v4: .canvas 成为可索引文件（节点 → blocks/links）。派生 facts
+ * 语义或文件范围每次变化都必须整库重算。
  */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const META_SCHEMA_KEY = 'schema_version';
 export const META_BUILT_KEY = 'built_at';

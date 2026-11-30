@@ -778,7 +778,8 @@ function vaultBase(app: App): string {
 /** vault 路径 → 规范页名（basename 小写,去 .md）——与 fileFacts 的 page 同式。 */
 function pageNameOf(path: string): string {
   const name = path.split('/').pop() ?? path;
-  return name.replace(/\.md$/i, '').toLowerCase();
+  // 与 query.normalizeLinkTarget 同语义：.md / .canvas 都是页面扩展名。
+  return name.replace(/\.(?:md|canvas)$/i, '').toLowerCase();
 }
 
 /**
@@ -800,7 +801,8 @@ export function forwardVaultEvents(
   };
   const watch = (file: TAbstractFile): void => {
     if (!(file instanceof TFile)) return;
-    if (!file.path.toLowerCase().endsWith('.md')) return;
+    const lower = file.path.toLowerCase();
+    if (!lower.endsWith('.md') && !lower.endsWith('.canvas')) return;
     pending.add(file.path);
     if (!timer) timer = window.setTimeout(flush, 2000);
   };

@@ -233,7 +233,74 @@ export function indentLines(text: string, n: number): string {
   return text.split('\n').map((l) => pad + l).join('\n');
 }
 
+/**
+ * Canvas (.canvas) → 块 facts。
+ *
+ * Canvas 是 JSON，不是 Markdown，但它的 file 节点和 text 节点本身就是引用/
+ * 文本的宿主：把每个节点物化成一条 block，file 节点贡献指向目标文件的
+ * link，text 节点按 Markdown 规则收集 links/tags/refs。这样反链、搜索、
+ * 标签面板都能看到 Canvas 里的内容，而不是只靠 metadataCache 的兜底。
+ * 解析失败按空内容处理（坏 Canvas 不该拖垮整个索引）。
+ */
+function extractCanvasFile(path: string, content: string): FileFacts {
+  const page = normalizeLinkTarget(path);
+  let nodes: unknown[] = [];
+  try {
+    const doc = JSON.parse(content) as { nodes?: unknown };
+    if (Array.isArray(doc?.nodes)) nodes = doc.nodes;
+  } catch {
+    /* 损坏/半写入的 Canvas：当空文件，等下次修改再索引 */
+  }
+  const blocks: BlockFact[] = [];
+  for (const raw of nodes) {
+    if (!raw || typeof raw !== 'object') continue;
+    const n = raw as { type?: unknown; text?: unknown; file?: unknown; url?: unknown; label?: unknown };
+    const type = typeof n.type === 'string' ? n.type : '';
+    let text = '';
+    let links: string[] = [];
+    let tags: string[] = [];
+    let refs: string[] = [];
+    if (type === 'text') {
+      text = typeof n.text === 'string' ? n.text : '';
+      links = collectLinks(text, new Map());
+      tags = collectTags(text);
+      refs = collectRefs(text, '');
+    } else if (type === 'file') {
+      text = typeof n.file === 'string' ? n.file : '';
+      const target = normalizeRawTarget(text);
+      if (target) links = [target];
+    } else if (type === 'link') {
+      text = typeof n.url === 'string' ? n.url : '';
+    } else if (type === 'group') {
+      text = typeof n.label === 'string' ? n.label : '';
+    } else {
+      text = type;
+    }
+    blocks.push({
+      bkey: bkeyOf(path, blocks.length, ''),
+      id: '',
+      ord: blocks.length,
+      depth: 0,
+      parentKey: '',
+      parentId: '',
+      text,
+      marker: null,
+      page,
+      tags,
+      links,
+      refs,
+      props: {},
+      blockProps: {},
+      isCard: false,
+      answer: '',
+    });
+  }
+  const tags = [...new Set(blocks.flatMap((b) => b.tags))].sort((a, b) => a.localeCompare(b));
+  return { path, page, pageProps: {}, blocks, tags };
+}
+
 export function extractFile(path: string, content: string): FileFacts {
+  if (path.toLowerCase().endsWith('.canvas')) return extractCanvasFile(path, content);
   const doc = parseDocument(content);
   const refs = parseReferenceDefs(content);
   const pageProps = docPageProps(doc);

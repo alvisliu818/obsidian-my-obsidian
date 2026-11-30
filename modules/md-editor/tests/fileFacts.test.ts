@@ -114,6 +114,32 @@ describe('extractFile — refs out of the text', () => {
   });
 });
 
+describe('extractFile — canvas', () => {
+  it('turns canvas file/text nodes into blocks with links and tags', () => {
+    const f = extractFile(
+      'boards/Board.canvas',
+      JSON.stringify({
+        nodes: [
+          { type: 'file', file: 'notes/Target.md' },
+          { type: 'text', text: 'see [x](assets/pic.png) #tag' },
+          { type: 'group', label: 'Group' },
+        ],
+      }),
+    );
+    expect(f.page).toBe('board');
+    expect(f.blocks.map((b) => b.text)).toEqual(['notes/Target.md', 'see [x](assets/pic.png) #tag', 'Group']);
+    expect(f.blocks[0].links).toEqual(['target']);
+    expect(f.blocks[1].links).toEqual(['pic.png']);
+    expect(f.blocks[1].tags).toEqual(['tag']);
+  });
+
+  it('does not throw on malformed canvas JSON', () => {
+    const f = extractFile('bad.canvas', '{not json');
+    expect(f.blocks).toEqual([]);
+    expect(f.page).toBe('bad');
+  });
+});
+
 describe('extractFile — properties', () => {
   it('keeps `props` narrow and `blockProps` complete', () => {
     const f = extractFile('a.md', '- task\npriority:: A\ncustom:: yes\n');

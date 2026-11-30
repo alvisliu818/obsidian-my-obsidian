@@ -294,7 +294,9 @@ export function normalizeLinkTarget(raw: string): string {
   const hash = s.indexOf('#');
   if (hash > 0) s = s.slice(0, hash); // `>0`: keep #tag-like names, only strip subpaths
   s = s.trim();
-  if (s.toLowerCase().endsWith('.md')) s = s.slice(0, -3);
+  // .canvas 与 .md 一样是“页面级”文件：`[[board.canvas]]` 与 `[[board]]`
+  // 归一到同一个目标，否则 Canvas 反链按扩展名分裂。
+  s = s.replace(/\.(?:md|canvas)$/i, '');
   const slash = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
   if (slash !== -1) s = s.slice(slash + 1);
   return s.toLowerCase();

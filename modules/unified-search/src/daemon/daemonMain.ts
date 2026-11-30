@@ -230,6 +230,12 @@ async function openRuntime(file: string): Promise<SqliteRuntimeLike> {
 
 const HIDDEN_DIRS = new Set(['.obsidian', '.trash', '.git', '.logseq-editor', '.versions(SH)']);
 
+/** 块索引的“页面文件”：Markdown 与 Canvas（其余附件不进）。 */
+function isIndexableFileName(name: string): boolean {
+  const n = name.toLowerCase();
+  return n.endsWith('.md') || n.endsWith('.canvas');
+}
+
 class FsSource implements SqliteFileSource {
   /** 索引忽略（黑白名单正则，2026-11-28）：扫描/单文件 stat 共用同一份规则。 */
   private rules: IndexIgnoreRules;
@@ -261,7 +267,7 @@ class FsSource implements SqliteFileSource {
           // 不该边走边丢文件，连 opendir 都省。
           if (isIndexDirPruned(childRel, this.rules)) continue;
           walk(path.join(abs, n.name), childRel);
-        } else if (n.isFile() && n.name.toLowerCase().endsWith('.md')) {
+        } else if (n.isFile() && isIndexableFileName(n.name)) {
           if (isIndexIgnored(childRel, this.rules)) continue;
           let st: fs.Stats;
           try {
@@ -292,7 +298,7 @@ class FsSource implements SqliteFileSource {
    * 走到这里返回 null，索引行随之 forget，不需要等一次全库重建。
    */
   statFile(rel: string): SqliteFileMeta | null {
-    if (!rel.toLowerCase().endsWith('.md')) return null;
+    if (!isIndexableFileName(rel)) return null;
     if (isIndexIgnored(rel, this.rules)) return null;
     const segs = rel.split('/');
     if (segs.some((s) => s.startsWith('.') || HIDDEN_DIRS.has(s))) return null;
@@ -752,7 +758,10 @@ async function main(): Promise<void> {
             // dataview 收编（2026-11-23）：同批解析页面数据进 dv_pages（解析归一，
             // 见 dvImport.ts 与 modules/dataview/NOTICE.md）。失败不挡主索引。
             try {
-              stmts.push(...dvStoreStatements(parseDvPage(f.path, content, { ctime: f.mtime, mtime: f.mtime, size: f.size })));
+              // dataview 只解析 Markdown；Canvas 的 JSON 别喂给它。
+              if (f.path.toLowerCase().endsWith('.md')) {
+                stmts.push(...dvStoreStatements(parseDvPage(f.path, content, { ctime: f.mtime, mtime: f.mtime, size: f.size })));
+              }
             } catch { /* dv 解析失败不挡主索引 */ }
             enqueueWrite(stmts);
           }
@@ -841,7 +850,10 @@ async function main(): Promise<void> {
             const stmts = buildFileStatements(facts, f, hashText(content), fts);
             // dataview 收编（2026-11-23）：同批重解析 dv_pages，同 turbo。
             try {
-              stmts.push(...dvStoreStatements(parseDvPage(f.path, content, { ctime: f.mtime, mtime: f.mtime, size: f.size })));
+              // dataview 只解析 Markdown；Canvas 的 JSON 别喂给它。
+              if (f.path.toLowerCase().endsWith('.md')) {
+                stmts.push(...dvStoreStatements(parseDvPage(f.path, content, { ctime: f.mtime, mtime: f.mtime, size: f.size })));
+              }
             } catch { /* dv 解析失败不挡主索引 */ }
             enqueueWrite(stmts);
           }

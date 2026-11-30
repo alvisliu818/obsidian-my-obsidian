@@ -407,7 +407,8 @@ export class BlockIndex {
    */
   private notePath(file: TAbstractFile): string | null {
     const ext = (file as unknown as { extension?: string }).extension;
-    return file instanceof TFile || ext === 'md' ? file.path : null;
+    // Canvas 与 Markdown 都是“可索引页面”；其余附件不进块索引。
+    return file instanceof TFile || ext === 'md' || ext === 'canvas' ? file.path : null;
   }
 
   private async doBuildAll(): Promise<void> {
@@ -422,6 +423,7 @@ export class BlockIndex {
     this.fileSig.clear();
     const files = this.app.vault
       .getMarkdownFiles()
+      .concat(this.app.vault.getFiles().filter((f) => f.extension === 'canvas'))
       // excludedFolders 的目录不进索引(见构造器注释):全量索引 ~99 万块里,
       // 备份/参考目录贡献的是纯内存负担 + 反链面板里的副本噪音。
       .filter((f) => !this.isExcluded(f.path));
