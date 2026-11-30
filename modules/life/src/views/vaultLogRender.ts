@@ -11,6 +11,7 @@
  * 类名沿用 life-home-*(样式同一套,视觉一致)。
  */
 import { changeSummary } from '../vaultLog';
+import { localClockFromIso } from '../util';
 import { Setting } from 'obsidian';
 import type { VaultLogRecord, VaultLogSettings } from '../types';
 
@@ -52,7 +53,7 @@ export function renderRecordSummaryRow(container: HTMLElement, rec: VaultLogReco
 	});
 	row.createSpan({
 		cls: 'life-home-rec-meta',
-		text: `${rec.at.slice(11, 16)} · ${
+		text: `${localClockFromIso(rec.at)} · ${
 			rec.trigger === 'manual'
 				? '手动'
 				: rec.trigger === 'daily'
@@ -125,7 +126,7 @@ export function renderRecordListInto(
 		const row = container.createDiv({ cls: 'life-home-rec-row' });
 		row.createSpan({
 			cls: 'life-home-rec-time',
-			text: rec.date.slice(5) + ' ' + rec.at.slice(11, 16),
+			text: rec.date.slice(5) + ' ' + localClockFromIso(rec.at),
 		});
 		row.createSpan({
 			cls: 'life-home-rec-counts',

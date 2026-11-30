@@ -673,7 +673,14 @@ export default class LifePlugin extends Plugin {
 		trigger: 'period' | 'daily' | 'midnight' | 'quit' | 'manual' = 'manual',
 	): Promise<VaultLogRecord> {
 		const cur = scanVaultSig(this.app.vault);
-		const prev = await this.loadVaultLogSnapshot();
+		const snap = await this.loadVaultLogSnapshot();
+		// 主快照读不到（文件缺失/损坏/瞬时读错误）时不能当「首次记录」：
+		// 否则会把当前库直接写成今日基线，今天的所有变化被吞掉（2026-11-30
+		// 用户实报）。退回今日基线文件（昨天最后打点）继续做真实 diff。
+		const prev = snap ?? await this.loadDayBaseline();
+		if (!snap && prev) {
+			console.warn('[life] 库快照读取失败，改用今日基线做对比');
+		}
 		const now = new Date();
 		const today = dayKeyOf(now);
 		const s = this.store.settings;
@@ -828,8 +835,14 @@ export default class LifePlugin extends Plugin {
 	refreshHomeViews(): void {
 		window.app.workspace.iterateAllLeaves((l) => {
 			const t = l.view?.getViewType?.();
-			if (t === VIEW_LIFE_HOME) (l.view as LifeHomeView).refresh();
-			if (t === VIEW_LIFE_VAULTLOG) (l.view as LifeVaultLogView).refresh();
+			// 布局恢复期可能留下同 viewType 的占位/延迟视图，还没有 refresh；
+			// 早先无条件调用会让打点写盘后在刷新这一步抛错，调用方误以为记录失败。
+			if (t === VIEW_LIFE_HOME && typeof (l.view as LifeHomeView).refresh === 'function') {
+				(l.view as LifeHomeView).refresh();
+			}
+			if (t === VIEW_LIFE_VAULTLOG && typeof (l.view as LifeVaultLogView).refresh === 'function') {
+				(l.view as LifeVaultLogView).refresh();
+			}
 		});
 	}
 

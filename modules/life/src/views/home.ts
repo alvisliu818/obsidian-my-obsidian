@@ -17,7 +17,7 @@ import type LifePlugin from '../main';
 import type LogseqEditorPlugin from '../../../md-editor/src/main';
 import { VIEW_LIFE_HOME } from './homeTypes';
 import { SnapshotPreviewModal } from './snapshotPreview';
-import { monthGrid, todayKey, formatDuration, dateKey, parseDateKey, daysInMonth } from '../util';
+import { monthGrid, todayKey, formatDuration, dateKey, parseDateKey, daysInMonth, localClockFromIso } from '../util';
 import { normalizeHomeSectionOrder } from '../homeSections';
 import { taskOccursOn } from '../taskModel';
 import { changeSummary, filterVaultLogRecordsByDate, sortVaultLogRecordsDesc, scanVaultSig, diffWithRenames } from '../vaultLog';
@@ -579,8 +579,8 @@ export class LifeHomeView extends ItemView {
 		const baseLabel = !base.date
 			? '上次打点'
 			: base.date === today
-				? `今天 ${base.at ? base.at.slice(11, 16) : ''} 首次打点`
-				: `${base.date.slice(5)}${base.at ? ' ' + base.at.slice(11, 16) : ''} 最后打点`;
+				? `今天 ${base.at ? localClockFromIso(base.at) : ''} 首次打点`
+				: `${base.date.slice(5)}${base.at ? ' ' + localClockFromIso(base.at) : ''} 最后打点`;
 		const row = sec.createDiv({ cls: 'life-home-rec-summary is-live' });
 		row.createSpan({ cls: 'life-home-rec-counts', text: changeSummary(diff, diff.renames.length) });
 		row.createSpan({ cls: 'life-home-rec-meta', text: `此刻 vs ${baseLabel}` });

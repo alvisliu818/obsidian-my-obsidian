@@ -17,6 +17,19 @@ export function todayKey(): string {
 	return dateKey(new Date());
 }
 
+/**
+ * ISO 时间戳 → 本地 HH:mm。库记录 `at` 存的是 `toISOString()`（UTC），
+ * 早先直接用 `at.slice(11, 16)` 显示的是 UTC 钟点：GMT+8 下 20:44 会显示
+ * 成 12:44，看起来像「12 小时制」且记录顺序混乱。非法串兜底切片。
+ */
+export function localClockFromIso(iso: string): string {
+	if (!iso) return '';
+	const d = new Date(iso);
+	if (Number.isNaN(d.getTime())) return iso.slice(11, 16);
+	const p = (n: number): string => String(n).padStart(2, '0');
+	return `${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
 /** 'yyyy-mm-dd' → 本地 Date 当日零点；非法串返回 null。 */
 export function parseDateKey(key: string): Date | null {
 	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
