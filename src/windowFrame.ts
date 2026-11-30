@@ -191,10 +191,6 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		new Notice(mode === 'move' ? '移动窗口：移动鼠标，单击或 Esc 结束' : '缩放窗口：移动鼠标，单击或 Esc 结束');
 	};
 
-	const onTrack = (ev: MouseEvent): void => {
-		lastMouse = { x: ev.screenX, y: ev.screenY };
-	};
-
 	const onDown = (ev: MouseEvent): void => {
 		if (mouseMode) {
 			ev.preventDefault();
@@ -208,43 +204,56 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		// 掐掉宿主/Chromium 可能同时发起的原生拖窗（no-drag 样式在部分布局
 		// 下并不可靠），否则两路一起改 bounds 会让窗口尺寸漂移。
 		ev.preventDefault();
+		ev.stopPropagation();
+		lastMouse = { x: ev.screenX, y: ev.screenY };
 		const b = moveBounds(win, win.getBounds());
 		drag = { mx: ev.screenX, my: ev.screenY, b };
 	};
 
+	/** 每帧只做一次 IPC；用最新鼠标位置而非触发 scheduling 的那次事件，避免滞后一帧。 */
+	const applyMove = (): void => {
+		const win = currentWindow();
+		if (!win) return;
+		if (mouseMode) {
+			const dx = lastMouse.x - mouseMode.sx;
+			const dy = lastMouse.y - mouseMode.sy;
+			const b = mouseMode.b;
+			if (mouseMode.mode === 'move') {
+				moveWindow(win, b.x + dx, b.y + dy, b);
+			} else {
+				win.setBounds?.({
+					x: b.x, y: b.y,
+					width: Math.max(400, b.width + dx),
+					height: Math.max(300, b.height + dy),
+				});
+			}
+			return;
+		}
+		if (!drag) return;
+		const dx = lastMouse.x - drag.mx;
+		const dy = lastMouse.y - drag.my;
+		if (dx === 0 && dy === 0) return;
+		moveWindow(win, drag.b.x + dx, drag.b.y + dy, drag.b);
+	};
+
+	// 一个 mousemove 监听同时负责追踪最新坐标和驱动 rAF（原来分两个监听）。
 	const onMove = (ev: MouseEvent): void => {
+		lastMouse = { x: ev.screenX, y: ev.screenY };
 		if (!drag && !mouseMode) return;
-		if (pendingFrame) return;
+		if (pendingFrame) return; // 中间事件已被 lastMouse 记录，下一帧用最新的
 		pendingFrame = window.requestAnimationFrame(() => {
 			pendingFrame = 0;
-			const win = currentWindow();
-			if (!win) return;
-			if (mouseMode) {
-				const dx = ev.screenX - mouseMode.sx;
-				const dy = ev.screenY - mouseMode.sy;
-				const b = mouseMode.b;
-				if (mouseMode.mode === 'move') {
-					moveWindow(win, b.x + dx, b.y + dy, b);
-				} else {
-					win.setBounds?.({
-						x: b.x, y: b.y,
-						width: Math.max(400, b.width + dx),
-						height: Math.max(300, b.height + dy),
-					});
-				}
-				return;
-			}
-			if (!drag) return;
-			const dx = ev.screenX - drag.mx;
-			const dy = ev.screenY - drag.my;
-			if (dx === 0 && dy === 0) return;
-			moveWindow(win, drag.b.x + dx, drag.b.y + dy, drag.b);
+			applyMove();
 		});
 	};
 
 	const onUp = (): void => {
-		if (pendingFrame) window.cancelAnimationFrame(pendingFrame);
-		pendingFrame = 0;
+		if (pendingFrame) {
+			window.cancelAnimationFrame(pendingFrame);
+			pendingFrame = 0;
+			// mouseup 早于 rAF 时补上最后一帧，避免末尾位移丢失。
+			applyMove();
+		}
 		drag = null;
 	};
 
@@ -260,10 +269,15 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		if (on === applied) return;
 		applied = on;
 		if (on) {
+			// 启动时标定尺寸偏移，避免第一次拖动时多做两次 setBounds 卡顿。
+			const win = currentWindow();
+			if (win?.getBounds && !win.isMaximized?.()) {
+				const b = win.getBounds();
+				if (b.width > 0 && b.height > 0) moveBounds(win, b);
+			}
 			document.documentElement.setAttribute('data-myobsidian-titlebar', '1');
 			document.head.appendChild(style);
 			document.addEventListener('contextmenu', onCtx, true);
-			document.addEventListener('mousemove', onTrack, true);
 			document.addEventListener('mousedown', onDown, true);
 			document.addEventListener('mousemove', onMove, true);
 			document.addEventListener('mouseup', onUp, true);
@@ -273,7 +287,6 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			document.documentElement.removeAttribute('data-myobsidian-titlebar');
 			endMouseMode();
 			document.removeEventListener('contextmenu', onCtx, true);
-			document.removeEventListener('mousemove', onTrack, true);
 			document.removeEventListener('mousedown', onDown, true);
 			document.removeEventListener('mousemove', onMove, true);
 			document.removeEventListener('mouseup', onUp, true);
