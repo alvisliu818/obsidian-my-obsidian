@@ -28,8 +28,37 @@ interface ElectronWin {
 	maximize?: () => void;
 	unmaximize?: () => void;
 	restore?: () => void;
-	getBounds?: () => { x: number; y: number; width: number; height: number };
-	setBounds?: (b: { x: number; y: number; width?: number; height?: number }) => void;
+	getBounds?: () => BoundsLike;
+	setBounds?: (b: BoundsLike) => void;
+}
+
+type BoundsLike = { x: number; y: number; width: number; height: number };
+
+/**
+ * Electron/Obsidian 在 DPI 缩放下有尺寸偏移：setBounds/setPosition 传入 W
+ * 后 getBounds() 返回 W+bias（本机 DPR 1.5 时 bias=1）。每次移动都重新读
+ * getBounds().width 再传回去会每帧 +1px，就是「拖窗越拖越大」。
+ * 这里首次使用时标定 bias 并立即用 W-bias 恢复原尺寸，之后所有移动都用
+ * 「当前尺寸 - bias」作为输入，输出恒等于当前尺寸。
+ */
+let sizeBias: { w: number; h: number } | null = null;
+
+function moveBounds(win: ElectronWin, b: BoundsLike): BoundsLike {
+	if (!win.setBounds) return b;
+	if (!sizeBias) {
+		win.setBounds({ x: b.x, y: b.y, width: b.width, height: b.height });
+		const after = win.getBounds?.();
+		const bw = after ? after.width - b.width : 0;
+		const bh = after ? after.height - b.height : 0;
+		sizeBias = { w: bw, h: bh };
+		// 标定动作本身会改尺寸，立刻还原，用户看不到净变化。
+		win.setBounds({ x: b.x, y: b.y, width: b.width - bw, height: b.height - bh });
+	}
+	return { ...b, width: b.width - sizeBias.w, height: b.height - sizeBias.h };
+}
+
+function moveWindow(win: ElectronWin, x: number, y: number, b: BoundsLike): void {
+	win.setBounds?.({ x: Math.round(x), y: Math.round(y), width: b.width, height: b.height });
 }
 
 function currentWindow(): ElectronWin | null {
@@ -139,10 +168,9 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 	};
 
 	// ---------------- 左键拖窗 / 菜单触发的移动·大小 ----------------
-	let drag: { mx: number; my: number; wx: number; wy: number } | null = null;
+	let drag: { mx: number; my: number; b: BoundsLike } | null = null;
 	/** 菜单「移动/大小」触发的跟随模式：鼠标移动即移动/缩放窗口，点击或 Esc 结束。 */
-	type Bounds = { x: number; y: number; width: number; height: number };
-	let mouseMode: { mode: 'move' | 'size'; sx: number; sy: number; b: Bounds } | null = null;
+	let mouseMode: { mode: 'move' | 'size'; sx: number; sy: number; b: BoundsLike } | null = null;
 	let pendingFrame = 0;
 	let lastMouse = { x: 0, y: 0 };
 
@@ -153,12 +181,12 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 
 	const beginMouseMode = (mode: 'move' | 'size'): void => {
 		const win = currentWindow();
-		const b = win?.getBounds?.();
-		if (!b) {
+		if (!win?.getBounds) {
 			new Notice('当前窗口不支持该操作');
 			return;
 		}
-		mouseMode = { mode, sx: lastMouse.x, sy: lastMouse.y, b };
+		const b = win.getBounds();
+		mouseMode = { mode, sx: lastMouse.x, sy: lastMouse.y, b: mode === 'move' ? moveBounds(win, b) : b };
 		document.body.addClass('life-titlebar-mouse-mode');
 		new Notice(mode === 'move' ? '移动窗口：移动鼠标，单击或 Esc 结束' : '缩放窗口：移动鼠标，单击或 Esc 结束');
 	};
@@ -177,8 +205,11 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		if (!inBlank(ev.target) || ev.button !== 0) return;
 		const win = currentWindow();
 		if (!win?.getBounds || win.isMaximized?.()) return;
-		const b = win.getBounds();
-		drag = { mx: ev.screenX, my: ev.screenY, wx: b.x, wy: b.y };
+		// 掐掉宿主/Chromium 可能同时发起的原生拖窗（no-drag 样式在部分布局
+		// 下并不可靠），否则两路一起改 bounds 会让窗口尺寸漂移。
+		ev.preventDefault();
+		const b = moveBounds(win, win.getBounds());
+		drag = { mx: ev.screenX, my: ev.screenY, b };
 	};
 
 	const onMove = (ev: MouseEvent): void => {
@@ -186,21 +217,28 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		if (pendingFrame) return;
 		pendingFrame = window.requestAnimationFrame(() => {
 			pendingFrame = 0;
+			const win = currentWindow();
+			if (!win) return;
 			if (mouseMode) {
 				const dx = ev.screenX - mouseMode.sx;
 				const dy = ev.screenY - mouseMode.sy;
 				const b = mouseMode.b;
-				const patch = mouseMode.mode === 'move'
-					? { x: b.x + dx, y: b.y + dy, width: b.width, height: b.height }
-					: { x: b.x, y: b.y, width: Math.max(400, b.width + dx), height: Math.max(300, b.height + dy) };
-				currentWindow()?.setBounds?.(patch);
+				if (mouseMode.mode === 'move') {
+					moveWindow(win, b.x + dx, b.y + dy, b);
+				} else {
+					win.setBounds?.({
+						x: b.x, y: b.y,
+						width: Math.max(400, b.width + dx),
+						height: Math.max(300, b.height + dy),
+					});
+				}
 				return;
 			}
 			if (!drag) return;
 			const dx = ev.screenX - drag.mx;
 			const dy = ev.screenY - drag.my;
 			if (dx === 0 && dy === 0) return;
-			currentWindow()?.setBounds?.({ x: drag.wx + dx, y: drag.wy + dy });
+			moveWindow(win, drag.b.x + dx, drag.b.y + dy, drag.b);
 		});
 	};
 
