@@ -13,7 +13,7 @@
  */
 
 import {
-  ItemView,
+  FileView,
   Menu,
   Notice,
   TFile,
@@ -61,11 +61,22 @@ export interface ImageViewState {
   abs?: string;
 }
 
-export class ImageView extends ItemView {
+/**
+ * 必须是 FileView：宿主的 `getActiveFile()` 只认 `view instanceof FileView`
+ * （见 1.15 实现：`getActiveFileView()` 对普通 ItemView 直接返回 null）。
+ * 早先继承 ItemView 时打开图片后活动文件仍是上一个笔记，核心反链面板、
+ * 出链列表和本插件的 Linked references 全显示旧文件（2026-11-30 用户实报）。
+ * 库外图片没有 TFile，靠 allowNoFile 允许空 file。
+ */
+export class ImageView extends FileView {
   plugin: VirtualTreePlugin;
   private path = '';
   /** 库外绝对路径;与 path 互斥(库外模式下 path 恒为空)。 */
   private abs = '';
+  allowNoFile = true;
+  navigation = true;
+  /** setViewState 时宿主自己会发一次 file-open，避免我们重复发第二遍。 */
+  private applyingState = false;
   private objectUrl = '';
   /** Current zoom factor (1 = natural size). */
   private zoom = 1;
@@ -124,7 +135,12 @@ export class ImageView extends ItemView {
     if (nextAbs === this.abs && nextPath === this.path) return;
     this.abs = nextAbs;
     this.path = nextAbs ? '' : nextPath;
-    await this.load();
+    this.applyingState = true;
+    try {
+      await this.load();
+    } finally {
+      this.applyingState = false;
+    }
   }
 
   async onOpen(): Promise<void> {
@@ -224,7 +240,24 @@ export class ImageView extends ItemView {
     });
   }
 
+  /**
+   * 把当前库内图片同步成视图的 `file`（活动文件/反链面板的数据源）。
+   * 只在真正换图时发 file-open；库外图片没有 TFile，清空即可。
+   */
+  private syncActiveFile(): void {
+    const found = !this.abs && this.path
+      ? this.app.vault.getAbstractFileByPath(this.path)
+      : null;
+    const next = found instanceof TFile ? found : null;
+    if (next?.path === this.file?.path) return;
+    this.file = next;
+    // 同视图内「上一张/下一张」时宿主不会发 file-open，这里补发；
+    // setViewState 路径宿主已发过，不再重复。
+    if (next && !this.applyingState) this.app.workspace.trigger('file-open', next);
+  }
+
   async load(): Promise<void> {
+    this.syncActiveFile();
     if (!this.imgEl) return;
     this.releaseUrl();
     this.zoom = 1;
