@@ -106,6 +106,19 @@ export class VirtualTreeSettingTab extends PluginSettingTab {
         text.inputEl.rows = 5;
         text.inputEl.style.width = '100%';
       });
+    containerEl.createEl('h3', { text: '右键菜单' });
+    new Setting(containerEl)
+      .setName('菜单跟随鼠标滚动')
+      .setDesc(
+        '关闭（默认）：右键菜单不跟随光标，长菜单用滚轮滚动，滚动条隐藏；' +
+          '打开：恢复 Obsidian 原生行为，光标在菜单上移动时菜单自动滚动。',
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.menuFollowMouseScroll === true).onChange(async (v) => {
+          this.plugin.settings.menuFollowMouseScroll = v;
+          await this.plugin.saveSettings();
+        }),
+      );
     containerEl.createEl('h3', { text: 'Git 仓库' });
     this.renderGitSection(containerEl);
     containerEl.createEl('h3', { text: 'IMAP 邮箱（挂载凭据）' });
