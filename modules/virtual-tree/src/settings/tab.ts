@@ -19,6 +19,7 @@ import {
   normalizeVaultFolder,
   VAULT_ROOT_MOUNT_ID,
   type EditorChoice,
+  type ExternalUnrefScope,
   type RevealPreference,
   type VideoOpenMode,
 } from '../types';
@@ -705,6 +706,30 @@ export class VirtualTreeSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
           this.plugin.refreshMounts();
         }),
+      );
+
+    // 库外「查找未引用文件」的引用来源范围（2026-11-30）：库外没有
+    // Obsidian 链接索引，需要自己扫文本；范围越大越能发现上级/兄弟目录
+    // 甚至其它挂载里的引用，但首次建索引也更慢。
+    new Setting(containerEl)
+      .setName('库外「查找未引用文件」范围')
+      .setDesc(
+        '右键库外文件夹时，按哪个范围统计引用来源：' +
+          '当前文件夹 / 父文件夹 / 祖父文件夹（不越过挂载根）/ 整个虚拟文档树（所有启用的库外挂载）。' +
+          '候选文件始终是被点文件夹里的文件；范围只决定去哪里找链接。',
+      )
+      .addDropdown((d) =>
+        d
+          .addOption('folder', '当前文件夹')
+          .addOption('parent', '父文件夹')
+          .addOption('grandparent', '祖父文件夹')
+          .addOption('all', '整个虚拟文档树')
+          .setValue(this.plugin.settings.externalUnrefScope)
+          .onChange(async (value) => {
+            this.plugin.settings.externalUnrefScope = value as ExternalUnrefScope;
+            await this.plugin.saveSettings();
+            this.plugin.refreshMounts();
+          }),
       );
 
     // 「同步到库」的目标位置（2026-11-10）：固定一个库内文件夹，或每次

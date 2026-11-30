@@ -4403,6 +4403,17 @@ body.lgp-table-editor-cw-cursor * {
   font-size: var(--font-ui-smaller);
   color: var(--text-muted);
 }
+.fur-scope {
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+}
+.fur-hidden {
+  display: none;
+}
 .fur-status {
   margin-top: 2px;
   font-size: var(--font-ui-smaller);

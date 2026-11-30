@@ -37,13 +37,27 @@ Changes relative to upstream
 4. 上游 README.md 与 manifest.json 原样保留作溯源；README 里的安装章节描述
    的是独立插件安装流程，在聚合版里不适用。
 5. 本地增强（2026-11-30 用户需求）：新增 unreferencedCore.ts /
-   unreferencedScan.ts / unreferencedView.ts。虚拟文档树的文件夹右键菜单
-   「查找未引用文件（面板）」经宿主 hostModule 调本模块的
-   openUnreferencedFilesPanel(folder)，扫描结果开在主区标签页：文件名可展开
-   内联预览（文本/图片/音频/视频），支持多选、全选与删除（走
-   fileManager.trashFile，遵循 Obsidian 的删除设置）。引用口径与上游
-   findOrphanedFiles 一致：resolvedLinks + frontmatterLinks + Canvas 自解析；
-   忽略规则沿用本模块设置（isFileAnOrphan），但不再写输出笔记。
+   unreferencedScan.ts / unreferencedExternal.ts / unreferencedView.ts。
+   虚拟文档树的文件夹右键菜单「查找未引用文件（面板）」经宿主 hostModule
+   调本模块的入口，扫描结果开在主区标签页：文件名可展开内联预览（文本/
+   图片/音频/视频），支持多选、全选与删除（库内走 fileManager.trashFile，
+   库外按虚拟树的删除设置进插件/系统回收站）。
+   库内引用口径与上游 findOrphanedFiles 一致：resolvedLinks +
+   frontmatterLinks + Canvas 自解析；忽略规则沿用本模块设置
+   （isFileAnOrphan），但不再写输出笔记。
+6. 库外链接索引（2026-11-30 用户追加需求「设计自己的链接索引，放统一索引
+   里」「支持整个虚拟文档树范围的链接关系」）：unreferencedExternal.ts
+   维护一份覆盖所有启用挂载的链接索引——枚举整个虚拟树的文本文件
+   （md/markdown/mdx/txt/org/canvas），提取 wiki / Markdown / Canvas file
+   节点 / org 双括号链接，按「源目录相对 → 范围根相对 → basename」解析成
+   绝对路径，落盘在插件目录 `unreferenced-external-links.json`（mtime 门
+   增量，第 2 次打开只重读改过的文件）。引用范围可选：
+   当前文件夹 / 父文件夹 / 祖父文件夹（不越过挂载根）/ 整个虚拟文档树
+   （默认），设置项在虚拟树「库外『查找未引用文件』范围」。
+   面板候选仍是被点文件夹的现场枚举（含图片/音视频等非文本），索引只回答
+   「谁引用了谁」，因此库外图片也能被判为未引用/已引用。
+   索引有 8000 源 / 64MB 预算，超出会在面板状态里标「索引已截断」，不静默
+   给可能误删的结果；远程/云盘挂载无本地可读路径时自动跳过。
 
 Caveats
 -------
@@ -51,7 +65,8 @@ Caveats
   唯一，未与既有模块冲突（并入时全仓检索确认）。
 - 删除/归档类命令读取的是输出笔记里的链接；上游 README 提示这类批量操作
   需在设置里关闭「Disable working links」以获得可解析的链接。
-- 新面板接受库内文件夹，以及「库外挂载、磁盘位置落在库根内」的重叠挂载
-  （如主库把 `260817` 又挂了一遍）——后者先折算成库内相对路径再扫描。真正
-  库外/remote 挂载不在 Obsidian 的链接索引里，「是否被引用」无从判定，因此
-  虚拟树不给入口。
+- 新面板接受库内文件夹、库外挂载目录，以及「库外挂载但磁盘位置落在库根
+  内」的重叠挂载（如主库把 `260817` 又挂了一遍）——后者先折算成库内相对
+  路径再扫描，与库外走不同的引用口径。真正库外的挂载没有 Obsidian 链接
+  索引，改用本模块自己的库外链接索引；remote/云盘挂载若没有本地可读路径，
+  索引会跳过并在状态里以「索引 N 个源」暴露范围。

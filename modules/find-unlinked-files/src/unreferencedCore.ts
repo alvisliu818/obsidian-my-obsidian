@@ -198,6 +198,8 @@ interface CanvasNodeLike {
 
 const WIKI_LINK_RE = /\[\[([^\[\]]+?)\]\]/g;
 const MARKDOWN_LINK_RE = /\[[^\]]*\]\(([^()]*)\)/g;
+/** org 双括号链接：[[target][description]]（logseq org 文件同款）。 */
+const ORG_LINK_RE = /\[\[([^\[\]]+?)\]\[[^\[\]]*?\]\]/g;
 
 /** 从一段文本（Canvas 文本节点 / 普通 Markdown）提取原始链接目标。 */
 export function extractLinkTargets(text: string): string[] {
@@ -208,6 +210,17 @@ export function extractLinkTargets(text: string): string[] {
     if (target) out.push(target);
   }
   for (const match of text.matchAll(MARKDOWN_LINK_RE)) {
+    const target = match[1];
+    if (target) out.push(target);
+  }
+  return out;
+}
+
+/** org 文件链接目标（[[target][desc]]；普通 wiki 链接仍由 extractLinkTargets 收）。 */
+export function extractOrgLinkTargets(text: string): string[] {
+  const out: string[] = [];
+  if (!text) return out;
+  for (const match of text.matchAll(ORG_LINK_RE)) {
     const target = match[1];
     if (target) out.push(target);
   }
@@ -239,6 +252,23 @@ export function extractCanvasLinkTexts(canvasJson: string): string[] {
     }
   }
   return out;
+}
+
+/**
+ * 面板里的一行，库内与库外统一用这个形状渲染。库内条目由调用方额外挂上
+ * TFile（预览/打开走 Obsidian）；库外条目只用绝对路径（走系统程序）。
+ */
+export interface UnreferencedEntry {
+  /** 唯一键：库内为 file.path，库外为归一化绝对路径。 */
+  key: string;
+  /** 第二行展示的路径（库内是库内相对路径，库外是绝对路径）。 */
+  displayPath: string;
+  /** 不含扩展名的文件名（用于状态/确认框文案）。 */
+  name: string;
+  /** 小写扩展名，无扩展名为 ''。 */
+  extension: string;
+  size: number;
+  mtime: number;
 }
 
 /**

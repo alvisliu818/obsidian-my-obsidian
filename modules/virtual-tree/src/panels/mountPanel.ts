@@ -96,6 +96,7 @@ import {
   createEmptyFile,
   createLink,
   deletePermanent,
+  dirOf,
   ensureDirX,
   exists,
   extOf,
@@ -1545,8 +1546,90 @@ export class MountPanelView extends ItemView {
     });
   }
 
+  /**
+   * 打开库外文件夹的「未引用文件」面板（2026-11-30）。库外不在 Obsidian
+   * 链接索引里，入口把「引用来源范围」一并向 find-unlinked-files 说明：
+   * 当前 / 父 / 祖父（不越过挂载根）/ 整个虚拟文档树（设置 externalUnrefScope）。
+   */
+  private openExternalUnreferencedPanel(
+    mount: ExternalMount,
+    folderAbs: string,
+    label: string,
+  ): void {
+    const module = this.hostModule('find-unlinked-files') as
+      | {
+          openExternalUnreferencedFilesPanel?: (state: {
+            folderAbs: string;
+            scopeAbs: string | null;
+            scopeLabel: string;
+            mode: 'folder' | 'parent' | 'grandparent' | 'all';
+            rootAbs: string;
+            label: string;
+          }) => Promise<void>;
+        }
+      | undefined;
+    if (typeof module?.openExternalUnreferencedFilesPanel !== 'function') {
+      new Notice('「查找未引用文件」需要启用 Find Orphaned Files 模块');
+      return;
+    }
+    const scope = this.externalUnrefScopeFor(mount, folderAbs);
+    void module
+      .openExternalUnreferencedFilesPanel({
+        folderAbs,
+        ...scope,
+        rootAbs: mount.path,
+        label: label || mountDisplayName(mount),
+      })
+      .catch((error: unknown) => {
+        new Notice(
+          `打开未引用文件面板失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+  }
+
+  /**
+   * 设置里的范围 → 实际引用来源根。'all' 不设根（索引覆盖所有启用挂载）；
+   * 父/祖父向上走时遇到挂载根就停：整盘或挂载外路径不参与扫描。
+   */
+  private externalUnrefScopeFor(
+    mount: ExternalMount,
+    folderAbs: string,
+  ): {
+    mode: 'folder' | 'parent' | 'grandparent' | 'all';
+    scopeAbs: string | null;
+    scopeLabel: string;
+  } {
+    const mode = this.plugin.settings.externalUnrefScope ?? 'all';
+    if (mode === 'all') {
+      return { mode, scopeAbs: null, scopeLabel: '整个虚拟文档树' };
+    }
+    if (mode === 'folder') {
+      return { mode, scopeAbs: folderAbs, scopeLabel: '当前文件夹' };
+    }
+    const rootNorm = mount.path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+    const steps = mode === 'grandparent' ? 2 : 1;
+    let scope = folderAbs;
+    let moved = 0;
+    for (let i = 0; i < steps; i += 1) {
+      const parent = dirOf(scope);
+      if (!parent) break;
+      const parentNorm = parent.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+      if (parentNorm !== rootNorm && !parentNorm.startsWith(`${rootNorm}/`)) break;
+      scope = parent;
+      moved += 1;
+    }
+    const label =
+      moved === 0
+        ? '当前文件夹（已到挂载根）'
+        : mode === 'grandparent'
+          ? '祖父文件夹'
+          : '父文件夹';
+    return { mode, scopeAbs: scope, scopeLabel: label };
+  }
+
   /** 「更多」菜单:收进去的按钮(按顶栏同序)+ 固定的「编辑工具栏…」入口 */
-  private showToolbarMoreMenu(ev?: MouseEvent): void {    const menu = new Menu();
+  private showToolbarMoreMenu(ev?: MouseEvent): void {
+    const menu = new Menu();
     const { order, hidden } = resolvePanelToolbar(this.toolbarCfg ?? undefined);
     for (const key of order) {
       if (!hidden.has(key)) continue;
@@ -3273,6 +3356,14 @@ export class MountPanelView extends ItemView {
               .setIcon('unlink' as never)
               .onClick(() => this.openUnreferencedPanel(insideVaultRel)),
           );
+        } else if (node.isDir) {
+          // 真库外目录：走库外链接索引（范围见设置）。
+          menu.addItem((item) =>
+            item
+              .setTitle('查找未引用文件（面板）')
+              .setIcon('unlink' as never)
+              .onClick(() => this.openExternalUnreferencedPanel(mount, node.abs, node.name)),
+          );
         }
         // 挂载为独立条目：把这个深层目录/文件提升成面板上自己的挂载，
         // 位置由用户在弹窗里选（面板顺序，不动磁盘）。
@@ -3374,6 +3465,16 @@ export class MountPanelView extends ItemView {
               .setTitle('查找未引用文件（面板）')
               .setIcon('unlink' as never)
               .onClick(() => this.openUnreferencedPanel(insideVaultFolder)),
+          );
+        } else if (isDirectory(mount.path) && !isRemoteMount(mount)) {
+          // 真库外挂载头（目录）：同样给库外未引用入口。
+          menu.addItem((item) =>
+            item
+              .setTitle('查找未引用文件（面板）')
+              .setIcon('unlink' as never)
+              .onClick(() =>
+                this.openExternalUnreferencedPanel(mount, mount.path, mountDisplayName(mount)),
+              ),
           );
         }
         // Git 管理(思源 git 面板对齐):挂载头行 = 挂载根目录

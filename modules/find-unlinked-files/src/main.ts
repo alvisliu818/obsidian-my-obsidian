@@ -13,6 +13,11 @@ import { DeleteFilesModal } from "./deleteFilesModal";
 import { SettingsTab } from "./settingsTab";
 import { normalizeFolderPath } from "./unreferencedCore";
 import { collectReferencedPaths, collectUnreferencedFiles } from "./unreferencedScan";
+import {
+    ExternalLinkIndex,
+    type ExternalPanelState,
+    type ExternalScanResult,
+} from "./unreferencedExternal";
 import { UnreferencedFilesView, VIEW_TYPE_UNREFERENCED_FILES } from "./unreferencedView";
 import { Utils } from "./utils";
 
@@ -93,6 +98,8 @@ interface BrokenLink {
 export default class FindOrphanedFilesPlugin extends Plugin {
     settings!: Settings;
     findExtensionRegex = /(\.[^.]+)$/;
+    /** 库外链接索引（整个虚拟文档树；懒构建 + 落盘增量）。 */
+    externalLinkIndex!: ExternalLinkIndex;
     async onload() {
         await this.loadSettings();
         // 未引用文件面板（本地增强，2026-11-30 用户需求）：虚拟文档树的
@@ -101,6 +108,14 @@ export default class FindOrphanedFilesPlugin extends Plugin {
         this.registerView(
             VIEW_TYPE_UNREFERENCED_FILES,
             (leaf) => new UnreferencedFilesView(leaf, this)
+        );
+        // 库外没有 Obsidian 链接索引：自己维护一份覆盖整个虚拟文档树的
+        // 链接索引，落盘在插件目录（mtime 门增量，见 unreferencedExternal）。
+        const dir = this.manifest.dir ?? `.obsidian/plugins/${this.manifest.id}`;
+        this.externalLinkIndex = new ExternalLinkIndex(
+            this.app,
+            `${dir}/unreferenced-external-links.json`,
+            () => this.listExternalTreeFiles()
         );
         this.addCommand({
             id: "find-unlinked-files",
@@ -431,6 +446,77 @@ export default class FindOrphanedFilesPlugin extends Plugin {
         return collectUnreferencedFiles(this.app, folder, linked, (file) =>
             this.isFileAnOrphan(file, linked, dir)
         );
+    }
+
+    /**
+     * 库外文件夹入口：scope 由虚拟树按设置算好（当前/父/祖父/整个树），
+     * 面板复用同一个标签页类型，标题/状态都带库外绝对路径。
+     */
+    async openExternalUnreferencedFilesPanel(
+        state: ExternalPanelState
+    ): Promise<void> {
+        const workspace = this.app.workspace;
+        const existing = workspace.getLeavesOfType(VIEW_TYPE_UNREFERENCED_FILES)[0];
+        const leaf = existing ?? workspace.getLeaf("tab");
+        if (!leaf) return;
+        await leaf.setViewState({
+            type: VIEW_TYPE_UNREFERENCED_FILES,
+            active: true,
+            state: { folder: "", external: state },
+        });
+        const withHeader = leaf as unknown as { updateHeader?: () => void };
+        withHeader.updateHeader?.();
+        workspace.revealLeaf(leaf);
+    }
+
+    /** 面板数据源：库外文件夹候选 + 整个虚拟文档树的库外链接索引。 */
+    async scanExternalUnreferenced(
+        state: ExternalPanelState,
+        force = false
+    ): Promise<ExternalScanResult> {
+        return this.externalLinkIndex.scan(
+            {
+                mode: state.mode,
+                folderAbs: state.folderAbs,
+                scopeAbs: state.scopeAbs,
+                scopeLabel: state.scopeLabel,
+            },
+            force
+        );
+    }
+
+    /**
+     * 枚举整个虚拟文档树的库外文件。优先用 virtual-tree 的异步版（行走
+     * 让出主线程、按挂载 include/exclude 剪枝）；模块未启用时索引不可用，
+     * 面板会显示明确错误而不是把「读不到」当成「没被引用」。
+     */
+    private async listExternalTreeFiles(): Promise<
+        Array<{ path: string; name: string; mtime: number }>
+    > {
+        const plugins = (
+            this.app as unknown as {
+                plugins?: { plugins?: Record<string, unknown> };
+            }
+        ).plugins?.plugins;
+        const host = plugins?.["obsidian-my-obsidian"] as
+            | { moduleInstance?: (id: string) => unknown }
+            | undefined;
+        const vt = host?.moduleInstance?.("virtual-tree") as
+            | {
+                  listExternalSearchFilesAsync?: () => Promise<
+                      Array<{ abs: string; name: string; mtime: number }>
+                  >;
+              }
+            | undefined;
+        if (!vt?.listExternalSearchFilesAsync) {
+            throw new Error("虚拟文档树模块未启用，无法枚举库外挂载");
+        }
+        const files = await vt.listExternalSearchFilesAsync();
+        return files.map((file) => ({
+            path: file.abs,
+            name: file.name,
+            mtime: file.mtime,
+        }));
     }
 
     sortOrphanedFiles(files: TFile[]) {

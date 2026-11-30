@@ -27,6 +27,9 @@ export type VideoOpenMode = 'player' | 'native';
  */
 export type FocusMode = 'context' | 'subtree';
 
+/** 库外未引用扫描的引用来源范围。 */
+export type ExternalUnrefScope = 'folder' | 'parent' | 'grandparent' | 'all';
+
 /**
  * One mount: a folder (or single file) shown as a tree in the mount panel.
  *
@@ -511,6 +514,13 @@ export interface VirtualTreeSettings {
    */
   mountLinkEnabled: boolean;
   /**
+   * 「查找未引用文件」的库外扫描范围（2026-11-30 用户需求）：
+   * 'folder' = 只看被点文件夹；'parent' / 'grandparent' = 向上多算一层/两层
+   * （不越过挂载根）；'all' = 整个虚拟文档树（所有启用挂载）。
+   * 范围只决定「引用来源」；候选文件始终是被点文件夹里的文件。
+   */
+  externalUnrefScope: ExternalUnrefScope;
+  /**
    * 「同步到库」的目标位置策略（2026-11-10 用户需求）：
    * 'fixed' = 每次都用 syncTargetFolder，'prompt' = 每次弹窗选库内文件夹。
    * 与「链接到库」互不干扰：后者始终固定落在 Mounts/。
@@ -772,6 +782,9 @@ export const DEFAULT_VIRTUAL_TREE_SETTINGS: VirtualTreeSettings = {
   // 菜单默认滚轮滚动（2026-11-27 决策），跟随鼠标在设置里开。
   menuFollowMouseScroll: false,
   mountLinkEnabled: true,
+  // 库外未引用默认查整个虚拟文档树（用户 2026-11-30 明确要求）；大挂载
+  // 首次建索引慢时可改成父/祖父文件夹收窄来源。
+  externalUnrefScope: 'all',
   // 同步到库默认固定落在 Mounts/：与旧链接同一处，索引与「已链接」呈现一致。
   syncTargetMode: 'fixed',
   syncTargetFolder: 'Mounts',
@@ -927,6 +940,13 @@ export function virtualTreeSettingsFrom(raw: unknown): VirtualTreeSettings {
   // 菜单跟随鼠标滚动:显式 true 才开,缺席/其他值落默认(滚轮滚动)。
   s.menuFollowMouseScroll = o.menuFollowMouseScroll === true;
   s.mountLinkEnabled = o.mountLinkEnabled !== false;
+  // 库外未引用范围：只认四个合法值，其它/缺席落默认 'all'（整个虚拟树）。
+  s.externalUnrefScope =
+    o.externalUnrefScope === 'folder' ||
+    o.externalUnrefScope === 'parent' ||
+    o.externalUnrefScope === 'grandparent'
+      ? o.externalUnrefScope
+      : 'all';
   // 「同步到库」：目标模式/目录/记录都从用户可编辑的 data.json 归一化。
   s.syncTargetMode = o.syncTargetMode === 'prompt' ? 'prompt' : 'fixed';
   s.syncTargetFolder =
