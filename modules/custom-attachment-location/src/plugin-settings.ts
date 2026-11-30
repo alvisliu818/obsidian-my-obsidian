@@ -103,8 +103,10 @@ export class PluginSettings {
    * is a more specific instruction than either the global template or Obsidian's own setting, and it
    * would be surprising for a rule the user just added to do nothing until an unrelated toggle is flipped.
    *
-   * `collectedAttachmentFolderPath` still wins over a rule for the collecting commands, because that
-   * setting exists precisely to override the destination for an explicit collect operation.
+   * `collectedAttachmentFolderPath` still applies to the collecting commands, but a matching rule is a more
+   * specific instruction and wins over it: a note in a configured subtree keeps its attachments in that
+   * subtree's destination even when a collect command asked for a global export folder. When no rule matches,
+   * the collecting destination behaves exactly as before.
    */
   public folderAttachmentRules: FolderAttachmentRule[] = [];
   public collectAttachmentUsedByMultipleNotesMode: CollectAttachmentUsedByMultipleNotesMode = CollectAttachmentUsedByMultipleNotesMode.Skip;
@@ -114,11 +116,13 @@ export class PluginSettings {
    * Where the `Collect attachments` commands put an attachment, when that is not where a NEW attachment goes.
    *
    * The folder twin of {@link collectedAttachmentFileName}, and empty means the same thing there as here:
-   * fall back to the setting that governs new attachments, so a user who never opens this sees the behavior
-   * they always had. The two destinations are decoupled for the export workflow issue #78 describes — a
-   * shared `_Attachments` folder while a note is being worked on, and a portable `./{{noteFileName}}.assets`
-   * beside the note once it is collected for export — which until now needed the one setting flipped before
-   * each export and flipped back afterwards.
+   * fall back to the destination that governs new attachments (a matching {@link folderAttachmentRules} entry
+   * first, then the global / Obsidian location), so a user who never opens this sees the behavior they always
+   * had. A matching folder rule also wins over this setting when it is filled, because the rule names a
+   * subtree the user singled out. The two destinations are decoupled for the export workflow issue #78
+   * describes — a shared `_Attachments` folder while a note is being worked on, and a portable
+   * `./{{noteFileName}}.assets` beside the note once it is collected for export — which until now needed the
+   * one setting flipped before each export and flipped back afterwards.
    *
    * Only the collecting commands read it. `Move attachment to proper folder` deliberately keeps
    * {@link attachmentFolderPath}: it answers where an attachment BELONGS, which is the new-attachment

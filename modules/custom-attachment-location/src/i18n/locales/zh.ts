@@ -220,7 +220,7 @@ export const zh = {
       addRuleButton: '添加规则',
       addRuleDescription: '文件夹路径相对于库根目录。规则作用于该文件夹及其所有子文件夹；匹配到的文件夹路径越长，优先级越高。',
       addRuleName: '添加文件夹规则',
-      description: '不同文件夹里的笔记可以使用不同的附件存放位置。规则会覆盖全局位置和 Obsidian 自己的附件文件夹；收集附件命令的专用目标仍然优先。',
+      description: '不同文件夹里的笔记可以使用不同的附件存放位置。匹配到的规则会覆盖全局位置、Obsidian 自己的附件文件夹，以及下方的收集附件专用目录；只有没有规则命中时，才使用收集附件专用目录。',
       empty: '还没有文件夹规则。所有笔记都使用上方的全局位置。',
       folderPathPlaceholder: '文件夹/子文件夹',
       removeRuleTooltip: '删除这条规则',

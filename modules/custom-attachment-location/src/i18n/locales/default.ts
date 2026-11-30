@@ -463,7 +463,7 @@ export const defaultTranslations = {
       addRuleButton: 'Add rule',
       addRuleDescription: 'Folder paths are relative to the vault root. A rule applies to the folder itself and every folder below it; the longest matching folder wins.',
       addRuleName: 'Add a folder rule',
-      description: 'Notes in different folders can keep attachments in different places. A rule overrides both the global location and Obsidian\'s own attachment folder for notes in its folder subtree. The collecting destination still wins for the Collect attachments commands.',
+      description: 'Notes in different folders can keep attachments in different places. A matching rule overrides the global location, Obsidian\'s own attachment folder, and the collecting destination below for notes in its folder subtree. The collecting destination applies only when no rule matches.',
       empty: 'No folder rules yet. Every note uses the global location above.',
       folderPathPlaceholder: 'Folder/Subfolder',
       removeRuleTooltip: 'Remove this rule',
