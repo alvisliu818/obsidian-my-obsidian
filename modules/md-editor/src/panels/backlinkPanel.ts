@@ -38,8 +38,8 @@ export class BacklinkPanelView extends ItemView {
   }
 
   onload(): void {
-    this.disposer = this.plugin.blockIndex?.onRebuild(() => this.renderList()) ?? null;
-    this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.renderList()));
+    this.disposer = this.plugin.blockIndex?.onRebuild(() => void this.renderList()) ?? null;
+    this.registerEvent(this.app.workspace.on('active-leaf-change', () => void this.renderList()));
   }
 
   onunload(): void {
@@ -51,7 +51,7 @@ export class BacklinkPanelView extends ItemView {
     this.contentEl.empty();
     this.contentEl.addClass('logseq-panel');
     this.listEl = this.contentEl.createEl('div', { cls: 'logseq-panel-list' });
-    this.renderList();
+    void this.renderList();
   }
 
   async onClose(): Promise<void> {
@@ -109,42 +109,29 @@ export class BacklinkPanelView extends ItemView {
   }
 
   /**
-   * 文件级反链兜底（宿主 metadataCache）：块索引没有结果时用。
-   * 返回 true = 已渲染（哪怕只有一条），false = 确实没有任何引用。
+   * 宿主 metadataCache 的文件级反链里，块索引没有覆盖到的来源。
+   * Canvas / 图片 / 附件这类非 Markdown 源也能靠它出现在面板里。
    */
-  private renderMetadataBacklinks(list: HTMLElement, file: import('obsidian').TFile): boolean {
-    let paths: string[] = [];
+  private metadataBacklinkPaths(file: import('obsidian').TFile, seen: Set<string>): string[] {
     try {
       const map = this.app.metadataCache.getBacklinksForFile(file);
-      paths = [...map.keys()]
+      return [...map.keys()]
         .filter((p) => p.toLowerCase() !== file.path.toLowerCase())
+        .filter((p) => !seen.has(p.toLowerCase()))
         .sort((a, b) => a.localeCompare(b));
     } catch {
-      return false;
+      return [];
     }
-    if (paths.length === 0) return false;
-    list.createEl('div', {
-      cls: 'logseq-panel-empty',
-      text: `文件级引用（${paths.length}）· 块级索引暂无结果`,
-    });
-    for (const p of paths) {
-      const item = list.createEl('div', { cls: 'logseq-panel-item' });
-      item.createEl('span', { cls: 'logseq-panel-item-text', text: p });
-      item.addEventListener('click', () => {
-        void this.plugin.app.workspace.openLinkText(p, '', false);
-      });
-    }
-    return true;
   }
 
-  private renderList(): void {
+  private async renderList(): Promise<void> {
     const list = this.listEl ?? this.contentEl.querySelector('.logseq-panel-list');
     if (!list) return;
     list.empty();
 
     const idx = this.plugin.blockIndex;
     const file = this.app.workspace.getActiveFile();
-    if (!idx || !file) {
+    if (!file) {
       list.createEl('div', { cls: 'logseq-panel-empty', text: 'No active file.' });
       return;
     }
@@ -154,13 +141,27 @@ export class BacklinkPanelView extends ItemView {
       return;
     }
 
-    const entries = idx.backlinksTo(file.path);
-    if (entries.length === 0) {
-      // daemon 模式的块级反链 SQL 还没接线（syncIndex.backlinksTo 恒空），
-      // 图片/附件这类没有块级引用的文件也永远为空。回落到宿主 metadataCache
-      // 的文件级反链，至少能列出「哪些笔记引用了它」——图片必需（2026-11-30
-      // 用户实报 ft-img01.png 反链找不到）。
-      if (this.renderMetadataBacklinks(list, file)) return;
+    // 内存模式直接查；daemon 模式的 facade.backlinksTo 恒空，必须走异步
+    // 客户端（内核 SQL 已实现 backlinksTo）。否则 Markdown 图片/引用式/
+    // HTML 这些只有块索引认识、metadataCache 不认识的链接永远不显示。
+    const path = file.path;
+    let entries = idx?.backlinksTo(path) ?? [];
+    if (entries.length === 0 && this.plugin.daemonIndex) {
+      try {
+        entries = await this.plugin.daemonIndex.backlinksTo(path);
+      } catch {
+        entries = [];
+      }
+      // 查询期间用户已切走：丢弃这次结果，避免把旧文件的引用画到新文件上。
+      if (this.app.workspace.getActiveFile()?.path !== path) return;
+      list.empty();
+    }
+    // daemon 模式的块级反链 SQL 还没接线（syncIndex.backlinksTo 恒空），
+    // 图片/附件/Canvas 这类非 Markdown 源也不会进块索引。宿主 metadataCache
+    // 的文件级反链作为补充：与块级结果按来源路径去重后追加。
+    const seen = new Set(entries.map((e) => e.sourcePath.toLowerCase()));
+    const missing = this.metadataBacklinkPaths(file, seen);
+    if (entries.length === 0 && missing.length === 0) {
       list.createEl('div', { cls: 'logseq-panel-empty', text: 'No backlinks to this file.' });
       return;
     }
@@ -185,6 +186,20 @@ export class BacklinkPanelView extends ItemView {
         item.addEventListener('click', () => {
           if (e.blockId) void this.plugin.openBlockRef(e.blockId);
           else void this.plugin.app.workspace.openLinkText(e.sourcePath, '', false);
+        });
+      }
+    }
+
+    if (missing.length > 0) {
+      list.createEl('div', {
+        cls: 'logseq-panel-empty',
+        text: `文件级引用（${missing.length}）`,
+      });
+      for (const path of missing) {
+        const item = list.createEl('div', { cls: 'logseq-panel-item' });
+        item.createEl('span', { cls: 'logseq-panel-item-text', text: path });
+        item.addEventListener('click', () => {
+          void this.plugin.app.workspace.openLinkText(path, '', false);
         });
       }
     }

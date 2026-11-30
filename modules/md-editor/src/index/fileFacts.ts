@@ -29,19 +29,110 @@ export const SYNTHETIC_PREFIX = '~';
 
 const TAG_RE = /(?:^|[\s(])#([\p{L}\d][\p{L}\d_/-]*)/gu;
 const LINK_RE = /\[\[([^\]]+)\]\]/g;
-/**
- * Markdown 链接/图片：`[note](sub/X.md)`、`![alt](assets/img.png)`、
- * `<...>` 包路径的写法。块索引早先只认 `[[wiki]]`，导致用 Markdown 相对
- * 路径嵌入的图片/笔记在 Linked references 面板里查不到反链（2026-11-30
- * 用户实报 ft-img01.png）。
- */
-const MD_LINK_RE = /!?\[[^\]]*\]\(\s*(?:<([^>\n]*)>|([^)\s]+))(?:\s+["'][^"']*["'])?\s*\)/g;
+/** 引用式链接定义：`[ref]: path "title"`（行首最多 3 空格）。 */
+const REF_DEF_RE = /^[ \t]{0,3}\[([^\]]+)\]:[ \t]*(?:<([^>\n]*)>|(\S+))(?:\s+["'(].*)?$/gm;
+/** 引用式链接使用：`[label][ref]` / `![alt][ref]`（collapsed 时空 ref = label）。 */
+const REF_USE_RE = /!?\[([^\]]*)\]\[([^\]]*)\]/g;
+/** 原始 HTML 的常见文件引用：img/a/video/audio/source/iframe/embed。 */
+const HTML_LINK_RE =
+	/<\s*(?:img|a|video|audio|source|iframe|embed)\b[^>]*?\b(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
 
 function decodeLinkTarget(raw: string): string {
 	try {
 		return decodeURIComponent(raw);
 	} catch {
 		return raw;
+	}
+}
+
+/**
+ * 归一化任意链接目标；外部 URL / 同页锚点返回 ''。
+ * 允许 file: 与 app://local（Obsidian 自己的本地资源 URL）——它们的
+ * basename 仍能匹配库内文件；http(s)/mailto/data/obsidian 等跳过。
+ */
+function normalizeRawTarget(raw: string): string {
+	let s = decodeLinkTarget(raw.trim());
+	if (!s || s.startsWith('#')) return '';
+	if (/^(?:https?|mailto|tel|obsidian|data|javascript):/i.test(s)) return '';
+	if (/^file:\/\//i.test(s)) s = s.replace(/^file:\/\//i, '');
+	return normalizeLinkTarget(s);
+}
+
+/**
+ * 内联 Markdown 链接扫描（不用正则，处理 `file (1).png` 这种未编码空格/
+ * 嵌套括号，以及 `<带空格 的路径>` 和尾部标题）。只认 `](` 起点。
+ */
+function scanInlineLinks(text: string, out: string[]): void {
+	let i = 0;
+	while (i < text.length) {
+		const open = text.indexOf('](', i);
+		if (open < 0) break;
+		let j = open + 2;
+		while (j < text.length && (text[j] === ' ' || text[j] === '\t')) j++;
+		if (text[j] === '<') {
+			const end = text.indexOf('>', j + 1);
+			if (end < 0) {
+				i = open + 2;
+				continue;
+			}
+			out.push(text.slice(j + 1, end));
+			i = end + 1;
+			continue;
+		}
+		let depth = 0;
+		let quote: string | null = null;
+		let k = j;
+		for (; k < text.length; k++) {
+			const ch = text[k];
+			if (ch === '\\') {
+				k++;
+				continue;
+			}
+			if (quote) {
+				if (ch === quote) quote = null;
+				continue;
+			}
+			if (ch === '"' || ch === "'") {
+				quote = ch;
+				continue;
+			}
+			if (ch === '(') depth++;
+			else if (ch === ')') {
+				if (depth === 0) break;
+				depth--;
+			}
+			if (ch === '\n') break;
+		}
+		let raw = text.slice(j, k).trim();
+		// 去掉尾部标题：`path "title"` / `path 'title'`
+		raw = raw.replace(/\s+(?:"[^"]*"|'[^']*')\s*$/, '').trim();
+		out.push(raw);
+		i = k + 1;
+	}
+}
+
+/** 文件内引用式链接定义表：label(lower) → raw target。 */
+function parseReferenceDefs(content: string): Map<string, string> {
+	const defs = new Map<string, string>();
+	for (const m of content.matchAll(REF_DEF_RE)) {
+		const label = (m[1] ?? '').trim().toLowerCase();
+		const raw = (m[2] ?? m[3] ?? '').trim();
+		if (label && raw) defs.set(label, raw);
+	}
+	return defs;
+}
+
+function scanReferenceLinks(text: string, defs: Map<string, string>, out: string[]): void {
+	for (const m of text.matchAll(REF_USE_RE)) {
+		const label = (m[2] || m[1] || '').trim().toLowerCase();
+		const raw = defs.get(label);
+		if (raw) out.push(raw);
+	}
+}
+
+function scanHtmlLinks(text: string, out: string[]): void {
+	for (const m of text.matchAll(HTML_LINK_RE)) {
+		out.push(m[1] ?? m[2] ?? m[3] ?? '');
 	}
 }
 /** Block reference scan: ((uuid)) occurrences in block text.
@@ -106,22 +197,23 @@ export function bkeyOf(path: string, ord: number, id: string): string {
 }
 
 function collectTags(text: string): string[] {
-  // 标签不能来自链接目标：[[note#tag]] 与 [x](#tag) 里的 # 都不算标签。
-  const bare = text.replace(LINK_RE, ' ').replace(MD_LINK_RE, ' ');
+  // 标签不能来自链接目标：[[note#tag]]、[x](#tag)、<a href="#tag"> 里的 #
+  // 都不算标签。内联链接用保守正则剥掉（标签出现在目标里的情况极少）。
+  const bare = text
+    .replace(LINK_RE, ' ')
+    .replace(/!?\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(REF_USE_RE, ' ')
+    .replace(HTML_LINK_RE, ' ');
   return [...new Set([...bare.matchAll(TAG_RE)].map((m) => m[1].toLowerCase()))];
 }
 
-function collectLinks(text: string): string[] {
-  const out: string[] = [];
-  for (const m of text.matchAll(LINK_RE)) out.push(normalizeLinkTarget(m[1]));
-  for (const m of text.matchAll(MD_LINK_RE)) {
-    const raw = decodeLinkTarget((m[1] ?? m[2] ?? '').trim());
-    if (!raw || raw.startsWith('#')) continue; // 同页锚点不是文件引用
-    // 外部 URL 跳过；file: 仍按路径处理（本地文件引用）
-    if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^file:/i.test(raw)) continue;
-    out.push(normalizeLinkTarget(raw));
-  }
-  return [...new Set(out)].filter(Boolean);
+function collectLinks(text: string, refs: Map<string, string>): string[] {
+  const rawTargets: string[] = [];
+  for (const m of text.matchAll(LINK_RE)) rawTargets.push(m[1]);
+  scanInlineLinks(text, rawTargets);
+  scanReferenceLinks(text, refs, rawTargets);
+  scanHtmlLinks(text, rawTargets);
+  return [...new Set(rawTargets.map(normalizeRawTarget))].filter(Boolean);
 }
 
 function collectRefs(text: string, selfId: string): string[] {
@@ -143,6 +235,7 @@ export function indentLines(text: string, n: number): string {
 
 export function extractFile(path: string, content: string): FileFacts {
   const doc = parseDocument(content);
+  const refs = parseReferenceDefs(content);
   const pageProps = docPageProps(doc);
   const page = normalizeLinkTarget(path);
   const blocks: BlockFact[] = [];
@@ -173,7 +266,7 @@ export function extractFile(path: string, content: string): FileFacts {
       marker: b.marker,
       page,
       tags,
-      links: collectLinks(b.text),
+      links: collectLinks(b.text, refs),
       refs: collectRefs(b.text, id),
       props,
       blockProps: { ...b.props },

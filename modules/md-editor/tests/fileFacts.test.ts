@@ -91,6 +91,27 @@ describe('extractFile — refs out of the text', () => {
     expect(f.blocks[0].links).toEqual([]);
     expect(f.blocks[0].tags).toEqual([]);
   });
+
+  it('handles unencoded spaces and nested parentheses in link paths', () => {
+    const f = extractFile('a.md', '- ![x](assets/file (1).png) [n](sub/My Note.md)\n');
+    expect(f.blocks[0].links).toEqual(['file (1).png', 'my note']);
+  });
+
+  it('resolves reference-style links from file-level definitions', () => {
+    const f = extractFile(
+      'a.md',
+      '- [see][ref] and ![pic][img]\n\n[ref]: notes/Target.md\n[img]: assets/pic.png\n',
+    );
+    expect(f.blocks[0].links).toEqual(['target', 'pic.png']);
+  });
+
+  it('collects raw HTML img/a references and skips external ones', () => {
+    const f = extractFile(
+      'a.md',
+      '- <img src="assets/pic.png"> <a href="notes/X.md">x</a> <a href="https://e.com">e</a>\n',
+    );
+    expect(f.blocks[0].links).toEqual(['pic.png', 'x']);
+  });
 });
 
 describe('extractFile — properties', () => {
