@@ -1317,15 +1317,6 @@ body.is-mobile .block-editor-mobile-bar {
   background: var(--interactive-accent-hover);
 }
 
-/* ---------- 原生页内查找条与面包屑的避让 ---------- */
-/* 原生「在当前文件中查找」条（.document-search-container）绝对定位在
-   view-content 右上角；breadcrumb 模块的 .bcn-bar 是 view-content 的首个
-   流式子元素，两者同层时查找条会压住面包屑右侧。查找条出现时给面包屑
-   留出右侧空间，路径文字不再被遮挡（窄屏按比例收缩，避免吃掉整行）。 */
-.view-content:has(.document-search-container) > .bcn-bar {
-  padding-right: min(340px, 50%);
-}
-
 /* search highlights in rendered content */
 .block-content mark.search-hit {
   background: color-mix(in srgb, var(--text-warning, #e0ac00) 35%, transparent);
@@ -6609,6 +6600,23 @@ span.lgp-hdr-ctx-open {
 	position: sticky;
 	top: 0;
 	background-color: var(--background-primary);
+}
+
+/* 原生 Markdown 视图：面包屑占自然高度，编辑器填满剩余高度。
+   原生源视图/阅读视图按 height:100% 布局，面包屑的 29px + 6px 会变成
+   view-content 的可滚动溢出（overflow:hidden 仍可被聚焦/scrollIntoView
+   滚下去）；Ctrl+F 打开查找条时外层被滚下，吸顶面包屑就被查找条盖住。
+   flex 化后 view-content 不再有溢出可滚，查找条始终在面包屑下方。 */
+.view-content:has(> .bcn-bar.bcn-sticky):has(> .markdown-source-view),
+.view-content:has(> .bcn-bar.bcn-sticky):has(> .markdown-reading-view) {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.view-content:has(> .bcn-bar.bcn-sticky) > :is(.markdown-source-view, .markdown-reading-view) {
+	flex: 1 1 auto;
+	min-height: 0;
 }
 
 .bcn-item {
