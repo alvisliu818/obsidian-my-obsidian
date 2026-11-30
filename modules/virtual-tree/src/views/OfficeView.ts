@@ -8,7 +8,7 @@
  * `registerExtensions` in `main.ts` hands the extensions to this view.
  */
 
-import { ItemView, Menu, Notice, setIcon, TFile, type WorkspaceLeaf, type ViewStateResult } from 'obsidian';
+import { FileView, Menu, Notice, setIcon, TFile, type WorkspaceLeaf, type ViewStateResult } from 'obsidian';
 import type VirtualTreePlugin from '../main';
 import {
   getOfficeKind,
@@ -30,9 +30,17 @@ export interface OfficeViewState {
   path?: string;
 }
 
-export class OfficeView extends ItemView {
+/**
+ * 必须继承 FileView：宿主 getActiveFile() 只认 FileView，普通 ItemView 的
+ * file 字段会被 getActiveFileView() 忽略，反链/出链面板停在旧笔记。
+ */
+export class OfficeView extends FileView {
   plugin: VirtualTreePlugin;
   private path = '';
+  allowNoFile = true;
+  navigation = true;
+  /** setViewState 时宿主已发 file-open，抑制重复事件。 */
+  private applyingState = false;
   private engine: OfficeEngine | null = null;
   private bodyEl!: HTMLElement;
   private toolbarEl!: HTMLElement;
@@ -68,8 +76,22 @@ export class OfficeView extends ItemView {
     const next = typeof s.path === 'string' ? s.path : '';
     if (next !== this.path) {
       this.path = next;
-      await this.load();
+      this.applyingState = true;
+      try {
+        await this.load();
+      } finally {
+        this.applyingState = false;
+      }
     }
+  }
+
+  /** 库内文档同步成视图 file（活动文件/反链面板的数据源）。 */
+  private syncActiveFile(): void {
+    const found = this.path ? this.app.vault.getAbstractFileByPath(this.path) : null;
+    const next = found instanceof TFile ? found : null;
+    if (next?.path === this.file?.path) return;
+    this.file = next;
+    if (next && !this.applyingState) this.app.workspace.trigger('file-open', next);
   }
 
   async onOpen(): Promise<void> {
@@ -111,6 +133,7 @@ export class OfficeView extends ItemView {
 
   /** (Re)read the file from disk and render it. */
   async load(): Promise<void> {
+    this.syncActiveFile();
     if (!this.bodyEl) return;
     this.engine?.dispose();
     this.engine = null;

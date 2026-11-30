@@ -16,7 +16,7 @@
  */
 
 import {
-  ItemView,
+  FileView,
   Menu,
   Notice,
   TFile,
@@ -93,11 +93,20 @@ export interface VideoViewState {
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
-export class VideoView extends ItemView {
+/**
+ * 必须继承 FileView：宿主 getActiveFile() 只认 FileView，普通 ItemView 即便
+ * 写了 file 字段也会被 getActiveFileView() 忽略，反链/出链面板停在旧笔记。
+ * 库外视频没有 TFile，allowNoFile 允许空 file。
+ */
+export class VideoView extends FileView {
   plugin: VirtualTreePlugin;
   private path = '';
   /** 库外绝对路径;与 path 互斥(库外模式下 path 恒为空)。 */
   private abs = '';
+  allowNoFile = true;
+  navigation = true;
+  /** setViewState 时宿主已发 file-open，抑制重复事件。 */
+  private applyingState = false;
   private objectUrl = '';
 
   private stageEl!: HTMLElement;
@@ -151,7 +160,23 @@ export class VideoView extends ItemView {
     }
     this.abs = nextAbs;
     this.path = nextAbs ? '' : nextPath;
-    await this.load();
+    this.applyingState = true;
+    try {
+      await this.load();
+    } finally {
+      this.applyingState = false;
+    }
+  }
+
+  /** 库内视频同步成视图 file（活动文件/反链面板的数据源）。 */
+  private syncActiveFile(): void {
+    const found = !this.abs && this.path
+      ? this.app.vault.getAbstractFileByPath(this.path)
+      : null;
+    const next = found instanceof TFile ? found : null;
+    if (next?.path === this.file?.path) return;
+    this.file = next;
+    if (next && !this.applyingState) this.app.workspace.trigger('file-open', next);
   }
 
   /**
@@ -275,6 +300,7 @@ export class VideoView extends ItemView {
   }
 
   async load(): Promise<void> {
+    this.syncActiveFile();
     if (!this.videoEl) return;
     this.releaseUrl();
     this.fallbackEl?.remove();

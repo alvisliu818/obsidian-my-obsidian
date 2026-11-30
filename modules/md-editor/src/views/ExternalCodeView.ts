@@ -16,7 +16,7 @@
  * which is what the user asked for.
  */
 
-import { ItemView, MarkdownView, Menu, Notice, TFile, WorkspaceLeaf, parseLinktext, type ViewStateResult } from 'obsidian';
+import { FileView, MarkdownView, Menu, Notice, TFile, WorkspaceLeaf, parseLinktext, type ViewStateResult } from 'obsidian';
 import { clipboard as electronClipboard } from 'electron';
 import type * as monacoNS from 'monaco-editor';
 // 运行时命名空间(Range/MouseTargetType 等枚举值)——与 code-editor 的
@@ -48,8 +48,15 @@ export { relativeDisplayPath };
 
 export const VIEW_TYPE_EXTERNAL_CODE = 'logseq-external-code';
 
-export class ExternalCodeView extends ItemView {
+/**
+ * 必须继承 FileView：宿主 getActiveFile() 只认 FileView。库内代码文件经
+ * registerExtensions 映射到这里，早先继承 ItemView 时活动文件停在旧笔记，
+ * 反链/出链面板显示错误内容（2026-11-30 修复）。库外文件 allowNoFile 放行。
+ */
+export class ExternalCodeView extends FileView {
   plugin: LogseqEditorPlugin;
+  allowNoFile = true;
+  navigation = true;
   abs = '';
   fileName = '';
   /** Path shown in the header: relative to the mount root, which is what the
@@ -198,8 +205,8 @@ export class ExternalCodeView extends ItemView {
    * 标签页头部「更多」（⋮，pane menu）：文件操作总入口
    * （2026-11-24 用户：更多按钮对接一些文件操作，比如其他打开方式）。
    *
-   * 本视图是自定义 ItemView：库外文件没有 TFile、库内文件也没走 FileView
-   * 那条链，基类只会给分屏项。这里复用 virtual-tree 的 buildExternalPaneMenu
+   * 本视图虽然已是 FileView（让宿主识别活动文件），库外文件仍没有 TFile，
+   * 基类菜单不会给外部文件操作项。这里复用 virtual-tree 的 buildExternalPaneMenu
    * ——它在挂载面板右键菜单上已验证，作用在真实绝对路径上：重命名 / 删除 /
    * 复制链接 / 复制绝对路径 / 同步到库 / 在文件管理器显示 / 系统默认应用打开
    * / 在新窗口打开，外加「打开方式」子菜单（自定义应用，走
@@ -285,6 +292,7 @@ export class ExternalCodeView extends ItemView {
       this.vaultPath = this.vaultPath.replace(/[^/]+$/, newName);
       const f = this.app.vault.getAbstractFileByPath(this.vaultPath);
       this.vaultFile = f instanceof TFile ? f : null;
+      this.file = this.vaultFile;
     }
     this.displayPath = relativeDisplayPath(this.abs, this.mountPath, this.fileName);
     setLeafTitle(this.leaf, this.fileName);
@@ -500,6 +508,8 @@ export class ExternalCodeView extends ItemView {
     if (typeof s.name === 'string') this.fileName = s.name;
     // 库记录修改对比:库内相对路径(库外文件无 → 不参与装点)
     this.vaultPath = typeof s.file === 'string' && s.file ? s.file : null;
+    // 切换成库外文件时不能留下上一个库内文件的 TFile（活动文件/反链会指错）。
+    this.vaultFile = null;
     if (typeof s.content === 'string') this.lastDiskData = s.content;
     if (typeof s.mountPath === 'string') this.mountPath = s.mountPath;
     if (typeof s.mountLabel === 'string') this.mountLabel = s.mountLabel;
@@ -547,6 +557,9 @@ export class ExternalCodeView extends ItemView {
     this.displayPath = relativeDisplayPath(this.abs, this.mountPath, this.fileName);
     this.markTabThemeIcon();
     await super.setState(state, result);
+    // FileView 的 state.file 只在 registerExtensions 的库内路径里出现；
+    // 其余（库外 abs / 老页签）由我们显式同步，确保 getActiveFile() 不落空。
+    this.file = this.vaultFile;
     // Now the path is known; build the editor if onOpen ran before us.
     if (!this.editor && this.abs) await this.mount();
     await this.applyVaultDiffDecorations();

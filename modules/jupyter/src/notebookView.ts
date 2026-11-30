@@ -21,7 +21,7 @@
  * CM 没有内容高度回调问题(编辑器随内容自然长高),不需要参考实现的 fitHeight。
  */
 
-import { ItemView, MarkdownRenderer, Notice, TFile, WorkspaceLeaf, type ViewStateResult } from 'obsidian';
+import { FileView, MarkdownRenderer, Notice, TFile, WorkspaceLeaf, type ViewStateResult } from 'obsidian';
 import { EditorState, type Extension } from 'cm-bundle:@codemirror/state';
 import {
   EditorView, keymap, lineNumbers, drawSelection, dropCursor, highlightSpecialChars,
@@ -153,8 +153,14 @@ function cellExtensions(
   ];
 }
 
-export class NotebookView extends ItemView {
+/**
+ * 必须继承 FileView：宿主 getActiveFile() 只认 FileView，普通 ItemView 的
+ * file 字段会被 getActiveFileView() 忽略，反链/出链面板停在旧笔记。
+ */
+export class NotebookView extends FileView {
   plugin: JupyterNotebookPlugin;
+  allowNoFile = true;
+  navigation = true;
   /** 库内路径(vault path) */
   path = '';
   fileName = '';
@@ -223,7 +229,16 @@ export class NotebookView extends ItemView {
           : '';
     if (incoming) this.path = incoming;
     this.fileName = this.path.split('/').pop() ?? this.path;
+    const before = this.file?.path ?? null;
     await super.setState(state, result);
+    // registerExtensions 的 {file} 由 FileView 自己同步；显式 {path} 入口
+    // （openNotebook / 布局恢复）由这里补 file，保证活动文件指向当前 notebook。
+    const found = this.path ? this.app.vault.getAbstractFileByPath(this.path) : null;
+    const next = found instanceof TFile ? found : null;
+    this.file = next;
+    if (next && !(typeof s.file === 'string' && s.file) && next.path !== before) {
+      this.app.workspace.trigger('file-open', next);
+    }
     if (this.path) this.mount();
   }
 
