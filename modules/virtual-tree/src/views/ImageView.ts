@@ -32,6 +32,7 @@ import {
   revealInSystemExplorer,
 } from '../features/openWith';
 import { pickSavePath } from '../features/systemDialog';
+import { vaultFileFromAbs } from '../features/vaultPath';
 
 export const VIEW_TYPE_IMAGE = 'logseq-image';
 
@@ -245,9 +246,13 @@ export class ImageView extends FileView {
    * 只在真正换图时发 file-open；库外图片没有 TFile，清空即可。
    */
   private syncActiveFile(): void {
-    const found = !this.abs && this.path
-      ? this.app.vault.getAbstractFileByPath(this.path)
-      : null;
+    // abs 模式也要反查：external mount 可能指向库内子目录（重叠挂载），
+    // 文件其实有 TFile，缺了它反链/出链面板会当成库外文件而显示为空。
+    const found = this.abs
+      ? vaultFileFromAbs(this.app, this.abs)
+      : this.path
+        ? this.app.vault.getAbstractFileByPath(this.path)
+        : null;
     const next = found instanceof TFile ? found : null;
     if (next?.path === this.file?.path) return;
     this.file = next;

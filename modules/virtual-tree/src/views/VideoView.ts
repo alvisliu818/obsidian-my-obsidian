@@ -28,6 +28,7 @@ import type VirtualTreePlugin from '../main';
 import { baseOf, copyExternalFile, dirOf, extOf, readExternalBinary, scanExternal } from '../features/extFs';
 import { absolutePath, addOpenWithMenuItems, addOpenWithMenuItemsAt, openWithSystemDefaultAt } from '../features/openWith';
 import { pickSavePath } from '../features/systemDialog';
+import { vaultFileFromAbs } from '../features/vaultPath';
 import {
   appendMarkToCompanionNote,
   buildTimestampLink,
@@ -170,9 +171,12 @@ export class VideoView extends FileView {
 
   /** 库内视频同步成视图 file（活动文件/反链面板的数据源）。 */
   private syncActiveFile(): void {
-    const found = !this.abs && this.path
-      ? this.app.vault.getAbstractFileByPath(this.path)
-      : null;
+    // 同 ImageView：external mount 可能指向库内子目录，abs 也要能反查 TFile。
+    const found = this.abs
+      ? vaultFileFromAbs(this.app, this.abs)
+      : this.path
+        ? this.app.vault.getAbstractFileByPath(this.path)
+        : null;
     const next = found instanceof TFile ? found : null;
     if (next?.path === this.file?.path) return;
     this.file = next;
