@@ -14,7 +14,7 @@
  *  - 开（suppressTitlebarMenu=true）→ 空白区 no-drag（根除原生菜单），右键弹
  *    Obsidian 自绘菜单，完整对齐 Windows 系统菜单六项：
  *      还原(R) / 移动(M) / 大小(S) / 最小化(N) / 最大化(X) / 关闭(C) Alt+F4
- *    + 「关闭 Obsidian 和内核」；左键拖窗/快捷键移动缩放自实现。
+ *    + 「关闭 Obsidian 和内核」；左键拖窗、空白区双击最大化/还原、菜单移动缩放自实现。
  *  - 关（false/缺省）→ 样式与监听器全部撤除，恢复原生 drag 行为，零代码。
  */
 import { Menu, Notice, Platform, type Plugin } from 'obsidian';
@@ -210,6 +210,21 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		drag = { mx: ev.screenX, my: ev.screenY, b };
 	};
 
+	/** 顶栏空白区双击：最大化 / 还原，和 Windows 系统菜单行为一致。 */
+	const onDblClick = (ev: MouseEvent): void => {
+		if (!inBlank(ev.target)) return; // 标签本体/按钮的双击交给 Obsidian
+		ev.preventDefault();
+		ev.stopPropagation();
+		const win = currentWindow();
+		if (!win) return;
+		if (win.isMinimized?.()) {
+			win.restore?.();
+			return;
+		}
+		if (win.isMaximized?.()) win.unmaximize?.();
+		else win.maximize?.();
+	};
+
 	/** 每帧只做一次 IPC；用最新鼠标位置而非触发 scheduling 的那次事件，避免滞后一帧。 */
 	const applyMove = (): void => {
 		const win = currentWindow();
@@ -279,6 +294,7 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			document.head.appendChild(style);
 			document.addEventListener('contextmenu', onCtx, true);
 			document.addEventListener('mousedown', onDown, true);
+			document.addEventListener('dblclick', onDblClick, true);
 			document.addEventListener('mousemove', onMove, true);
 			document.addEventListener('mouseup', onUp, true);
 			document.addEventListener('keydown', onKey, true);
@@ -288,6 +304,7 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			endMouseMode();
 			document.removeEventListener('contextmenu', onCtx, true);
 			document.removeEventListener('mousedown', onDown, true);
+			document.removeEventListener('dblclick', onDblClick, true);
 			document.removeEventListener('mousemove', onMove, true);
 			document.removeEventListener('mouseup', onUp, true);
 			document.removeEventListener('keydown', onKey, true);
