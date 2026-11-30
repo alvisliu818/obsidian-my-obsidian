@@ -134,6 +134,9 @@ const zhCN: LocaleStrings = {
   // 库外同步根（设备本地；桌面端）。
   "settings.externalRoots.name": "库外同步根",
   "settings.externalRoots.desc": "把 Obsidian 库以外的本地文件夹接入 EasySync（仅桌面端）。同步路径落在 OneDrive 的 _external 目录下；停用或移除不会删除云端文件。",
+  "settings.externalRoots.masterEnabled": "库外同步",
+  "settings.externalRoots.masterDesc": "总开关。关闭后所有库外根暂停参与同步，OneDrive 上的文件不会被删除。",
+  "settings.externalRoots.masterOff": "库外同步已关闭：所有库外根暂停，云端文件保留。",
   "settings.externalRoots.empty": "尚未添加库外同步根",
   "settings.externalRoots.pathPlaceholder": "库外文件夹绝对路径，如 D:\\Notes",
   "settings.externalRoots.customPlaceholder": "自定义子路径（_external/ 之后）",

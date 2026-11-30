@@ -92,6 +92,29 @@ export function applyExternalRootsRow(
   });
 
   const roots = plugin.getExternalSyncRoots();
+  new Setting(wrap)
+    .setName(t("settings.externalRoots.masterEnabled"))
+    .setDesc(t("settings.externalRoots.masterDesc"))
+    .addToggle((toggle) =>
+      toggle
+        .setValue(plugin.externalSyncEnabled)
+        .onChange(async (value) => {
+          try {
+            await plugin.setExternalSyncEnabled(value);
+            host.noteExclusionChange();
+          } catch (error) {
+            new Notice(
+              `${t("settings.externalRoots.error")}: ${describeError(error)}`,
+            );
+          }
+          host.refresh();
+        }));
+  if (!plugin.externalSyncEnabled) {
+    const off = wrap.createDiv({
+      text: t("settings.externalRoots.masterOff"),
+    });
+    off.setCssStyles({ opacity: "0.8", fontSize: "12px" });
+  }
   if (roots.length === 0) {
     wrap.createDiv({ text: t("settings.externalRoots.empty") });
   }

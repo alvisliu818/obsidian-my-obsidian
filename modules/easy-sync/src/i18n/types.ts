@@ -147,6 +147,9 @@ export interface LocaleStrings {
   "settings.syncExclusion.patterns.invalidEntry": string;
   "settings.externalRoots.name": string;
   "settings.externalRoots.desc": string;
+  "settings.externalRoots.masterEnabled": string;
+  "settings.externalRoots.masterDesc": string;
+  "settings.externalRoots.masterOff": string;
   "settings.externalRoots.empty": string;
   "settings.externalRoots.pathPlaceholder": string;
   "settings.externalRoots.customPlaceholder": string;

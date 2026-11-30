@@ -402,6 +402,8 @@ const KEY_LARGE_FILE_EXCEPTIONS = "sync-large-file-exceptions";
 const KEY_EXTERNAL_SYNC_ROOTS = "external-sync-roots";
 /** 已移除/停用根的保留前缀：永不参与计划，远端数据不删。 */
 const KEY_RETIRED_EXTERNAL_PREFIXES = "retired-external-prefixes";
+/** 库外同步总开关（设备本地）。 */
+const KEY_EXTERNAL_SYNC_ENABLED = "external-sync-enabled";
 const KEY_AUTO_SYNC_PAUSED = "auto-sync-paused";
 const KEY_LAST_RESET_FACTS = "last-reset-facts";
 const KEY_RS_ADOPTION_MARKER = "rs-adoption-marker";
@@ -525,6 +527,8 @@ export interface SyncPathSettings {
   pathScopeExceptions: string[];
   /** 库外同步根（设备本地绝对路径）。 */
   externalSyncRoots: ExternalSyncRoot[];
+  /** 库外同步总开关。 */
+  externalSyncEnabled: boolean;
   /** 已移除根的保留前缀；其远端数据不参与计划，也不会被删除。 */
   retiredExternalPrefixes: string[];
 }
@@ -571,6 +575,7 @@ function syncPathSettingsFingerprint(
       remoteSubpath: root.remoteSubpath,
       enabled: root.enabled,
     })),
+    externalSyncEnabled: settings.externalSyncEnabled,
     retiredExternalPrefixes: [...settings.retiredExternalPrefixes].sort(),
   });
 }
@@ -975,6 +980,8 @@ export default class EasySyncPlugin extends Plugin {
   largeFileExceptions: string[] = [];
   /** 库外同步根（设备本地；桌面端才实际扫描）。 */
   externalSyncRoots: ExternalSyncRoot[] = [];
+  /** 库外同步总开关。 */
+  externalSyncEnabled = true;
   /** 已移除根的保留前缀：只用于阻止远端删除，不再扫描。 */
   retiredExternalPrefixes: string[] = [];
   diagLogEnabled = false;
@@ -7769,6 +7776,7 @@ export default class EasySyncPlugin extends Plugin {
       this.externalSyncRoots = normalizeExternalSyncRoots(
         data[KEY_EXTERNAL_SYNC_ROOTS],
       );
+      this.externalSyncEnabled = data[KEY_EXTERNAL_SYNC_ENABLED] !== false;
       this.retiredExternalPrefixes = normalizeRetiredExternalPrefixes(
         data[KEY_RETIRED_EXTERNAL_PREFIXES],
       );
@@ -7994,6 +8002,7 @@ export default class EasySyncPlugin extends Plugin {
       pathWhitelist: [...this.pathWhitelist],
       pathScopeExceptions: [...this.pathScopeExceptions],
       externalSyncRoots: this.externalSyncRoots.map((root) => ({ ...root })),
+      externalSyncEnabled: this.externalSyncEnabled,
       retiredExternalPrefixes: [...this.retiredExternalPrefixes],
     };
   }
@@ -8036,6 +8045,7 @@ export default class EasySyncPlugin extends Plugin {
     data[KEY_EXTERNAL_SYNC_ROOTS] = settings.externalSyncRoots.map(
       (root) => ({ ...root }),
     );
+    data[KEY_EXTERNAL_SYNC_ENABLED] = settings.externalSyncEnabled;
     data[KEY_RETIRED_EXTERNAL_PREFIXES] = [...settings.retiredExternalPrefixes];
   }
 
@@ -8059,6 +8069,7 @@ export default class EasySyncPlugin extends Plugin {
     this.externalSyncRoots = settings.externalSyncRoots.map(
       (root) => ({ ...root }),
     );
+    this.externalSyncEnabled = settings.externalSyncEnabled;
     this.retiredExternalPrefixes = [...settings.retiredExternalPrefixes];
     this.applySyncPathSettings();
     if (typeof this.syncExecutor?.setCommunityPluginSyncPolicy === "function") {
@@ -8129,6 +8140,8 @@ export default class EasySyncPlugin extends Plugin {
       externalSyncRoots: normalizeExternalSyncRoots(
         patch.externalSyncRoots ?? previous.externalSyncRoots,
       ),
+      externalSyncEnabled:
+        patch.externalSyncEnabled ?? previous.externalSyncEnabled,
       retiredExternalPrefixes: normalizeRetiredExternalPrefixes(
         patch.retiredExternalPrefixes ?? previous.retiredExternalPrefixes,
       ),
@@ -8196,6 +8209,7 @@ export default class EasySyncPlugin extends Plugin {
         previous.externalSyncRoots,
         candidate.externalSyncRoots,
       )
+      && previous.externalSyncEnabled === candidate.externalSyncEnabled
       && samePathPatternList(
         previous.retiredExternalPrefixes,
         candidate.retiredExternalPrefixes,
@@ -8958,6 +8972,7 @@ export default class EasySyncPlugin extends Plugin {
     this.scanner?.setExternalRoots(
       this.externalSyncRoots,
       this.retiredExternalPrefixes,
+      this.externalSyncEnabled,
     );
     this.scanner?.setConfig(
       this.buildSyncPathScanConfig(this.captureSyncPathSettings()),
@@ -11833,6 +11848,9 @@ export default class EasySyncPlugin extends Plugin {
     await this.updateSyncPathSettings({
       externalSyncRoots: [...this.externalSyncRoots, root],
     });
+    if (!this.externalSyncEnabled) {
+      new Notice(this.i18n.t("settings.externalRoots.masterOff"), 6000);
+    }
     this.autoSyncDirtyHint.mark();
   }
 
@@ -11856,6 +11874,12 @@ export default class EasySyncPlugin extends Plugin {
     this.autoSyncDirtyHint.mark();
   }
 
+  /** 库外同步总开关；关闭后所有根暂停参与计划，云端文件保留。 */
+  async setExternalSyncEnabled(enabled: boolean): Promise<void> {
+    await this.updateSyncPathSettings({ externalSyncEnabled: enabled });
+    if (enabled) this.autoSyncDirtyHint.mark();
+  }
+
   /** 启用/停用根；停用只停止参与本轮计划，不删除远端。 */
   async setExternalRootEnabled(
     absPath: string,
@@ -11873,6 +11897,7 @@ export default class EasySyncPlugin extends Plugin {
 
   /** 虚拟树挂载刷新后调用；60 秒限流，避免每 N 秒起一轮同步。 */
   notifyExternalRootChange(): void {
+    if (!this.externalSyncEnabled) return;
     if (this.externalSyncRoots.length === 0) return;
     const now = Date.now();
     if (now - this.lastExternalRootNotifyAt < 60_000) return;

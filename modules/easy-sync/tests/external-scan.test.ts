@@ -21,9 +21,10 @@ function activate(
   scanner: LocalScanner,
   roots: ExternalSyncRoot[],
   retired: string[] = [],
+  enabled = true,
 ): void {
   holder.splice(0, holder.length, ...roots);
-  scanner.setExternalRoots(holder, retired);
+  scanner.setExternalRoots(holder, retired, enabled);
 }
 
 const notesRoot: ExternalSyncRoot = {
@@ -90,15 +91,41 @@ describe("LocalScanner 库外根扫描", () => {
     expect(scanner.shouldSyncPath("notes/a.md")).toBe(true);
   });
 
-  it("显式库外根跳过白名单限制，但不绕过黑名单", async () => {
+  it("库外根与库内文件一样受白名单/黑名单限制", async () => {
     const { holder, scanner } = makeScanner({
-      pathWhitelist: ["项目"],
+      pathWhitelist: ["_external", "项目"],
       pathBlacklist: ["_external/Notes/private"],
     });
     activate(holder, scanner, [notesRoot]);
     expect(scanner.shouldSyncPath("_external/Notes/a.md")).toBe(true);
     expect(scanner.shouldSyncPath("_external/Notes/private/a.md")).toBe(false);
+    expect(scanner.shouldSyncPath("项目/a.md")).toBe(true);
     expect(scanner.shouldSyncPath("notes/a.md")).toBe(false);
+  });
+
+  it("白名单未覆盖库外根时库外文件不参与同步", async () => {
+    const { fs, holder, scanner } = makeScanner({ pathWhitelist: ["项目"] });
+    seedNotes(fs);
+    activate(holder, scanner, [notesRoot]);
+
+    const result = await scanner.scanAll();
+    expect(result.entries).toEqual([]);
+    expect(scanner.shouldSyncPath("_external/Notes/a.md")).toBe(false);
+  });
+
+  it("总开关关闭时库外根全部暂停，但无根配置时不干预库内 _external", async () => {
+    const { fs, holder, scanner } = makeScanner();
+    seedNotes(fs);
+    activate(holder, scanner, [notesRoot], [], false);
+
+    const result = await scanner.scanAll();
+    expect(result.entries).toEqual([]);
+    expect(scanner.shouldSyncPath("_external/Notes/a.md")).toBe(false);
+    expect(scanner.shouldSyncFolderPath("_external/Notes")).toBe(false);
+
+    const bare = makeScanner();
+    bare.scanner.setExternalRoots([], [], false);
+    expect(bare.scanner.shouldSyncPath("_external/a.md")).toBe(true);
   });
 
   it("没有库外根配置时不干预库内 _external 路径", () => {

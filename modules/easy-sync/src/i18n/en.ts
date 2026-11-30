@@ -135,6 +135,9 @@ const en: LocaleStrings = {
   // External sync roots (device-local; desktop only).
   "settings.externalRoots.name": "External sync roots",
   "settings.externalRoots.desc": "Sync local folders outside the vault with EasySync (desktop only). They appear under the _external folder in OneDrive; disabling or removing a root never deletes cloud files.",
+  "settings.externalRoots.masterEnabled": "External sync",
+  "settings.externalRoots.masterDesc": "Master switch. When off, every external root stops participating and no cloud files are deleted.",
+  "settings.externalRoots.masterOff": "External sync is off: all roots are paused and cloud files are kept.",
   "settings.externalRoots.empty": "No external sync roots yet",
   "settings.externalRoots.pathPlaceholder": "Absolute folder path, e.g. D:\\Notes",
   "settings.externalRoots.customPlaceholder": "Custom subpath (below _external/)",

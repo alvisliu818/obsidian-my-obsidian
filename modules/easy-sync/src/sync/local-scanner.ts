@@ -287,7 +287,6 @@ function isExcluded(
   config: ScanConfig,
   configDir: string,
   pluginId: string,
-  options?: Readonly<{ ignoreWhitelist?: boolean }>,
 ): boolean {
   const paths = getEasySyncPaths(configDir, pluginId);
   if (isEasySyncInternalPath(path, configDir, pluginId)) return true;
@@ -343,7 +342,7 @@ function isExcluded(
       return false;
     }
   }
-  if (!options?.ignoreWhitelist && !isPathIncludedByWhitelist(path, config.pathWhitelist)) return true;
+  if (!isPathIncludedByWhitelist(path, config.pathWhitelist)) return true;
   for (const prefix of config.excludePaths) {
     if (path.startsWith(prefix)) return true;
   }
@@ -356,7 +355,6 @@ function isExcludedDirectory(
   config: ScanConfig,
   configDir: string,
   pluginId: string,
-  options?: Readonly<{ ignoreWhitelist?: boolean }>,
 ): boolean {
   const paths = getEasySyncPaths(configDir, pluginId);
   const legacyPaths = getEasySyncLegacyPaths(configDir, pluginId);
@@ -417,7 +415,7 @@ function isExcludedDirectory(
   );
   if (relatedInclude) return false;
 
-  if (!options?.ignoreWhitelist && !isFolderPathKeptByWhitelist(path, config.pathWhitelist)) return true;
+  if (!isFolderPathKeptByWhitelist(path, config.pathWhitelist)) return true;
 
   return config.excludePaths.some((exclude) => prefix.startsWith(exclude));
 }
@@ -598,6 +596,8 @@ export class LocalScanner {
   private externalRoots: ExternalSyncRoot[] = [];
   /** 已移除根留下的保护前缀：路径不参与计划，远端数据不删。 */
   private retiredExternalPrefixes: string[] = [];
+  /** 库外同步总开关；关闭后所有 `_external/` 路径不参与计划。 */
+  private externalSyncEnabled = true;
   /** 本地 IO 分流（库内 adapter / 库外 Node fs）。 */
   readonly io: LocalIoRouter;
   /** 已警告过的库外非法名，避免大目录每轮刷屏。 */
@@ -710,11 +710,8 @@ export class LocalScanner {
   shouldSyncPath(path: string): boolean {
     const gate = this.externalPathGate(path);
     if (gate === "deny") return false;
-    return !isExcluded(path, this.config, this.configDir, this.pluginId, {
-      // 显式添加的库外根是范围白名单：跳过 pathWhitelist，但黑名单/
-      // 排除文件夹/大文件限制仍然生效。
-      ignoreWhitelist: gate === "allow",
-    });
+    // 库外根与库内文件走同一套范围规则（含白名单/黑名单/排除文件夹）。
+    return !isExcluded(path, this.config, this.configDir, this.pluginId);
   }
 
   shouldSyncFolderPath(path: string): boolean {
@@ -722,18 +719,23 @@ export class LocalScanner {
     if (!normalized) return false;
     const gate = this.externalPathGate(normalized);
     if (gate === "deny") return false;
-    return !isExcludedDirectory(normalized, this.config, this.configDir, this.pluginId, {
-      ignoreWhitelist: gate === "allow",
-    });
+    return !isExcludedDirectory(
+      normalized,
+      this.config,
+      this.configDir,
+      this.pluginId,
+    );
   }
 
-  /** 更新库外根与退休前缀；配置热更新后由宿主调用。 */
+  /** 更新库外根、退休前缀与总开关；配置热更新后由宿主调用。 */
   setExternalRoots(
     roots: readonly ExternalSyncRoot[],
     retiredPrefixes: readonly string[] = [],
+    enabled = true,
   ): void {
     this.externalRoots = [...roots];
     this.retiredExternalPrefixes = [...retiredPrefixes];
+    this.externalSyncEnabled = enabled;
   }
 
   getExternalRoots(): readonly ExternalSyncRoot[] {
@@ -755,6 +757,7 @@ export class LocalScanner {
       this.externalRoots.length === 0
       && this.retiredExternalPrefixes.length === 0
     ) return "neutral";
+    if (!this.externalSyncEnabled) return "deny";
     if (isPathProtectedByRetiredPrefix(path, this.retiredExternalPrefixes)) {
       return "deny";
     }
@@ -766,12 +769,10 @@ export class LocalScanner {
 
   /** Scanner 内部的统一范围判断（文件/文件夹）。 */
   private isPathExcludedByScope(path: string, kind: "file" | "folder"): boolean {
-    const gate = this.externalPathGate(path);
-    if (gate === "deny") return true;
-    const options = { ignoreWhitelist: gate === "allow" } as const;
+    if (this.externalPathGate(path) === "deny") return true;
     return kind === "folder"
-      ? isExcludedDirectory(path, this.config, this.configDir, this.pluginId, options)
-      : isExcluded(path, this.config, this.configDir, this.pluginId, options);
+      ? isExcludedDirectory(path, this.config, this.configDir, this.pluginId)
+      : isExcluded(path, this.config, this.configDir, this.pluginId);
   }
 
   // ---- Scan Cache ----
@@ -1129,7 +1130,11 @@ export class LocalScanner {
     // ── 库外同步根 ──
     // 保留前缀下若同时存在库内真实目录，虚拟路径会与库内文件撞键；此时
     // fail-closed（整轮中止），交给用户解决冲突，而不是静默排除造成远端删除。
-    if (this.externalRoots.length > 0 && this.hasVaultExternalPrefixConflict()) {
+    if (
+      this.externalSyncEnabled
+      && this.externalRoots.length > 0
+      && this.hasVaultExternalPrefixConflict()
+    ) {
       failedPaths.push(EXTERNAL_ROOT_PREFIX);
       this.diag?.warn(
         "scan",
@@ -1208,6 +1213,7 @@ export class LocalScanner {
     folderPaths: Set<string>;
     recoveryCopies: string[];
   }): Promise<void> {
+    if (!this.externalSyncEnabled) return;
     if (!hostPlatformFacts.isDesktopApp) return;
     for (const root of this.externalRoots) {
       if (!root.enabled) continue;
