@@ -72,6 +72,10 @@ import UnifiedSearchPlugin from "../modules/unified-search/src/main";
 // 已被 obsidian-git 占用）即通过宿主严格配置 → 源码直连，无需 require 桥；
 // tree-sitter 核心 wasm 构建期内嵌（见模块 NOTICE 与根 esbuild.mjs）。
 import CodeLinkPlugin from "../modules/code-link/src/main";
+// find-unlinked-files v1.11.0（Vinzent03，MIT，2026-11-30 并入）：源码直连
+//（5 个 TS 文件、零第三方运行依赖、零 CSS，宿主严格配置零错误）；上游
+// README/manifest 原样随模块收录，适配与溯源见 modules/find-unlinked-files/NOTICE。
+import FindOrphanedFilesPlugin from "../modules/find-unlinked-files/src/main";
 // plugin-community（自研，2026-11-23 自 plugin-market 抽出更名）：社区插件页
 // 增强——详情顶部区可选中复制（核心 user-select:none 传导）、备注/标签评价、
 // 按标签筛选、GitHub 链接旁一键克隆插件源码（克隆后按模板复制插件目录）。
@@ -946,6 +950,21 @@ export default class MyObsidianPlugin extends Plugin {
 				"双向实时同步嵌入：在 ![[笔记]] 或 ![[笔记#标题]] 嵌入处直接编辑源笔记，改动即时写回；完整快捷键、动态日期路径、视口限制与标题层级保护。上游 uthvah（MIT）。",
 			desktopOnly: false,
 			cls: SyncEmbedsPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// find-unlinked-files v1.11.0（Vinzent03，MIT，2026-11-30 并入）：
+			// 源码直连（见 modules/find-unlinked-files/NOTICE）。id 与 version
+			// 保持上游值：前者让 10 条命令与设置迁移可读，后者仅作溯源（上游
+			// 代码不读 version）。曾单独装过本插件时，其 data.json 里的忽略
+			// 规则/输出文件名由 migrateFrom 一次性迁入本模块数据片。
+			id: "find-unlinked-files",
+			name: "Find Orphaned Files",
+			manifest: { version: "1.11.0" },
+			migrateFrom: "find-unlinked-files",
+			summary:
+				"孤立文件与断链清理：扫描全库列出无反链的孤立文件、指向不存在文件的断链、空文件与空文件夹并输出为笔记；支持按扩展名批量删除/归档、按断链创建笔记，忽略规则（文件/目录/标签/扩展名）与输出文件名可配。上游 Vinzent03（MIT）。",
+			desktopOnly: false,
+			cls: FindOrphanedFilesPlugin as unknown as ModuleDescriptor["cls"],
 		},
 	];
 
