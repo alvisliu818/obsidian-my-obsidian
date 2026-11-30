@@ -76131,3 +76131,40 @@ button.llm-hub-speech-btn {
   gap: 0.6em;
   margin-top: 1.2em;
 }
+
+/* Folder-specific attachment locations (Custom Attachment Location). */
+.cal-folder-rules-host {
+  display: block;
+}
+
+.cal-folder-rules-host.cal-folder-rules-host .cal-folder-rules-intro {
+  margin: 0 0 12px;
+}
+
+.cal-folder-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cal-folder-rule-row {
+  padding-inline: 0;
+}
+
+.cal-folder-rule-row .setting-item-info {
+  flex: 0 1 34%;
+}
+
+.cal-folder-rule-folder-input,
+.cal-folder-rule-template-input {
+  width: 170px;
+}
+
+.cal-folder-rules-empty {
+  margin: 0;
+}
+
+.cal-folder-rules-add-row {
+  margin-top: 12px;
+  padding-inline: 0;
+}

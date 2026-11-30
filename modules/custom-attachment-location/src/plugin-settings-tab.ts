@@ -20,9 +20,13 @@ import {
 } from '@mnaoumov/typescript-lib/async';
 import {
   debounce,
-  normalizePath
+  normalizePath,
+  Notice,
+  Setting
 } from 'obsidian';
 
+import type { FolderAttachmentRule } from './folder-attachment-rules.ts';
+import { DEFAULT_FOLDER_ATTACHMENT_RULE_TEMPLATE } from './folder-attachment-rules.ts';
 import type { PluginSettingsComponent } from './plugin-settings-component.ts';
 import type { PluginSettings } from './plugin-settings.ts';
 
@@ -115,6 +119,12 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         items: this.getCoreItems()
       }),
       {
+        desc: t(($: any) => $.pluginSettingsTab.pages.folderAttachmentRules.description),
+        items: this.getFolderAttachmentRulesItems(),
+        name: t(($: any) => $.pluginSettingsTab.groups.folderAttachmentRules),
+        type: 'page'
+      },
+      {
         desc: t(($: any) => $.pluginSettingsTab.pages.moveRenames.description),
         items: this.getMoveRenamesItems(),
         name: t(($: any) => $.pluginSettingsTab.groups.moveRenames),
@@ -157,6 +167,135 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         type: 'page'
       }
     ];
+  }
+
+  private getFolderAttachmentRulesItems(): SettingDefinitionRender[] {
+    return [
+      this.settingEx({
+        name: '',
+        render: (setting) => {
+          // A single host row: the page is a list whose length changes as the user adds and removes
+          // rules, which a declarative row per rule cannot express. The host's own info/control cells
+          // would leave an empty label column, so the row becomes a plain full-width container.
+          setting.settingEl.empty();
+          setting.settingEl.addClass('cal-folder-rules-host');
+          this.renderFolderAttachmentRules(setting.settingEl);
+        },
+        searchable: false
+      })
+    ];
+  }
+
+  private renderFolderAttachmentRules(hostEl: HTMLElement): void {
+    hostEl.createEl('p', {
+      cls: 'setting-item-description cal-folder-rules-intro',
+      text: t(($: any) => $.pluginSettingsTab.folderAttachmentRules.description)
+    });
+    const listEl = hostEl.createDiv({ cls: 'cal-folder-rules-list' });
+
+    const renderList = (): void => {
+      listEl.empty();
+      const rules = this.pluginSettingsComponent2.settings.folderAttachmentRules;
+      if (rules.length === 0) {
+        listEl.createEl('p', {
+          cls: 'setting-item-description cal-folder-rules-empty',
+          text: t(($: any) => $.pluginSettingsTab.folderAttachmentRules.empty)
+        });
+      }
+
+      rules.forEach((rule, index) => {
+        const ruleSetting = new Setting(listEl)
+          .setName(t(($: any) => $.pluginSettingsTab.folderAttachmentRules.ruleName, { index: index + 1 }))
+          .setDesc(t(($: any) => $.pluginSettingsTab.folderAttachmentRules.ruleDescription))
+          .addText((text) => {
+            text
+              .setPlaceholder(t(($: any) => $.pluginSettingsTab.folderAttachmentRules.folderPathPlaceholder))
+              .setValue(rule.folderPath);
+            text.inputEl.addClass('cal-folder-rule-folder-input');
+            text.inputEl.addEventListener('change', () => {
+              void this.saveFolderAttachmentRule(index, 'folderPath', text.getValue(), renderList);
+            });
+          })
+          .addText((text) => {
+            text
+              .setPlaceholder(t(($: any) => $.pluginSettingsTab.folderAttachmentRules.templatePlaceholder))
+              .setValue(rule.attachmentFolderPath);
+            text.inputEl.addClass('cal-folder-rule-template-input');
+            text.inputEl.addEventListener('change', () => {
+              void this.saveFolderAttachmentRule(index, 'attachmentFolderPath', text.getValue(), renderList);
+            });
+          })
+          .addExtraButton((button) => {
+            button
+              .setIcon('trash-2')
+              .setTooltip(t(($: any) => $.pluginSettingsTab.folderAttachmentRules.removeRuleTooltip))
+              .onClick(() => {
+                void this.removeFolderAttachmentRule(index, renderList);
+              });
+          });
+        ruleSetting.settingEl.addClass('cal-folder-rule-row');
+      });
+    };
+
+    const addSetting = new Setting(hostEl)
+      .setName(t(($: any) => $.pluginSettingsTab.folderAttachmentRules.addRuleName))
+      .setDesc(t(($: any) => $.pluginSettingsTab.folderAttachmentRules.addRuleDescription))
+      .addButton((button) => {
+        button
+          .setButtonText(t(($: any) => $.pluginSettingsTab.folderAttachmentRules.addRuleButton))
+          .setCta()
+          .onClick(() => {
+            void this.addFolderAttachmentRule(renderList);
+          });
+      });
+    addSetting.settingEl.addClass('cal-folder-rules-add-row');
+    renderList();
+  }
+
+  private async saveFolderAttachmentRule(
+    index: number,
+    propertyName: 'attachmentFolderPath' | 'folderPath',
+    value: string,
+    rerender: () => void
+  ): Promise<void> {
+    await this.editFolderAttachmentRules((rules) => {
+      const rule = rules[index];
+      if (!rule) {
+        return rules;
+      }
+      const updatedRule: FolderAttachmentRule = { ...rule, [propertyName]: value.trim() };
+      rules[index] = updatedRule;
+      return rules;
+    }, rerender);
+  }
+
+  private async addFolderAttachmentRule(rerender: () => void): Promise<void> {
+    await this.editFolderAttachmentRules((rules) => {
+      rules.push({
+        attachmentFolderPath: DEFAULT_FOLDER_ATTACHMENT_RULE_TEMPLATE,
+        folderPath: ''
+      });
+      return rules;
+    }, rerender);
+  }
+
+  private async removeFolderAttachmentRule(index: number, rerender: () => void): Promise<void> {
+    await this.editFolderAttachmentRules((rules) => rules.filter((_, ruleIndex) => ruleIndex !== index), rerender);
+  }
+
+  private async editFolderAttachmentRules(
+    edit: (rules: FolderAttachmentRule[]) => FolderAttachmentRule[],
+    rerender: () => void
+  ): Promise<void> {
+    try {
+      await this.pluginSettingsComponent2.editAndSave((settings) => {
+        settings.folderAttachmentRules = edit([...settings.folderAttachmentRules]);
+      });
+    } catch (error) {
+      console.error(error);
+      new Notice(t(($: any) => $.pluginSettingsTab.folderAttachmentRules.saveFailed));
+    }
+    rerender();
   }
 
   private getAdvancedItems(): SettingDefinitionRender[] {

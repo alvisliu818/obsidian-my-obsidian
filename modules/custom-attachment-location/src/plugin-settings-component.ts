@@ -24,6 +24,7 @@ import {
 import { compare } from 'semver';
 
 import type { MigratableSettings } from './advanced-rename-and-delete-handler.ts';
+import type { FolderAttachmentRule } from './folder-attachment-rules.ts';
 import type { HandedOverSettingsComponent } from './handed-over-settings-component.ts';
 
 import {
@@ -488,6 +489,26 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
         areTokensAllowed: true,
         path: value
       }));
+
+    /*
+     * Folder rules carry templates of their own. A rule with a blank folder is an unfinished row being
+     * edited, so only complete rules are validated; that keeps adding a row from failing the save before
+     * the user has typed anything into it.
+     */
+    this.registerValidator('folderAttachmentRules', async (value: readonly FolderAttachmentRule[]) => {
+      for (const rule of value) {
+        if (rule.folderPath.trim() === '' || rule.attachmentFolderPath.trim() === '') {
+          continue;
+        }
+        const validationResult = await this.validator.validatePath({
+          areTokensAllowed: true,
+          path: rule.attachmentFolderPath
+        });
+        if (validationResult !== undefined) {
+          return validationResult;
+        }
+      }
+    });
     // Empty is legal here and means "use `attachmentFolderPath`"; `validatePath` already passes an empty path.
     this.registerValidator('collectedAttachmentFolderPath', async (value) =>
       await this.validator.validatePath({

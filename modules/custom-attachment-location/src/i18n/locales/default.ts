@@ -459,6 +459,19 @@ export const defaultTranslations = {
       },
       name: 'Exclude paths from multiple notes check'
     },
+    folderAttachmentRules: {
+      addRuleButton: 'Add rule',
+      addRuleDescription: 'Folder paths are relative to the vault root. A rule applies to the folder itself and every folder below it; the longest matching folder wins.',
+      addRuleName: 'Add a folder rule',
+      description: 'Notes in different folders can keep attachments in different places. A rule overrides both the global location and Obsidian\'s own attachment folder for notes in its folder subtree. The collecting destination still wins for the Collect attachments commands.',
+      empty: 'No folder rules yet. Every note uses the global location above.',
+      folderPathPlaceholder: 'Folder/Subfolder',
+      removeRuleTooltip: 'Remove this rule',
+      ruleDescription: 'Template supports the same tokens as the global location and is resolved relative to the note. Leave the folder blank to keep the rule inactive while editing.',
+      ruleName: 'Rule {{index}}',
+      saveFailed: 'Could not save the folder rule. Check the folder and template values.',
+      templatePlaceholder: './assets/{{noteFileName}}'
+    },
     generatedAttachmentFileName: {
       description: {
         part1: 'See available',
@@ -471,6 +484,7 @@ export const defaultTranslations = {
       collectedAttachments: 'Collected attachments',
       core: 'Core',
       customTokens: 'Custom tokens',
+      folderAttachmentRules: 'Folder-specific locations',
       images: 'Images',
       moveRenames: 'Move/renames',
       path: 'Path',
@@ -549,6 +563,9 @@ export const defaultTranslations = {
       },
       customTokens: {
         description: 'JavaScript tokens you define yourself for use in the path and file name templates.'
+      },
+      folderAttachmentRules: {
+        description: 'Send notes in different folders to different attachment locations.'
       },
       images: {
         description: 'Default size, JPEG conversion, and metadata handling for images.'

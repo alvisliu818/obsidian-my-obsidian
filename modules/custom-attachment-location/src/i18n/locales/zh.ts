@@ -140,6 +140,14 @@ export const zh = {
     }
   },
   pluginSettingsTab: {
+    groups: {
+      folderAttachmentRules: '按文件夹存放附件'
+    },
+    pages: {
+      folderAttachmentRules: {
+        description: '为不同文件夹里的笔记指定不同的附件存放位置。'
+      }
+    },
     attachmentRenameMode: {
       description: {
         part1: '当附加文件时：'
@@ -207,6 +215,19 @@ export const zh = {
         part2: '令牌'
       },
       name: '生成的附件文件名'
+    },
+    folderAttachmentRules: {
+      addRuleButton: '添加规则',
+      addRuleDescription: '文件夹路径相对于库根目录。规则作用于该文件夹及其所有子文件夹；匹配到的文件夹路径越长，优先级越高。',
+      addRuleName: '添加文件夹规则',
+      description: '不同文件夹里的笔记可以使用不同的附件存放位置。规则会覆盖全局位置和 Obsidian 自己的附件文件夹；收集附件命令的专用目标仍然优先。',
+      empty: '还没有文件夹规则。所有笔记都使用上方的全局位置。',
+      folderPathPlaceholder: '文件夹/子文件夹',
+      removeRuleTooltip: '删除这条规则',
+      ruleDescription: '模板支持与全局位置相同的令牌，并相对于笔记所在文件夹解析。文件夹留空时规则暂不生效，便于编辑。',
+      ruleName: '规则 {{index}}',
+      saveFailed: '无法保存文件夹规则，请检查文件夹和模板内容。',
+      templatePlaceholder: './assets/{{noteFileName}}'
     },
     jpegQuality: {
       description: '质量越低，压缩率越高。',

@@ -3,6 +3,8 @@ import { INFINITE_TIMEOUT } from '@mnaoumov/typescript-lib/abort-controller';
 import { escapeRegExp } from '@mnaoumov/typescript-lib/reg-exp';
 
 import type { MigratableSettings } from './advanced-rename-and-delete-handler.ts';
+import type { FolderAttachmentRule } from './folder-attachment-rules.ts';
+import { findFolderAttachmentRule } from './folder-attachment-rules.ts';
 
 export const SAMPLE_CUSTOM_TOKENS = String.raw`registerCustomToken('foo', (ctx) => {
   const formatValue = ctx.format?.formatKey ?? 'defaultFormatValue';
@@ -91,6 +93,20 @@ export enum RenameAttachmentsCreatedByOtherPluginsMode {
 export class PluginSettings {
   public attachmentFolderPath = './assets/{{noteFileName}}';
   public attachmentRenameMode: AttachmentRenameMode = AttachmentRenameMode.OnlyPastedImages;
+
+  /**
+   * Folder-scoped overrides for {@link attachmentFolderPath}.
+   *
+   * Each rule sends notes in one folder subtree to a folder template of their own, so a vault can keep
+   * exported projects beside themselves while daily notes use one shared attachment folder. The rule is
+   * deliberately independent of {@link shouldFollowObsidianAttachmentLocation}: an explicit folder rule
+   * is a more specific instruction than either the global template or Obsidian's own setting, and it
+   * would be surprising for a rule the user just added to do nothing until an unrelated toggle is flipped.
+   *
+   * `collectedAttachmentFolderPath` still wins over a rule for the collecting commands, because that
+   * setting exists precisely to override the destination for an explicit collect operation.
+   */
+  public folderAttachmentRules: FolderAttachmentRule[] = [];
   public collectAttachmentUsedByMultipleNotesMode: CollectAttachmentUsedByMultipleNotesMode = CollectAttachmentUsedByMultipleNotesMode.Skip;
   public collectedAttachmentFileName = '';
 
@@ -333,6 +349,10 @@ export class PluginSettings {
   private readonly _multipleNotesCheckPaths = new PathSettings();
   // Exclude half only, same as `_attachmentUnitFolderPaths` — a scope list, not an include/exclude pair.
   private readonly _orphanAttachmentScanPaths = new PathSettings();
+
+  public getFolderAttachmentRule(noteFolderPath: string): FolderAttachmentRule | undefined {
+    return findFolderAttachmentRule(this.folderAttachmentRules, noteFolderPath);
+  }
 
   public getNetworkImageDownloadTimeoutInMilliseconds(): number {
     const MILLISECONDS_IN_SECOND = 1000;

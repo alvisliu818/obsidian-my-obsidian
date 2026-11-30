@@ -624,6 +624,17 @@ export class AttachmentPathManager {
       return await this.resolvePathTemplate({ isFileNamePart: false, substitutions, template: settings.collectedAttachmentFolderPath });
     }
 
+    /*
+     * Folder rules sit between the collecting destination and the fallback. They answer the question the
+     * global template cannot: where a note's folder subtree keeps its attachments. `collectedAttachmentFolderPath`
+     * stays above them because an explicit collect operation asked for one destination for every note; rules
+     * still beat both the global template and Obsidian's own setting, since they are the more specific instruction.
+     */
+    const folderAttachmentRule = settings.getFolderAttachmentRule(substitutions.noteFolderPath);
+    if (folderAttachmentRule) {
+      return await this.resolvePathTemplate({ isFileNamePart: false, substitutions, template: folderAttachmentRule.attachmentFolderPath });
+    }
+
     return settings.shouldFollowObsidianAttachmentLocation ? this.getObsidianAttachmentFolderPath(substitutions.noteFolderPath) : await this.resolvePathTemplate({ isFileNamePart: false, substitutions, template: settings.attachmentFolderPath });
   }
 
