@@ -40,6 +40,7 @@ export const defaultTranslations = {
     collectAttachmentsCurrentFolder: 'Collect attachments in current folder',
     collectAttachmentsCurrentNote: 'Collect attachments in current note',
     collectAttachmentsEntireVault: 'Collect attachments in entire vault',
+    convertLinksToRelative: 'Convert links to relative links',
     deleteUnusedAttachmentsCurrentNote: 'Delete unused attachments in current note',
     deleteUnusedAttachmentsEntireVault: 'Delete unused attachments in entire vault',
     goToAttachmentFolder: 'Go to attachment folder',
@@ -88,6 +89,8 @@ export const defaultTranslations = {
   menuItems: {
     collectAttachmentsInFile: 'Collect attachments in file',
     collectAttachmentsInFiles: 'Collect attachments in files',
+    convertLinksToRelative: 'Convert links to relative links',
+    convertLinksToRelativeInFiles: 'Convert links to relative links in files',
     deleteUnusedAttachmentsInFile: 'Delete unused attachments in file',
     deleteUnusedAttachmentsInFiles: 'Delete unused attachments in files',
     goToAttachmentFolder: 'Go to attachment folder',
@@ -121,6 +124,8 @@ export const defaultTranslations = {
     attachmentUnitFolderUsedByMultipleNotes: 'Skipping collecting attachment \'{{attachmentPath}}\' because its attachment unit folder \'{{unitFolderPath}}\' is referenced by multiple notes.',
     collectingAttachments: 'Collecting attachments for \'{{noteFilePath}}\'',
     collectingAttachmentsCancelled: 'Collecting attachments cancelled. See console for details.',
+    convertedLinksToRelative: 'Converted the links in \'{{noteFilePath}}\' to relative links.',
+    convertLinksToRelativeFailed: 'Could not convert the links in \'{{noteFilePath}}\'. See console for details.',
     couldNotResolveTemplatePath: 'Could not resolve template path \'{{template}}\'. See console for details.',
     fileExplorerDisabled: 'Cannot reveal \'{{path}}\' because the File explorer core plugin is disabled.',
     generatedAttachmentFileNameIsInvalid: {
@@ -459,6 +464,18 @@ export const defaultTranslations = {
       },
       name: 'Exclude paths from multiple notes check'
     },
+    attachmentLinks: {
+      addFolderButton: 'Add folder',
+      addFolderDescription: 'Folder paths are relative to the vault root. A folder applies to itself and every folder below it.',
+      addFolderName: 'Add a relative-link folder',
+      description: 'Notes in the folders below link attachments with a path relative to the note, such as ../assets/file.png, instead of Obsidian\'s global New link format. A configured folder applies to its subfolders too; other notes keep the global format. This affects attachment links only, not links between notes. A custom URL format still wins.',
+      empty: 'No relative-link folders yet. Every note follows Obsidian\'s New link format.',
+      folderDescription: 'Case-insensitive. Leave blank to keep the row inactive while editing.',
+      folderName: 'Folder {{index}}',
+      folderPathPlaceholder: 'Folder/Subfolder',
+      removeFolderTooltip: 'Remove this folder',
+      saveFailed: 'Could not save the relative-link folders. Check the folder values.'
+    },
     folderAttachmentRules: {
       addRuleButton: 'Add rule',
       addRuleDescription: 'Folder paths are relative to the vault root. A rule applies to the folder itself and every folder below it; the longest matching folder wins.',
@@ -481,6 +498,7 @@ export const defaultTranslations = {
     },
     groups: {
       advanced: 'Advanced',
+      attachmentLinks: 'Attachment links',
       collectedAttachments: 'Collected attachments',
       core: 'Core',
       customTokens: 'Custom tokens',
@@ -557,6 +575,9 @@ export const defaultTranslations = {
     pages: {
       advanced: {
         description: 'Link format, display text, and the operation timeout.'
+      },
+      attachmentLinks: {
+        description: 'Use note-relative paths for attachment links in specific folders.'
       },
       collectedAttachments: {
         description: 'How attachments are gathered into a note\'s folder, including network images and shared attachments.'

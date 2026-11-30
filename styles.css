@@ -76160,6 +76160,10 @@ button.llm-hub-speech-btn {
   width: 170px;
 }
 
+.cal-attachment-link-folder-input {
+  width: 240px;
+}
+
 .cal-folder-rules-empty {
   margin: 0;
 }

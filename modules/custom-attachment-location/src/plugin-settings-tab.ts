@@ -26,7 +26,10 @@ import {
 } from 'obsidian';
 
 import type { FolderAttachmentRule } from './folder-attachment-rules.ts';
-import { DEFAULT_FOLDER_ATTACHMENT_RULE_TEMPLATE } from './folder-attachment-rules.ts';
+import {
+  DEFAULT_FOLDER_ATTACHMENT_RULE_TEMPLATE,
+  normalizeFolderAttachmentRulePath
+} from './folder-attachment-rules.ts';
 import type { PluginSettingsComponent } from './plugin-settings-component.ts';
 import type { PluginSettings } from './plugin-settings.ts';
 
@@ -122,6 +125,12 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         desc: t(($: any) => $.pluginSettingsTab.pages.folderAttachmentRules.description),
         items: this.getFolderAttachmentRulesItems(),
         name: t(($: any) => $.pluginSettingsTab.groups.folderAttachmentRules),
+        type: 'page'
+      },
+      {
+        desc: t(($: any) => $.pluginSettingsTab.pages.attachmentLinks.description),
+        items: this.getAttachmentLinksItems(),
+        name: t(($: any) => $.pluginSettingsTab.groups.attachmentLinks),
         type: 'page'
       },
       {
@@ -294,6 +303,117 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
     } catch (error) {
       console.error(error);
       new Notice(t(($: any) => $.pluginSettingsTab.folderAttachmentRules.saveFailed));
+    }
+    rerender();
+  }
+
+  private getAttachmentLinksItems(): SettingDefinitionRender[] {
+    return [
+      this.settingEx({
+        name: '',
+        render: (setting) => {
+          setting.settingEl.empty();
+          setting.settingEl.addClass('cal-folder-rules-host', 'cal-attachment-links-host');
+          this.renderAttachmentLinks(setting.settingEl);
+        },
+        searchable: false
+      })
+    ];
+  }
+
+  private renderAttachmentLinks(hostEl: HTMLElement): void {
+    hostEl.createEl('p', {
+      cls: 'setting-item-description cal-folder-rules-intro',
+      text: t(($: any) => $.pluginSettingsTab.attachmentLinks.description)
+    });
+    const listEl = hostEl.createDiv({ cls: 'cal-folder-rules-list' });
+
+    const renderList = (): void => {
+      listEl.empty();
+      const folderPaths = this.pluginSettingsComponent2.settings.relativeAttachmentLinkFolderPaths;
+      if (folderPaths.length === 0) {
+        listEl.createEl('p', {
+          cls: 'setting-item-description cal-folder-rules-empty',
+          text: t(($: any) => $.pluginSettingsTab.attachmentLinks.empty)
+        });
+      }
+
+      folderPaths.forEach((folderPath, index) => {
+        const folderSetting = new Setting(listEl)
+          .setName(t(($: any) => $.pluginSettingsTab.attachmentLinks.folderName, { index: index + 1 }))
+          .setDesc(t(($: any) => $.pluginSettingsTab.attachmentLinks.folderDescription))
+          .addText((text) => {
+            text
+              .setPlaceholder(t(($: any) => $.pluginSettingsTab.attachmentLinks.folderPathPlaceholder))
+              .setValue(folderPath);
+            text.inputEl.addClass('cal-attachment-link-folder-input');
+            text.inputEl.addEventListener('change', () => {
+              void this.saveAttachmentLinkFolder(index, text.getValue(), renderList);
+            });
+          })
+          .addExtraButton((button) => {
+            button
+              .setIcon('trash-2')
+              .setTooltip(t(($: any) => $.pluginSettingsTab.attachmentLinks.removeFolderTooltip))
+              .onClick(() => {
+                void this.removeAttachmentLinkFolder(index, renderList);
+              });
+          });
+        folderSetting.settingEl.addClass('cal-folder-rule-row');
+      });
+    };
+
+    const addSetting = new Setting(hostEl)
+      .setName(t(($: any) => $.pluginSettingsTab.attachmentLinks.addFolderName))
+      .setDesc(t(($: any) => $.pluginSettingsTab.attachmentLinks.addFolderDescription))
+      .addButton((button) => {
+        button
+          .setButtonText(t(($: any) => $.pluginSettingsTab.attachmentLinks.addFolderButton))
+          .setCta()
+          .onClick(() => {
+            void this.addAttachmentLinkFolder(renderList);
+          });
+      });
+    addSetting.settingEl.addClass('cal-folder-rules-add-row');
+    renderList();
+  }
+
+  private async saveAttachmentLinkFolder(
+    index: number,
+    value: string,
+    rerender: () => void
+  ): Promise<void> {
+    await this.editAttachmentLinkFolders((folderPaths) => {
+      if (folderPaths[index] === undefined) {
+        return folderPaths;
+      }
+      folderPaths[index] = normalizeFolderAttachmentRulePath(value);
+      return folderPaths;
+    }, rerender);
+  }
+
+  private async addAttachmentLinkFolder(rerender: () => void): Promise<void> {
+    await this.editAttachmentLinkFolders((folderPaths) => {
+      folderPaths.push('');
+      return folderPaths;
+    }, rerender);
+  }
+
+  private async removeAttachmentLinkFolder(index: number, rerender: () => void): Promise<void> {
+    await this.editAttachmentLinkFolders((folderPaths) => folderPaths.filter((_, folderIndex) => folderIndex !== index), rerender);
+  }
+
+  private async editAttachmentLinkFolders(
+    edit: (folderPaths: string[]) => string[],
+    rerender: () => void
+  ): Promise<void> {
+    try {
+      await this.pluginSettingsComponent2.editAndSave((settings) => {
+        settings.relativeAttachmentLinkFolderPaths = edit([...settings.relativeAttachmentLinkFolderPaths]);
+      });
+    } catch (error) {
+      console.error(error);
+      new Notice(t(($: any) => $.pluginSettingsTab.attachmentLinks.saveFailed));
     }
     rerender();
   }

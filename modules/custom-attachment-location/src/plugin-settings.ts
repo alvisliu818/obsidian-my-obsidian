@@ -5,6 +5,7 @@ import { escapeRegExp } from '@mnaoumov/typescript-lib/reg-exp';
 import type { MigratableSettings } from './advanced-rename-and-delete-handler.ts';
 import type { FolderAttachmentRule } from './folder-attachment-rules.ts';
 import { findFolderAttachmentRule } from './folder-attachment-rules.ts';
+import { isNoteInRelativeAttachmentLinkFolder } from './relative-attachment-link-folders.ts';
 
 export const SAMPLE_CUSTOM_TOKENS = String.raw`registerCustomToken('foo', (ctx) => {
   const formatValue = ctx.format?.formatKey ?? 'defaultFormatValue';
@@ -109,6 +110,15 @@ export class PluginSettings {
    * the collecting destination behaves exactly as before.
    */
   public folderAttachmentRules: FolderAttachmentRule[] = [];
+  /**
+   * Notes in these folders link attachments with a path relative to the note instead of the vault-wide
+   * `New link format` setting.
+   *
+   * A folder subtree may want portable links while the rest of the vault keeps Obsidian's shortest-path
+   * default, which is exactly the case a single global setting cannot express. The list is separate from
+   * {@link folderAttachmentRules} so link formatting is not coupled to where the attachment is stored.
+   */
+  public relativeAttachmentLinkFolderPaths: string[] = [];
   public collectAttachmentUsedByMultipleNotesMode: CollectAttachmentUsedByMultipleNotesMode = CollectAttachmentUsedByMultipleNotesMode.Skip;
   public collectedAttachmentFileName = '';
 
@@ -356,6 +366,10 @@ export class PluginSettings {
 
   public getFolderAttachmentRule(noteFolderPath: string): FolderAttachmentRule | undefined {
     return findFolderAttachmentRule(this.folderAttachmentRules, noteFolderPath);
+  }
+
+  public shouldUseRelativeAttachmentLinkForNoteFolder(noteFolderPath: string): boolean {
+    return isNoteInRelativeAttachmentLinkFolder(this.relativeAttachmentLinkFolderPaths, noteFolderPath);
   }
 
   public getNetworkImageDownloadTimeoutInMilliseconds(): number {

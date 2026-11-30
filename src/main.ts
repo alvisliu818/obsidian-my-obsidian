@@ -643,6 +643,9 @@ export default class MyObsidianPlugin extends Plugin {
 			summary:
 				"自定义附件存放位置：用 {{noteFileName}}、{{date:format}} 等变量拼出目标路径，支持笔记子文件夹/同名文件夹归档、粘贴即自动归位、批量收集与清理未使用附件、重命名删除时同步更新链接。上游 RainCat1998 + mnaoumov（MIT）。",
 			desktopOnly: false,
+			// CAL 的 generateMarkdownLink 补丁要包在 BML 的补丁外层：BML 直接返回库生成结果、
+			// 不调用原方法，先注册会被绕过。只调整启动顺序，设置列表仍按 descriptors 原顺序。
+			bootAfter: "better-markdown-links",
 			manifest: { version: "16.0.0" },
 			cls: CustomAttachmentLocationPlugin as unknown as ModuleDescriptor["cls"],
 		},
@@ -1141,7 +1144,7 @@ export default class MyObsidianPlugin extends Plugin {
 				};
 			}
 		}
-		for (const d of this.descriptors) await this.bootModule(d);
+		for (const d of this.getBootDescriptors()) await this.bootModule(d);
 		// 占位叶换真:布局恢复与插件加载竞态,恢复时未注册的 viewType 会被
 		// Obsidian 建成通用占位视图(空白标签,点击无反应)——布局就绪后统一
 		// 换回真视图(见 repairPlaceholderLeaves 注释)。onLayoutReady 在布局
@@ -1526,6 +1529,26 @@ export default class MyObsidianPlugin extends Plugin {
 			if (this.inInstanceTree(child, target, depth + 1)) return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Boot order with `bootAfter` dependencies applied. Settings keep using
+	 * `descriptors` directly, so a patch-order tweak never reshuffles the
+	 * settings list.
+	 */
+	private getBootDescriptors(): ModuleDescriptor[] {
+		const order = [...this.descriptors];
+		for (const d of this.descriptors) {
+			if (!d.bootAfter) continue;
+			const index = order.indexOf(d);
+			if (index === -1) continue;
+			const target = order.findIndex((x) => x.id === d.bootAfter);
+			if (target === -1 || index > target) continue;
+			order.splice(index, 1);
+			const newTarget = order.findIndex((x) => x.id === d.bootAfter);
+			order.splice(newTarget + 1, 0, d);
+		}
+		return order;
 	}
 
 	/** Boot a module if its switch is on. A failing module must not take the

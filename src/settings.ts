@@ -44,6 +44,12 @@ export interface ModuleDescriptor {
 	/** Desktop-only modules are refused when Obsidian has no Node/electron. */
 	desktopOnly: boolean;
 	/**
+	 * Boot this module after another one, without changing the settings order.
+	 * Used where two modules patch the same Obsidian method and the later
+	 * wrapper has to see the earlier module's result.
+	 */
+	bootAfter?: string;
+	/**
 	 * Per-module manifest overrides, merged over the host's manifest before
 	 * the copy is handed to the instance.
 	 *

@@ -31,15 +31,20 @@ export const zh = {
   commands: {
     collectAttachmentsCurrentFolder: '收集当前文件夹中的附件',
     collectAttachmentsCurrentNote: '收集当前笔记中的附件',
-    collectAttachmentsEntireVault: '收集整个库中的附件'
+    collectAttachmentsEntireVault: '收集整个库中的附件',
+    convertLinksToRelative: '将链接转为相对链接'
   },
   menuItems: {
     collectAttachmentsInFile: '在文件中收集附件',
-    collectAttachmentsInFiles: '在多个文件中收集附件'
+    collectAttachmentsInFiles: '在多个文件中收集附件',
+    convertLinksToRelative: '将链接转为相对链接',
+    convertLinksToRelativeInFiles: '将多个文件中的链接转为相对链接'
   },
   notice: {
     collectingAttachments: '正在为 \'{{noteFilePath}}\' 收集附件',
     collectingAttachmentsCancelled: '附件收集已取消。详情请查看控制台。',
+    convertedLinksToRelative: '已将 \'{{noteFilePath}}\' 中的链接转为相对链接。',
+    convertLinksToRelativeFailed: '无法转换 \'{{noteFilePath}}\' 中的链接。详情请查看控制台。',
     generatedAttachmentFileNameIsInvalid: {
       part1: '生成的附件文件名 \'{{path}}\' 无效。\n{{validationMessage}}\n请检查',
       part2: '设置。'
@@ -140,10 +145,26 @@ export const zh = {
     }
   },
   pluginSettingsTab: {
+    attachmentLinks: {
+      addFolderButton: '添加文件夹',
+      addFolderDescription: '文件夹路径相对于库根目录。规则作用于该文件夹及其所有子文件夹。',
+      addFolderName: '添加相对链接文件夹',
+      description: '以下文件夹中的笔记，链接附件时使用相对于笔记的路径（例如 ../assets/file.png），不再遵循 Obsidian 的全局“新链接格式”。规则同样作用于子文件夹；其他笔记保持全局格式。只影响附件链接，不影响笔记之间的链接。自定义 URL 格式仍然优先。',
+      empty: '还没有设置相对链接文件夹。所有笔记都遵循 Obsidian 的新链接格式。',
+      folderDescription: '不区分大小写。留空时该行暂不生效，便于编辑。',
+      folderName: '文件夹 {{index}}',
+      folderPathPlaceholder: '文件夹/子文件夹',
+      removeFolderTooltip: '删除这个文件夹',
+      saveFailed: '无法保存相对链接文件夹，请检查文件夹内容。'
+    },
     groups: {
+      attachmentLinks: '附件链接',
       folderAttachmentRules: '按文件夹存放附件'
     },
     pages: {
+      attachmentLinks: {
+        description: '指定文件夹中的笔记，链接附件时使用相对位置。'
+      },
       folderAttachmentRules: {
         description: '为不同文件夹里的笔记指定不同的附件存放位置。'
       }

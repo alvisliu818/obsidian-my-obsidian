@@ -8,8 +8,10 @@ import {
   generateMarkdownLink,
   hasAngleBrackets,
   hasWikilinkSyntax,
+  LinkPathStyle,
   LinkStyle
 } from '@mnaoumov/obsidian-lib/link';
+import { dirname } from '@mnaoumov/typescript-lib/path';
 import { encodeUrl } from '@mnaoumov/typescript-lib/url';
 
 import type { ImageSizeMap } from '../image-size-map.ts';
@@ -41,6 +43,11 @@ export class FileManagerGenerateMarkdownLinkPatchComponent extends MonkeyAroundC
   }
 
   public override onload(): void {
+    /*
+     * Better Markdown Links patches the same method and replaces the result instead of calling the previous
+     * method, so whichever plugin patches last owns the final answer. This module boots after BML on purpose
+     * (`bootAfter` on its descriptor): BML answers first, then this wrapper can rewrite the path it returned.
+     */
     this.registerMethodPatch({
       $object: this.fileManager,
       methodName: 'generateMarkdownLink',
@@ -61,27 +68,49 @@ export class FileManagerGenerateMarkdownLinkPatchComponent extends MonkeyAroundC
         }
         let defaultLink = originalMethodBound(file, sourcePath, subpath, alias);
 
-        if (!this.pluginSettingsComponent.settings.markdownUrlFormat) {
-          return defaultLink;
+        const settings = this.pluginSettingsComponent.settings;
+        const markdownUrl = settings.markdownUrlFormat ? this.markdownUrlMap.get(file.path) : undefined;
+
+        /*
+         * A custom URL is an explicit replacement for the whole link target, so it keeps winning over the
+         * folder-scoped path style below. The relative override only changes how the normal attachment path
+         * is spelled; converting a URL-format link would undo the user's custom template.
+         */
+        if (markdownUrl) {
+          if (hasWikilinkSyntax(defaultLink)) {
+            defaultLink = generateMarkdownLink({
+              app: this.app,
+              linkStyle: LinkStyle.Markdown,
+              originalLink: defaultLink,
+              sourcePathOrFile: sourcePath,
+              targetPathOrFile: file
+            });
+          }
+
+          return hasAngleBrackets(defaultLink) ? defaultLink.replace(/\]\(<.+?>\)/, () => `](<${markdownUrl}>)`) : defaultLink.replace(/\]\(.+?\)/, () => `](${encodeUrl(markdownUrl)})`);
         }
 
-        const markdownUrl = this.markdownUrlMap.get(file.path);
-
-        if (!markdownUrl) {
-          return defaultLink;
-        }
-
-        if (hasWikilinkSyntax(defaultLink)) {
-          defaultLink = generateMarkdownLink({
+        /*
+         * Folder-scoped relative links apply to attachment links only: a note-to-note link keeps Obsidian's
+         * global `New link format`. `originalLink` preserves the embed marker, wikilink-vs-markdown choice,
+         * angle brackets and leading dot, while `alias` preserves the display text / image size the patch
+         * above may just have filled in.
+         */
+        const relativeMatch = !this.pluginSettingsComponent.isNoteEx(file) && settings.shouldUseRelativeAttachmentLinkForNoteFolder(dirname(sourcePath));
+        if (relativeMatch) {
+          return generateMarkdownLink({
             app: this.app,
-            linkStyle: LinkStyle.Markdown,
+            linkPathStyle: 'RelativePathToTheSource' as LinkPathStyle,
+            linkStyle: 'ObsidianSettingsDefault' as LinkStyle,
             originalLink: defaultLink,
             sourcePathOrFile: sourcePath,
-            targetPathOrFile: file
+            subpath,
+            targetPathOrFile: file,
+            ...(alias === undefined ? {} : { alias })
           });
         }
 
-        return hasAngleBrackets(defaultLink) ? defaultLink.replace(/\]\(<.+?>\)/, () => `](<${markdownUrl}>)`) : defaultLink.replace(/\]\(.+?\)/, () => `](${encodeUrl(markdownUrl)})`);
+        return defaultLink;
       }
     });
   }
