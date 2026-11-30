@@ -4,6 +4,7 @@ import {
 	ddayLabel,
 	dateKey,
 	formatDuration,
+	localClockFromIso,
 	monthGrid,
 	parseAmount,
 	parseDurationInput,
@@ -19,6 +20,16 @@ describe('dateKey/parseDateKey', () => {
 	});
 	it('非法键解析为 null', () => {
 		expect(daysBetween('bad', '2026-01-01')).toBeNull();
+	});
+});
+
+describe('localClockFromIso', () => {
+	it('UTC ISO 按本地时区显示 HH:mm（不是 slice UTC 钟点）', () => {
+		const iso = '2026-11-30T12:44:02.412Z';
+		const d = new Date(iso);
+		const p = (n: number) => String(n).padStart(2, '0');
+		expect(localClockFromIso(iso)).toBe(`${p(d.getHours())}:${p(d.getMinutes())}`);
+		expect(localClockFromIso('')).toBe('');
 	});
 });
 
