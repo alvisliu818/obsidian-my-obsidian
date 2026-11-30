@@ -4,3 +4,14 @@ export class TFile {}
 export class TFolder {}
 export class Plugin {}
 export class Notice {}
+
+// 平台开关：单测默认按桌面端运行（库外同步只在桌面端启用）。
+export const Platform = {
+  isDesktopApp: true,
+  isMobileApp: false,
+  isIosApp: false,
+  isAndroidApp: false,
+  isDesktop: true,
+  isMobile: false,
+};
+

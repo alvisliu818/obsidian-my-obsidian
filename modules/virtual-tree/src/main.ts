@@ -1066,6 +1066,25 @@ menu.addItem((item) =>
     // 广播「挂载已刷新」：omnisearch / unified-search 据此重索引库外文件。
     // 事件名沿用拆分前的 logseq: 前缀——两个消费方都按这个名字监听，不能改。
     this.app.workspace.trigger('logseq:external-mounts-refreshed');
+    this.notifyEasySyncExternalRefresh();
+  }
+
+  /** 库外目录刷新后提示 Easy Sync 排一轮同步（Easy Sync 侧 60 秒限流）。 */
+  private notifyEasySyncExternalRefresh(): void {
+    try {
+      const plugins = (this.app as unknown as {
+        plugins?: { plugins?: Record<string, unknown> };
+      }).plugins?.plugins;
+      const host = plugins?.['obsidian-my-obsidian'] as
+        | { moduleInstance?: (mid: string) => unknown }
+        | undefined;
+      const easySync = host?.moduleInstance?.('easy-sync') as
+        | { notifyExternalRootChange?: () => void }
+        | undefined;
+      easySync?.notifyExternalRootChange?.();
+    } catch {
+      // 兄弟模块缺席（独立安装/精简构建）时静默跳过。
+    }
   }
 
   /** 打开 Git 仓库浏览器（GitHub / Gitee 挂载的独立面板，移动端可用）。 */

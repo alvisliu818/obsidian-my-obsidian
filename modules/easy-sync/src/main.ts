@@ -93,6 +93,16 @@ import {
   type ReviewedContentEqualityProof,
 } from "./sync/sync-executor";
 import { SyncPathSettingsUpdateError } from "./sync/sync-path-settings-error";
+import {
+  EXTERNAL_ROOT_PREFIX,
+  defaultRemoteSubpath,
+  normalizeExternalSubpath,
+  normalizeExternalSyncRoots,
+  normalizeRetiredExternalPrefixes,
+  validateExternalRoot,
+  type ExternalSyncRoot,
+} from "./sync/external-roots";
+import { inspectAbsoluteLocalPath } from "./sync/local-io-router";
 import type {
   EmptyFolderResolutionSnapshotV1,
   FolderLocationResolutionChoiceV1,
@@ -388,6 +398,10 @@ const KEY_SYNC_PATH_WHITELIST = "sync-path-whitelist";
 const KEY_SYNC_PATH_SCOPE_EXCEPTIONS = "sync-path-scope-exceptions";
 /** 大文件例外的路径/正则模式（设备本地，与黑/白名单同语法）。 */
 const KEY_LARGE_FILE_EXCEPTIONS = "sync-large-file-exceptions";
+/** 库外同步根（设备本地；绝对路径，不参与跨设备配置同步）。 */
+const KEY_EXTERNAL_SYNC_ROOTS = "external-sync-roots";
+/** 已移除/停用根的保留前缀：永不参与计划，远端数据不删。 */
+const KEY_RETIRED_EXTERNAL_PREFIXES = "retired-external-prefixes";
 const KEY_AUTO_SYNC_PAUSED = "auto-sync-paused";
 const KEY_LAST_RESET_FACTS = "last-reset-facts";
 const KEY_RS_ADOPTION_MARKER = "rs-adoption-marker";
@@ -509,6 +523,10 @@ export interface SyncPathSettings {
   pathWhitelist: string[];
   /** obsidian-my-obsidian extension:范围白名单例外，命中即越过范围过滤。 */
   pathScopeExceptions: string[];
+  /** 库外同步根（设备本地绝对路径）。 */
+  externalSyncRoots: ExternalSyncRoot[];
+  /** 已移除根的保留前缀；其远端数据不参与计划，也不会被删除。 */
+  retiredExternalPrefixes: string[];
 }
 
 function syncPathSettingsFingerprint(
@@ -547,6 +565,13 @@ function syncPathSettingsFingerprint(
     pathBlacklist: [...settings.pathBlacklist].sort(),
     pathWhitelist: [...settings.pathWhitelist].sort(),
     pathScopeExceptions: [...settings.pathScopeExceptions].sort(),
+    externalSyncRoots: settings.externalSyncRoots.map((root) => ({
+      id: root.id,
+      absPath: root.absPath,
+      remoteSubpath: root.remoteSubpath,
+      enabled: root.enabled,
+    })),
+    retiredExternalPrefixes: [...settings.retiredExternalPrefixes].sort(),
   });
 }
 
@@ -705,6 +730,22 @@ function samePathPatternList(
   if (left.length !== right.length) return false;
   const leftKeys = new Set(left.map((entry) => entry.trim().toLowerCase()));
   return right.every((entry) => leftKeys.has(entry.trim().toLowerCase()));
+}
+
+/** 外部根的同步语义只由路径、前缀与启用状态决定；label 变化不算范围变化。 */
+function sameExternalSyncRoots(
+  left: readonly ExternalSyncRoot[],
+  right: readonly ExternalSyncRoot[],
+): boolean {
+  if (left.length !== right.length) return false;
+  const key = (root: ExternalSyncRoot): string => JSON.stringify({
+    id: root.id,
+    absPath: root.absPath.replace(/[\\/]+$/, "").toLowerCase(),
+    remoteSubpath: root.remoteSubpath.toLowerCase(),
+    enabled: root.enabled,
+  });
+  const rightKeys = new Set(right.map(key));
+  return left.every((root) => rightKeys.has(key(root)));
 }
 
 type ConservativeResetEntries = Parameters<
@@ -932,6 +973,10 @@ export default class EasySyncPlugin extends Plugin {
   /** 大文件排除例外的模式（纯路径或 /正则/flags）。命中只豁免大小限制，
    *  不影响黑/白名单和其它同步范围规则。 */
   largeFileExceptions: string[] = [];
+  /** 库外同步根（设备本地；桌面端才实际扫描）。 */
+  externalSyncRoots: ExternalSyncRoot[] = [];
+  /** 已移除根的保留前缀：只用于阻止远端删除，不再扫描。 */
+  retiredExternalPrefixes: string[] = [];
   diagLogEnabled = false;
   autoSyncPaused = false;
   lastResetFacts: DiagnosticResetFacts | null = null;
@@ -965,6 +1010,8 @@ export default class EasySyncPlugin extends Plugin {
   private readonly autoSyncDirtyHint = new AutoSyncDirtyHint(
     () => this.runAutomaticSync("dirty"),
   );
+  /** 库外挂载刷新通知的节流时间戳。 */
+  private lastExternalRootNotifyAt = 0;
   /** Local paths this plugin is erasing itself. Their vault delete events are
    *  already represented in the committed state, so they must not arm a
    *  follow-up automatic round (2026-10-28 iOS mixed-batch report: the
@@ -7719,6 +7766,12 @@ export default class EasySyncPlugin extends Plugin {
           ? data[KEY_LARGE_FILE_EXCEPTIONS]
           : [],
       );
+      this.externalSyncRoots = normalizeExternalSyncRoots(
+        data[KEY_EXTERNAL_SYNC_ROOTS],
+      );
+      this.retiredExternalPrefixes = normalizeRetiredExternalPrefixes(
+        data[KEY_RETIRED_EXTERNAL_PREFIXES],
+      );
       if (typeof data[KEY_AUTO_SYNC_PAUSED] === "boolean") this.autoSyncPaused = data[KEY_AUTO_SYNC_PAUSED];
       this.lastResetFacts = parseDiagnosticResetFacts(data[KEY_LAST_RESET_FACTS]);
       this.rsAdoptionMarker = parseRsAdoptionMarker(data[KEY_RS_ADOPTION_MARKER]);
@@ -7940,6 +7993,8 @@ export default class EasySyncPlugin extends Plugin {
       pathBlacklist: [...this.pathBlacklist],
       pathWhitelist: [...this.pathWhitelist],
       pathScopeExceptions: [...this.pathScopeExceptions],
+      externalSyncRoots: this.externalSyncRoots.map((root) => ({ ...root })),
+      retiredExternalPrefixes: [...this.retiredExternalPrefixes],
     };
   }
 
@@ -7978,6 +8033,10 @@ export default class EasySyncPlugin extends Plugin {
     data[KEY_SYNC_PATH_BLACKLIST] = [...settings.pathBlacklist];
     data[KEY_SYNC_PATH_WHITELIST] = [...settings.pathWhitelist];
     data[KEY_SYNC_PATH_SCOPE_EXCEPTIONS] = [...settings.pathScopeExceptions];
+    data[KEY_EXTERNAL_SYNC_ROOTS] = settings.externalSyncRoots.map(
+      (root) => ({ ...root }),
+    );
+    data[KEY_RETIRED_EXTERNAL_PREFIXES] = [...settings.retiredExternalPrefixes];
   }
 
   private publishSyncPathSettings(settings: Readonly<SyncPathSettings>): void {
@@ -7997,6 +8056,10 @@ export default class EasySyncPlugin extends Plugin {
     this.pathBlacklist = [...settings.pathBlacklist];
     this.pathWhitelist = [...settings.pathWhitelist];
     this.pathScopeExceptions = [...settings.pathScopeExceptions];
+    this.externalSyncRoots = settings.externalSyncRoots.map(
+      (root) => ({ ...root }),
+    );
+    this.retiredExternalPrefixes = [...settings.retiredExternalPrefixes];
     this.applySyncPathSettings();
     if (typeof this.syncExecutor?.setCommunityPluginSyncPolicy === "function") {
       this.syncExecutor.setCommunityPluginSyncPolicy(
@@ -8063,6 +8126,12 @@ export default class EasySyncPlugin extends Plugin {
       pathBlacklist: blacklistValidation.normalized,
       pathWhitelist: whitelistValidation.normalized,
       pathScopeExceptions: scopeExceptionValidation.normalized,
+      externalSyncRoots: normalizeExternalSyncRoots(
+        patch.externalSyncRoots ?? previous.externalSyncRoots,
+      ),
+      retiredExternalPrefixes: normalizeRetiredExternalPrefixes(
+        patch.retiredExternalPrefixes ?? previous.retiredExternalPrefixes,
+      ),
     };
     if (patch.communityPluginSyncPolicy) {
       candidate.communityPluginSyncPolicy = readCommunityPluginSyncPolicy(
@@ -8122,6 +8191,14 @@ export default class EasySyncPlugin extends Plugin {
       && samePathPatternList(
         previous.pathScopeExceptions,
         candidate.pathScopeExceptions,
+      )
+      && sameExternalSyncRoots(
+        previous.externalSyncRoots,
+        candidate.externalSyncRoots,
+      )
+      && samePathPatternList(
+        previous.retiredExternalPrefixes,
+        candidate.retiredExternalPrefixes,
       )
     ) return;
 
@@ -8878,6 +8955,10 @@ export default class EasySyncPlugin extends Plugin {
 
   /** Apply the single effective local/remote path policy to the scanner. */
   applySyncPathSettings(): void {
+    this.scanner?.setExternalRoots(
+      this.externalSyncRoots,
+      this.retiredExternalPrefixes,
+    );
     this.scanner?.setConfig(
       this.buildSyncPathScanConfig(this.captureSyncPathSettings()),
     );
@@ -11678,6 +11759,125 @@ export default class EasySyncPlugin extends Plugin {
       pathScopeExceptions: this.pathScopeExceptions,
     });
     await this.updateSyncPathSettings(patch);
+  }
+
+  // ---- 库外同步根公共 API（virtual-tree 右键与设置页共用） ----
+
+  /** 该绝对路径是否已注册为库外同步根（含停用根）。 */
+  isExternalRootSynced(absPath: string): boolean {
+    const target = absPath.trim().replace(/[\\/]+$/, "").toLowerCase();
+    return this.externalSyncRoots.some(
+      (root) => root.absPath.replace(/[\\/]+$/, "").toLowerCase() === target,
+    );
+  }
+
+  getExternalSyncRoots(): ExternalSyncRoot[] {
+    return this.externalSyncRoots.map((root) => ({ ...root }));
+  }
+
+  /** 一键把库外目录加入同步；默认远端位置 `_external/<目录名>`。 */
+  async addExternalRootToSync(
+    absPath: string,
+    options?: string | Readonly<{ label?: string; remoteSubpath?: string }>,
+  ): Promise<void> {
+    if (!this.platformFacts.isDesktopApp) {
+      throw new Error("库外同步仅支持桌面端");
+    }
+    const target = absPath.trim();
+    if (!target) throw new Error("路径不能为空");
+    const requested = typeof options === "string"
+      ? { label: options }
+      : options ?? {};
+    const basePath = (
+      this.app.vault.adapter as unknown as { getBasePath?: () => string }
+    ).getBasePath?.() ?? "";
+    const displayLabel = requested.label?.trim()
+      || target.split(/[\\/]/).filter(Boolean).pop()
+      || "external";
+    let remoteSubpath = defaultRemoteSubpath(
+      displayLabel,
+      this.externalSyncRoots,
+    );
+    if (requested.remoteSubpath) {
+      const normalized = normalizeExternalSubpath(requested.remoteSubpath);
+      if (!normalized) {
+        throw new Error(
+          `远端路径必须以 ${EXTERNAL_ROOT_PREFIX}/ 开头，且不能包含 . 或 .. 段`,
+        );
+      }
+      remoteSubpath = normalized;
+    }
+    const validation = validateExternalRoot({
+      absPath: target,
+      remoteSubpath,
+      existingRoots: this.externalSyncRoots,
+      vaultBasePath: basePath || undefined,
+      vaultPrefixConflict: Boolean(
+        this.app.vault.getAbstractFileByPath(EXTERNAL_ROOT_PREFIX),
+      ),
+    });
+    if (!validation.ok) throw new Error(validation.reason);
+    const stat = await inspectAbsoluteLocalPath(target);
+    if (!stat) throw new Error("目录不存在或不可读");
+    if (stat.type !== "folder") throw new Error("只能同步文件夹");
+    const root: ExternalSyncRoot = {
+      id: typeof crypto !== "undefined"
+        && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `external-${Date.now()}`,
+      absPath: target,
+      label: displayLabel,
+      remoteSubpath,
+      enabled: true,
+    };
+    await this.updateSyncPathSettings({
+      externalSyncRoots: [...this.externalSyncRoots, root],
+    });
+    this.autoSyncDirtyHint.mark();
+  }
+
+  /** 移除根：远端数据保留；前缀进入永久保护列表。 */
+  async removeExternalRootFromSync(absPath: string): Promise<void> {
+    const target = absPath.trim().replace(/[\\/]+$/, "").toLowerCase();
+    const root = this.externalSyncRoots.find(
+      (candidate) =>
+        candidate.absPath.replace(/[\\/]+$/, "").toLowerCase() === target,
+    );
+    if (!root) return;
+    await this.updateSyncPathSettings({
+      externalSyncRoots: this.externalSyncRoots.filter(
+        (candidate) => candidate.id !== root.id,
+      ),
+      retiredExternalPrefixes: normalizeRetiredExternalPrefixes([
+        ...this.retiredExternalPrefixes,
+        root.remoteSubpath,
+      ]),
+    });
+    this.autoSyncDirtyHint.mark();
+  }
+
+  /** 启用/停用根；停用只停止参与本轮计划，不删除远端。 */
+  async setExternalRootEnabled(
+    absPath: string,
+    enabled: boolean,
+  ): Promise<void> {
+    const target = absPath.trim().replace(/[\\/]+$/, "").toLowerCase();
+    await this.updateSyncPathSettings({
+      externalSyncRoots: this.externalSyncRoots.map((root) =>
+        root.absPath.replace(/[\\/]+$/, "").toLowerCase() === target
+          ? { ...root, enabled }
+          : root),
+    });
+    this.autoSyncDirtyHint.mark();
+  }
+
+  /** 虚拟树挂载刷新后调用；60 秒限流，避免每 N 秒起一轮同步。 */
+  notifyExternalRootChange(): void {
+    if (this.externalSyncRoots.length === 0) return;
+    const now = Date.now();
+    if (now - this.lastExternalRootNotifyAt < 60_000) return;
+    this.lastExternalRootNotifyAt = now;
+    this.autoSyncDirtyHint.mark();
   }
 
   // ---- Status bar ----

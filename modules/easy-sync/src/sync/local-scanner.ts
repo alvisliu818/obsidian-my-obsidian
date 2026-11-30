@@ -15,6 +15,7 @@ import {
   getConfigDir,
   getEasySyncPaths,
   getEasySyncLegacyPaths,
+  hostPlatformFacts,
   isEasySyncSelfSyncFilePath,
   isRecord,
 } from "../obsidian-compat";
@@ -39,6 +40,17 @@ import {
   normalizePathPatterns,
 } from "./path-pattern-filter";
 import type { DiagnosticLogger } from "./diagnostic-logger";
+import {
+  EXTERNAL_ROOT_PREFIX,
+  EXTERNAL_TMP_DIR_NAME,
+  MAX_EXTERNAL_SYNC_PATH_LENGTH,
+  isExternalPrefixPath,
+  isPathProtectedByRetiredPrefix,
+  resolveExternalSyncPath,
+  type ExternalSyncRoot,
+} from "./external-roots";
+import { LocalIoRouter } from "./local-io-router";
+import { findOneDriveInvalidNameIssue } from "../onedrive/types";
 const SCAN_CACHE_FORMAT = 2;
 const SCAN_CACHE_LEGACY_FORMAT = 1;
 const SCAN_CACHE_HISTORY_LIMIT = 16;
@@ -270,7 +282,13 @@ function isDefaultExcludedFileName(fileName: string): boolean {
  *  over the whitelist below; the whitelist only narrows vault content and
  *  sits after the internal includePaths resurrection so plugin/config files
  *  keep being governed by their own sync-scope switches. */
-function isExcluded(path: string, config: ScanConfig, configDir: string, pluginId: string): boolean {
+function isExcluded(
+  path: string,
+  config: ScanConfig,
+  configDir: string,
+  pluginId: string,
+  options?: Readonly<{ ignoreWhitelist?: boolean }>,
+): boolean {
   const paths = getEasySyncPaths(configDir, pluginId);
   if (isEasySyncInternalPath(path, configDir, pluginId)) return true;
   // 范围白名单例外：命中即放行，越过排除文件夹/黑名单/白名单等范围规则。
@@ -325,7 +343,7 @@ function isExcluded(path: string, config: ScanConfig, configDir: string, pluginI
       return false;
     }
   }
-  if (!isPathIncludedByWhitelist(path, config.pathWhitelist)) return true;
+  if (!options?.ignoreWhitelist && !isPathIncludedByWhitelist(path, config.pathWhitelist)) return true;
   for (const prefix of config.excludePaths) {
     if (path.startsWith(prefix)) return true;
   }
@@ -333,7 +351,13 @@ function isExcluded(path: string, config: ScanConfig, configDir: string, pluginI
   return false;
 }
 
-function isExcludedDirectory(path: string, config: ScanConfig, configDir: string, pluginId: string): boolean {
+function isExcludedDirectory(
+  path: string,
+  config: ScanConfig,
+  configDir: string,
+  pluginId: string,
+  options?: Readonly<{ ignoreWhitelist?: boolean }>,
+): boolean {
   const paths = getEasySyncPaths(configDir, pluginId);
   const legacyPaths = getEasySyncLegacyPaths(configDir, pluginId);
   const isInternalDirectory = (candidate: ReturnType<typeof getEasySyncPaths>): boolean =>
@@ -393,7 +417,7 @@ function isExcludedDirectory(path: string, config: ScanConfig, configDir: string
   );
   if (relatedInclude) return false;
 
-  if (!isFolderPathKeptByWhitelist(path, config.pathWhitelist)) return true;
+  if (!options?.ignoreWhitelist && !isFolderPathKeptByWhitelist(path, config.pathWhitelist)) return true;
 
   return config.excludePaths.some((exclude) => prefix.startsWith(exclude));
 }
@@ -570,14 +594,24 @@ export class LocalScanner {
   /** Running totals for the global history caps (bytes are approximate). */
   private historyEntryCount = 0;
   private historyApproxBytes = 0;
+  /** 库外同步根（配置中的全部根，含停用；停用根只用于范围门禁）。 */
+  private externalRoots: ExternalSyncRoot[] = [];
+  /** 已移除根留下的保护前缀：路径不参与计划，远端数据不删。 */
+  private retiredExternalPrefixes: string[] = [];
+  /** 本地 IO 分流（库内 adapter / 库外 Node fs）。 */
+  readonly io: LocalIoRouter;
+  /** 已警告过的库外非法名，避免大目录每轮刷屏。 */
+  private readonly externalInvalidNameWarned = new Set<string>();
 
   constructor(
     vault: Vault,
     config: Partial<ScanConfig> = {},
     private pluginId = "easy-sync",
+    io?: LocalIoRouter,
   ) {
     this.vault = vault;
     this.configDir = getConfigDir(vault);
+    this.io = io ?? new LocalIoRouter(vault, () => this.externalRoots);
     this.config = {
       ...DEFAULT_SCAN_CONFIG,
       ...config,
@@ -674,13 +708,70 @@ export class LocalScanner {
   }
 
   shouldSyncPath(path: string): boolean {
-    return !isExcluded(path, this.config, this.configDir, this.pluginId);
+    const gate = this.externalPathGate(path);
+    if (gate === "deny") return false;
+    return !isExcluded(path, this.config, this.configDir, this.pluginId, {
+      // 显式添加的库外根是范围白名单：跳过 pathWhitelist，但黑名单/
+      // 排除文件夹/大文件限制仍然生效。
+      ignoreWhitelist: gate === "allow",
+    });
   }
 
   shouldSyncFolderPath(path: string): boolean {
     const normalized = normalizeVaultRelativePath(path);
-    return Boolean(normalized)
-      && !isExcludedDirectory(normalized, this.config, this.configDir, this.pluginId);
+    if (!normalized) return false;
+    const gate = this.externalPathGate(normalized);
+    if (gate === "deny") return false;
+    return !isExcludedDirectory(normalized, this.config, this.configDir, this.pluginId, {
+      ignoreWhitelist: gate === "allow",
+    });
+  }
+
+  /** 更新库外根与退休前缀；配置热更新后由宿主调用。 */
+  setExternalRoots(
+    roots: readonly ExternalSyncRoot[],
+    retiredPrefixes: readonly string[] = [],
+  ): void {
+    this.externalRoots = [...roots];
+    this.retiredExternalPrefixes = [...retiredPrefixes];
+  }
+
+  getExternalRoots(): readonly ExternalSyncRoot[] {
+    return this.externalRoots;
+  }
+
+  /**
+   * 库外前缀的三态门：
+   * - neutral：不是 `_external/` 路径，或本设备根本没有库外根配置；
+   * - allow：命中一个启用中的根且平台支持；
+   * - deny：命中停用根 / 退休前缀 / 未知的保留前缀路径，或移动端。
+   *
+   * deny 会同时作用在本地扫描和计划的 includeFilePath/includeFolderPath 上，
+   * 因此不会把「不参与」误判成「本地删除」。
+   */
+  private externalPathGate(path: string): "allow" | "deny" | "neutral" {
+    if (!isExternalPrefixPath(path)) return "neutral";
+    if (
+      this.externalRoots.length === 0
+      && this.retiredExternalPrefixes.length === 0
+    ) return "neutral";
+    if (isPathProtectedByRetiredPrefix(path, this.retiredExternalPrefixes)) {
+      return "deny";
+    }
+    if (!hostPlatformFacts.isDesktopApp) return "deny";
+    const resolved = resolveExternalSyncPath(path, this.externalRoots);
+    if (!resolved) return "deny";
+    return resolved.root.enabled ? "allow" : "deny";
+  }
+
+  /** Scanner 内部的统一范围判断（文件/文件夹）。 */
+  private isPathExcludedByScope(path: string, kind: "file" | "folder"): boolean {
+    const gate = this.externalPathGate(path);
+    if (gate === "deny") return true;
+    const options = { ignoreWhitelist: gate === "allow" } as const;
+    return kind === "folder"
+      ? isExcludedDirectory(path, this.config, this.configDir, this.pluginId, options)
+      : isExcluded(path, this.config, this.configDir, this.pluginId, options);
   }
 
   // ---- Scan Cache ----
@@ -1034,6 +1125,28 @@ export class LocalScanner {
       folderPaths,
       recoveryCopies,
     );
+
+    // ── 库外同步根 ──
+    // 保留前缀下若同时存在库内真实目录，虚拟路径会与库内文件撞键；此时
+    // fail-closed（整轮中止），交给用户解决冲突，而不是静默排除造成远端删除。
+    if (this.externalRoots.length > 0 && this.hasVaultExternalPrefixConflict()) {
+      failedPaths.push(EXTERNAL_ROOT_PREFIX);
+      this.diag?.warn(
+        "scan",
+        `vault contains a real "${EXTERNAL_ROOT_PREFIX}" directory while external sync roots are configured`,
+      );
+    } else {
+      await this.scanExternalRoots({
+        entries,
+        skippedLarge,
+        failedPaths,
+        scannedPaths,
+        observedFilePaths,
+        scannedDirs,
+        folderPaths,
+        recoveryCopies,
+      });
+    }
     for (const path of observedFilePaths) {
       if (this.shouldSyncPath(path)) addParentFolderPaths(path, folderPaths);
     }
@@ -1073,6 +1186,215 @@ export class LocalScanner {
     };
   }
 
+  /** 库内真实目录与库外虚拟前缀同名时拒绝本轮同步。 */
+  private hasVaultExternalPrefixConflict(): boolean {
+    try {
+      const vault = this.vault as Vault & {
+        getAbstractFileByPath?: (path: string) => unknown;
+      };
+      return Boolean(vault.getAbstractFileByPath?.(EXTERNAL_ROOT_PREFIX));
+    } catch {
+      return false;
+    }
+  }
+
+  private async scanExternalRoots(args: {
+    entries: LocalFileEntry[];
+    skippedLarge: string[];
+    failedPaths: string[];
+    scannedPaths: Set<string>;
+    observedFilePaths: Set<string>;
+    scannedDirs: Set<string>;
+    folderPaths: Set<string>;
+    recoveryCopies: string[];
+  }): Promise<void> {
+    if (!hostPlatformFacts.isDesktopApp) return;
+    for (const root of this.externalRoots) {
+      if (!root.enabled) continue;
+      await this.scanExternalRoot(root, args);
+    }
+  }
+
+  private async scanExternalRoot(
+    root: ExternalSyncRoot,
+    args: {
+      entries: LocalFileEntry[];
+      skippedLarge: string[];
+      failedPaths: string[];
+      scannedPaths: Set<string>;
+      observedFilePaths: Set<string>;
+      scannedDirs: Set<string>;
+      folderPaths: Set<string>;
+      recoveryCopies: string[];
+    },
+  ): Promise<void> {
+    const rootPath = root.remoteSubpath;
+    if (this.isPathExcludedByScope(rootPath, "folder")) return;
+    let stat;
+    try {
+      stat = await this.io.stat(rootPath);
+    } catch (error) {
+      this.diag?.warn("scan", `external root stat failed — ${rootPath}`, error);
+      args.failedPaths.push(rootPath);
+      return;
+    }
+    if (!stat) {
+      this.diag?.warn("scan", `external root is missing — ${rootPath}`);
+      args.failedPaths.push(rootPath);
+      return;
+    }
+    if (stat.type !== "folder") {
+      this.diag?.warn("scan", `external root is not a folder — ${rootPath}`);
+      args.failedPaths.push(rootPath);
+      return;
+    }
+    args.folderPaths.add(rootPath);
+    args.scannedDirs.add(rootPath);
+    await this.scanExternalDir(rootPath, args);
+  }
+
+  private async scanExternalDir(
+    dirPath: string,
+    args: {
+      entries: LocalFileEntry[];
+      skippedLarge: string[];
+      failedPaths: string[];
+      scannedPaths: Set<string>;
+      observedFilePaths: Set<string>;
+      scannedDirs: Set<string>;
+      folderPaths: Set<string>;
+      recoveryCopies: string[];
+    },
+  ): Promise<void> {
+    let listed;
+    try {
+      listed = await this.io.readDir(dirPath);
+    } catch (error) {
+      this.diag?.warn("scan", `external dir list failed — ${dirPath}`, error);
+      args.failedPaths.push(dirPath);
+      return;
+    }
+    for (const entry of listed) {
+      if (entry.name === EXTERNAL_TMP_DIR_NAME) continue;
+      const childPath = `${dirPath}/${entry.name}`;
+      if (entry.isSymbolicLink) {
+        this.warnExternalSkipped(childPath, "符号链接不参与库外同步");
+        continue;
+      }
+      if (entry.isDirectory) {
+        if (this.isPathExcludedByScope(childPath, "folder")) continue;
+        args.folderPaths.add(childPath);
+        args.scannedDirs.add(childPath);
+        await this.scanExternalDir(childPath, args);
+        continue;
+      }
+      if (entry.isFile) {
+        await this.scanExternalFile(childPath, args);
+      }
+    }
+  }
+
+  private async scanExternalFile(
+    path: string,
+    args: {
+      entries: LocalFileEntry[];
+      skippedLarge: string[];
+      failedPaths: string[];
+      scannedPaths: Set<string>;
+      observedFilePaths: Set<string>;
+      recoveryCopies: string[];
+    },
+  ): Promise<void> {
+    if (args.scannedPaths.has(path)) return;
+    args.scannedPaths.add(path);
+    args.observedFilePaths.add(path);
+
+    if (this.isPathExcludedByScope(path, "file")) {
+      if (path.endsWith(EASY_SYNC_RECOVERY_SUFFIX)) args.recoveryCopies.push(path);
+      return;
+    }
+    const fileName = path.slice(path.lastIndexOf("/") + 1);
+    const invalidName = findOneDriveInvalidNameIssue(fileName);
+    if (invalidName) {
+      const reason = invalidName.kind === "char"
+        ? `名称包含 OneDrive 不允许的字符 "${invalidName.char}"`
+        : invalidName.kind === "trailing-dot"
+          ? "名称以点结尾"
+          : invalidName.kind === "trailing-space"
+            ? "名称以空格结尾"
+            : "名称包含控制字符";
+      this.warnExternalSkipped(path, reason);
+      return;
+    }
+    if (path.length > MAX_EXTERNAL_SYNC_PATH_LENGTH) {
+      this.warnExternalSkipped(path, "路径超过 OneDrive 长度上限");
+      return;
+    }
+
+    let stat;
+    try {
+      stat = await this.io.stat(path);
+    } catch (error) {
+      this.diag?.warn("scan", `external file stat failed — ${path}`, error);
+      args.failedPaths.push(path);
+      return;
+    }
+    if (!stat || stat.type !== "file") {
+      args.failedPaths.push(path);
+      return;
+    }
+    if (this.isLargeFile(path, stat.size)) {
+      args.skippedLarge.push(path);
+      return;
+    }
+
+    const cached = stat.size === 0
+      ? null
+      : this.cacheProbe(path, stat.mtime ?? 0, stat.size);
+    if (cached) {
+      args.entries.push({
+        path,
+        size: stat.size,
+        mtime: stat.mtime ?? 0,
+        hash: cached.hash,
+        ...(cached.quickXorHash ? { quickXorHash: cached.quickXorHash } : {}),
+        binary: cached.binary,
+      });
+      return;
+    }
+
+    let content: ArrayBuffer;
+    try {
+      content = await this.io.readBinary(path);
+    } catch {
+      args.failedPaths.push(path);
+      return;
+    }
+    const hash = await sha256Hex(content);
+    const quickXorHash = quickXorHashBase64(content);
+    const size = resolveScannedFileSize(stat.size, content.byteLength);
+    if (this.isLargeFile(path, size)) {
+      args.skippedLarge.push(path);
+      return;
+    }
+    const binary = size > 0 ? isBinary(content) : false;
+    args.entries.push({
+      path,
+      size,
+      mtime: stat.mtime ?? 0,
+      hash,
+      quickXorHash,
+      binary,
+    });
+    this.cacheSet(path, stat.mtime ?? 0, size, hash, quickXorHash, binary);
+  }
+
+  private warnExternalSkipped(path: string, reason: string): void {
+    if (this.externalInvalidNameWarned.has(path)) return;
+    this.externalInvalidNameWarned.add(path);
+    this.diag?.warn("scan", `external path skipped — ${reason}`, { path });
+  }
+
   /** Scan every file enumerated by the vault index for one scan round.
    *  Exclusion, cache probe, size ceiling, content read, hashing and the
    *  cache write keep the exact order and continue semantics of the inline
@@ -1095,7 +1417,7 @@ export class LocalScanner {
       scannedPaths.add(path);
       observedFilePaths.add(path);
 
-      if (isExcluded(path, this.config, this.configDir, this.pluginId)) {
+      if (this.isPathExcludedByScope(path, "file")) {
         if (path.endsWith(EASY_SYNC_RECOVERY_SUFFIX)) recoveryCopies.push(path);
         if (!isPathExcludedByFolders(path, this.config.excludedFolders)) {
           skippedCount++;
@@ -1106,7 +1428,7 @@ export class LocalScanner {
       let stat: { size: number; mtime?: number } | null | undefined = file.stat;
       if (!stat) {
         try {
-          stat = await this.vault.adapter.stat(path);
+          stat = await this.io.stat(path);
         } catch (error) {
           this.diag?.warn("scan", `stat failed for "${path}"`, error);
         }
@@ -1140,7 +1462,7 @@ export class LocalScanner {
 
       let content: ArrayBuffer;
       try {
-        content = await this.vault.adapter.readBinary(path);
+        content = await this.io.readBinary(path);
       } catch {
         // Track failed paths — scan is incomplete, destructive actions
         // (DeleteRemote, ConfirmLocalDelete) must be blocked this round.
@@ -1220,11 +1542,11 @@ export class LocalScanner {
     if (scannedPaths.has(filePath)) return;
     scannedPaths.add(filePath);
 
-    if (isExcluded(filePath, this.config, this.configDir, this.pluginId)) return;
+    if (this.isPathExcludedByScope(filePath, "file")) return;
 
     let stat;
     try {
-      stat = await this.vault.adapter.stat(filePath);
+      stat = await this.io.stat(filePath);
     } catch (error) {
       this.diag?.warn("scan", `stat failed for "${filePath}"`, error);
       failedPaths.push(filePath);
@@ -1270,7 +1592,7 @@ export class LocalScanner {
 
     let content: ArrayBuffer;
     try {
-      content = await this.vault.adapter.readBinary(filePath);
+      content = await this.io.readBinary(filePath);
     } catch {
       failedPaths.push(filePath);
       return;
@@ -1314,7 +1636,7 @@ export class LocalScanner {
   ): Promise<void> {
     // Normalize: strip trailing slash(es) so path construction is clean
     const base = dirPath.replace(/\/+$/, "");
-    if (scannedDirs.has(base) || isExcludedDirectory(base, this.config, this.configDir, this.pluginId)) return;
+    if (scannedDirs.has(base) || this.isPathExcludedByScope(base, "folder")) return;
     scannedDirs.add(base);
 
     // Explicitly included config directories such as themes/ and snippets/
@@ -1323,7 +1645,7 @@ export class LocalScanner {
     if (allowMissingRoot) {
       let exists: boolean;
       try {
-        exists = await this.vault.adapter.exists(base);
+        exists = await this.io.exists(base);
       } catch (error) {
         this.diag?.warn("scan", `scanDir("${base}") — existence check failed`, error);
         failedPaths.push(base);
@@ -1337,7 +1659,7 @@ export class LocalScanner {
 
     let listed: { files: string[]; folders: string[] };
     try {
-      listed = await this.vault.adapter.list(base);
+      listed = await this.io.list(base);
       folderPaths.add(base);
       this.diag?.log("scan", `scanDir("${base}") → ${listed.files.length} files, ${listed.folders.length} folders: [${listed.files.join(', ')}]`);
     } catch (err) {
@@ -1397,7 +1719,7 @@ export class LocalScanner {
       scannedPaths.add(path);
       observedFilePaths.add(path);
 
-      if (isExcluded(path, this.config, this.configDir, this.pluginId)) {
+      if (this.isPathExcludedByScope(path, "file")) {
         if (path.endsWith(EASY_SYNC_RECOVERY_SUFFIX)) recoveryCopies?.push(path);
         if (path.endsWith("/data.json")) {
           this.diag?.log("scan", `isExcluded("${path}") → true (/data.json, self-referential protection)`);
@@ -1407,7 +1729,7 @@ export class LocalScanner {
 
       let stat;
       try {
-        stat = await this.vault.adapter.stat(path);
+        stat = await this.io.stat(path);
       } catch (error) {
         this.diag?.warn("scan", `stat failed for "${path}"`, error);
         failedPaths.push(path);
@@ -1442,7 +1764,7 @@ export class LocalScanner {
 
       let content: ArrayBuffer;
       try {
-        content = await this.vault.adapter.readBinary(path);
+        content = await this.io.readBinary(path);
       } catch {
         failedPaths.push(path);
         continue;
@@ -1496,14 +1818,14 @@ export class LocalScanner {
   ): Promise<LocalFileInspection> {
     if (
       !options.allowExcludedForRecovery
-      && isExcluded(path, this.config, this.configDir, this.pluginId)
+      && this.isPathExcludedByScope(path, "file")
     ) {
       return { status: "uncertain", reason: "excluded" };
     }
 
     let stat;
     try {
-      stat = await this.vault.adapter.stat(path);
+      stat = await this.io.stat(path);
     } catch {
       return { status: "uncertain", reason: "stat" };
     }
@@ -1514,7 +1836,7 @@ export class LocalScanner {
 
     let content: ArrayBuffer;
     try {
-      content = await this.vault.adapter.readBinary(path);
+      content = await this.io.readBinary(path);
     } catch {
       return { status: "uncertain", reason: "read" };
     }
@@ -1546,12 +1868,12 @@ export class LocalScanner {
    *  SHA-256 guard and one irreversible erase is a single stat, not the whole
    *  wave. It is a supplementary mtime+size gate, not a content proof. */
   async inspectFileStat(path: string): Promise<LocalFileStatInspection> {
-    if (isExcluded(path, this.config, this.configDir, this.pluginId)) {
+    if (this.isPathExcludedByScope(path, "file")) {
       return { status: "uncertain", reason: "excluded" };
     }
     let stat;
     try {
-      stat = await this.vault.adapter.stat(path);
+      stat = await this.io.stat(path);
     } catch {
       return { status: "uncertain", reason: "stat" };
     }

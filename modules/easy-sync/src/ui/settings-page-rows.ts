@@ -37,7 +37,12 @@ import {
   normalizeExcludedFolders,
 } from "../sync/local-scanner";
 import { validatePathPatterns } from "../sync/path-pattern-filter";
-import { getConfigDir } from "../obsidian-compat";
+import { getConfigDir, describeError } from "../obsidian-compat";
+import {
+  EXTERNAL_ROOT_PREFIX,
+  mirrorSubpathFromAbsPath,
+  normalizeSyncSlashPath,
+} from "../sync/external-roots";
 import { ConfirmModal, type I18nFn } from "./confirm-modal";
 import { ConfigSyncModal, isPluginRowHiddenByCloudCleanup } from "./config-sync-modal";
 
@@ -67,6 +72,137 @@ function descTextEl(setting: Setting): HTMLElement {
     ":scope > .setting-item-description",
   ) ?? setting.descEl;
 }
+
+/** 库外同步根：列表 + 添加表单（仅桌面端可用；移动端只展示说明）。 */
+export function applyExternalRootsRow(
+  setting: Setting,
+  host: SettingsPageRowHost,
+): void {
+  const { plugin, t } = host;
+  setting
+    .setName(t("settings.externalRoots.name"))
+    .setDesc(t("settings.externalRoots.desc"));
+  setting.controlEl.empty();
+  const wrap = setting.controlEl.createDiv({ cls: "easy-sync-external-roots" });
+  wrap.setCssStyles({
+    display: "flex",
+    flexDirection: "column",
+    gap: "8px",
+    width: "100%",
+  });
+
+  const roots = plugin.getExternalSyncRoots();
+  if (roots.length === 0) {
+    wrap.createDiv({ text: t("settings.externalRoots.empty") });
+  }
+  for (const root of roots) {
+    const row = wrap.createDiv();
+    row.setCssStyles({ display: "flex", alignItems: "center", gap: "8px" });
+    const info = row.createDiv();
+    info.setCssStyles({ flex: "1", minWidth: "0" });
+    info.createDiv({ text: root.label });
+    const detail = info.createDiv({
+      text: `${root.absPath} → ${root.remoteSubpath}`,
+    });
+    detail.setCssStyles({ opacity: "0.7", fontSize: "12px" });
+    detail.setAttr("title", `${root.absPath} → ${root.remoteSubpath}`);
+    new Setting(row)
+      .addToggle((toggle) =>
+        toggle
+          .setTooltip(t("settings.externalRoots.enabled"))
+          .setValue(root.enabled)
+          .onChange(async (value) => {
+            try {
+              await plugin.setExternalRootEnabled(root.absPath, value);
+              host.noteExclusionChange();
+            } catch (error) {
+              new Notice(
+                `${t("settings.externalRoots.error")}: ${describeError(error)}`,
+              );
+            }
+            host.refresh();
+          }))
+      .addButton((button) =>
+        button
+          .setButtonText(t("settings.externalRoots.remove"))
+          .onClick(async () => {
+            try {
+              await plugin.removeExternalRootFromSync(root.absPath);
+              new Notice(t("settings.externalRoots.removedNotice", {
+                path: root.label,
+              }));
+              host.noteExclusionChange();
+            } catch (error) {
+              new Notice(
+                `${t("settings.externalRoots.error")}: ${describeError(error)}`,
+              );
+            }
+            host.refresh();
+          }));
+  }
+
+  if (!plugin.platformFacts.isDesktopApp) {
+    wrap.createDiv({ text: t("settings.externalRoots.mobileDisabled") });
+    return;
+  }
+
+  let pathValue = "";
+  let mode = "default";
+  let customValue = "";
+  new Setting(wrap)
+    .addText((text) =>
+      text
+        .setPlaceholder(t("settings.externalRoots.pathPlaceholder"))
+        .onChange((value) => {
+          pathValue = value;
+        }))
+    .addDropdown((dropdown) =>
+      dropdown
+        .addOption("default", t("settings.externalRoots.mode.default"))
+        .addOption("mirror", t("settings.externalRoots.mode.mirror"))
+        .addOption("custom", t("settings.externalRoots.mode.custom"))
+        .setValue("default")
+        .onChange((value) => {
+          mode = value;
+        }))
+    .addText((text) =>
+      text
+        .setPlaceholder(t("settings.externalRoots.customPlaceholder"))
+        .onChange((value) => {
+          customValue = value;
+        }))
+    .addButton((button) =>
+      button
+        .setButtonText(t("settings.externalRoots.add"))
+        .setCta()
+        .onClick(async () => {
+          try {
+            const absPath = pathValue.trim();
+            if (!absPath) {
+              throw new Error(t("settings.externalRoots.pathPlaceholder"));
+            }
+            let remoteSubpath: string | undefined;
+            if (mode === "mirror") {
+              remoteSubpath = mirrorSubpathFromAbsPath(absPath) ?? undefined;
+            } else if (mode === "custom") {
+              const custom = normalizeSyncSlashPath(customValue);
+              if (!custom) {
+                throw new Error(t("settings.externalRoots.customPlaceholder"));
+              }
+              remoteSubpath = `${EXTERNAL_ROOT_PREFIX}/${custom}`;
+            }
+            await plugin.addExternalRootToSync(absPath, { remoteSubpath });
+            new Notice(t("settings.externalRoots.addedNotice", { path: absPath }));
+            host.noteExclusionChange();
+          } catch (error) {
+            new Notice(
+              `${t("settings.externalRoots.error")}: ${describeError(error)}`,
+            );
+          }
+          host.refresh();
+        }));
+}
+
 
 /** 同步范围族写入失败的统一提示（与弹框 `showSyncPathSettingsError` 同口径）。 */
 function noticeForSyncPathSettingsError(

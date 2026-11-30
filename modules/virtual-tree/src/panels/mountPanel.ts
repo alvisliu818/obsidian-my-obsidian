@@ -2422,6 +2422,57 @@ export class MountPanelView extends ItemView {
     return host?.moduleInstance?.(id);
   }
 
+  /** 库外挂载根：直接把绝对路径注册成 Easy Sync 同步根，不走 mklink。
+   *  宿主模块缺席时整项不出现；移除只停止同步，OneDrive 上的副本保留。 */
+  private addExternalEasySyncMenuItems(menu: Menu, absPath: string, label?: string): void {
+    if (!absPath) return;
+    const easySync = this.hostModule('easy-sync') as
+      | {
+          isExternalRootSynced?: (absPath: string) => boolean;
+          addExternalRootToSync?: (absPath: string, label?: string) => Promise<void>;
+          removeExternalRootFromSync?: (absPath: string) => Promise<void>;
+        }
+      | undefined;
+    if (
+      typeof easySync?.isExternalRootSynced !== 'function'
+      || typeof easySync.addExternalRootToSync !== 'function'
+      || typeof easySync.removeExternalRootFromSync !== 'function'
+    ) return;
+    const synced = easySync.isExternalRootSynced(absPath);
+    menu.addItem((item) =>
+      item
+        .setTitle(synced ? '已加入 Easy Sync 同步' : '加入 Easy Sync 同步（库外）')
+        .setIcon((synced ? 'check' : 'cloud-upload') as never)
+        .setDisabled(synced)
+        .onClick(async () => {
+          if (synced) return;
+          try {
+            await easySync.addExternalRootToSync!(absPath, label);
+            new Notice(`已加入 Easy Sync 同步：${absPath}`);
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            new Notice(`加入 Easy Sync 同步失败：${reason}`);
+          }
+        }),
+    );
+    if (synced) {
+      menu.addItem((item) =>
+        item
+          .setTitle('停止 Easy Sync 同步（云端保留）')
+          .setIcon('cloud-off' as never)
+          .onClick(async () => {
+            try {
+              await easySync.removeExternalRootFromSync!(absPath);
+              new Notice(`已停止 Easy Sync 同步，云端副本保留：${absPath}`);
+            } catch (error) {
+              const reason = error instanceof Error ? error.message : String(error);
+              new Notice(`停止 Easy Sync 同步失败：${reason}`);
+            }
+          }),
+      );
+    }
+  }
+
   /** 文件/文件夹右键的「同步到 OneDrive」项：读写 EasySync 的设备本地
    *  同步范围配置（排除文件夹 / 黑名单 / 白名单 / 大文件例外），不依赖
    *  静态模块引用——兄弟模块缺席时整项不出现。 */
@@ -3274,6 +3325,8 @@ export class MountPanelView extends ItemView {
         );
         // 整个挂载（头行）也能同步到库：文件夹走 /J 一次带过整棵子树。
         this.addSyncMenuItems(menu, mount.path, mountDisplayName(mount), isDirectory(mount.path));
+        // 库外目录直接纳入 Easy Sync 同步（无需 mklink）；移除只停同步，云端保留。
+        this.addExternalEasySyncMenuItems(menu, mount.path, mountDisplayName(mount));
         // 已链接/已同步的挂载头行补「取消链接到库内」（子行由上面的
         // 「链接到库 / 取消链接到库内」两态项承担，头行没有那个两态项）。
         this.addUnlinkMenuItems(menu, mount.path, mountDisplayName(mount));

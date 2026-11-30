@@ -43,6 +43,27 @@ interface LocalRecoveryBundleMemberInput {
 
 type RecoveryOutcome = "none" | "restored" | "preserved-newer";
 
+/** 用户文件侧（target/recovery）的最小 IO 面；库外路径由路由层分流。 */
+export interface RecoveryTargetIo {
+  stat(path: string): Promise<{ size: number } | null>;
+  exists(path: string): Promise<boolean>;
+  readBinary(path: string): Promise<ArrayBuffer>;
+  writeBinary(path: string, content: ArrayBuffer): Promise<void>;
+  remove(path: string): Promise<void>;
+  rename(from: string, to: string): Promise<void>;
+}
+
+function adapterTargetIo(adapter: DataAdapter): RecoveryTargetIo {
+  return {
+    stat: (path) => adapter.stat(path),
+    exists: (path) => adapter.exists(path),
+    readBinary: (path) => adapter.readBinary(path),
+    writeBinary: (path, content) => adapter.writeBinary(path, content),
+    remove: (path) => adapter.remove(path),
+    rename: (from, to) => adapter.rename(from, to),
+  };
+}
+
 /**
  * A state-neutral, single-writer journal for local download replacement.
  * It deliberately contains no sync baseline, remote cursor, or manifest data.
@@ -51,14 +72,17 @@ export class LocalRecoveryJournal {
   readonly recoveryDir: string;
   readonly intentPath: string;
   readonly copiedOriginalPath: string;
+  private readonly targetIo: RecoveryTargetIo;
 
   constructor(
     private adapter: DataAdapter,
     tmpDir: string,
+    targetIo?: RecoveryTargetIo,
   ) {
     this.recoveryDir = `${tmpDir}/recovery`;
     this.intentPath = `${this.recoveryDir}/intent.json`;
     this.copiedOriginalPath = `${this.recoveryDir}/original.bin`;
+    this.targetIo = targetIo ?? adapterTargetIo(adapter);
   }
 
   async prepareCopiedOriginal(
@@ -179,11 +203,11 @@ export class LocalRecoveryJournal {
     }
     if (!current) return;
     if (current.version === 1) {
-      await this.removeIfExists(current.recoveryPath);
+      await this.removeTargetIfExists(current.recoveryPath);
       return;
     }
     for (const member of current.members) {
-      await this.removeIfExists(member.recoveryPath);
+      await this.removeTargetIfExists(member.recoveryPath);
     }
   }
 
@@ -225,9 +249,9 @@ export class LocalRecoveryJournal {
     for (const copy of copies) {
       const targetPath = copy.slice(0, -suffix.length);
       try {
-        if (await this.adapter.exists(copy)) {
-          if (await this.adapter.exists(targetPath)) {
-            await this.adapter.remove(copy);
+        if (await this.targetIo.exists(copy)) {
+          if (await this.targetIo.exists(targetPath)) {
+            await this.targetIo.remove(copy);
             removed++;
             removedPaths.push(copy);
           } else {
@@ -263,15 +287,15 @@ export class LocalRecoveryJournal {
     }
 
     if (intent.expected) {
-      const recovery = await this.adapter.readBinary(intent.recoveryPath);
+      const recovery = await this.targetIo.readBinary(intent.recoveryPath);
       await this.assertBytesMatch(recovery, intent.expected, "Recovery copy is invalid");
-      await this.adapter.writeBinary(intent.targetPath, recovery);
+      await this.targetIo.writeBinary(intent.targetPath, recovery);
       const restored = await this.readCurrentVersion(intent.targetPath);
       if (!versionsEqual(restored, intent.expected)) {
         throw new Error(`Recovery verification failed: ${intent.targetPath}`);
       }
     } else if (currentIsDownloaded) {
-      await this.adapter.remove(intent.targetPath);
+      await this.targetIo.remove(intent.targetPath);
     }
 
     await this.complete(intent);
@@ -292,15 +316,15 @@ export class LocalRecoveryJournal {
         continue;
       }
       if (member.expected) {
-        const recovery = await this.adapter.readBinary(member.recoveryPath);
+        const recovery = await this.targetIo.readBinary(member.recoveryPath);
         await this.assertBytesMatch(
           recovery,
           member.expected,
           "Recovery copy is invalid",
         );
-        await this.adapter.writeBinary(member.targetPath, recovery);
+        await this.targetIo.writeBinary(member.targetPath, recovery);
       } else if (current) {
-        await this.adapter.remove(member.targetPath);
+        await this.targetIo.remove(member.targetPath);
       }
       const restored = await this.readCurrentVersion(member.targetPath);
       if (!versionsEqual(restored, member.expected)) {
@@ -357,9 +381,9 @@ export class LocalRecoveryJournal {
   }
 
   private async readCurrentVersion(path: string): Promise<RecoveryVersion | null> {
-    const stat = await this.adapter.stat(path);
+    const stat = await this.targetIo.stat(path);
     if (!stat) return null;
-    const bytes = await this.adapter.readBinary(path);
+    const bytes = await this.targetIo.readBinary(path);
     return { hash: await sha256Hex(bytes), size: bytes.byteLength };
   }
 
@@ -383,6 +407,13 @@ export class LocalRecoveryJournal {
   private async removeIfExists(path: string): Promise<void> {
     try {
       if (await this.adapter.exists(path)) await this.adapter.remove(path);
+    } catch { /* cleanup is retried by the next recovery pass */ }
+  }
+
+  /** 用户文件侧清理：库外路径走路由层。 */
+  private async removeTargetIfExists(path: string): Promise<void> {
+    try {
+      if (await this.targetIo.exists(path)) await this.targetIo.remove(path);
     } catch { /* cleanup is retried by the next recovery pass */ }
   }
 }

@@ -137,6 +137,8 @@ interface LocalArchiveWriteInputV1 {
   archivedAt: number;
   /** 现役暂存写入形状（Android 零字节重试等）；缺省走 adapter.writeBinary。 */
   writeTempFile?: (tempPath: string, content: ArrayBuffer) => Promise<void>;
+  /** 读取源文件字节；库外路径需要路由层，缺省走 adapter.readBinary。 */
+  readSource?: (path: string) => Promise<ArrayBuffer>;
   /** 取消／换代检查：每次落字节之前都会问一次。 */
   isCurrent: () => boolean;
   maxAttempts?: number;
@@ -352,7 +354,9 @@ async function readSourceBytes(
   input: LocalArchiveWriteInputV1,
 ): Promise<ArrayBuffer> {
   try {
-    return await input.adapter.readBinary(input.path);
+    return input.readSource
+      ? await input.readSource(input.path)
+      : await input.adapter.readBinary(input.path);
   } catch (error) {
     throw new LocalArchiveSourceChangedError(
       input.path,

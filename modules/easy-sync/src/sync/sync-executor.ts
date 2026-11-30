@@ -76,6 +76,7 @@ import type {
 import { isResponseByteBudgetError } from "../onedrive/client";
 import type { SyncProvider } from "./sync-provider";
 import { isEasySyncInternalPath } from "./local-scanner";
+import { EXTERNAL_TMP_DIR_NAME } from "./external-roots";
 import type { LocalFileInspection, LocalFileStatInspection, LocalScanner } from "./local-scanner";
 import {
   hasOneDriveInvalidNamePath,
@@ -5614,6 +5615,16 @@ export class SyncExecutor {
   }
 
   private async inspectLocalFolder(path: string): Promise<LocalFolderInspection> {
+    if (this.scanner.io.isExternalPath(path)) {
+      try {
+        const stat = await this.scanner.io.stat(path);
+        if (!stat) return { status: "missing" };
+        return stat.type === "folder" ? { status: "present" } : { status: "file" };
+      } catch (error) {
+        this.reportLocalFolderInspectionUncertainty("adapter-stat", error);
+        return { status: "uncertain" };
+      }
+    }
     const vault = this.scanner.vault as LocalScanner["vault"] & {
       getAbstractFileByPath?: (folderPath: string) => unknown;
     };
@@ -5724,6 +5735,10 @@ export class SyncExecutor {
   }
 
   private async createLocalFolder(path: string): Promise<void> {
+    if (this.scanner.io.isExternalPath(path)) {
+      await this.scanner.io.mkdir(path);
+      return;
+    }
     const configDir = getConfigDir(this.scanner.vault);
     const useAdapter = path === configDir || path.startsWith(`${configDir}/`);
     const vault = this.scanner.vault as LocalScanner["vault"] & {
@@ -5763,6 +5778,18 @@ export class SyncExecutor {
   }
 
   private async renameLocalFolder(sourcePath: string, targetPath: string): Promise<void> {
+    if (this.scanner.io.isExternalPath(sourcePath) || this.scanner.io.isExternalPath(targetPath)) {
+      await this.ensureParentDirs(targetPath);
+      await this.scanner.io.rename(sourcePath, targetPath);
+      const [sourceAfter, targetAfter] = await Promise.all([
+        this.inspectLocalFolder(sourcePath),
+        this.inspectLocalFolder(targetPath),
+      ]);
+      if (sourceAfter.status !== "missing" || targetAfter.status !== "present") {
+        throw new Error(`Local folder move read-back failed: ${sourcePath} -> ${targetPath}`);
+      }
+      return;
+    }
     const configDir = getConfigDir(this.scanner.vault);
     const touchesConfig = [sourcePath, targetPath].some(
       (path) => path === configDir || path.startsWith(`${configDir}/`),
@@ -5797,6 +5824,11 @@ export class SyncExecutor {
   }
 
   private async renameLocalFile(sourcePath: string, targetPath: string): Promise<void> {
+    if (this.scanner.io.isExternalPath(sourcePath) || this.scanner.io.isExternalPath(targetPath)) {
+      await this.ensureParentDirs(targetPath);
+      await this.scanner.io.rename(sourcePath, targetPath);
+      return;
+    }
     const configDir = getConfigDir(this.scanner.vault);
     const touchesConfig = [sourcePath, targetPath].some(
       (path) => path === configDir || path.startsWith(`${configDir}/`),
@@ -5824,6 +5856,14 @@ export class SyncExecutor {
   }
 
   private async isLocalFolderEmpty(path: string): Promise<boolean> {
+    if (this.scanner.io.isExternalPath(path)) {
+      try {
+        const listed = await this.scanner.io.list(path);
+        return listed.files.length === 0 && listed.folders.length === 0;
+      } catch {
+        return false;
+      }
+    }
     const adapter = this.scanner.vault.adapter as DataAdapter & {
       list?: (folderPath: string) => Promise<unknown>;
     };
@@ -5848,6 +5888,16 @@ export class SyncExecutor {
     }
     if (!await this.isLocalFolderEmpty(path)) {
       throw new Error(`Local folder is not confirmed empty: ${path}`);
+    }
+    if (this.scanner.io.isExternalPath(path)) {
+      this.onSelfLocalDelete?.(path);
+      if (!await this.scanner.io.trash(path)) {
+        throw new Error(`Local folder cannot be moved to trash safely: ${path}`);
+      }
+      if ((await this.inspectLocalFolder(path)).status !== "missing") {
+        throw new Error(`Local folder delete read-back failed: ${path}`);
+      }
+      return;
     }
     const vault = this.scanner.vault as LocalScanner["vault"] & {
       getAbstractFileByPath?: (folderPath: string) => unknown;
@@ -6562,7 +6612,9 @@ export class SyncExecutor {
     }
   }
 
-  private getStreamDownloadAdapter(fileSize: number): DataAdapter | null {
+  private getStreamDownloadAdapter(fileSize: number, path: string): DataAdapter | null {
+    // 库外路径由路由层直接写 Node fs，不参与移动端流式 append 分支。
+    if (this.scanner.io.isExternalPath(path)) return null;
     if (!this.platform.isMobileApp || fileSize < MOBILE_STREAM_DOWNLOAD_MIN_BYTES) {
       return null;
     }
@@ -6573,6 +6625,13 @@ export class SyncExecutor {
   }
 
   private getDownloadTempPath(filePath: string): string {
+    const external = this.scanner.io.resolveExternal(filePath);
+    if (external) {
+      // 临时文件必须与目标同盘才能原子 rename；放在根内的隐藏目录，
+      // 并在扫描时整体跳过。
+      const relative = external.relativePath || "__root__";
+      return `${external.root.remoteSubpath}/${EXTERNAL_TMP_DIR_NAME}/downloads/${relative}.part`;
+    }
     const { tmpDir } = getEasySyncPaths(this.scanner.vault, this.pluginId);
     return `${tmpDir}/downloads/${filePath}.part`;
   }
@@ -6594,7 +6653,7 @@ export class SyncExecutor {
     const kind = item.localOnlyCopyKind;
     const expected = item.local;
     if (!kind || !expected) return;
-    const adapter = this.scanner.vault.adapter;
+    const adapter = this.scanner.io;
     const originalBytes = await adapter.readBinary(item.path);
     if (!await this.bytesMatchLocalVersion(originalBytes, expected)) {
       throw new Error(
@@ -6676,7 +6735,7 @@ export class SyncExecutor {
 
   private async readVaultFileBytes(path: string): Promise<ArrayBuffer | null> {
     try {
-      return await this.scanner.vault.adapter.readBinary(path);
+      return await this.scanner.io.readBinary(path);
     } catch {
       return null;
     }
@@ -6715,6 +6774,7 @@ export class SyncExecutor {
         tmpDir: paths.tmpDir,
         expected: { size: expected.size, hash: expected.hash },
         archivedAt: expected.mtime,
+        readSource: (sourcePath) => this.scanner.io.readBinary(sourcePath),
         writeTempFile: (tempPath, content) =>
           this.writeBinaryTempFileWithAndroidZeroByteRetry(path, tempPath, content),
         isCurrent: () => this.canContinue(operationEpoch),
@@ -6818,7 +6878,7 @@ export class SyncExecutor {
     expectedLocal: LocalFileEntry,
     onProgress?: (downloaded: number, total: number) => void,
   ): Promise<{ hash: string; size: number }> {
-    const streamAdapter = this.getStreamDownloadAdapter(remote.size);
+    const streamAdapter = this.getStreamDownloadAdapter(remote.size, path);
     const tempDownloadPath = streamAdapter ? this.getDownloadTempPath(path) : null;
     let downloaded: { size: number; hash: string } | null = null;
     let content: ArrayBuffer | null = null;
@@ -6922,6 +6982,7 @@ export class SyncExecutor {
     return new LocalRecoveryJournal(
       this.scanner.vault.adapter,
       getEasySyncPaths(this.scanner.vault, this.pluginId).tmpDir,
+      this.scanner.io,
     );
   }
 
@@ -8047,7 +8108,7 @@ export class SyncExecutor {
   }
 
   private async removePathIfExists(path: string): Promise<void> {
-    try { await this.scanner.vault.adapter.remove(path); } catch { /* noop */ }
+    try { await this.scanner.io.remove(path); } catch { /* noop */ }
   }
 
   /**
@@ -8061,14 +8122,14 @@ export class SyncExecutor {
     tempPath: string,
     content: ArrayBuffer,
   ): Promise<void> {
-    const adapter = this.scanner.vault.adapter;
+    const io = this.scanner.io;
     const maxAttempts = this.platform.isAndroidApp && content.byteLength > 0
       ? ANDROID_TEMP_WRITE_MAX_ATTEMPTS
       : 1;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      await adapter.writeBinary(tempPath, content);
+      await io.writeBinary(tempPath, content);
       if (maxAttempts === 1) return;
-      const stat = await adapter.stat(tempPath);
+      const stat = await io.stat(tempPath);
       if (stat?.size !== 0) return;
 
       const willRetry = attempt < maxAttempts;
@@ -8088,6 +8149,70 @@ export class SyncExecutor {
     }
   }
 
+  /**
+   * 库外下载提交：临时文件与目标同盘，走 rename 原子替换；恢复日志仍写在
+   * 库内 tmpDir（intent），但 target/recovery 由路由层操作。
+   */
+  private async commitDownloadedTempFileExternal(
+    targetPath: string,
+    tempPath: string,
+    expected: LocalFileEntry | undefined,
+    downloaded: { size: number; hash: string },
+  ): Promise<{ size: number; mtime?: number } | null> {
+    const io = this.scanner.io;
+    const recoveryPath = `${targetPath}${EASY_SYNC_RECOVERY_SUFFIX}`;
+    const existing = await io.stat(targetPath);
+    if (expected) {
+      if (!existing) {
+        await this.removePathIfExists(tempPath);
+        throw new LocalCommitPreconditionError(`Local file disappeared before replacement: ${targetPath}`);
+      }
+      const originalBytes = await io.readBinary(targetPath);
+      if (
+        originalBytes.byteLength !== expected.size
+        || await sha256Hex(originalBytes) !== expected.hash
+      ) {
+        await this.removePathIfExists(tempPath);
+        throw new LocalCommitPreconditionError(`Local file changed before replacement: ${targetPath}`);
+      }
+    } else if (existing) {
+      await this.removePathIfExists(tempPath);
+      throw new LocalCommitPreconditionError(`Local file appeared before replacement: ${targetPath}`);
+    }
+
+    const tempStat = await io.stat(tempPath);
+    if (!tempStat || tempStat.size !== downloaded.size) {
+      await this.removePathIfExists(tempPath);
+      throw new Error(`Downloaded temp file verification failed: ${targetPath}`);
+    }
+    const tempBytes = await io.readBinary(tempPath);
+    if (
+      tempBytes.byteLength !== downloaded.size
+      || await sha256Hex(tempBytes) !== downloaded.hash
+    ) {
+      await this.removePathIfExists(tempPath);
+      throw new Error(`Downloaded temp file verification failed: ${targetPath}`);
+    }
+
+    const journal = this.getRecoveryJournal();
+    await this.removePathIfExists(recoveryPath);
+    await journal.prepareRenamedOriginal(targetPath, expected, recoveryPath, downloaded);
+    try {
+      if (expected) await io.rename(targetPath, recoveryPath);
+      await io.rename(tempPath, targetPath);
+      const stat = await io.stat(targetPath);
+      if (!stat || stat.size !== downloaded.size) {
+        throw new Error(`Downloaded target verification failed: ${targetPath}`);
+      }
+      await journal.complete();
+      return { size: stat.size, mtime: stat.mtime };
+    } catch (error) {
+      await journal.recover();
+      await this.removePathIfExists(tempPath);
+      throw error;
+    }
+  }
+
   private async commitDownloadedTempFile(
     adapter: DataAdapter,
     targetPath: string,
@@ -8095,6 +8220,16 @@ export class SyncExecutor {
     expected: LocalFileEntry | undefined,
     downloaded: { size: number; hash: string },
   ): Promise<{ size: number; mtime?: number } | null> {
+    // 库外路径没有 Obsidian 视图，也不经过传入的 adapter（流式下载仅限移动端）；
+    // 直接走 IO 路由 + rename 模式恢复日志。
+    if (this.scanner.io.isExternalPath(targetPath)) {
+      return await this.commitDownloadedTempFileExternal(
+        targetPath,
+        tempPath,
+        expected,
+        downloaded,
+      );
+    }
     const recoveryPath = `${targetPath}${EASY_SYNC_RECOVERY_SUFFIX}`;
     const existing = await adapter.stat(targetPath);
     let originalBytes: ArrayBuffer | null = null;
@@ -15755,7 +15890,7 @@ export class SyncExecutor {
         : base.eTag === remote.eTag;
       if (!remoteVersionMatches) return false;
       try {
-        const content = await this.scanner.vault.adapter.readBinary(
+        const content = await this.scanner.io.readBinary(
           remote.path,
         );
         return content.byteLength === base.size
@@ -23198,7 +23333,7 @@ export class SyncExecutor {
     let downloaded: { size: number; hash: string };
     let content: ArrayBuffer | null = null;
     try {
-      const streamAdapter = this.getStreamDownloadAdapter(remote.size);
+      const streamAdapter = this.getStreamDownloadAdapter(remote.size, path);
       if (streamAdapter) {
         downloaded = await this.onedrive.downloadFileToPath(
           this.vaultName,
@@ -24363,7 +24498,7 @@ export class SyncExecutor {
       || !this.inspectionMatchesVersion(inspectedBeforeRead, item.local)) {
       return recordAutomaticMergeManual(automaticMetrics, "local-version-changed");
     }
-    const localBytes = await this.scanner.vault.adapter.readBinary(item.path);
+    const localBytes = await this.scanner.io.readBinary(item.path);
     if (localBytes.byteLength !== item.local.size || await sha256Hex(localBytes) !== item.local.hash) {
       return recordAutomaticMergeManual(automaticMetrics, "local-version-changed");
     }
@@ -25616,7 +25751,7 @@ export class SyncExecutor {
       ) continue;
       try {
         const content =
-          await this.scanner.vault.adapter.readBinary(entry.path);
+          await this.scanner.io.readBinary(entry.path);
         if (
           content.byteLength === entry.size
           && await sha256Hex(content) === entry.hash
@@ -26788,7 +26923,7 @@ export class SyncExecutor {
     const readStartedAt = Date.now();
     let content: ArrayBuffer;
     try {
-      content = await this.scanner.vault.adapter.readBinary(item.path);
+      content = await this.scanner.io.readBinary(item.path);
     } catch (readError) {
       // The local source can be renamed or deleted between scan and execution
       // (default-named new notes are renamed within seconds). A read failure
@@ -27092,7 +27227,7 @@ export class SyncExecutor {
       Date.now() - firstLocalGuardStartedAt;
     if (beforeDownload) return beforeDownload;
     const remote = item.remote;
-    const streamAdapter = this.getStreamDownloadAdapter(remote.size);
+    const streamAdapter = this.getStreamDownloadAdapter(remote.size, item.path);
     const tempDownloadPath = streamAdapter ? this.getDownloadTempPath(item.path) : null;
     let streamedDownload: { size: number; hash: string } | null = null;
     let content: ArrayBuffer | null = preparedDownload?.content ?? null;
@@ -27257,7 +27392,7 @@ export class SyncExecutor {
     // instead of silently overwriting the user's changes.
     if (!usesLocalCas && item.local) {
       let currentContent: ArrayBuffer | null = null;
-      try { currentContent = await this.scanner.vault.adapter.readBinary(item.path); } catch { /* file doesn't exist yet */ }
+      try { currentContent = await this.scanner.io.readBinary(item.path); } catch { /* file doesn't exist yet */ }
       if (currentContent) {
         const currentHash = await sha256Hex(currentContent);
         if (currentHash !== item.local.hash) {
@@ -27280,7 +27415,7 @@ export class SyncExecutor {
               ),
             };
           }
-          const stat = await this.scanner.vault.adapter.stat(item.path);
+          const stat = await this.scanner.io.stat(item.path);
           if (tempDownloadPath) {
             await this.removePathIfExists(tempDownloadPath);
           }
@@ -27338,8 +27473,8 @@ export class SyncExecutor {
       // Write and verify away from the target, then journal the short
       // replacement window so a restart can roll it back safely.
       if (!usesLocalCas) {
-        await this.scanner.vault.adapter.writeBinary(item.path, content as ArrayBuffer);
-        const stat = await this.scanner.vault.adapter.stat(item.path);
+        await this.scanner.io.writeBinary(item.path, content as ArrayBuffer);
+        const stat = await this.scanner.io.stat(item.path);
         fileStat = stat ? { size: stat.size, mtime: stat.mtime } : null;
       } else {
         const readyPath = `${this.getDownloadTempPath(item.path)}.ready`;
@@ -27351,7 +27486,7 @@ export class SyncExecutor {
             readyPath,
             content as ArrayBuffer,
           );
-          const readyBytes = await this.scanner.vault.adapter.readBinary(readyPath);
+          const readyBytes = await this.scanner.io.readBinary(readyPath);
           if (
             readyBytes.byteLength !== (content as ArrayBuffer).byteLength
             || await sha256Hex(readyBytes) !== downloaded.hash
@@ -31344,7 +31479,7 @@ export class SyncExecutor {
     for (let i = 1; i <= segments.length; i++) {
       const partial = segments.slice(0, i).join("/");
       try {
-        await this.scanner.vault.adapter.mkdir(partial);
+        await this.scanner.io.mkdir(partial);
       } catch {
         // Directory might already exist — continue to next segment
       }
@@ -31736,6 +31871,13 @@ export class SyncExecutor {
   }
 
   private async deleteLocalPath(path: string): Promise<void> {
+    if (this.scanner.io.isExternalPath(path)) {
+      this.onSelfLocalDelete?.(path);
+      // 系统回收站优先；不可用时按完整双向语义永久删除。
+      if (await this.scanner.io.trash(path)) return;
+      await this.scanner.io.remove(path);
+      return;
+    }
     const tfile = this.scanner.vault.getFileByPath(path);
     if (tfile) {
       if (this.fileManager) {
@@ -32164,7 +32306,7 @@ export class SyncExecutor {
           return;
         }
         try {
-          const content = await this.scanner.vault.adapter.readBinary(targetPath);
+          const content = await this.scanner.io.readBinary(targetPath);
           const entry = inspection.entry;
           if (
             content.byteLength !== entry.size
@@ -32361,7 +32503,7 @@ export class SyncExecutor {
             item: queuedConflict,
           })) return;
         if (!await this.guardReviewedRemoteVersion(queuedConflict, "notice.conflict.failed", "conflict", "safeSubset")) return;
-        const content = await this.scanner.vault.adapter.readBinary(path);
+        const content = await this.scanner.io.readBinary(path);
         const uploadLocal = managedConfig
           ? await this.readManagedConfigSnapshot(path, content)
           : queuedConflict.local;
@@ -32619,7 +32761,7 @@ export class SyncExecutor {
     } else {
       await this.ensureParentDirs(path);
       transferState.targetMutationStarted = true;
-      await this.scanner.vault.adapter.writeBinary(path, content);
+      await this.scanner.io.writeBinary(path, content);
     }
     const checkpoint = emptyMutationCheckpoint();
     checkpoint.baseUpserts.push({
@@ -33879,7 +34021,7 @@ export class SyncExecutor {
         if (!await this.guardReviewedRemoteVersion(pending, "notice.delete.failed", "delete", "safeSubset")) return;
         const reviewedLocal = pending.local;
         if (!reviewedLocal) return;
-        const content = await this.scanner.vault.adapter.readBinary(path);
+        const content = await this.scanner.io.readBinary(path);
         const contentHash = typeof (this.scanner as LocalScanner & { inspectFile?: unknown }).inspectFile === "function"
           ? await sha256Hex(content)
           : reviewedLocal.hash;
