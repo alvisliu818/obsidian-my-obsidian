@@ -11,6 +11,9 @@ import { CanvasData } from "obsidian/canvas";
 import { ArchiveFilesModal } from "./archiveFilesModal";
 import { DeleteFilesModal } from "./deleteFilesModal";
 import { SettingsTab } from "./settingsTab";
+import { normalizeFolderPath } from "./unreferencedCore";
+import { collectReferencedPaths, collectUnreferencedFiles } from "./unreferencedScan";
+import { UnreferencedFilesView, VIEW_TYPE_UNREFERENCED_FILES } from "./unreferencedView";
 import { Utils } from "./utils";
 
 export type OrphanedFilesSortOrder = "alphabetical" | "size";
@@ -92,6 +95,13 @@ export default class FindOrphanedFilesPlugin extends Plugin {
     findExtensionRegex = /(\.[^.]+)$/;
     async onload() {
         await this.loadSettings();
+        // 未引用文件面板（本地增强，2026-11-30 用户需求）：虚拟文档树的
+        // 文件夹右键经宿主 hostModule('find-unlinked-files') 调
+        // openUnreferencedFilesPanel，把扫描结果开在主区标签页里。
+        this.registerView(
+            VIEW_TYPE_UNREFERENCED_FILES,
+            (leaf) => new UnreferencedFilesView(leaf, this)
+        );
         this.addCommand({
             id: "find-unlinked-files",
             name: "Find orphaned files",
@@ -388,6 +398,39 @@ export default class FindOrphanedFilesPlugin extends Plugin {
                 `Found ${notLinkedFiles.length} orphaned files in ${diff}ms`
             );
         }
+    }
+
+    /**
+     * 虚拟文档树文件夹右键入口：在标签页面板里列出该文件夹的未引用文件。
+     * 已有面板就复用（同类型只保留一个标签），否则在主区新开一个标签。
+     * folderPath 是库内相对路径（'' = 库根）。
+     */
+    async openUnreferencedFilesPanel(folderPath: string): Promise<void> {
+        const folder = normalizeFolderPath(folderPath);
+        const workspace = this.app.workspace;
+        const existing = workspace.getLeavesOfType(VIEW_TYPE_UNREFERENCED_FILES)[0];
+        const leaf = existing ?? workspace.getLeaf("tab");
+        if (!leaf) return;
+        await leaf.setViewState({
+            type: VIEW_TYPE_UNREFERENCED_FILES,
+            active: true,
+            state: { folder },
+        });
+        // 标签标题来自视图的 getDisplayText，而 folder 要等 setState 才落定；
+        // Obsidian 只在布局变化时刷新标题，这里显式补一拍。
+        const withHeader = leaf as unknown as { updateHeader?: () => void };
+        withHeader.updateHeader?.();
+        workspace.revealLeaf(leaf);
+    }
+
+    /** 面板数据源：folder 内未被引用、且未被本模块忽略规则排除的文件。 */
+    async scanUnreferencedFiles(folderPath: string): Promise<TFile[]> {
+        const folder = normalizeFolderPath(folderPath);
+        const linked = await collectReferencedPaths(this.app);
+        const dir = folder ? folder + "/" : undefined;
+        return collectUnreferencedFiles(this.app, folder, linked, (file) =>
+            this.isFileAnOrphan(file, linked, dir)
+        );
     }
 
     sortOrphanedFiles(files: TFile[]) {

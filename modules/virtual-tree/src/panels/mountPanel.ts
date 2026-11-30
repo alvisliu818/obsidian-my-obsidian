@@ -1521,6 +1521,30 @@ export class MountPanelView extends ItemView {
     }).open();
   }
 
+  /**
+   * 打开库内文件夹的「未引用文件」标签页面板（2026-11-30 用户需求）。
+   *
+   * 扫描与忽略规则归 find-unlinked-files 模块（它拥有 resolvedLinks /
+   * Canvas 解析与设置页），虚拟树只贡献入口——跨模块经 hostModule 取实例，
+   * 不静态 import；模块被关掉时整项给出提示，不静默失败。
+   * 库外/remote 挂载不在库内链接索引里，「未引用」无从判定，因此只在库内
+   * 分支出现。
+   */
+  private openUnreferencedPanel(vaultPath: string): void {
+    const module = this.hostModule('find-unlinked-files') as
+      | { openUnreferencedFilesPanel?: (folder: string) => Promise<void> }
+      | undefined;
+    if (typeof module?.openUnreferencedFilesPanel !== 'function') {
+      new Notice('「查找未引用文件」需要启用 Find Orphaned Files 模块');
+      return;
+    }
+    void module.openUnreferencedFilesPanel(vaultPath).catch((error: unknown) => {
+      new Notice(
+        `打开未引用文件面板失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+  }
+
   /** 「更多」菜单:收进去的按钮(按顶栏同序)+ 固定的「编辑工具栏…」入口 */
   private showToolbarMoreMenu(ev?: MouseEvent): void {    const menu = new Menu();
     const { order, hidden } = resolvePanelToolbar(this.toolbarCfg ?? undefined);
@@ -2543,6 +2567,12 @@ export class MountPanelView extends ItemView {
         menu.addItem((item) =>
           item.setTitle('在此目录搜索').setIcon('search' as never).onClick(() => this.openSearchInDir(mount, node.rel)),
         );
+        menu.addItem((item) =>
+          item
+            .setTitle('查找未引用文件（面板）')
+            .setIcon('unlink' as never)
+            .onClick(() => this.openUnreferencedPanel(vaultJoinPath(mount, node.rel))),
+        );
       }
       menu.addSeparator();
       // 挂载为独立条目：把这个库内子树提升成面板上自己的挂载。
@@ -2578,6 +2608,12 @@ export class MountPanelView extends ItemView {
       });
       menu.addItem((item) =>
         item.setTitle('在此目录搜索').setIcon('search' as never).onClick(() => this.openSearchInDir(mount, '')),
+      );
+      menu.addItem((item) =>
+        item
+          .setTitle('查找未引用文件（面板）')
+          .setIcon('unlink' as never)
+          .onClick(() => this.openUnreferencedPanel(mount.path)),
       );
       menu.addSeparator();
     }

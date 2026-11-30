@@ -32,5 +32,6 @@ export default defineWorkspace([
   'modules/save-control/vitest.config.ts',
   'modules/unified-search/vitest.config.ts',
   'modules/virtual-tree/vitest.config.ts',
+  'modules/find-unlinked-files/vitest.config.ts',
   'modules/life/vitest.config.ts',
 ]);
