@@ -11,6 +11,8 @@ main.css
 styles.css.map
 *.log
 .workbuddy/
+# TRAE 会话文档属隐私内容：公开仓排除，由 Code 私有仓跟踪
+.trae/
 test-results/
 coverage/
 # 本地 e2e 探针脚本（沿用各插件的约定：下划线开头的不入库）
