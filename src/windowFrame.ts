@@ -14,7 +14,8 @@
  *  - 开（suppressTitlebarMenu=true）→ 空白区 no-drag（根除原生菜单），右键弹
  *    Obsidian 自绘菜单，完整对齐 Windows 系统菜单六项：
  *      还原(R) / 移动(M) / 大小(S) / 最小化(N) / 最大化(X) / 关闭(C) Alt+F4
- *    + 「关闭 Obsidian 和内核」；左键拖窗（最大化时拖拽会先还原再跟手）、
+ *    + 「关闭 Obsidian 和内核」；左键拖窗（最大化时拖拽会先还原再跟手，
+ *    标签铺满顶栏时按标签标题也可拖，单击仍切换标签）、
  *    空白区双击最大化/还原、菜单移动缩放自实现。
  *  - 关（false/缺省）→ 样式与监听器全部撤除，恢复原生 drag 行为，零代码。
  */
@@ -122,6 +123,10 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 
 	/** 交互元素（标签本体/按钮/输入）一律放行，走 Obsidian 自己的右键菜单。 */
 	const interactiveSel = '.workspace-tab-header, button, .clickable-icon, .titlebar-button-container, input, select, textarea, [role="button"]';
+	/** 主区顶部的标签本体；侧栏标签不在其内，避免拖侧栏标签把窗口拖走。 */
+	const tabHeaderSel = '.workspace-split.mod-root .workspace-tabs.mod-top .workspace-tab-header';
+	/** 标签上的关闭/图标/按钮仍归 Obsidian，不能拿来拖窗。 */
+	const tabControlSel = 'button, .clickable-icon, .workspace-tab-header-inner-close-button, .workspace-tab-header-inner-icon';
 	/** 是否落在「顶栏空白区」：titlebar 或标签栏容器里的非交互区域。 */
 	const inBlank = (target: EventTarget | null): boolean => {
 		if (!(target instanceof Element)) return false;
@@ -178,6 +183,14 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 	 * 按下就还原，一次普通点击也会把窗口缩回去。
 	 */
 	let pendingMaxDrag: { mx: number; my: number; b: BoundsLike } | null = null;
+	/**
+	 * 最大化时按在标签本体上：Obsidian 的标签铺满顶栏、没有空白区可拖，用户
+	 * 实际会按「窗口标题」（标签标题）拖窗。记录标签并在松手时补一次 click，
+	 * 单击仍能切换标签；只有真正拖动才走窗口还原，不抢标签点击。
+	 */
+	let pendingTabClick: { header: HTMLElement; mx: number; my: number; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean } | null = null;
+	/** 标签上拖窗后抑制紧随 mouseup 的浏览器 click，避免松手又切一次标签。 */
+	let suppressTabClick = false;
 	/** 菜单「移动/大小」触发的跟随模式：鼠标移动即移动/缩放窗口，点击或 Esc 结束。 */
 	let mouseMode: { mode: 'move' | 'size'; sx: number; sy: number; b: BoundsLike } | null = null;
 	let pendingFrame = 0;
@@ -203,20 +216,48 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 	};
 
 	const onDown = (ev: MouseEvent): void => {
+		// 新的一次按下代表上一次点击/拖动已经结束；清掉可能因鼠标在窗外松开
+		// 而残留的 pending，否则下一次在关闭按钮上松手会误补发旧标签 click。
+		drag = null;
+		pendingMaxDrag = null;
+		pendingTabClick = null;
 		if (mouseMode) {
 			ev.preventDefault();
 			ev.stopPropagation();
 			endMouseMode();
 			return; // 结束键的那次按下不启动拖窗
 		}
-		if (!inBlank(ev.target) || ev.button !== 0) return;
+		if (ev.button !== 0) return;
 		const win = currentWindow();
 		if (!win?.getBounds) return;
+		const target = ev.target instanceof Element ? ev.target : null;
+		// 最大化时标签铺满顶栏，不存在可拖的空白区；按在标签标题上也要能拖窗。
+		// 先不惊动 Obsidian，松手未发生位移时补发一次 click，标签点击不丢。
+		const tabHeader = target?.closest<HTMLElement>(tabHeaderSel);
+		if (tabHeader && target && !target.closest(tabControlSel) && win.isMaximized?.()) {
+			ev.preventDefault();
+			ev.stopImmediatePropagation();
+			lastMouse = { x: ev.screenX, y: ev.screenY };
+			drag = null;
+			pendingTabClick = {
+				header: tabHeader,
+				mx: ev.screenX,
+				my: ev.screenY,
+				ctrlKey: ev.ctrlKey,
+				shiftKey: ev.shiftKey,
+				altKey: ev.altKey,
+				metaKey: ev.metaKey,
+			};
+			pendingMaxDrag = { mx: ev.screenX, my: ev.screenY, b: win.getBounds() };
+			return;
+		}
+		if (!inBlank(ev.target)) return;
 		// 掐掉宿主/Chromium 可能同时发起的原生拖窗（no-drag 样式在部分布局
 		// 下并不可靠），否则两路一起改 bounds 会让窗口尺寸漂移。
 		ev.preventDefault();
 		ev.stopPropagation();
 		lastMouse = { x: ev.screenX, y: ev.screenY };
+		pendingTabClick = null;
 		if (win.isMaximized?.()) {
 			// 最大化时绝不能 return：顶栏已经被本插件强制 no-drag，原生拖动
 			// 也被掐掉，直接 return 会让「点击标题栏拖动」完全无反应（2026-12-01
@@ -322,6 +363,7 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 	};
 
 	const onUp = (): void => {
+		const tabClick = pendingTabClick;
 		if (pendingFrame) {
 			window.cancelAnimationFrame(pendingFrame);
 			pendingFrame = 0;
@@ -329,8 +371,43 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		// mouseup 早于 rAF、或这一帧刚完成「最大化还原」时，drag 可能已经建立
 		// 但最新位移还没落地；只要还有拖拽状态就补一次最终帧。
 		if (drag || mouseMode || pendingMaxDrag) applyMove();
+		// 标签被拿来拖窗后，浏览器仍可能在 mouseup 后补一个 click，必须吞掉；
+		// 没有拖动则补发原 click，保持标签单击切换/修饰键点击语义。
+		if (tabClick) {
+			if (drag) {
+				suppressTabClick = true;
+				window.setTimeout(() => {
+					suppressTabClick = false;
+				}, 0);
+			} else {
+				tabClick.header.dispatchEvent(
+					new MouseEvent('click', {
+						bubbles: true,
+						cancelable: true,
+						composed: true,
+						button: 0,
+						buttons: 0,
+						detail: 1,
+						ctrlKey: tabClick.ctrlKey,
+						shiftKey: tabClick.shiftKey,
+						altKey: tabClick.altKey,
+						metaKey: tabClick.metaKey,
+						view: window,
+					}),
+				);
+			}
+		}
 		drag = null;
 		pendingMaxDrag = null;
+		pendingTabClick = null;
+	};
+
+	/** 标签拖窗后吞掉浏览器补发的 click，避免松手时又切标签。 */
+	const onClickCapture = (ev: MouseEvent): void => {
+		if (!suppressTabClick) return;
+		suppressTabClick = false;
+		ev.preventDefault();
+		ev.stopImmediatePropagation();
 	};
 
 	const onKey = (ev: KeyboardEvent): void => {
@@ -358,6 +435,7 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			document.addEventListener('dblclick', onDblClick, true);
 			document.addEventListener('mousemove', onMove, true);
 			document.addEventListener('mouseup', onUp, true);
+			document.addEventListener('click', onClickCapture, true);
 			document.addEventListener('keydown', onKey, true);
 		} else {
 			style.remove();
@@ -365,11 +443,14 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			endMouseMode();
 			drag = null;
 			pendingMaxDrag = null;
+			pendingTabClick = null;
+			suppressTabClick = false;
 			document.removeEventListener('contextmenu', onCtx, true);
 			document.removeEventListener('mousedown', onDown, true);
 			document.removeEventListener('dblclick', onDblClick, true);
 			document.removeEventListener('mousemove', onMove, true);
 			document.removeEventListener('mouseup', onUp, true);
+			document.removeEventListener('click', onClickCapture, true);
 			document.removeEventListener('keydown', onKey, true);
 		}
 	};
