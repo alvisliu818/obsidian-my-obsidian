@@ -17,6 +17,7 @@ import { Modal, Notice, TFile, TFolder, type App } from 'obsidian';
 import { readExternalText, scanExternalAsync, extOf } from '../features/extFs';
 import { isTextFileName } from '../features/mountFilter';
 import { isVaultMount, isRemoteMount, isMergedMount, mergedSourcePaths, type ExternalMount } from '../types';
+import { isRemotePath } from '../features/remotePath';
 import { pickMergedEntries, type MergeLayerGroup } from '../features/mergedMount';
 import type { MountNode } from '../features/mountFilter';
 
@@ -259,11 +260,14 @@ export class DirSearchModal extends Modal {
     const rel0 = this.target.rel;
     const entries: NameEntry[] = [];
     let truncated = false;
+    const seen = new Set<string>();
     const push = (rel: string, name: string, isDir: boolean): boolean => {
+      if (seen.has(rel)) return true;
       if (entries.length >= NAME_LIMIT) {
         truncated = true;
         return false;
       }
+      seen.add(rel);
       entries.push({ rel, name, isDir });
       return true;
     };
@@ -302,9 +306,25 @@ export class DirSearchModal extends Modal {
 
     // external:Node fs 协作式递归(.git 等点目录不进入)
     if (isMergedMount(mount)) {
+      // 先收「已加载层」里的远端节点。百度来源无法像本地一样同步递归，
+      // 但用户已经展开过的云端目录应当在名称搜索里可见；本地来源仍走
+      // scanExternalAsync 全量扫描，远端节点按 abs 区分，避免重复。
+      const loaded = this.listLoaded(mount, rel0);
+      if (loaded) {
+        const walkLoadedRemote = (nodes: MountNode[]): void => {
+          for (const n of nodes) {
+            if (!isRemotePath(n.abs)) continue;
+            if (!push(n.rel, n.name, n.isDir)) return;
+            if (n.children.length) walkLoadedRemote(n.children);
+            if (truncated) return;
+          }
+        };
+        walkLoadedRemote(loaded);
+      }
       const groups: MergeLayerGroup[] = [];
       let scannedCount = 0;
       for (const source of mergedSourcePaths(mount)) {
+        if (isRemotePath(source)) continue;
         const rootAbs = rel0 ? this.joinAbs(source, rel0) : source;
         const r = await scanExternalAsync(rootAbs, {
           shouldEnterDir: (rel) => {
@@ -371,6 +391,9 @@ export class DirSearchModal extends Modal {
       const groups: MergeLayerGroup[] = [];
       let scannedCount = 0;
       for (const source of mergedSourcePaths(mount)) {
+        // 百度内容搜索需要逐个文件下载，代价过高；名称搜索仍能覆盖已加载
+        // 的云端层，内容搜索只走本地来源。
+        if (isRemotePath(source)) continue;
         const rootAbs = this.target.rel ? this.joinAbs(source, this.target.rel) : source;
         const r = await scanExternalAsync(rootAbs, {
           shouldEnterDir: (rel) => {

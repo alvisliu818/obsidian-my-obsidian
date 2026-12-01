@@ -8,6 +8,9 @@ import { Modal, Notice, Setting, type TextComponent } from 'obsidian';
 import type VirtualTreePlugin from '../main';
 import { compileFilter, validateMountPath } from '../features/mountFilter';
 import { exists, isDirectory } from '../features/extFs';
+import { isRemotePath, validRemotePath } from '../features/remotePath';
+import { isBaiduPath } from '../features/baiduPath';
+import { BaiduPanMountModal } from './baiduPanModal';
 import {
   hasSystemPicker,
   pickExternalPath,
@@ -17,7 +20,14 @@ import {
 import { isMergedMount, mergedSourcePaths, mountDisplayName, type ExternalMount } from '../types';
 
 function normalizePath(raw: string): string {
-  return raw.trim().replace(/[\\/]+$/, '');
+  const s = raw.trim();
+  // 远端虚拟路径的 `://` 不能被当成尾部分隔符剥掉（否则 bdpan:/// 会变成
+  // `bdpan:`）；只剥路径主体末尾的斜杠，保留 scheme 的 `//`。
+  if (isRemotePath(s)) {
+    const m = s.match(/^([a-z][a-z0-9+.-]*:\/\/)(.*)$/i);
+    if (m) return m[1] + m[2].replace(/\/+$/, '');
+  }
+  return s.replace(/[\\/]+$/, '');
 }
 
 function pathKey(raw: string): string {
@@ -56,7 +66,7 @@ export class MergedMountModal extends Modal {
   }
 
   onOpen(): void {
-    this.titleEl.setText(this.editing ? '编辑合并挂载' : '合并挂载两个文件夹');
+    this.titleEl.setText(this.editing ? '编辑合并挂载' : '合并挂载两个来源');
     this.display();
   }
 
@@ -69,17 +79,17 @@ export class MergedMountModal extends Modal {
     contentEl.createEl('p', {
       cls: 'setting-item-description',
       text:
-        '两个文件夹在磁盘上仍然独立，虚拟文档树里会合成一个挂载项。同名文件夹会递归合并；同名文件按来源顺序保留第一个，被遮盖的会在行尾标“同名”。',
+        '两个来源在磁盘/云端上仍然独立，虚拟文档树里会合成一个挂载项。来源可以是本地文件夹，也可以是百度网盘目录（bdpan://）。同名文件夹会递归合并；同名文件按来源顺序保留第一个，被遮盖的会在行尾标“同名”。',
     });
 
     for (let i = 0; i < 2; i += 1) {
       const row = new Setting(contentEl)
-        .setName(`来源文件夹 ${i + 1}`)
+        .setName(`来源 ${i + 1}`)
         .setDesc(i === 0 ? '主来源：同名文件/目录优先取这一边。' : '副来源：补充主来源没有的条目。');
       row.addText((t) => {
         this.sourceInputs[i] = t;
         t
-          .setPlaceholder('例如 D:\\资料\\项目A')
+          .setPlaceholder('D:\\资料\\项目A 或 bdpan://sync')
           .setValue(this.sources[i])
           .onChange((v) => {
             this.sources[i] = v;
@@ -89,15 +99,21 @@ export class MergedMountModal extends Modal {
       });
       row.addButton((b) =>
         b
-          .setButtonText('浏览')
-          .setTooltip('从系统资源管理器选择文件夹')
+          .setButtonText('本地')
+          .setTooltip('从系统资源管理器选择本地文件夹')
           .onClick(() => void this.pickSource(i)),
+      );
+      row.addButton((b) =>
+        b
+          .setButtonText('百度网盘')
+          .setTooltip('从百度网盘选择一个云端目录')
+          .onClick(() => this.pickBaiduSource(i)),
       );
     }
 
     new Setting(contentEl)
       .setName('显示名称')
-      .setDesc('留空则显示两个文件夹名，例如“项目A + 项目B”。')
+      .setDesc('留空则显示两个来源名，例如“项目A + 同步空间”。')
       .addText((t) =>
         t
           .setPlaceholder('项目合集')
@@ -173,13 +189,26 @@ export class MergedMountModal extends Modal {
     const picked = await pickExternalPath({
       kind: 'folder',
       title: `选择来源文件夹 ${index + 1}`,
-      startDir: startDirFor(current, isDirectory(current), this.plugin.settings.mountPickDir ?? ''),
+      startDir: startDirFor(
+        isRemotePath(current) ? '' : current,
+        isRemotePath(current) ? false : isDirectory(current),
+        this.plugin.settings.mountPickDir ?? '',
+      ),
     });
     if (!picked) return;
     this.sources[index] = picked;
     this.sourceInputs[index]?.setValue(picked);
     this.plugin.settings.mountPickDir = rememberedDirFor(picked, 'folder') || this.plugin.settings.mountPickDir;
     await this.plugin.saveSettings();
+  }
+
+  private pickBaiduSource(index: number): void {
+    new BaiduPanMountModal(this.plugin, {
+      onPick: ({ vPath }) => {
+        this.sources[index] = vPath;
+        this.sourceInputs[index]?.setValue(vPath);
+      },
+    }).open();
   }
 
   private showError(text: string): void {
@@ -194,8 +223,19 @@ export class MergedMountModal extends Modal {
     for (let i = 0; i < paths.length; i += 1) {
       const p = paths[i];
       if (!p) {
-        this.showError(`来源文件夹 ${i + 1} 不能为空。`);
+        this.showError(`来源 ${i + 1} 不能为空。`);
         return;
+      }
+      if (isRemotePath(p)) {
+        if (!isBaiduPath(p)) {
+          this.showError(`来源 ${i + 1}：合并挂载的云端来源目前只支持百度网盘 bdpan://。`);
+          return;
+        }
+        if (!validRemotePath(p)) {
+          this.showError(`来源 ${i + 1}：不是合法的百度网盘路径：${p}`);
+          return;
+        }
+        continue;
       }
       const pathError = validateMountPath(p);
       if (pathError) {
@@ -211,9 +251,13 @@ export class MergedMountModal extends Modal {
       this.showError('两个来源不能是同一个文件夹。');
       return;
     }
-    if (containsPath(paths[0], paths[1]) || containsPath(paths[1], paths[0])) {
-      this.showError('两个来源不能互相包含（父子目录会让叠加树无限重复）。');
-      return;
+    // 父子目录检查只对本地路径有意义：云端虚拟路径无法与本地目录形成
+    // 磁盘父子关系，而且百度目录也不能被本地路径包含。
+    if (!isRemotePath(paths[0]) && !isRemotePath(paths[1])) {
+      if (containsPath(paths[0], paths[1]) || containsPath(paths[1], paths[0])) {
+        this.showError('两个来源不能互相包含（父子目录会让叠加树无限重复）。');
+        return;
+      }
     }
 
     const compiled = compileFilter({ include: this.include, exclude: this.exclude });

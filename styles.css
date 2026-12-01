@@ -4353,6 +4353,11 @@ body.lgp-table-editor-cw-cursor * {
 .logseq-mount-flag.is-shadowed {
   color: var(--text-warning);
 }
+.logseq-mount-flag.is-cloud {
+  color: var(--text-muted);
+  background-color: transparent;
+  border: 1px solid var(--background-modifier-border);
+}
 /* A folder row's own flag should hug the name, not be pushed to the edge. */
 .logseq-mount-row.is-dir .logseq-mount-flag {
   margin-left: 4px;

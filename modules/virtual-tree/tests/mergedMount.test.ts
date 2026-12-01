@@ -3,7 +3,7 @@
  * 以及 data.json 消毒时 merged 来源的最低要求。
  */
 import { describe, expect, it } from 'vitest';
-import { mergeOverlayLayers, pickMergedEntries } from '../src/features/mergedMount';
+import { mergeOverlayLayers, mergedAbsForRel, mergedRemoteRel, pickMergedEntries } from '../src/features/mergedMount';
 import type { ScanEntry } from '../src/features/mountFilter';
 import { mountDisplayName, mountFrom, mergedSourcePaths } from '../src/types';
 
@@ -109,6 +109,91 @@ describe('pickMergedEntries — 扁平搜索/索引的同一口径', () => {
       'b.md@E:\\B',
     ]);
     expect(entries[0].abs).toBe('D:\\A\\same.md');
+  });
+});
+
+describe('mergeOverlayLayers — 本地与百度来源共存', () => {
+  it('百度来源层参与同名目录合并，节点带上 remote 来源标记', () => {
+    const { nodes } = mergeOverlayLayers([
+      {
+        root: 'D:\\A',
+        kind: 'local',
+        entries: [entry('docs', true, 'D:\\A\\docs'), entry('local.md', false, 'D:\\A\\local.md')],
+      },
+      {
+        root: 'bdpan://sync',
+        kind: 'remote',
+        entries: [entry('docs', true, 'bdpan://sync/docs'), entry('cloud.md', false, 'bdpan://sync/cloud.md')],
+      },
+    ]);
+
+    const dir = nodes.find((n) => n.rel === 'docs');
+    expect(dir?.mergeRoots).toEqual(['D:\\A\\docs', 'bdpan://sync/docs']);
+    expect(dir?.sourceKind).toBe('local');
+    expect(nodes.find((n) => n.rel === 'cloud.md')?.sourceKind).toBe('remote');
+    expect(nodes.find((n) => n.rel === 'cloud.md')?.sourceRoot).toBe('bdpan://sync');
+  });
+
+  it('扁平结果记录来源形态，便于搜索/索引区分本地与云端', () => {
+    const entries = pickMergedEntries([
+      { root: 'D:\\A', kind: 'local', entries: [entry('local.md', false, 'D:\\A\\local.md')] },
+      { root: 'bdpan://sync', kind: 'remote', entries: [entry('cloud.md', false, 'bdpan://sync/cloud.md')] },
+    ]);
+    expect(entries.map((e) => `${e.rel}:${e.sourceKind}`)).toEqual(['local.md:local', 'cloud.md:remote']);
+  });
+});
+
+describe('mergedRemoteRel — 百度 rel 必须相对来源根', () => {
+  it('同步空间挂载：从 abs 反推出不含 sync 前缀的逻辑 rel', () => {
+    expect(mergedRemoteRel('bdpan://sync', 'bdpan://sync/docs/a.md', 'a.md')).toBe('docs/a.md');
+  });
+
+  it('网盘根挂载：从 bdpan:/// 反推出相对来源根的路径', () => {
+    expect(mergedRemoteRel('bdpan://', 'bdpan:///docs/a.md', 'a.md')).toBe('docs/a.md');
+    expect(mergedRemoteRel('bdpan:///docs', 'bdpan:///docs/a.md', 'a.md')).toBe('a.md');
+  });
+
+  it('接口 rel 带挂载体前缀时也不重复祖先段', () => {
+    expect(mergedRemoteRel('bdpan://sync', 'bdpan://sync/x/y.md', 'y.md', 'x')).toBe('x/y.md');
+  });
+});
+
+describe('mountFrom — 本地与百度混合来源', () => {
+  it('接受本地 + bdpan:// 来源，并保留来源顺序', () => {
+    const m = mountFrom({
+      id: 'mix',
+      kind: 'merged',
+      path: '',
+      sources: ['D:\\资料\\A', 'bdpan://sync'],
+      label: '',
+    });
+    expect(m?.kind).toBe('merged');
+    expect(m?.path).toBe('D:\\资料\\A');
+    expect(mergedSourcePaths(m!)).toEqual(['D:\\资料\\A', 'bdpan://sync']);
+    expect(mountDisplayName(m!)).toBe('A + 同步空间');
+  });
+
+  it('来源顺序反过来时 path 仍取第一个来源', () => {
+    const m = mountFrom({
+      id: 'mix',
+      kind: 'merged',
+      path: '',
+      sources: ['bdpan:///docs', 'D:\\资料\\A'],
+      label: '',
+    });
+    expect(m?.path).toBe('bdpan:///docs');
+    expect(mountDisplayName(m!)).toBe('docs + A');
+  });
+
+  it('本地来源不存在时，物理路径回退到远端来源', () => {
+    const m = mountFrom({
+      id: 'mix',
+      kind: 'merged',
+      path: '',
+      sources: ['E:\\不存在的目录', 'bdpan:///docs'],
+      label: '',
+    });
+    expect(mergedAbsForRel(m!, 'a.md', 'file')).toBe('bdpan:///docs/a.md');
   });
 });
 

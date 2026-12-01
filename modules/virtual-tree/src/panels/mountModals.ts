@@ -16,6 +16,7 @@ import type VirtualTreePlugin from '../main';
 import { compareNames } from '../nameCompare';
 import { compileFilter, dirPruned, entryMatches, validateMountPath, type MountNode } from '../features/mountFilter';
 import { exists, isDirectory, joinAbs, scanExternal } from '../features/extFs';
+import { isRemotePath } from '../features/remotePath';
 import { vaultScanLayer } from '../features/vaultFs';
 import { isMergedMount, isRemoteMount, isVaultMount, mergedSourcePaths, vaultRelPath, type MountKind } from '../types';
 import { MergedMountModal } from './mergedMountModal';
@@ -360,7 +361,7 @@ export class MountListModal extends Modal {
       // 是虚拟路径（github:// / bdpan://），不在磁盘上，跳过存在性检查。
       const isRoot = m.id === VAULT_ROOT_MOUNT_ID;
       const mergedMissing = isMergedMount(m)
-        ? mergedSourcePaths(m).filter((p) => !isDirectory(p) && !exists(p))
+        ? mergedSourcePaths(m).filter((p) => !isRemotePath(p) && !isDirectory(p) && !exists(p))
         : [];
       const missing = isRoot
         ? false

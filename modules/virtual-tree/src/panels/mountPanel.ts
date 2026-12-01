@@ -63,7 +63,7 @@ import {
   gitUploadFile,
 } from '../features/gitRepoApi';
 import { accumulateGitChildRel, gitRepoWebUrl, isGitRepoPath } from '../features/gitRepoPath';
-import { remoteChildVPath, remoteRootLabel } from '../features/remotePath';
+import { remoteChildVPath, remoteRootLabel, remoteShortName, isRemotePath } from '../features/remotePath';
 import {
   invalidateVaultParentPlans,
   parentPlanOf,
@@ -91,7 +91,7 @@ import {
   type MountNode,
 } from '../features/mountFilter';
 import { runOpeners, type OpenerCtx } from '../openers';
-import { mergeOverlayLayers, mergedAbsForRel, type MergeLayerGroup } from '../features/mergedMount';
+import { mergeOverlayLayers, mergedAbsForRel, mergedRemoteRel, type MergeLayerGroup } from '../features/mergedMount';
 import { extOfName, openWithAppAt, openWithMatches, revealAbs } from '../features/openWith';
 import { syncKey } from '../features/syncToVault';
 import {
@@ -470,8 +470,8 @@ export class MountPanelView extends ItemView {
       scannedAt: Date.now(),
     };
 
-    // 合并挂载：来源是两个仍然独立的物理文件夹。根层只扫各来源的第一层，
-    // 深层在展开时按同一个逻辑 rel 分别扫，再做叠加——不预读整盘。
+    // 合并挂载：来源是本地文件夹和/或百度网盘目录，物理上仍独立。根层
+    // 只扫各来源的第一层，深层在展开时按同一个逻辑 rel 分别扫描再叠加。
     if (isMergedMount(mount)) {
       const sources = mergedSourcePaths(mount);
       if (sources.length < 2) {
@@ -479,15 +479,17 @@ export class MountPanelView extends ItemView {
         this.states.set(mount.id, state);
         return state;
       }
-      const present = sources.filter((p) => isDirectory(p));
-      if (!present.length) {
+      const localSources = sources.filter((p) => !isRemotePath(p));
+      const remoteSources = sources.filter((p) => isRemotePath(p));
+      const presentLocal = localSources.filter((p) => isDirectory(p));
+      if (!presentLocal.length && !remoteSources.length) {
         state.error = '所有来源文件夹都不存在，请检查路径。';
         this.states.set(mount.id, state);
         return state;
       }
-      if (present.length < sources.length) {
-        const missing = sources.filter((p) => !isDirectory(p));
-        state.error = `部分来源不存在：${missing.join('；')}`;
+      const missingLocal = localSources.filter((p) => !isDirectory(p));
+      if (missingLocal.length) {
+        state.error = `部分来源不存在：${missingLocal.join('；')}`;
       }
       if (f.errors.include) state.error = `包含正则无效，已忽略：/${f.errors.include}/`;
       else if (f.errors.exclude) state.error = `排除正则无效，已忽略：/${f.errors.exclude}/`;
@@ -681,13 +683,11 @@ export class MountPanelView extends ItemView {
     this.diffLayer(mount.id, rel, children, state);
   }
 
-  /**
-   * 合并挂载读一层：对每个物理来源的同一相对目录分别做 depth:0 扫描，
-   * 再用 mergeOverlayLayers 合并。目录同名递归合并；文件同名先到先得。
-   */
+  /** 合并挂载读一层：本地来源同步扫描，百度来源异步列目录，再统一叠加。 */
   private loadLayerMerged(mount: ExternalMount, rel: string, state: MountState): void {
     if (state.loaded.has(rel)) return;
     state.loaded.add(rel);
+    state.loading = true;
 
     const filtering = this.plugin.settings.mountFilterEnabled !== false;
     const f = filtering
@@ -695,17 +695,54 @@ export class MountPanelView extends ItemView {
       : compileFilter(EMPTY_FILTER);
     const sources = mergedSourcePaths(mount);
     if (sources.length < 2) {
+      state.loading = false;
       state.error = '合并挂载需要至少两个来源文件夹。';
       state.loaded.delete(rel);
+      this.render();
       return;
     }
 
+    void this.loadLayerMergedAsync(mount, rel, state, f, sources);
+  }
+
+  private async loadLayerMergedAsync(
+    mount: ExternalMount,
+    rel: string,
+    state: MountState,
+    f: ReturnType<typeof compileFilter>,
+    sources: string[],
+  ): Promise<void> {
     const groups: MergeLayerGroup[] = [];
-    // 只有「来源根不存在」才算来源缺失；某个来源没有这一层子目录、
-    // 或这一层在某个来源里是**同名文件**，都是叠加语义本身，不报错。
-    const missing = sources.filter((p) => !isDirectory(p));
+    const missing: string[] = [];
+    const remoteErrors: string[] = [];
+
     for (const source of sources) {
-      if (missing.includes(source)) continue;
+      if (isRemotePath(source)) {
+        const dirVPath = rel ? remoteChildVPath(source, rel) : source;
+        try {
+          const remoteEntries = await this.listRemoteDir(dirVPath);
+          const normalized = remoteEntries
+            .map((entry) => {
+              const logicalRel = mergedRemoteRel(source, entry.abs, entry.name, rel);
+              return { ...entry, rel: logicalRel, children: [] };
+            })
+            .filter((entry) =>
+              entry.isDir ? !dirPruned(entry.rel, f) : entryMatches(entry.rel, f),
+            );
+          groups.push({ root: source, entries: normalized, kind: 'remote' });
+        } catch (e) {
+          const msg = String((e as Error)?.message || e);
+          remoteErrors.push(`百度网盘来源读取失败：${msg}`);
+        }
+        continue;
+      }
+
+      // 只有「来源根不存在」才算本地来源缺失；某个来源没有这一层子目录、
+      // 或这一层在某个来源里是**同名文件**，都是叠加语义本身，不报错。
+      if (!isDirectory(source)) {
+        missing.push(source);
+        continue;
+      }
       const dirAbs = rel ? joinAbs(source, rel) : source;
       if (!isDirectory(dirAbs)) continue;
       const { entries } = scanExternal(dirAbs, {
@@ -716,39 +753,63 @@ export class MountPanelView extends ItemView {
       // scanExternal 的 rel 是相对「正在读的目录」；合并树要求相对挂载根，
       // 深层展开时把父级 rel 补回去，否则节点的 identity 只剩余文件名。
       groups.push({
-        root: dirAbs,
+        root: source,
         entries: rel ? entries.map((e) => ({ ...e, rel: `${rel}/${e.rel}` })) : entries,
+        kind: 'local',
       });
     }
 
-    if (!groups.length) {
-      state.loaded.delete(rel);
-      return;
-    }
-
-    const { nodes } = mergeOverlayLayers(groups);
-    const children = this.applyHideRules(nodes);
-    this.sortChildren(mount.id, rel, children);
+    if (this.states.get(mount.id) !== state) return; // 挂载已卸载/重扫
 
     const errors: string[] = [];
     if (f.errors.include) errors.push(`包含正则无效，已忽略：/${f.errors.include}/`);
     if (f.errors.exclude) errors.push(`排除正则无效，已忽略：/${f.errors.exclude}/`);
     if (missing.length) errors.push(`部分来源不存在：${missing.join('；')}`);
+    errors.push(...remoteErrors);
+
+    const merged = groups.length ? mergeOverlayLayers(groups).nodes : [];
+    const children = this.applyHideRules(merged);
+    this.sortChildren(mount.id, rel, children);
     state.error = errors.length ? errors.join('；') : undefined;
+    state.loading = false;
 
     if (!rel) {
       state.tree = children;
       this.diffLayer(mount.id, rel, children, state);
-      return;
+    } else {
+      const parent = this.findNode(state.tree, rel);
+      if (!parent) {
+        state.loaded.delete(rel);
+        this.render();
+        return;
+      }
+      parent.children = children;
+      parent.empty = children.length === 0;
+      this.diffLayer(mount.id, rel, children, state);
     }
-    const parent = this.findNode(state.tree, rel);
-    if (!parent) {
-      state.loaded.delete(rel);
-      return;
+
+    // 百度来源是异步的：冷启动/重扫时深层展开请求可能早于父层数据到达。
+    // 父层到位后把已展开但还没加载的子层继续推进，形成链式恢复。
+    for (const child of children) {
+      if (child.isDir && state.open.has(child.rel) && !state.loaded.has(child.rel)) {
+        this.loadLayer(mount, child.rel, state);
+      }
     }
-    parent.children = children;
-    parent.empty = children.length === 0;
-    this.diffLayer(mount.id, rel, children, state);
+
+    this.render();
+  }
+
+  /**
+   * 远端目录接口的统一分发。普通 remote 挂载与 merged 里的百度来源共用，
+   * 避免两处各写一份前缀判断。
+   */
+  private async listRemoteDir(dirVPath: string): Promise<MountNode[]> {
+    if (isImapPath(dirVPath)) return imapListDir(dirVPath, this.app);
+    if (isBmarksPath(dirVPath)) return bmarksListDir(dirVPath, this.app);
+    if (isGitRepoPath(dirVPath)) return gitListDir(dirVPath);
+    if (isOneDrivePath(dirVPath)) return odListDir(dirVPath);
+    if (isOutlookPath(dirVPath)) return mailListDir(dirVPath);
+    return bdListDir(dirVPath);
   }
 
   /** 编译后的隐藏/例外名单缓存（设置内容变了才重新编译）。 */
@@ -818,17 +879,7 @@ export class MountPanelView extends ItemView {
     const dirVPath = remoteChildVPath(mount.path, rel);
     void (async () => {
       try {
-        let children = isImapPath(dirVPath)
-          ? await imapListDir(dirVPath, this.app)
-          : isBmarksPath(dirVPath)
-          ? await bmarksListDir(dirVPath, this.app)
-          : isGitRepoPath(mount.path)
-            ? await gitListDir(dirVPath)
-            : isOneDrivePath(mount.path)
-              ? await odListDir(dirVPath)
-              : isOutlookPath(mount.path)
-                ? await mailListDir(dirVPath)
-                : await bdListDir(dirVPath);
+        let children = await this.listRemoteDir(dirVPath);
         // 挂载单个远端文件:目录接口对文件路径返回空列表 —— 查树接口里该路径
         // 本身,是文件就按「单文件挂载」渲染成一行(与库外挂单文件同款)
         if (children.length === 0 && !rel && isGitRepoPath(mount.path)) {
@@ -1915,7 +1966,7 @@ export class MountPanelView extends ItemView {
 
     if (state.error) section.createDiv({ cls: 'logseq-mount-error', text: state.error });
     // remote 挂载:请求在途且根层还没有数据时给加载提示(数据到达后自动重绘)
-    if (isRemoteMount(mount) && state.loading && state.tree.length === 0) {
+    if ((isRemoteMount(mount) || isMergedMount(mount)) && state.loading && state.tree.length === 0) {
       section.createDiv({ cls: 'logseq-mount-flag', text: '加载中…' });
     }
     if (!focusHidden) {
@@ -2406,6 +2457,10 @@ export class MountPanelView extends ItemView {
         const badge = row.createSpan({ cls: 'logseq-mount-flag is-merged', text: `合并 ${node.mergeRoots.length}` });
         badge.setAttribute('title', node.mergeRoots.join('\n'));
       }
+      if (node.sourceKind === 'remote') {
+        const badge = row.createSpan({ cls: 'logseq-mount-flag is-cloud', text: '网盘' });
+        badge.setAttribute('title', node.sourceRoot ?? '百度网盘');
+      }
       if (node.shadowed?.length) {
         const badge = row.createSpan({ cls: 'logseq-mount-flag is-shadowed', text: '同名' });
         badge.setAttribute('title', `被遮盖的同名条目：\n${node.shadowed.join('\n')}`);
@@ -2473,6 +2528,10 @@ export class MountPanelView extends ItemView {
     );
     row.setAttribute('title', node.name);
     row.createSpan({ cls: 'logseq-mount-name', text: node.name });
+    if (node.sourceKind === 'remote') {
+      const badge = row.createSpan({ cls: 'logseq-mount-flag is-cloud', text: '网盘' });
+      badge.setAttribute('title', node.sourceRoot ?? '百度网盘');
+    }
     if (node.shadowed?.length) {
       const badge = row.createSpan({ cls: 'logseq-mount-flag is-shadowed', text: '同名' });
       badge.setAttribute('title', `被遮盖的同名条目：\n${node.shadowed.join('\n')}`);
@@ -2495,7 +2554,7 @@ export class MountPanelView extends ItemView {
     // Linked state is the only flair a file row carries: type pills (png /
     // 二进制 / …) read as noise repeated on half the rows, so they are gone.
     // remote 行不查链接(isLinked 按文件名查 Mounts/,同名库内文件会误报)
-    if (!isRemoteMount(mount) && this.isLinked(node)) {
+    if (!isRemoteMount(mount) && !isRemotePath(node.abs) && this.isLinked(node)) {
       row.createSpan({ cls: 'logseq-mount-flag is-linked', text: '已链接' });
     }
     // 文件行同样画标签徽标（此前徽标只挂在目录分支,打了标签的文件行不显示——实测发现）
@@ -3198,9 +3257,14 @@ export class MountPanelView extends ItemView {
     // bdpan 目录缓存 30 秒,写回后各自失效,这里管「远端被别人改了」的场景)
     menu.addItem((item) =>
       item.setTitle('重新拉取').setIcon('refresh-cw' as never).onClick(() => {
-        if (isGitRepoPath(mount.path)) clearGitRepoCache();
-        if (isBaiduPath(mount.path)) clearBaiduListCache();
-        if (isOneDrivePath(mount.path)) clearOneDriveListCache();
+        const remotePaths = node
+          ? [node.abs]
+          : isMergedMount(mount)
+            ? mergedSourcePaths(mount).filter((p) => isRemotePath(p))
+            : [mount.path];
+        if (remotePaths.some((p) => isGitRepoPath(p))) clearGitRepoCache();
+        if (remotePaths.some((p) => isBaiduPath(p))) clearBaiduListCache();
+        if (remotePaths.some((p) => isOneDrivePath(p))) clearOneDriveListCache();
         this.rescan(mount);
       }),
     );
@@ -3308,8 +3372,9 @@ export class MountPanelView extends ItemView {
 
       // remote 挂载（github:// / gitee:// / bdpan://）：独立菜单支。没有磁盘
       // 路径,链接到库/同步到库/系统编辑器/资源管理器一概不适用;文件操作经
-      // promptXxx 的 remote 分支直接提交到远端。
-      if (isRemoteMount(mount)) {
+      // promptXxx 的 remote 分支直接提交到远端。合并挂载里的百度节点 abs 也
+      // 是虚拟路径，按节点实际路径同样走这支。
+      if (isRemoteMount(mount) || (!!node && isRemotePath(node.abs))) {
         this.wireRemoteMenuItems(menu, mount, node);
         this.applyMenuScrollMode(menu);
         menu.showAtMouseEvent(e);
@@ -4129,7 +4194,7 @@ export class MountPanelView extends ItemView {
     // 新建笔记:文件落在一个**另外配置**的目录里(设置 → 外部挂载 → 新建笔记
     // 的位置),再挂成这里右键条目的子文档 —— 磁盘位置与树上的位置解耦,
     // 与思源「新建笔记」一致(普通"新建文件"才是就地建在挂载目录里)。
-    if (node && !isRemoteMount(mount)) {
+    if (node && !isRemoteMount(mount) && !isRemotePath(node.abs)) {
     // 标签… 子菜单：给文件/文件夹打/摘标签。**读写的是 `tags` 属性**（标签就是
     // 一种属性，2026-11-24）：勾选态取「属性 ∪ 旧映射」，任何一次勾选/取消都把
     // 整行属性重写并清掉旧映射——两套存储不会各说各话。
@@ -4256,17 +4321,22 @@ export class MountPanelView extends ItemView {
       }
     };
     // remote 挂载:新建 = 直接提交一个空文件到远端(git = Contents/批量提交,
-    // bdpan = 上传;官方 API 不支持 0 字节文件时会给出可读错误)
-    if (isRemoteMount(mount)) {
+    // bdpan = 上传;官方 API 不支持 0 字节文件时会给出可读错误)。合并挂载里
+    // 来自百度的目录，dirAbs 已是 bdpan:// 虚拟目录，直接拿它当基底。
+    if (isRemoteMount(mount) || isRemotePath(dirAbs)) {
       new NewFileModal(
         this.app,
         { defaultExt: lastExt, validateName: validateEntryName },
         (fullName) => {
-          const dir = dirRel ? remoteChildVPath(mount.path, dirRel) : mount.path;
+          const dir = isRemotePath(dirAbs)
+            ? dirAbs
+            : dirRel
+              ? remoteChildVPath(mount.path, dirRel)
+              : mount.path;
           const target = remoteChildVPath(dir, fullName);
-          const push = isGitRepoPath(mount.path)
+          const push = isGitRepoPath(target)
             ? gitUploadFile(target, new Uint8Array(0))
-            : isOneDrivePath(mount.path)
+            : isOneDrivePath(target)
               ? odUploadFile(target, new Uint8Array(0))
               : bdUploadFile(target, new Uint8Array(0));
           void push.then(
@@ -4407,18 +4477,23 @@ export class MountPanelView extends ItemView {
   }
 
   private promptNewFolder(mount: ExternalMount, dirAbs: string, dirRel: string): void {
-    // remote 挂载:git 提交 .gitkeep 占位(git 不存空目录);bdpan 走 mkdir
-    if (isRemoteMount(mount)) {
+    // remote 挂载:git 提交 .gitkeep 占位(git 不存空目录);bdpan 走 mkdir。
+    // merged 里的百度目录同样按 dirAbs 的虚拟路径提交。
+    if (isRemoteMount(mount) || isRemotePath(dirAbs)) {
       new NamePromptModal(
         this.app,
         { title: '新建文件夹', placeholder: 'new-folder', validate: validateEntryName },
         (name) => {
           if (!name) return;
-          const dir = dirRel ? remoteChildVPath(mount.path, dirRel) : mount.path;
+          const dir = isRemotePath(dirAbs)
+            ? dirAbs
+            : dirRel
+              ? remoteChildVPath(mount.path, dirRel)
+              : mount.path;
           const target = remoteChildVPath(dir, name);
-          const push = isGitRepoPath(mount.path)
+          const push = isGitRepoPath(target)
             ? gitCreateDir(target)
-            : isOneDrivePath(mount.path)
+            : isOneDrivePath(target)
               ? odCreateDir(target)
               : bdCreateDir(target);
           void push.then(
@@ -4527,24 +4602,31 @@ export class MountPanelView extends ItemView {
 
   private promptRename(mount: ExternalMount, node: MountNode): void {
     // remote 挂载:同目录改名直接提交远端(git = 一次 Rename commit;bdpan =
-    // filemanager rename,不支持跨目录)
-    if (isRemoteMount(mount)) {
+    // filemanager rename,不支持跨目录)。合并挂载里的百度节点按 node.abs
+    // 反推父目录，不能用 merged 的 mount.path（它指向第一个来源）。
+    if (isRemoteMount(mount) || isRemotePath(node.abs)) {
       new NamePromptModal(
         this.app,
         { title: '重命名', initial: node.name, validate: validateEntryName },
         (name) => {
           if (!name || name === node.name) return;
           const parent = parentRelOf(node.rel);
-          const target = remoteChildVPath(parent ? remoteChildVPath(mount.path, parent) : mount.path, name);
-          const push = isGitRepoPath(mount.path)
+          const sourcePath = isRemotePath(node.abs) ? node.abs : mount.path;
+          const targetBase = isRemotePath(node.abs)
+            ? remoteParentVPath(node.abs)
+            : parent
+              ? remoteChildVPath(mount.path, parent)
+              : mount.path;
+          const target = remoteChildVPath(targetBase, name);
+          const push = isGitRepoPath(sourcePath)
             ? gitRename(node.abs, target)
-            : isOneDrivePath(mount.path)
+            : isOneDrivePath(sourcePath)
               ? odRename(node.abs, target)
               : bdRename(node.abs, target);
           void push.then(
             () => {
               new Notice(`已重命名为 ${name}`);
-              this.rescan(mount, parentRelOf(node.rel));
+              this.rescan(mount, parent);
             },
             (err) => new Notice(`重命名失败:${(err as Error)?.message ?? '未知错误'}`),
           );
@@ -4611,11 +4693,13 @@ export class MountPanelView extends ItemView {
   private promptDelete(mount: ExternalMount, node: MountNode): void {
     const typeStr = node.isDir ? '文件夹' : '文件';
     // remote 挂载:直接提交删除到远端,没有回收站(git 可从历史恢复;bdpan 删
-    // 即删)—— ConfirmModal dangerous,把后果说清楚再动手
-    if (isRemoteMount(mount)) {
-      const where = isGitRepoPath(mount.path)
-        ? `将直接提交一个删除 commit 到 ${remoteRootLabel(mount.path)}`
-        : isOneDrivePath(mount.path)
+    // 即删)—— ConfirmModal dangerous,把后果说清楚再动手。merged 里的百度
+    // 节点按 node.abs 判断来源，不能用第一个来源的 mount.path 误判成 Git。
+    if (isRemoteMount(mount) || isRemotePath(node.abs)) {
+      const sourcePath = isRemotePath(node.abs) ? node.abs : mount.path;
+      const where = isGitRepoPath(sourcePath)
+        ? `将直接提交一个删除 commit 到 ${remoteRootLabel(sourcePath)}`
+        : isOneDrivePath(sourcePath)
           ? '将从 OneDrive 删除(可在 OneDrive 回收站找回)'
           : '将从百度网盘删除';
       new ConfirmModal(
@@ -4628,9 +4712,9 @@ export class MountPanelView extends ItemView {
         },
         (ok) => {
           if (!ok) return;
-          const push = isGitRepoPath(mount.path)
+          const push = isGitRepoPath(sourcePath)
             ? gitRemove(node.abs)
-            : isOneDrivePath(mount.path)
+            : isOneDrivePath(sourcePath)
               ? odRemove(node.abs)
               : bdRemove(node.abs);
           void push.then(
@@ -4869,7 +4953,11 @@ export class MountPanelView extends ItemView {
 /** 区块 meta 行的路径展示：库内挂载按库内习惯以 / 开头；remote 挂载显示
  *  带标签的根名（[GitHub] o/r@ref）；库外保持绝对路径。 */
 function mountDisplayPath(mount: ExternalMount): string {
-  if (isMergedMount(mount)) return mergedSourcePaths(mount).join('  ⇄  ');
+  if (isMergedMount(mount)) {
+    return mergedSourcePaths(mount)
+      .map((p) => (isRemotePath(p) ? remoteShortName(p) : p))
+      .join('  ⇄  ');
+  }
   if (isVaultMount(mount)) return `/${mount.path.replace(/^\/+/, '')}`;
   if (isRemoteMount(mount)) return remoteRootLabel(mount.path);
   return mount.path;
@@ -4895,6 +4983,13 @@ function findNode(nodes: MountNode[], rel: string): MountNode | null {
 function parentRelOf(rel: string): string {
   const idx = rel.lastIndexOf('/');
   return idx < 0 ? '' : rel.slice(0, idx);
+}
+
+/** 远端虚拟路径的父目录；只用于重命名子条目（不会传挂载根本身）。 */
+function remoteParentVPath(vPath: string): string {
+  const norm = vPath.replace(/\/+$/, '');
+  const slash = norm.lastIndexOf('/');
+  return slash > 0 ? norm.slice(0, slash) : norm;
 }
 
 /**

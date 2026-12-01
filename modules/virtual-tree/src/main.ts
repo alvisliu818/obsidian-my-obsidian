@@ -87,6 +87,7 @@ import {
   unlinkVaultEntry,
 } from './features/syncToVault';
 import { isMergedMount, isRemoteMount } from './types';
+import { isRemotePath } from './features/remotePath';
 import { invalidateVaultParentPlans } from './features/vaultFs';
 import type { RecentOpenEntry } from './types';
 import {
@@ -1421,7 +1422,11 @@ menu.addItem((item) =>
     //    remote md 不走(下方路由条件里排除)。
     //  - 媒体/二进制 → 查看器与「系统打开」需要真实文件:下载到工作副本,
     //    用本地路径路由(打开时下载一次,查看器只读)。
-    if (isRemoteMount(mount)) {
+    //
+    // 合并挂载的 kind 是 merged，但其中来自百度网盘的节点 abs 仍是
+    // `bdpan://…`；因此这里按**节点实际路径**判断，而不是只看挂载 kind。
+    const remoteNode = isRemotePath(node.abs);
+    if (isRemoteMount(mount) || remoteNode) {
       // ipynb 交给 jupyter 插件(下游 fs 直读),需要真实文件 → 走工作副本
       const textLike =
         (isMarkdownFile(node.name) || isTextFileName(node.name)) && extOfName(node.name) !== 'ipynb';
@@ -1462,7 +1467,7 @@ menu.addItem((item) =>
     // Obsidian dispatch on the extension as it would for any vault note.
     // remote 工作副本跳过:isLinkedInto 按文件名查 Mounts/,远端文件与库内
     // 同名链接撞名会打开错误的文件。
-    if (!isRemoteMount(mount) && this.isLinkedInto(node)) {
+    if (!isRemoteMount(mount) && !remoteNode && this.isLinkedInto(node)) {
       await this.app.workspace.openLinkText(linkVaultPath(safeSegment(node.name)), '', !!opts?.paneMode);
       return;
     }
@@ -1496,6 +1501,7 @@ menu.addItem((item) =>
       if (
         !opts?.forceBlockEditor &&
         !isRemoteMount(mount) &&
+        !remoteNode &&
         this.externalMarkdownChoice(node) === 'native' &&
         this.canOpenNativeExternal()
       ) {

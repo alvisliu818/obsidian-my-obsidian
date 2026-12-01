@@ -12,7 +12,7 @@
 import { PRESET_OPEN_WITH } from './features/openWith';
 import { recentOpenFrom } from './panels/recentOpen';
 import { favoritesFrom, type FavoriteEntry } from './features/favorites';
-import { validRemotePath, remoteShortName } from './features/remotePath';
+import { validRemotePath, remoteShortName, isRemotePath } from './features/remotePath';
 
 /** Editor for out-of-vault markdown: Obsidian's native editor or the block editor. */
 export type EditorChoice = 'logseq' | 'native';
@@ -46,9 +46,9 @@ export type ExternalUnrefScope = 'folder' | 'parent' | 'grandparent' | 'all';
  *     gitee://（Git 仓库某分支）或 bdpan://（百度网盘目录）。条目按前缀分发到
  *     各自的 API 后端；文件打开先落到本地工作副本（remoteWorkspace.ts），保存
  *     经 extFs 写钩子异步推回远端。
- *   - kind 'merged'（2026-12-02 合并挂载）：`sources` 是两个或多个**物理文件夹**
- *     的绝对路径；`path` 固定等于第一个来源，只为兼容旧字段/链接名。树按相对
- *     路径把各来源的条目叠加成一个挂载项，物理文件不搬家、不复制。
+ *   - kind 'merged'（2026-12-02 合并挂载）：`sources` 是两个或多个**来源根**；
+ *     可以是本地物理文件夹的绝对路径，也可以是 `bdpan://` 百度网盘目录。树按
+ *     相对路径把各来源的条目叠加成一个挂载项，物理文件不搬家、不复制。
  */
 export type MountKind = 'external' | 'vault' | 'remote' | 'merged';
 
@@ -68,9 +68,10 @@ export interface ExternalMount {
   /** Absolute Windows path (`D:\\notes`) or vault-relative path (`notes/inbox`). */
   path: string;
   /**
-   * 合并挂载的物理来源根目录（绝对路径，至少两个）。`path` 等于第一个来源，
-   * 供挂载 id、链接目录名等沿用单路径字段的旧逻辑使用；树读取/打开文件时
-   * 必须按节点实际 abs 路由，不能拿 `path` 拼相对路径。
+   * 合并挂载的来源根（至少两个）。本地来源是绝对路径；云端来源目前支持
+   * `bdpan://` 百度网盘目录。`path` 等于第一个来源，供挂载 id、链接目录名
+   * 等沿用单路径字段的旧逻辑使用；树读取/打开文件时必须按节点实际 abs
+   * 路由，不能拿 `path` 拼相对路径。
    */
   sources?: string[];
   /** Label shown in the panel; '' = use the folder's own name. */
@@ -189,6 +190,9 @@ export function mountFrom(raw: unknown): ExternalMount | null {
     sources.push(p);
   }
   if (isMergedRaw && sources.length < 2) return null;
+  for (const p of sources) {
+    if (isRemotePath(p) && !validRemotePath(p)) return null;
+  }
   if (typeof m.path !== 'string' && !isMergedRaw) return null;
   if (typeof m.path === 'string' && !m.path.trim() && !isVaultRoot && !isMergedRaw) return null;
   const secs = Number(m.refreshSeconds);
@@ -324,7 +328,11 @@ export function mountDisplayName(m: ExternalMount): string {
   if (m.label.trim()) return m.label.trim();
   if (isMergedMount(m)) {
     const names = mergedSourcePaths(m)
-      .map((p) => p.replace(/[\\/]+$/, '').split(/[\\/]+/).pop() || p)
+      .map((p) => {
+        if (!isRemotePath(p)) return p.replace(/[\\/]+$/, '').split(/[\\/]+/).pop() || p;
+        const short = remoteShortName(p).replace(/^\/+/, '').trim();
+        return short || '百度网盘';
+      })
       .filter(Boolean);
     return names.length ? names.join(' + ') : '合并挂载';
   }
