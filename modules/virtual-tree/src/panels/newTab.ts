@@ -241,21 +241,22 @@ export class NewTabView extends ItemView {
 
     const actions = bar.createDiv({ cls: 'vt-newtab__actions' });
     const newBtn = actions.createEl('button', {
-      cls: 'vt-newtab__btn vt-newtab__btn--primary',
-      attr: { title: '新建笔记' },
+      cls: 'vt-newtab__btn vt-newtab__btn--primary vt-newtab__btn--icon',
+      attr: { title: '新建笔记', 'aria-label': '新建笔记' },
     });
     const newIcon = newBtn.createSpan({ cls: 'vt-newtab__btn-icon' });
     setIcon(newIcon, 'plus');
-    newBtn.createSpan({ cls: 'vt-newtab__btn-label', text: '新建笔记' });
     newBtn.addEventListener('click', () => this.newNote());
 
     const webBtn = actions.createEl('button', {
-      cls: 'vt-newtab__btn',
-      attr: { title: '用搜索框关键词搜索网页；留空则打开搜索首页' },
+      cls: 'vt-newtab__btn vt-newtab__btn--icon',
+      attr: {
+        title: '用搜索框关键词搜索网页；留空则打开搜索首页',
+        'aria-label': '网页搜索',
+      },
     });
     const webIcon = webBtn.createSpan({ cls: 'vt-newtab__btn-icon' });
     setIcon(webIcon, 'globe');
-    webBtn.createSpan({ cls: 'vt-newtab__btn-label', text: '网页搜索' });
     webBtn.addEventListener('click', () => this.searchWebFromInput());
 
     const refreshBtn = actions.createEl('button', {
