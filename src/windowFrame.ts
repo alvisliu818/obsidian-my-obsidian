@@ -122,10 +122,26 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 
 	/** 交互元素（标签本体/按钮/输入）一律放行，走 Obsidian 自己的右键菜单。 */
 	const interactiveSel = '.workspace-tab-header, button, .clickable-icon, .titlebar-button-container, input, select, textarea, [role="button"]';
+	/**
+	 * 顶栏灰色空白的命中元素不一定都是 `.titlebar` / tab-header-container：
+	 * 主库只开一个标签时，标签右侧的大片灰底可能直接命中外层
+	 * `.workspace-tabs.mod-top` 甚至 workspace 容器，单靠 closest 选择器会漏。
+	 * 因此再按「顶栏高度内、且不是交互元素」兜底，命中整条顶栏的空白。
+	 */
+	const topStripBottom = (): number => {
+		let bottom = 40;
+		for (const el of document.querySelectorAll('.titlebar, .workspace-tabs.mod-top .workspace-tab-header-container')) {
+			const r = el.getBoundingClientRect();
+			if (r.top <= 1 && r.height > 0) bottom = Math.max(bottom, r.bottom);
+		}
+		return Math.min(bottom, 48);
+	};
 	/** 是否落在「顶栏空白区」：titlebar 或标签栏容器里的非交互区域。 */
-	const inBlank = (target: EventTarget | null): boolean => {
+	const inBlank = (target: EventTarget | null, y?: number): boolean => {
 		if (!(target instanceof Element)) return false;
 		if (target.closest(interactiveSel)) return false;
+		// 顶栏高度内的任意非交互元素都算空白；标签本体/按钮上面已排除。
+		if (typeof y === 'number' && y <= topStripBottom()) return true;
 		return target.closest('.titlebar, .workspace-tabs.mod-top .workspace-tab-header-container') !== null;
 	};
 
@@ -137,7 +153,7 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			ev.stopPropagation();
 			return;
 		}
-		if (!inBlank(ev.target)) return; // 标签本体/按钮 → 原生菜单照旧
+		if (!inBlank(ev.target, ev.clientY)) return; // 标签本体/按钮 → 原生菜单照旧
 		ev.preventDefault();
 		ev.stopPropagation();
 		const win = currentWindow();
@@ -222,7 +238,7 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			endMouseMode();
 			return; // 结束键的那次按下不启动拖窗
 		}
-		if (!inBlank(ev.target)) return;
+		if (!inBlank(ev.target, ev.clientY)) return;
 		if (ev.button === 2) {
 			// 右键按住空白区：先记录，等鼠标移动过阈值再还原/拖窗；原地松手
 			// 不拦截 contextmenu，照常弹自绘菜单。
@@ -255,7 +271,7 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 
 	/** 顶栏空白区双击：最大化 / 还原，和 Windows 系统菜单行为一致。 */
 	const onDblClick = (ev: MouseEvent): void => {
-		if (!inBlank(ev.target)) return; // 标签本体/按钮的双击交给 Obsidian
+		if (!inBlank(ev.target, ev.clientY)) return; // 标签本体/按钮的双击交给 Obsidian
 		ev.preventDefault();
 		ev.stopPropagation();
 		const win = currentWindow();
