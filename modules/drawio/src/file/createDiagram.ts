@@ -58,6 +58,37 @@ export async function createAndInsertDiagram(
   await createDiagram(plugin, undefined, { editor, file, position, context });
 }
 
+/**
+ * Open the freshly created diagram in a tab, and for standalone creation
+ * make that tab the active one. "New drawio diagram" used to create and
+ * open its file in a background tab, so the user stayed on the previous
+ * tab; activating the leaf keeps the newly opened file in front.
+ */
+async function openCreatedDiagram(
+  plugin: DrawioPlugin,
+  file: TFile,
+  format: DrawioSettings['newDiagramFormat'],
+  activate: boolean,
+): Promise<void> {
+  if (format !== 'drawio') {
+    // Dual-format images do not need a tab while an insertion is in progress:
+    // the modal editor is enough and the source note must stay in front.
+    if (activate) {
+      const leaf = plugin.app.workspace.getLeaf(true);
+      await leaf.openFile(file);
+      plugin.app.workspace.setActiveLeaf(leaf, { focus: true });
+    }
+    // The image body fills in on first save.
+    plugin.openEditor(new DualFormatFileSource(plugin.app, file, format));
+    return;
+  }
+
+  // Our registered file view carries the editor inline.
+  const leaf = plugin.app.workspace.getLeaf(true);
+  await leaf.openFile(file);
+  if (activate) plugin.app.workspace.setActiveLeaf(leaf, { focus: true });
+}
+
 /** Shared creation/open path; folder-menu overrides retain their original behavior. */
 async function createDiagram(
   plugin: DrawioPlugin,
@@ -99,15 +130,7 @@ async function createDiagram(
       const embed = link.startsWith('!') ? link : `!${link}`;
       insertion.editor.replaceRange(`\n${embed}\n`, insertion.position);
     }
-    if (format === 'drawio') {
-      // Our registered file view carries the editor inline.
-      const leaf = plugin.app.workspace.getLeaf(true);
-      await leaf.openFile(file);
-    } else {
-      // Dual-format files open in Obsidian's own image view, so go straight
-      // to the modal editor instead; the image body fills in on first save.
-      plugin.openEditor(new DualFormatFileSource(plugin.app, file, format));
-    }
+    await openCreatedDiagram(plugin, file, format, !insertion);
   } catch (err) {
     new Notice(`Drawio: could not create diagram — ${String(err)}`);
   }

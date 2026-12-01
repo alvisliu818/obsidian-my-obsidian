@@ -78,11 +78,12 @@ function creationFixture() {
   const openFile = vi.fn(async () => { events.push('open'); });
   const openEditor = vi.fn(() => { events.push('open'); });
   const getActiveFile = vi.fn(() => ({ parent: { path: 'Other' } }));
+  const setActiveLeaf = vi.fn();
   const generateMarkdownLink = vi.fn((file: TFile) => `[[${file.path}]]`);
   const raw = {
     settings: { ...DEFAULT_SETTINGS },
     app: {
-      workspace: { getActiveFile, getLeaf: vi.fn(() => ({ openFile })) },
+      workspace: { getActiveFile, getLeaf: vi.fn(() => ({ openFile })), setActiveLeaf },
       vault: {
         create, createBinary, createFolder,
         getAbstractFileByPath: vi.fn((path: string) => files.get(path) ?? null),
@@ -108,14 +109,22 @@ function creationFixture() {
 }
 
 describe('createNewDiagram compatibility', () => {
-  it.each(['drawio', 'svg', 'png'] as const)('creates standalone %s without adding a note embed', async (format) => {
+  it.each(['drawio', 'svg', 'png'] as const)('creates standalone %s and brings its tab to the front', async (format) => {
     const f = creationFixture();
     f.raw.settings.newDiagramFormat = format;
     await createNewDiagram(f.plugin);
     expect(f.created).toHaveLength(1);
     expect(f.editor.replaceRange).not.toHaveBeenCalled();
     expect(f.raw.app.fileManager.generateMarkdownLink).not.toHaveBeenCalled();
-    expect(f.events).toEqual(['create', 'open']);
+    expect(f.raw.app.workspace.getLeaf).toHaveBeenCalledWith(true);
+    expect(f.raw.app.workspace.setActiveLeaf).toHaveBeenCalledTimes(1);
+    expect(f.raw.app.workspace.setActiveLeaf).toHaveBeenCalledWith(
+      expect.any(Object), { focus: true },
+    );
+    expect(f.events).toEqual(
+      format === 'drawio' ? ['create', 'open'] : ['create', 'open', 'open'],
+    );
+    if (format !== 'drawio') expect(f.raw.openEditor).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the folder-context override ahead of the location setting', async () => {
@@ -150,6 +159,7 @@ describe('createAndInsertDiagram', () => {
     if (format === 'drawio') {
       expect(data).toBe(EMPTY_DIAGRAM);
       expect(f.raw.app.workspace.getLeaf).toHaveBeenCalledWith(true);
+      expect(f.raw.app.workspace.setActiveLeaf).not.toHaveBeenCalled();
     } else {
       const xml = format === 'svg'
         ? extractXmlFromSvg(data as string)
