@@ -11,8 +11,11 @@ describe('virtualTreeSettingsFrom: new tab', () => {
     expect(s.newTabShowFavorites).toBe(true);
     expect(s.newTabOpenOnStartup).toBe(false);
     expect(s.newTabSectionOrder).toBe('pinned,recent,favorites');
+    expect(s.newTabItemSort).toBe('time');
+    expect(s.newTabWebSearchUrl).toBe('https://www.bing.com/search?q={q}');
     expect(s.newTabPinned).toEqual([]);
     expect(DEFAULT_VIRTUAL_TREE_SETTINGS.newTabReplacePlus).toBe(true);
+    expect(DEFAULT_VIRTUAL_TREE_SETTINGS.newTabItemSort).toBe('time');
   });
 
   it('显式 false / 空顺序能关闭接管与全部分区', () => {
@@ -47,5 +50,18 @@ describe('virtualTreeSettingsFrom: new tab', () => {
     expect(virtualTreeSettingsFrom({ newTabSectionOrder: 'favorites,pinned' }).newTabSectionOrder).toBe(
       'favorites,pinned',
     );
+  });
+
+  it('条目排序只接受 time/name/type，非法值回落 time', () => {
+    expect(virtualTreeSettingsFrom({ newTabItemSort: 'name' }).newTabItemSort).toBe('name');
+    expect(virtualTreeSettingsFrom({ newTabItemSort: 'type' }).newTabItemSort).toBe('type');
+    expect(virtualTreeSettingsFrom({ newTabItemSort: 'unknown' }).newTabItemSort).toBe('time');
+  });
+
+  it('网页搜索 URL 允许显式留空（关闭入口）', () => {
+    expect(virtualTreeSettingsFrom({ newTabWebSearchUrl: '  ' }).newTabWebSearchUrl).toBe('');
+    expect(
+      virtualTreeSettingsFrom({ newTabWebSearchUrl: 'https://example.com/?q={q}' }).newTabWebSearchUrl,
+    ).toBe('https://example.com/?q={q}');
   });
 });

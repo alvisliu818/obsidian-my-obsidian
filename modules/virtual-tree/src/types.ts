@@ -654,6 +654,10 @@ export interface VirtualTreeSettings {
   newTabShowRecent?: boolean;
   newTabShowFavorites?: boolean;
   newTabSectionOrder?: string;
+  /** 分区内条目排序：time=按加入/打开时间倒序，name=名称，type=扩展名。 */
+  newTabItemSort?: 'time' | 'name' | 'type';
+  /** 搜索建议末尾的网页搜索 URL 模板，{q} 为关键词；空串关闭。 */
+  newTabWebSearchUrl?: string;
   newTabOpenOnStartup?: boolean;
   newTabPinned?: FavoriteEntry[];
   /** 新建文件对话框记忆的上次扩展名（不含点；缺省 md）。 */
@@ -810,12 +814,14 @@ export const DEFAULT_VIRTUAL_TREE_SETTINGS: VirtualTreeSettings = {
   codeWordWrap: false,
   codeLineNumbers: true,
   recentOpen: [],
-  // 新标签页：默认接管主区「+」，四个分区全开，不抢启动时的首页。
+  // 新标签页：默认接管主区「+」，三个分区全开，不抢启动时的首页。
   newTabReplacePlus: true,
   newTabShowPinned: true,
   newTabShowRecent: true,
   newTabShowFavorites: true,
   newTabSectionOrder: 'pinned,recent,favorites',
+  newTabItemSort: 'time',
+  newTabWebSearchUrl: 'https://www.bing.com/search?q={q}',
   newTabOpenOnStartup: false,
   newTabPinned: [],
   // 库外 md 默认 Obsidian 原生编辑器(用户 2026-10-25 决策);块编辑器保留在
@@ -1027,6 +1033,14 @@ export function virtualTreeSettingsFrom(raw: unknown): VirtualTreeSettings {
     typeof o.newTabSectionOrder === 'string' && o.newTabSectionOrder.trim()
       ? o.newTabSectionOrder.trim()
       : DEFAULT_VIRTUAL_TREE_SETTINGS.newTabSectionOrder;
+  s.newTabItemSort =
+    o.newTabItemSort === 'name' || o.newTabItemSort === 'type'
+      ? o.newTabItemSort
+      : DEFAULT_VIRTUAL_TREE_SETTINGS.newTabItemSort;
+  s.newTabWebSearchUrl =
+    typeof o.newTabWebSearchUrl === 'string'
+      ? o.newTabWebSearchUrl.trim()
+      : DEFAULT_VIRTUAL_TREE_SETTINGS.newTabWebSearchUrl;
   s.newTabPinned = favoritesFrom(o.newTabPinned);
   // 新建文件记忆扩展名（非字符串回落 undefined→默认 md）
   s.newFileLastExt = typeof o.newFileLastExt === 'string' && o.newFileLastExt.trim() ? o.newFileLastExt.trim() : undefined;

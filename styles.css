@@ -75410,7 +75410,8 @@ button.llm-hub-speech-btn {
 .vt-newtab__hero { display: flex; flex-direction: column; gap: 2px; }
 .vt-newtab__title { font-size: 22px; font-weight: 600; letter-spacing: .2px; }
 .vt-newtab__subtitle { color: var(--text-muted); font-size: var(--font-smaller); }
-.vt-newtab__bar { display: flex; align-items: center; gap: 8px; }
+.vt-newtab__bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vt-newtab__actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 .vt-newtab__search {
   flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px;
   padding: 0 10px; border: 1px solid var(--background-modifier-border);
@@ -75425,10 +75426,22 @@ button.llm-hub-speech-btn {
 }
 .vt-newtab__btn {
   height: 34px; padding: 0 12px; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   border: 1px solid var(--background-modifier-border); border-radius: 6px;
   background: var(--background-secondary); color: var(--text-normal);
+  font-size: var(--font-ui-small);
 }
 .vt-newtab__btn:hover { background: var(--background-modifier-hover); }
+.vt-newtab__btn--primary {
+  border-color: transparent; background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+.vt-newtab__btn--primary:hover { background: var(--interactive-accent-hover); color: var(--text-on-accent); }
+.vt-newtab__btn--icon { width: 34px; padding: 0; }
+.vt-newtab__btn-icon,
+.vt-newtab__btn--icon svg { width: 16px; height: 16px; }
+.vt-newtab__btn-icon { display: inline-flex; align-items: center; justify-content: center; }
+.vt-newtab__btn-icon svg { width: 15px; height: 15px; }
 .vt-newtab__suggest {
   position: relative; z-index: 20; margin-top: -10px;
   border: 1px solid var(--background-modifier-border); border-radius: 6px;
@@ -75436,15 +75449,24 @@ button.llm-hub-speech-btn {
   max-height: 340px; overflow: auto;
 }
 .vt-newtab__suggest-item {
-  display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; cursor: pointer;
+  display: flex; flex-direction: row; align-items: center; gap: 10px;
+  padding: 8px 12px; cursor: pointer;
 }
 .vt-newtab__suggest-item:hover,
 .vt-newtab__suggest-item.is-active { background: var(--background-modifier-hover); }
-.vt-newtab__suggest-name { font-size: var(--font-ui-medium); }
-.vt-newtab__suggest-path {
-  color: var(--text-muted); font-size: var(--font-smaller);
+.vt-newtab__suggest-icon { display: inline-flex; flex: 0 0 auto; color: var(--text-muted); }
+.vt-newtab__suggest-icon svg { width: 15px; height: 15px; }
+.vt-newtab__suggest-name {
+  flex: 0 1 auto; min-width: 0; font-size: var(--font-ui-medium);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.vt-newtab__suggest-path {
+  flex: 1 1 auto; min-width: 0; color: var(--text-muted); font-size: var(--font-smaller);
+  text-align: right; font-family: var(--font-monospace);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.vt-newtab__suggest-item.is-action .vt-newtab__suggest-name { flex: 1 1 auto; max-width: none; }
+.vt-newtab__suggest-item.is-action .vt-newtab__suggest-path { flex: 0 0 auto; }
 .vt-newtab__hint { color: var(--text-faint); font-size: var(--font-smaller); min-height: 14px; }
 .vt-newtab__body { display: flex; flex-direction: column; gap: 20px; }
 .vt-newtab__section { display: flex; flex-direction: column; gap: 8px; }
@@ -75456,7 +75478,7 @@ button.llm-hub-speech-btn {
   min-width: 18px; padding: 0 5px; text-align: center; border-radius: 9px;
   background: var(--background-secondary); color: var(--text-muted);
 }
-.vt-newtab__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.vt-newtab__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
 .vt-newtab__list { display: flex; flex-direction: column; gap: 2px; }
 .vt-newtab__item {
   display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 38px;
@@ -75465,6 +75487,20 @@ button.llm-hub-speech-btn {
 }
 .vt-newtab__list .vt-newtab__item { border-color: transparent; }
 .vt-newtab__item:hover { background: var(--background-modifier-hover); }
+.vt-newtab__grid .vt-newtab__item {
+  position: relative; flex-direction: column; justify-content: center;
+  min-height: 84px; padding: 14px 10px 12px; gap: 7px; text-align: center;
+}
+.vt-newtab__grid .vt-newtab__item-icon { color: var(--text-normal); }
+.vt-newtab__grid .vt-newtab__item-icon svg { width: 28px; height: 28px; }
+.vt-newtab__grid .vt-newtab__item-text { width: 100%; align-items: center; }
+.vt-newtab__grid .vt-newtab__item-name { max-width: 100%; }
+.vt-newtab__grid .vt-newtab__item-sub { max-width: 100%; text-align: center; }
+.vt-newtab__grid .vt-newtab__item-remove {
+  position: absolute; top: 4px; right: 5px; padding: 2px;
+  border-radius: 4px; background: var(--background-primary);
+}
+.vt-newtab__grid .vt-newtab__item-remove:hover { color: var(--text-normal); }
 .vt-newtab__item-icon { display: inline-flex; color: var(--text-muted); flex: 0 0 auto; }
 .vt-newtab__item-icon svg { width: 16px; height: 16px; }
 .vt-newtab__item-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -75481,6 +75517,7 @@ button.llm-hub-speech-btn {
 .vt-newtab__item:hover .vt-newtab__item-remove { opacity: 1; }
 .vt-newtab__item-remove svg { width: 14px; height: 14px; }
 .vt-newtab__empty { padding: 10px 8px; color: var(--text-muted); font-size: var(--font-smaller); }
+.vt-newtab__grid .vt-newtab__empty { grid-column: 1 / -1; }
 
 /* ==================== LMath (modules/lmath) ==================== */
 /* 上游 Lenin（MIT）整仓嵌套在 modules/lmath，本段是它的 styles.css 原文。
@@ -79373,4 +79410,33 @@ body.fleurdict-reading-mode .fleurdict-highlight-green {
 .fleurdict-pdf-hl-box {
   position: absolute;
   border-radius: 2px;
+}
+
+/* === 全宽面板：HOME（Hearth）与未引用文件（find-unlinked-files）===
+   用户 2026-12-01 要求：这两个主区面板占满可用宽度，不设内容
+   max-width，也不留 `.view-content` 的左右外层空白。Hearth 的
+   1600px 上限来自 view.ts 写入的 inline style，所以这里必须用
+   !important 压过内联声明；内层 header/toolbar 的常规内边距保留。 */
+.workspace-leaf-content[data-type="hearth-home-view"] > .view-content.hearth-view {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+.workspace-leaf-content[data-type="hearth-home-view"] .hearth-scroll {
+  --hearth-scroll-pad-x: 0px;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+.workspace-leaf-content[data-type="hearth-home-view"] .hearth-inner {
+  width: 100%;
+  max-width: none !important;
+}
+.workspace-leaf-content[data-type="find-unlinked-files-panel"] > .view-content.fur-panel {
+  width: 100%;
+  max-width: none !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+.workspace-leaf-content[data-type="hearth-home-view"] .hearth-banner {
+  width: 100%;
+  max-width: none !important;
 }

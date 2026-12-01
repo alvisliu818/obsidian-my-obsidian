@@ -5,6 +5,11 @@
  * 数据层完全复用虚拟树已有的 recentOpen / favorites；「固定」是与 favorites
  * 同形状的另一组条目（newTabPinned），在树行右键菜单里切换。页面不依赖任何
  * 框架，事件全部委托到本视图自己的 DOM，关闭时逐个摘掉。
+ *
+ * 2026-12-01 参考思源版 start-tab 完善：顶部增加新建笔记/刷新入口，分区内
+ * 支持名称/类型/时间排序，右键菜单补齐新标签页打开、分栏、复制路径和
+ * 固定/收藏切换；搜索建议里加入「新建笔记」「在 Obsidian 中搜索」和
+ * （可配置的）「网页搜索」兜底项。
  */
 
 import {
@@ -13,7 +18,9 @@ import {
   Notice,
   setIcon,
   prepareFuzzySearch,
+  TFile,
   type App,
+  type TAbstractFile,
   type WorkspaceLeaf,
   type WorkspaceTabs,
 } from 'obsidian';
@@ -42,11 +49,20 @@ import {
   VAULT_ROOT_MOUNT_ID,
 } from '../types';
 import { vaultJoinPath } from '../features/vaultFs';
+import { openExternalUrl } from '../features/linkMount';
 
 export const VIEW_TYPE_NEW_TAB = 'vt-new-tab';
 
 /** 跨 reload 存活的劫持句柄：模块 disable/enable 后不能留下两份监听。 */
 const HIJACK_STATE_KEY = '__vtNewTabHijackState__';
+
+/** 固定 / 最近打开 / 收藏三个分区；顺序串里未知项忽略、缺失项补末尾。 */
+const SECTION_KEYS = ['pinned', 'recent', 'favorites'] as const;
+type SectionKey = (typeof SECTION_KEYS)[number];
+
+/** 最近打开只放最近的 20 条；全量仍在 recentOpen 里，供侧栏面板使用。 */
+const RECENT_LIMIT = 20;
+const SUGGEST_LIMIT = 30;
 
 interface HijackState {
   handler?: (e: MouseEvent) => void;
@@ -61,10 +77,34 @@ interface LaunchEntry {
   isDir: boolean;
   /** 收藏/固定条目来源的挂载 id（库外打开失败时用于提示）。 */
   mountId?: string;
+  /** 挂载内相对路径；有它时固定/收藏去重不依赖路径反推。 */
+  rel?: string;
+  /** 条目加入/打开时间，用于「时间倒序」排序。 */
+  ts?: number;
 }
 
 interface IndexedEntry extends LaunchEntry {
   searchText: string;
+}
+
+/** 搜索建议：真实条目 + 兜底动作（新建笔记 / 库内全文搜索 / 网页搜索）。 */
+type Suggestion =
+  | { kind: 'entry'; entry: LaunchEntry }
+  | { kind: 'create'; query: string }
+  | { kind: 'search'; query: string }
+  | { kind: 'web'; query: string };
+
+/** 顺序串解析：未知项忽略、重复项只留第一次、缺失项按默认顺序补末尾。 */
+function resolveSectionOrder(raw?: string): SectionKey[] {
+  const out: SectionKey[] = [];
+  for (const part of String(raw || '').split(/[,，\s]+/)) {
+    const key = part.trim().toLowerCase() as SectionKey;
+    if (SECTION_KEYS.includes(key) && !out.includes(key)) out.push(key);
+  }
+  for (const key of SECTION_KEYS) {
+    if (!out.includes(key)) out.push(key);
+  }
+  return out;
 }
 
 /*
@@ -157,7 +197,7 @@ export class NewTabView extends ItemView {
   private bodyEl!: HTMLElement;
   private hintEl!: HTMLElement;
   private index: IndexedEntry[] | null = null;
-  private suggestions: LaunchEntry[] = [];
+  private suggestions: Suggestion[] = [];
   private activeSuggestion = 0;
   private inputTimer = 0;
 
@@ -196,7 +236,29 @@ export class NewTabView extends ItemView {
     });
     this.searchEl.addEventListener('input', this.onSearchInput);
     this.searchEl.addEventListener('keydown', this.onSearchKeyDown);
-    const pinBtn = bar.createEl('button', { cls: 'vt-newtab__btn', text: '固定当前文件' });
+
+    const actions = bar.createDiv({ cls: 'vt-newtab__actions' });
+    const newBtn = actions.createEl('button', {
+      cls: 'vt-newtab__btn vt-newtab__btn--primary',
+      attr: { title: '新建笔记' },
+    });
+    const newIcon = newBtn.createSpan({ cls: 'vt-newtab__btn-icon' });
+    setIcon(newIcon, 'plus');
+    newBtn.createSpan({ cls: 'vt-newtab__btn-label', text: '新建笔记' });
+    newBtn.addEventListener('click', () => this.newNote());
+
+    const refreshBtn = actions.createEl('button', {
+      cls: 'vt-newtab__btn vt-newtab__btn--icon',
+      attr: { title: '刷新列表与索引', 'aria-label': '刷新列表与索引' },
+    });
+    setIcon(refreshBtn, 'refresh-cw');
+    refreshBtn.addEventListener('click', () => this.refreshAll());
+
+    const pinBtn = actions.createEl('button', {
+      cls: 'vt-newtab__btn vt-newtab__btn--icon',
+      attr: { title: '固定当前文件', 'aria-label': '固定当前文件' },
+    });
+    setIcon(pinBtn, 'pin');
     pinBtn.addEventListener('click', () => this.pinCurrentFile());
 
     this.suggestEl = root.createDiv({ cls: 'vt-newtab__suggest' });
@@ -217,22 +279,18 @@ export class NewTabView extends ItemView {
     if (!this.bodyEl) return;
     this.bodyEl.empty();
     const s = this.plugin.settings;
-    const enabled: Record<string, boolean> = {
+    const enabled: Record<SectionKey, boolean> = {
       pinned: s.newTabShowPinned !== false,
       recent: s.newTabShowRecent !== false,
       favorites: s.newTabShowFavorites !== false,
     };
-    const builders: Record<string, () => void> = {
+    const builders: Record<SectionKey, () => void> = {
       pinned: () => this.renderPinned(),
       recent: () => this.renderRecent(),
       favorites: () => this.renderFavorites(),
     };
-    const order = (s.newTabSectionOrder || 'pinned,recent,favorites')
-      .split(',')
-      .map((x) => x.trim().toLowerCase())
-      .filter((x) => !!builders[x]);
     let count = 0;
-    for (const key of order) {
+    for (const key of resolveSectionOrder(s.newTabSectionOrder)) {
       if (!enabled[key]) continue;
       builders[key]();
       count++;
@@ -257,13 +315,25 @@ export class NewTabView extends ItemView {
         name: fav.name,
         sub: fav.rel,
         isDir: fav.isDir,
+        mountId: fav.mountId,
+        rel: fav.rel,
+        ts: fav.ts,
       };
     }
     const mount = mounts.find((m) => m.id === fav.mountId);
     if (!mount) return null;
     if (mount.kind === 'vault') {
       const path = vaultJoinPath(mount, fav.rel);
-      return { kind: 'vault', path, name: fav.name, sub: path, isDir: fav.isDir };
+      return {
+        kind: 'vault',
+        path,
+        name: fav.name,
+        sub: path,
+        isDir: fav.isDir,
+        mountId: mount.id,
+        rel: fav.rel,
+        ts: fav.ts,
+      };
     }
     return {
       kind: 'ext',
@@ -272,17 +342,30 @@ export class NewTabView extends ItemView {
       sub: `${mountDisplayName(mount)} / ${fav.rel}`,
       isDir: fav.isDir,
       mountId: mount.id,
+      rel: fav.rel,
+      ts: fav.ts,
     };
   }
 
   private recentToEntry(rec: RecentOpenEntry): LaunchEntry {
     const name = baseNameOf(rec.path);
+    let sub = rec.path;
+    const mount = resolveMountForAbs(
+      (this.plugin.settings.externalMounts ?? []).filter((m) => m.enabled),
+      rec.path,
+    );
+    if (rec.kind === 'ext' && mount) {
+      sub = `${mountDisplayName(mount.mount)} / ${mount.rel}`;
+    }
     return {
       kind: rec.kind,
       path: rec.path,
       name,
-      sub: rec.kind === 'vault' ? rec.path : rec.path,
+      sub,
       isDir: false,
+      mountId: mount?.mount.id,
+      rel: mount?.rel,
+      ts: rec.at,
     };
   }
 
@@ -294,7 +377,9 @@ export class NewTabView extends ItemView {
   }
 
   private renderRecent(): void {
-    const entries = (this.plugin.settings.recentOpen ?? []).map((r) => this.recentToEntry(r));
+    const entries = (this.plugin.settings.recentOpen ?? [])
+      .slice(0, RECENT_LIMIT)
+      .map((r) => this.recentToEntry(r));
     this.renderSection('recent', '最近打开', 'history', entries, false);
   }
 
@@ -305,32 +390,54 @@ export class NewTabView extends ItemView {
     this.renderSection('favorites', '收藏', 'star', entries, true);
   }
 
+  private sortEntries(entries: LaunchEntry[], mode: string | undefined): LaunchEntry[] {
+    if (mode === 'name') {
+      return entries.slice().sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+    }
+    if (mode === 'type') {
+      return entries.slice().sort(
+        (a, b) =>
+          extOfPath(a.path).localeCompare(extOfPath(b.path)) ||
+          a.name.localeCompare(b.name, 'zh-CN'),
+      );
+    }
+    return entries
+      .slice()
+      .sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0) || a.name.localeCompare(b.name, 'zh-CN'));
+  }
+
   private renderSection(
-    key: string,
+    key: SectionKey,
     title: string,
     iconName: string,
     entries: LaunchEntry[],
     removable: boolean,
   ): void {
+    const sorted = this.sortEntries(entries, this.plugin.settings.newTabItemSort);
     const sec = this.bodyEl.createDiv({ cls: 'vt-newtab__section' });
     sec.dataset.section = key;
     const head = sec.createDiv({ cls: 'vt-newtab__section-head' });
     const iconEl = head.createSpan({ cls: 'vt-newtab__section-icon' });
     setIcon(iconEl, iconName);
     head.createSpan({ cls: 'vt-newtab__section-title', text: title });
-    head.createSpan({ cls: 'vt-newtab__count', text: String(entries.length) });
+    head.createSpan({ cls: 'vt-newtab__count', text: String(sorted.length) });
 
     const list = sec.createDiv({
       cls: key === 'pinned' ? 'vt-newtab__grid' : 'vt-newtab__list',
     });
-    if (!entries.length) {
+    if (!sorted.length) {
       list.createDiv({
         cls: 'vt-newtab__empty',
-        text: key === 'recent' ? '暂无最近打开的文件' : `暂无${title}的文件`,
+        text:
+          key === 'recent'
+            ? '暂无最近打开的文件'
+            : key === 'pinned'
+              ? '还没有固定内容，可在虚拟树右键「固定到新标签页」'
+              : '还没有收藏，可在虚拟树右键「收藏」',
       });
       return;
     }
-    for (const entry of entries) {
+    for (const entry of sorted) {
       const row = list.createDiv({ cls: 'vt-newtab__item' });
       row.setAttribute('title', entry.sub);
       row.dataset.path = entry.path;
@@ -349,38 +456,117 @@ export class NewTabView extends ItemView {
         });
       }
       row.addEventListener('contextmenu', (ev) => {
-        if (!removable) return;
         ev.preventDefault();
-        const menu = new Menu();
-        menu.addItem((item) =>
-          item
-            .setTitle(`从${title}中移除`)
-            .setIcon('x')
-            .onClick(() => this.removeEntry(key, entry)),
-        );
-        menu.showAtMouseEvent(ev);
+        this.showEntryMenu(ev, key, entry);
       });
     }
   }
 
-  private removeEntry(key: string, entry: LaunchEntry): void {
-    const mounts = this.plugin.settings.externalMounts ?? [];
-    const hit = resolveMountForAbs(mounts, entry.path);
-    const mountId = entry.mountId ?? hit?.mount.id ?? VAULT_ROOT_MOUNT_ID;
-    const rel =
-      mountId === VAULT_ROOT_MOUNT_ID
-        ? entry.path
-        : hit?.rel ?? baseNameOf(entry.path);
-    const settingKey = key === 'pinned' ? 'newTabPinned' : 'favorites';
-    const holder = this.plugin.settings as unknown as Record<string, FavoriteEntry[] | undefined>;
-    const list = holder[settingKey] ?? [];
-    holder[settingKey] = removeFavorite(list, mountId, rel);
+  private favoriteOf(entry: LaunchEntry): FavoriteEntry | null {
+    if (entry.kind === 'vault') {
+      if (entry.mountId && entry.rel) {
+        return {
+          mountId: entry.mountId,
+          rel: entry.rel,
+          name: entry.name,
+          isDir: entry.isDir,
+          ts: entry.ts ?? Date.now(),
+        };
+      }
+      return {
+        mountId: VAULT_ROOT_MOUNT_ID,
+        rel: entry.path,
+        name: entry.name,
+        isDir: entry.isDir,
+        ts: entry.ts ?? Date.now(),
+      };
+    }
+    if (entry.mountId && entry.rel) {
+      return {
+        mountId: entry.mountId,
+        rel: entry.rel,
+        name: entry.name,
+        isDir: entry.isDir,
+        ts: entry.ts ?? Date.now(),
+      };
+    }
+    const hit = resolveMountForAbs(
+      (this.plugin.settings.externalMounts ?? []).filter((m) => m.enabled),
+      entry.path,
+    );
+    if (hit) {
+      return {
+        mountId: hit.mount.id,
+        rel: hit.rel,
+        name: entry.name,
+        isDir: entry.isDir,
+        ts: entry.ts ?? Date.now(),
+      };
+    }
+    return null;
+  }
+
+  private removeEntry(key: SectionKey, entry: LaunchEntry): void {
+    if (key === 'recent') {
+      this.removeRecentEntry(entry);
+      return;
+    }
+    const fav = this.favoriteOf(entry);
+    if (!fav) return;
+    const list = key === 'pinned' ? this.plugin.settings.newTabPinned ?? [] : this.plugin.settings.favorites ?? [];
+    if (key === 'pinned') this.plugin.settings.newTabPinned = removeFavorite(list, fav.mountId, fav.rel);
+    else this.plugin.settings.favorites = removeFavorite(list, fav.mountId, fav.rel);
     void this.plugin.saveSettings().then(() => this.plugin.refreshNewTabViews());
   }
 
-  private async openEntry(entry: LaunchEntry): Promise<void> {
+  private async toggleGroup(group: 'pinned' | 'favorites', entry: LaunchEntry, fav: FavoriteEntry): Promise<void> {
+    const list = group === 'pinned'
+      ? this.plugin.settings.newTabPinned ?? []
+      : this.plugin.settings.favorites ?? [];
+    const result = toggleFavorite(list, fav);
+    if (group === 'pinned') this.plugin.settings.newTabPinned = result.list;
+    else this.plugin.settings.favorites = result.list;
+    await this.plugin.saveSettings();
+    this.plugin.refreshNewTabViews();
+    new Notice(
+      group === 'pinned'
+        ? result.added
+          ? `已固定「${entry.name}」到新标签页`
+          : `已取消固定「${entry.name}」`
+        : result.added
+          ? `已收藏「${entry.name}」`
+          : `已取消收藏「${entry.name}」`,
+    );
+  }
+
+  private removeRecentEntry(entry: LaunchEntry): void {
+    this.plugin.settings.recentOpen = (this.plugin.settings.recentOpen ?? []).filter(
+      (rec) => !(rec.kind === entry.kind && rec.path === entry.path),
+    );
+    void this.plugin.saveSettings().then(() => this.plugin.refreshNewTabViews());
+    new Notice(`已从最近打开中移除「${entry.name}」`);
+  }
+
+  private async openEntry(
+    entry: LaunchEntry,
+    opts?: { newLeaf?: boolean; split?: boolean },
+  ): Promise<void> {
+    if (entry.isDir) {
+      if (entry.kind === 'vault') this.revealVaultEntry(entry);
+      else new Notice('文件夹请在虚拟树面板中打开');
+      return;
+    }
     if (entry.kind === 'vault') {
-      await this.app.workspace.openLinkText(entry.path, '');
+      if (opts?.split) {
+        const file = this.app.vault.getAbstractFileByPath(entry.path);
+        if (file instanceof TFile) {
+          const leaf = this.app.workspace.getLeaf('split');
+          await leaf.openFile(file);
+          this.app.workspace.setActiveLeaf(leaf, { focus: true });
+          return;
+        }
+      }
+      await this.app.workspace.openLinkText(entry.path, '', opts?.newLeaf === true);
       return;
     }
     const mounts = (this.plugin.settings.externalMounts ?? []).filter((m) => m.enabled);
@@ -391,12 +577,171 @@ export class NewTabView extends ItemView {
     }
     const node: MountNode = {
       name: entry.name,
-      rel: hit.rel || baseNameOf(entry.path),
+      rel: entry.rel ?? hit.rel ?? baseNameOf(entry.path),
       abs: entry.path,
       isDir: entry.isDir,
       children: [],
     };
-    await this.plugin.openExternalEntry(hit.mount, node);
+    await this.plugin.openExternalEntry(hit.mount, node, {
+      paneMode: opts?.split ? 'split' : opts?.newLeaf ? 'tab' : undefined,
+    });
+  }
+
+  private revealVaultEntry(entry: LaunchEntry): void {
+    const file = this.app.vault.getAbstractFileByPath(entry.path) as TAbstractFile | null;
+    if (!file) {
+      new Notice('文件不存在');
+      return;
+    }
+    const leaf = this.app.workspace.getLeavesOfType('file-explorer')[0];
+    if (!leaf) {
+      new Notice('文件列表未打开');
+      return;
+    }
+    this.app.workspace.revealLeaf(leaf);
+    const view = leaf.view as unknown as { revealInFolder?: (f: TAbstractFile) => void };
+    if (typeof view.revealInFolder === 'function') view.revealInFolder(file);
+    else new Notice('当前文件列表不支持定位');
+  }
+
+  private copyText(text: string): void {
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => new Notice('路径已复制'))
+      .catch(() => new Notice('复制路径失败'));
+  }
+
+  private showEntryMenu(ev: MouseEvent, key: SectionKey, entry: LaunchEntry): void {
+    const menu = new Menu();
+    menu.addItem((item) =>
+      item
+        .setTitle('打开')
+        .setIcon('file')
+        .onClick(() => void this.openEntry(entry)),
+    );
+    if (!entry.isDir) {
+      menu.addItem((item) =>
+        item
+          .setTitle('在新标签页打开')
+          .setIcon('external-link')
+          .onClick(() => void this.openEntry(entry, { newLeaf: true })),
+      );
+      menu.addItem((item) =>
+        item
+          .setTitle('在右侧打开')
+          .setIcon('panel-right')
+          .onClick(() => void this.openEntry(entry, { split: true })),
+      );
+    } else if (entry.kind === 'vault') {
+      menu.addItem((item) =>
+        item
+          .setTitle('在文件列表中定位')
+          .setIcon('folder')
+          .onClick(() => this.revealVaultEntry(entry)),
+      );
+    }
+    menu.addSeparator();
+    menu.addItem((item) =>
+      item
+        .setTitle('复制路径')
+        .setIcon('copy')
+        .onClick(() => this.copyText(entry.path)),
+    );
+    if (entry.kind === 'vault' && !entry.isDir) {
+      menu.addItem((item) =>
+        item
+          .setTitle('在文件列表中定位')
+          .setIcon('folder')
+          .onClick(() => this.revealVaultEntry(entry)),
+      );
+    }
+
+    const fav = this.favoriteOf(entry);
+    if (fav) {
+      menu.addSeparator();
+      const pinned = isFavorited(this.plugin.settings.newTabPinned ?? [], fav.mountId, fav.rel);
+      menu.addItem((item) =>
+        item
+          .setTitle(pinned ? '取消固定到新标签页' : '固定到新标签页')
+          .setIcon('pin')
+          .onClick(() => void this.toggleGroup('pinned', entry, fav)),
+      );
+      const favorited = isFavorited(this.plugin.settings.favorites ?? [], fav.mountId, fav.rel);
+      menu.addItem((item) =>
+        item
+          .setTitle(favorited ? '取消收藏' : '收藏')
+          .setIcon('star')
+          .onClick(() => void this.toggleGroup('favorites', entry, fav)),
+      );
+    }
+
+    if (key === 'recent') {
+      menu.addSeparator();
+      menu.addItem((item) =>
+        item
+          .setTitle('从最近打开中移除')
+          .setIcon('x')
+          .onClick(() => this.removeRecentEntry(entry)),
+      );
+    }
+    menu.showAtMouseEvent(ev);
+  }
+
+  /** 顶部按钮：走 Obsidian 自己的「新建笔记并打开」。 */
+  private newNote(): void {
+    void this.app.fileManager
+      .createAndOpenMarkdownFile('', 'tab')
+      .catch((e) => new Notice(`新建笔记失败：${(e as Error)?.message ?? '未知错误'}`));
+  }
+
+  /** 搜索建议里的「新建笔记」：按关键词创建，重名由 Obsidian 的文件管理器处理。 */
+  private async createNoteFromQuery(query: string): Promise<void> {
+    const safe = query
+      .replace(/[\\/:*?"<>|#^[\]]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80);
+    const name = safe || '未命名';
+    try {
+      const file = await this.app.fileManager.createNewMarkdownFile(this.app.vault.getRoot(), name);
+      const leaf = this.app.workspace.getLeaf('tab');
+      await leaf.openFile(file);
+      this.app.workspace.setActiveLeaf(leaf, { focus: true });
+    } catch (e) {
+      new Notice(`新建笔记失败：${(e as Error)?.message ?? '未知错误'}`);
+    }
+  }
+
+  /** 搜索建议里的「在库内搜索」：打开原生搜索视图并带入关键词。 */
+  private async openGlobalSearch(query: string): Promise<void> {
+    try {
+      const leaf = this.app.workspace.getLeaf('tab');
+      await leaf.setViewState({
+        type: 'search',
+        state: {
+          query,
+          matchingCase: false,
+          explainSearch: false,
+          collapseAll: false,
+          extraContext: false,
+          sortOrder: 'alphabetical',
+        },
+      });
+      this.app.workspace.setActiveLeaf(leaf, { focus: true });
+    } catch (e) {
+      new Notice(`打开搜索失败：${(e as Error)?.message ?? '未知错误'}`);
+    }
+  }
+
+  /** 刷新按钮：清空索引并重画，搜索框有内容时立即重新出建议。 */
+  private refreshAll(): void {
+    this.index = null;
+    this.render();
+    this.hintEl.textContent = '正在重建索引…';
+    window.setTimeout(() => {
+      this.ensureIndex();
+      if (this.searchEl?.value.trim()) this.renderSuggestions();
+    }, 0);
   }
 
   // ------------------------------ 固定当前文件 ------------------------------
@@ -417,22 +762,60 @@ export class NewTabView extends ItemView {
     }
     const view = (this.app.workspace.activeLeaf?.view ?? {}) as { abs?: unknown };
     const abs = typeof view.abs === 'string' ? view.abs : '';
-    if (!abs) return null;
-    const mount = resolveMountForAbs(
-      (this.plugin.settings.externalMounts ?? []).filter((m) => m.enabled),
-      abs,
-    );
-    if (!mount) return null;
-    return {
-      entry: {
-        mountId: mount.mount.id,
-        rel: mount.rel || baseNameOf(abs),
-        name: baseNameOf(abs),
-        isDir: false,
-        ts: Date.now(),
-      },
-      label: baseNameOf(abs),
-    };
+    if (abs) {
+      const mount = resolveMountForAbs(
+        (this.plugin.settings.externalMounts ?? []).filter((m) => m.enabled),
+        abs,
+      );
+      if (mount) {
+        return {
+          entry: {
+            mountId: mount.mount.id,
+            rel: mount.rel || baseNameOf(abs),
+            name: baseNameOf(abs),
+            isDir: false,
+            ts: Date.now(),
+          },
+          label: baseNameOf(abs),
+        };
+      }
+    }
+    // 新标签页本身没有 activeFile；回退到最近打开，让顶部「固定」按钮
+    // 在刚切到启动台时仍然可用（固定的是上一个真正打开的文件）。
+    const recent = (this.plugin.settings.recentOpen ?? [])[0];
+    if (recent?.kind === 'vault') {
+      const file = this.app.vault.getAbstractFileByPath(recent.path);
+      if (file instanceof TFile) {
+        return {
+          entry: {
+            mountId: VAULT_ROOT_MOUNT_ID,
+            rel: recent.path,
+            name: file.basename,
+            isDir: false,
+            ts: Date.now(),
+          },
+          label: file.basename,
+        };
+      }
+    } else if (recent?.kind === 'ext') {
+      const mount = resolveMountForAbs(
+        (this.plugin.settings.externalMounts ?? []).filter((m) => m.enabled),
+        recent.path,
+      );
+      if (mount) {
+        return {
+          entry: {
+            mountId: mount.mount.id,
+            rel: mount.rel,
+            name: baseNameOf(recent.path),
+            isDir: false,
+            ts: Date.now(),
+          },
+          label: baseNameOf(recent.path),
+        };
+      }
+    }
+    return null;
   }
 
   private pinCurrentFile(): void {
@@ -456,14 +839,23 @@ export class NewTabView extends ItemView {
   private ensureIndex(): void {
     if (this.index) return;
     const out: IndexedEntry[] = [];
+    const seen = new Set<string>();
+    const add = (entry: LaunchEntry): void => {
+      if (entry.isDir) return;
+      const key = `${entry.kind}\u0000${entry.path}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(this.indexed(entry));
+    };
+
     for (const file of this.app.vault.getFiles()) {
-      out.push(this.indexed({
+      add({
         kind: 'vault',
         path: file.path,
         name: file.basename,
         sub: file.path,
         isDir: false,
-      }));
+      });
     }
     for (const mount of this.plugin.settings.externalMounts ?? []) {
       if (!mount.enabled || mount.kind === 'vault' || mount.kind === 'remote') continue;
@@ -482,22 +874,35 @@ export class NewTabView extends ItemView {
       }
       for (const entry of scanned.entries) {
         if (entry.isDir) continue;
-        out.push(this.indexed({
+        add({
           kind: 'ext',
           path: entry.abs,
           name: entry.name,
           sub: `${mountDisplayName(mount)} / ${entry.rel}`,
           isDir: false,
           mountId: mount.id,
-        }));
+          rel: entry.rel,
+        });
       }
+    }
+    // 固定/收藏/最近里可能有索引扫描范围外的文件（外部挂载深层、模板、附件），
+    // 先补进来，搜索才和页面上的条目一致。
+    for (const entry of [
+      ...(this.plugin.settings.newTabPinned ?? []).map((f) => this.favoriteToEntry(f)),
+      ...(this.plugin.settings.favorites ?? []).map((f) => this.favoriteToEntry(f)),
+      ...(this.plugin.settings.recentOpen ?? []).map((r) => this.recentToEntry(r)),
+    ]) {
+      if (entry) add(entry);
     }
     this.index = out;
     this.hintEl.textContent = `已索引 ${out.length} 个条目`;
   }
 
   private indexed(entry: LaunchEntry): IndexedEntry {
-    return { ...entry, searchText: `${entry.name} ${entry.path}`.toLowerCase() };
+    return {
+      ...entry,
+      searchText: `${entry.name} ${entry.path} ${entry.sub}`.toLowerCase(),
+    };
   }
 
   private onSearchInput = (): void => {
@@ -508,12 +913,17 @@ export class NewTabView extends ItemView {
     }, 120);
   };
 
+  private hideSuggestions(): void {
+    this.suggestions = [];
+    this.suggestEl.empty();
+    this.suggestEl.style.display = 'none';
+    this.activeSuggestion = 0;
+  }
+
   private renderSuggestions(): void {
     const q = this.searchEl.value.trim();
     if (!q) {
-      this.suggestions = [];
-      this.suggestEl.empty();
-      this.suggestEl.style.display = 'none';
+      this.hideSuggestions();
       return;
     }
     this.ensureIndex();
@@ -522,22 +932,58 @@ export class NewTabView extends ItemView {
     const hits: Array<{ entry: LaunchEntry; score: number }> = [];
     for (const item of this.index ?? []) {
       const match = fuzzy(item.name.toLowerCase()) ?? fuzzy(item.searchText);
-      if (match) {
-        hits.push({ entry: item, score: match.score });
-      } else if (item.searchText.includes(lower)) {
-        hits.push({ entry: item, score: 1000 + item.searchText.indexOf(lower) });
-      }
+      if (!match) continue;
+      const name = item.name.toLowerCase();
+      const score =
+        name === lower ? -1000 : name.startsWith(lower) ? match.score - 200 : match.score;
+      hits.push({ entry: item, score });
     }
     hits.sort((a, b) => a.score - b.score || a.entry.name.localeCompare(b.entry.name));
-    this.suggestions = hits.slice(0, 12).map((h) => h.entry);
+    const entries = hits.slice(0, SUGGEST_LIMIT).map<Suggestion>((hit) => ({
+      kind: 'entry',
+      entry: hit.entry,
+    }));
+    // 与思源版一致：本地无命中也能继续动作，不出现“空白下拉”。
+    const actions: Suggestion[] = [
+      { kind: 'search', query: q },
+      { kind: 'create', query: q },
+    ];
+    if (this.plugin.settings.newTabWebSearchUrl?.trim()) actions.push({ kind: 'web', query: q });
+    this.suggestions = [...entries, ...actions];
     this.activeSuggestion = 0;
     this.suggestEl.empty();
-    this.suggestEl.style.display = this.suggestions.length ? 'block' : 'none';
-    this.suggestions.forEach((entry, i) => {
+    this.suggestEl.style.display = 'block';
+    this.suggestions.forEach((suggestion, i) => {
       const row = this.suggestEl.createDiv({ cls: 'vt-newtab__suggest-item' });
       row.dataset.i = String(i);
-      row.createSpan({ cls: 'vt-newtab__suggest-name', text: entry.name });
-      row.createSpan({ cls: 'vt-newtab__suggest-path', text: entry.sub });
+      const iconEl = row.createSpan({ cls: 'vt-newtab__suggest-icon' });
+      if (suggestion.kind === 'entry') {
+        setIcon(
+          iconEl,
+          suggestion.entry.isDir
+            ? 'folder'
+            : extOfPath(suggestion.entry.path) === 'md'
+              ? 'file-text'
+              : 'file',
+        );
+        row.createSpan({ cls: 'vt-newtab__suggest-name', text: suggestion.entry.name });
+        row.createSpan({ cls: 'vt-newtab__suggest-path', text: suggestion.entry.sub });
+      } else if (suggestion.kind === 'create') {
+        row.addClass('is-action');
+        setIcon(iconEl, 'file-plus');
+        row.createSpan({ cls: 'vt-newtab__suggest-name', text: `新建笔记「${suggestion.query}」` });
+        row.createSpan({ cls: 'vt-newtab__suggest-path', text: '在库根创建' });
+      } else if (suggestion.kind === 'search') {
+        row.addClass('is-action');
+        setIcon(iconEl, 'search');
+        row.createSpan({ cls: 'vt-newtab__suggest-name', text: `在 Obsidian 中搜索「${suggestion.query}」` });
+        row.createSpan({ cls: 'vt-newtab__suggest-path', text: '全文搜索' });
+      } else {
+        row.addClass('is-action');
+        setIcon(iconEl, 'globe');
+        row.createSpan({ cls: 'vt-newtab__suggest-name', text: `网页搜索「${suggestion.query}」` });
+        row.createSpan({ cls: 'vt-newtab__suggest-path', text: '系统浏览器' });
+      }
       row.addEventListener('click', () => void this.chooseSuggestion(i));
     });
     this.paintActiveSuggestion();
@@ -549,36 +995,51 @@ export class NewTabView extends ItemView {
   }
 
   private async chooseSuggestion(index: number): Promise<void> {
-    const entry = this.suggestions[index];
-    if (!entry) return;
+    const suggestion = this.suggestions[index];
+    if (!suggestion) return;
+    const query = suggestion.kind === 'entry' ? '' : suggestion.query;
     this.searchEl.value = '';
-    this.suggestions = [];
-    this.suggestEl.empty();
-    this.suggestEl.style.display = 'none';
-    await this.openEntry(entry);
+    this.hideSuggestions();
+    if (suggestion.kind === 'entry') {
+      await this.openEntry(suggestion.entry);
+    } else if (suggestion.kind === 'create') {
+      await this.createNoteFromQuery(query);
+    } else if (suggestion.kind === 'search') {
+      await this.openGlobalSearch(query);
+    } else {
+      this.openWebSearch(query);
+    }
+  }
+
+  /** 搜索建议里的「网页搜索」：使用设置里的 URL 模板，交给系统/浏览器插件打开。 */
+  private openWebSearch(query: string): void {
+    const template = this.plugin.settings.newTabWebSearchUrl?.trim();
+    if (!template) return;
+    const url = template.includes('{q}')
+      ? template.split('{q}').join(encodeURIComponent(query))
+      : `${template}${encodeURIComponent(query)}`;
+    openExternalUrl(this.app, url);
   }
 
   private onSearchKeyDown = (ev: KeyboardEvent): void => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      this.searchEl.value = '';
+      this.hideSuggestions();
+      return;
+    }
     const items = this.suggestions;
     if (!items.length) return;
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
       ev.preventDefault();
       const delta = ev.key === 'ArrowDown' ? 1 : -1;
-      this.activeSuggestion = (this.activeSuggestion + delta + items.length) % items.length;
+      this.activeSuggestion = Math.max(0, Math.min(items.length - 1, this.activeSuggestion + delta));
       this.paintActiveSuggestion();
       return;
     }
     if (ev.key === 'Enter') {
       ev.preventDefault();
       void this.chooseSuggestion(this.activeSuggestion);
-      return;
-    }
-    if (ev.key === 'Escape') {
-      ev.preventDefault();
-      this.searchEl.value = '';
-      this.suggestions = [];
-      this.suggestEl.empty();
-      this.suggestEl.style.display = 'none';
     }
   };
 }

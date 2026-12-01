@@ -201,12 +201,42 @@ export class VirtualTreeSettingTab extends PluginSettingTab {
       );
     new Setting(containerEl)
       .setName('分区顺序')
-      .setDesc('逗号分隔：pinned, recent, favorites。未列出或写错的分区不显示。')
+      .setDesc('逗号分隔：pinned, recent, favorites。未写出的分区自动补在末尾；隐藏的分区自动跳过。')
       .addText((tx) =>
         tx
           .setValue(s.newTabSectionOrder || 'pinned,recent,favorites')
           .onChange(async (v) => {
             s.newTabSectionOrder = v.trim() || 'pinned,recent,favorites';
+            await this.plugin.saveSettings();
+            this.plugin.refreshNewTabViews();
+          }),
+      );
+    new Setting(containerEl)
+      .setName('条目排序')
+      .setDesc('固定 / 最近打开 / 收藏分区内的排序方式；时间倒序为原有行为。')
+      .addDropdown((d) =>
+        d
+          .addOptions({
+            time: '时间倒序',
+            name: '名称',
+            type: '类型',
+          })
+          .setValue(s.newTabItemSort || 'time')
+          .onChange(async (v) => {
+            s.newTabItemSort = v === 'name' || v === 'type' ? v : 'time';
+            await this.plugin.saveSettings();
+            this.plugin.refreshNewTabViews();
+          }),
+      );
+    new Setting(containerEl)
+      .setName('网页搜索 URL')
+      .setDesc('搜索建议末尾的「网页搜索」入口使用的 URL 模板，{q} 为关键词；留空关闭。')
+      .addText((tx) =>
+        tx
+          .setValue(s.newTabWebSearchUrl || '')
+          .setPlaceholder('https://www.bing.com/search?q={q}')
+          .onChange(async (v) => {
+            s.newTabWebSearchUrl = v.trim();
             await this.plugin.saveSettings();
             this.plugin.refreshNewTabViews();
           }),
