@@ -19,6 +19,10 @@
  *  - 关（false/缺省）→ 样式与监听器全部撤除，恢复原生 drag 行为，零代码。
  */
 import { Menu, Notice, Platform, type Plugin } from 'obsidian';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 interface ElectronWin {
 	/** Electron BrowserWindow.id：主窗口恒为 1，弹窗创建时递增。 */
@@ -32,6 +36,7 @@ interface ElectronWin {
 	getBounds?: () => BoundsLike;
 	/** Electron 的「最大化前窗口位置」，用于最大化状态直接拖拽还原。 */
 	getNormalBounds?: () => BoundsLike;
+	getNativeWindowHandle?: () => Buffer;
 	setBounds?: (b: BoundsLike) => void;
 }
 
@@ -70,6 +75,168 @@ function currentWindow(): ElectronWin | null {
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * Windows 原生拖窗旁路。
+ *
+ * 真实鼠标按住标题栏（左键或右键）时，Chromium 会持有鼠标捕获；这期间
+ * Electron 的 BrowserWindow.unmaximize/setBounds IPC 会一直排到 mouseup 才执行，
+ * 表现就是「按住拖动窗口不动，松手才跳到终点」（2026-12-01 主库/测试库实测）。
+ * 原生 SetWindowPos 不受这个捕获影响，因此这里用一个常驻的隐藏 PowerShell
+ * 子进程接收窗口句柄和 DIP 坐标，直接移动原生窗口；插件侧仍保留 DOM 的
+ * 按下/移动/松开状态，松手后再用一次 Electron setBounds 对齐状态。
+ */
+const NATIVE_MOVE_SCRIPT = String.raw`
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public class MyObsNativeMove {
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int X, int Y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+}
+'@
+[Console]::Out.WriteLine('READY')
+while (($line = [Console]::In.ReadLine()) -ne $null) {
+  $p = $line.Split('|')
+  $h = [IntPtr]([Int64]$p[1])
+  if ($p[0] -eq 'max') {
+    [MyObsNativeMove]::ShowWindow($h, 3) | Out-Null
+    continue
+  }
+  if ($p[0] -eq 'restore') {
+    [MyObsNativeMove]::ShowWindow($h, 9) | Out-Null
+    continue
+  }
+  if ($p[0] -eq 'min') {
+    [MyObsNativeMove]::ShowWindow($h, 6) | Out-Null
+    continue
+  }
+  if ($p[0] -eq 'close') {
+    [MyObsNativeMove]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    continue
+  }
+  if ($p.Length -lt 6) { continue }
+  if ($p[0] -eq 'start' -and [MyObsNativeMove]::IsZoomed($h)) {
+    [MyObsNativeMove]::ShowWindow($h, 9) | Out-Null
+  }
+  $x = [int]$p[2]
+  $y = [int]$p[3]
+  $w = [int]$p[4]
+  $hh = [int]$p[5]
+  # move/start 只移动不改尺寸；resize 才带尺寸（菜单“大小”）。
+  $flags = if ($p[0] -eq 'resize') { 0x0004 -bor 0x0010 } else { 0x0001 -bor 0x0004 -bor 0x0010 }
+  [MyObsNativeMove]::SetWindowPos($h, [IntPtr]::Zero, $x, $y, $w, $hh, $flags) | Out-Null
+}
+`;
+
+let nativeMover: ChildProcess | null = null;
+let nativeMoverBroken = false;
+let nativeMoverReady = false;
+
+function stopNativeMover(): void {
+	const proc = nativeMover;
+	nativeMover = null;
+	nativeMoverReady = false;
+	if (!proc) return;
+	try {
+		proc.stdin?.end();
+		proc.kill();
+	} catch {
+		/* ignore */
+	}
+}
+
+function ensureNativeMover(): void {
+	if (!Platform.isWin || nativeMover || nativeMoverBroken) return;
+	try {
+		const scriptPath = join(tmpdir(), 'myobsidian-native-window-move.ps1');
+		writeFileSync(scriptPath, NATIVE_MOVE_SCRIPT, 'utf8');
+		const proc = spawn(
+			'powershell.exe',
+			['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
+			{ windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] },
+		);
+		nativeMover = proc;
+		nativeMoverReady = false;
+		proc.stdout?.on('data', (chunk: Buffer) => {
+			if (String(chunk).includes('READY')) nativeMoverReady = true;
+		});
+		proc.on('error', () => {
+			nativeMoverBroken = true;
+			nativeMoverReady = false;
+			nativeMover = null;
+		});
+		proc.on('exit', () => {
+			nativeMoverReady = false;
+			if (nativeMover === proc) nativeMover = null;
+		});
+	} catch {
+		nativeMoverBroken = true;
+	}
+}
+
+function nativeWindowHandle(win: ElectronWin): string | null {
+	try {
+		const handle = win.getNativeWindowHandle?.();
+		if (!handle || handle.length < 4) return null;
+		return process.arch === 'x64'
+			? handle.readBigUInt64LE(0).toString()
+			: handle.readUInt32LE(0).toString();
+	} catch {
+		return null;
+	}
+}
+
+function sendNativeMove(line: string): boolean {
+	const proc = nativeMover;
+	if (!proc || !proc.stdin || !proc.stdin.writable) return false;
+	try {
+		proc.stdin.write(`${line}\n`);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function startNativeWindowDrag(win: ElectronWin, b: BoundsLike): boolean {
+	ensureNativeMover();
+	if (!nativeMoverReady) return false;
+	const hwnd = nativeWindowHandle(win);
+	if (!hwnd) return false;
+	return sendNativeMove(`start|${hwnd}|${Math.round(b.x)}|${Math.round(b.y)}|${Math.round(b.width)}|${Math.round(b.height)}`);
+}
+
+function moveNativeWindowDrag(b: BoundsLike): void {
+	const win = currentWindow();
+	if (!win) return;
+	const hwnd = nativeWindowHandle(win);
+	if (!hwnd) return;
+	sendNativeMove(`move|${hwnd}|${Math.round(b.x)}|${Math.round(b.y)}|${Math.round(b.width)}|${Math.round(b.height)}`);
+}
+
+/** 最大化/还原/最小化/关闭走原生 ShowWindow/PostMessage，避免 Electron IPC 排队。 */
+function nativeWindowCommand(win: ElectronWin, command: 'max' | 'restore' | 'min' | 'close'): boolean {
+	ensureNativeMover();
+	if (!nativeMoverReady) return false;
+	if (win.id !== 1) return false; // 只操作主窗口，设置页/新窗口弹窗完全不碰
+	const hwnd = nativeWindowHandle(win);
+	if (!hwnd) return false;
+	return sendNativeMove(`${command}|${hwnd}`);
+}
+
+function nativeSetWindowState(win: ElectronWin, state: 'max' | 'restore'): boolean {
+	return nativeWindowCommand(win, state);
+}
+
+function nativeResizeWindow(b: BoundsLike): void {
+	const win = currentWindow();
+	if (!win || win.id !== 1) return;
+	const hwnd = nativeWindowHandle(win);
+	if (!hwnd) return;
+	sendNativeMove(`resize|${hwnd}|${Math.round(b.x)}|${Math.round(b.y)}|${Math.round(b.width)}|${Math.round(b.height)}`);
 }
 
 /** 开关的运行时入口:设置页 toggle 与 onload 初始态都走这里(幂等)。 */
@@ -122,38 +289,22 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 
 	/** 交互元素（标签本体/按钮/输入）一律放行，走 Obsidian 自己的右键菜单。 */
 	const interactiveSel = '.workspace-tab-header, button, .clickable-icon, .titlebar-button-container, input, select, textarea, [role="button"]';
-	/**
-	 * 顶栏灰色空白的命中元素不一定都是 `.titlebar` / tab-header-container：
-	 * 主库只开一个标签时，标签右侧的大片灰底可能直接命中外层
-	 * `.workspace-tabs.mod-top` 甚至 workspace 容器，单靠 closest 选择器会漏。
-	 * 因此再按「顶栏高度内、且不是交互元素」兜底，命中整条顶栏的空白。
-	 */
-	const topStripBottom = (): number => {
-		let bottom = 40;
-		for (const el of document.querySelectorAll('.titlebar, .workspace-tabs.mod-top .workspace-tab-header-container')) {
-			const r = el.getBoundingClientRect();
-			if (r.top <= 1 && r.height > 0) bottom = Math.max(bottom, r.bottom);
-		}
-		return Math.min(bottom, 48);
-	};
 	/** 是否落在「顶栏空白区」：titlebar 或标签栏容器里的非交互区域。 */
-	const inBlank = (target: EventTarget | null, y?: number): boolean => {
+	const inBlank = (target: EventTarget | null): boolean => {
 		if (!(target instanceof Element)) return false;
 		if (target.closest(interactiveSel)) return false;
-		// 顶栏高度内的任意非交互元素都算空白；标签本体/按钮上面已排除。
-		if (typeof y === 'number' && y <= topStripBottom()) return true;
 		return target.closest('.titlebar, .workspace-tabs.mod-top .workspace-tab-header-container') !== null;
 	};
 
 	// ---------------- 右键：自绘完整系统菜单 ----------------
 	const onCtx = (ev: MouseEvent): void => {
-		if (suppressContextMenu) {
-			suppressContextMenu = false;
+		if (suppressContextMenuUntil > performance.now()) {
+			suppressContextMenuUntil = 0;
 			ev.preventDefault();
 			ev.stopPropagation();
 			return;
 		}
-		if (!inBlank(ev.target, ev.clientY)) return; // 标签本体/按钮 → 原生菜单照旧
+		if (!inBlank(ev.target)) return; // 标签本体/按钮 → 原生菜单照旧
 		ev.preventDefault();
 		ev.stopPropagation();
 		const win = currentWindow();
@@ -164,8 +315,11 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 
 		menu.addItem((item) => {
 			item.setTitle('还原').setIcon('copy').onClick(() => {
-				if (minned) win.restore?.();
-				else if (maxed) win.unmaximize?.();
+				if (minned) {
+					if (!nativeSetWindowState(win, 'restore')) win.restore?.();
+				} else if (maxed) {
+					if (!nativeSetWindowState(win, 'restore')) win.unmaximize?.();
+				}
 			});
 			disable(item, !maxed && !minned);
 		});
@@ -176,10 +330,14 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			item.setTitle('大小').setIcon('maximize-2').onClick(() => beginMouseMode('size')),
 		);
 		menu.addItem((item) =>
-			item.setTitle('最小化').setIcon('minimize').onClick(() => win.minimize?.()),
+			item.setTitle('最小化').setIcon('minimize').onClick(() => {
+				if (!nativeWindowCommand(win, 'min')) win.minimize?.();
+			}),
 		);
 		menu.addItem((item) => {
-			item.setTitle('最大化').setIcon('maximize').onClick(() => win.maximize?.());
+			item.setTitle('最大化').setIcon('maximize').onClick(() => {
+				if (!nativeSetWindowState(win, 'max')) win.maximize?.();
+			});
 			disable(item, maxed);
 		});
 		menu.addSeparator();
@@ -187,7 +345,9 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			item.setTitle('关闭 Obsidian 和内核').setIcon('power').onClick(() => exitAllHandler?.()),
 		);
 		menu.addItem((item) =>
-			item.setTitle('关闭').setIcon('x').onClick(() => window.close()),
+			item.setTitle('关闭').setIcon('x').onClick(() => {
+				if (!nativeWindowCommand(win, 'close')) window.close();
+			}),
 		);
 		menu.showAtMouseEvent(ev);
 	};
@@ -206,11 +366,17 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 	 */
 	let rightDown: { mx: number; my: number; b: BoundsLike; maxed: boolean } | null = null;
 	/** 右键拖窗后吞掉紧随其后的 contextmenu，避免拖完又弹菜单。 */
-	let suppressContextMenu = false;
+	let suppressContextMenuUntil = 0;
 	/** 菜单「移动/大小」触发的跟随模式：鼠标移动即移动/缩放窗口，点击或 Esc 结束。 */
 	let mouseMode: { mode: 'move' | 'size'; sx: number; sy: number; b: BoundsLike } | null = null;
 	let pendingFrame = 0;
+	/** 上一次真正 applyMove 的时间戳（ms），用于把事件驱动帧节流到约每帧一次。 */
+	let lastFrameAt = 0;
 	let lastMouse = { x: 0, y: 0 };
+	/** 当前是否由原生 helper 移动窗口（Windows 下绕过鼠标捕获对 Electron IPC 的阻塞）。 */
+	let nativeDrag = false;
+	/** 最大化前窗口尺寸缓存：原生移动会改变 normal bounds，连续拖拽不能反复缩小。 */
+	let normalBoundsCache: BoundsLike | null = null;
 	/** 拖动判定阈值（CSS px），低于它视为点击，避免最大化窗口轻轻一碰就还原。 */
 	const DRAG_THRESHOLD = 4;
 
@@ -238,14 +404,21 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			endMouseMode();
 			return; // 结束键的那次按下不启动拖窗
 		}
-		if (!inBlank(ev.target, ev.clientY)) return;
+		if (!inBlank(ev.target)) return;
+		nativeDrag = false;
 		if (ev.button === 2) {
 			// 右键按住空白区：先记录，等鼠标移动过阈值再还原/拖窗；原地松手
 			// 不拦截 contextmenu，照常弹自绘菜单。
+			// 必须和左键一样掐掉原生拖窗：titlebar-spacer 仍可能带 -webkit-app-region:drag，
+			// 右键 mousedown 不拦会让 Chromium 进入原生拖拽/捕获，Electron 的 unmaximize
+			// 在真实右键下就不生效（2026-12-01 主库实测：restore 已调用，窗口仍最大化）。
+			ev.preventDefault();
+			ev.stopPropagation();
 			const win = currentWindow();
 			if (!win?.getBounds) return;
 			lastMouse = { x: ev.screenX, y: ev.screenY };
 			rightDown = { mx: ev.screenX, my: ev.screenY, b: win.getBounds(), maxed: win.isMaximized?.() ?? false };
+			lastFrameAt = 0;
 			return;
 		}
 		if (ev.button !== 0) return;
@@ -256,6 +429,7 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		ev.preventDefault();
 		ev.stopPropagation();
 		lastMouse = { x: ev.screenX, y: ev.screenY };
+		lastFrameAt = 0;
 		if (win.isMaximized?.()) {
 			// 最大化时绝不能 return：顶栏已经被本插件强制 no-drag，原生拖动
 			// 也被掐掉，直接 return 会让「点击标题栏拖动」完全无反应（2026-12-01
@@ -271,16 +445,19 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 
 	/** 顶栏空白区双击：最大化 / 还原，和 Windows 系统菜单行为一致。 */
 	const onDblClick = (ev: MouseEvent): void => {
-		if (!inBlank(ev.target, ev.clientY)) return; // 标签本体/按钮的双击交给 Obsidian
+		if (!inBlank(ev.target)) return; // 标签本体/按钮的双击交给 Obsidian
 		ev.preventDefault();
 		ev.stopPropagation();
 		const win = currentWindow();
 		if (!win) return;
 		if (win.isMinimized?.()) {
+			nativeSetWindowState(win, 'restore');
 			win.restore?.();
 			return;
 		}
-		if (win.isMaximized?.()) win.unmaximize?.();
+		const maxed = win.isMaximized?.() ?? false;
+		if (nativeSetWindowState(win, maxed ? 'restore' : 'max')) return;
+		if (maxed) win.unmaximize?.();
 		else win.maximize?.();
 	};
 
@@ -293,20 +470,35 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		const pending = pendingMaxDrag;
 		if (!pending) return;
 		const maxB = pending.b;
-		const normal = win.getNormalBounds?.();
+		const normal = normalBoundsCache ?? win.getNormalBounds?.();
+		if (normal && normal.width > 0 && normal.height > 0) {
+			normalBoundsCache = { x: normal.x, y: normal.y, width: normal.width, height: normal.height };
+		}
 		const width = Math.min(maxB.width, normal && normal.width > 0 ? normal.width : Math.round(maxB.width * 0.8));
 		const height = Math.min(maxB.height, normal && normal.height > 0 ? normal.height : Math.round(maxB.height * 0.8));
 		const ratio = maxB.width > 0 ? Math.min(1, Math.max(0, (pending.mx - maxB.x) / maxB.width)) : 0.5;
-		// 纵向回到最大化前的顶部位置：Windows 最大化边框会带几条像素的不可见
-		// 阴影（getBounds 常见 -7/-8），直接用鼠标 screenY 反推会把还原后的
-		// 窗口顶到屏幕外；有 normal 就信 normal。
-		const fallbackY = pending.my - Math.min(Math.max(0, pending.my - maxB.y), Math.min(32, height - 1));
+		// 纵向：和 Windows 一样让标题栏留在鼠标下（鼠标到窗口顶边的距离不变），
+		// 而不是回到最大化前的 normal.y——否则 normal.y 离鼠标很远时，还原后窗口
+		// 顶边会“跳”离鼠标（2026-12-01 实证：鼠标在 y≈60，normal.y=280，窗口直接
+		// 弹到 280，拖动时标题栏不在光标下）。最大化的 bounds 带几像素不可见阴影
+		// （y 常见 -7），可见顶边是 max(0, maxB.y)，鼠标到可见顶边的距离就是还原后
+		// 鼠标应在标题栏内的偏移；再钳制不小于 0，避免顶出屏幕。
+		const visibleTop = Math.max(0, maxB.y);
+		const offsetInBar = Math.min(Math.max(0, pending.my - visibleTop), Math.min(32, height - 1));
 		const placed: BoundsLike = {
 			x: Math.round(pending.mx - width * ratio),
-			y: Math.round(normal && Number.isFinite(normal.y) ? normal.y : fallbackY),
+			y: Math.max(0, Math.round(pending.my - offsetInBar)),
 			width,
 			height,
 		};
+		if (startNativeWindowDrag(win, placed)) {
+			// Windows 原生旁路：按住鼠标时 Electron 的 unmaximize/setBounds 会被
+			// 鼠标捕获阻塞，助手进程直接 SetWindowPos 才能逐帧看到窗口移动。
+			nativeDrag = true;
+			pendingMaxDrag = null;
+			drag = { mx: pending.mx, my: pending.my, b: placed };
+			return;
+		}
 		win.unmaximize?.();
 		const b = moveBounds(win, placed);
 		win.setBounds?.({ x: b.x, y: b.y, width: b.width, height: b.height });
@@ -340,7 +532,7 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 				drag = { mx: rightDown.mx, my: rightDown.my, b };
 				rightDown = null;
 			}
-			suppressContextMenu = true;
+			suppressContextMenuUntil = performance.now() + 500;
 			return;
 		}
 		if (mouseMode) {
@@ -348,32 +540,75 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			const dy = lastMouse.y - mouseMode.sy;
 			const b = mouseMode.b;
 			if (mouseMode.mode === 'move') {
-				moveWindow(win, b.x + dx, b.y + dy, b);
+				if (nativeMoverReady && win.id === 1) {
+					moveNativeWindowDrag({ x: b.x + dx, y: b.y + dy, width: b.width, height: b.height });
+				} else {
+					moveWindow(win, b.x + dx, b.y + dy, b);
+				}
 			} else {
-				win.setBounds?.({
+				const target = {
 					x: b.x, y: b.y,
 					width: Math.max(400, b.width + dx),
 					height: Math.max(300, b.height + dy),
-				});
+				};
+				if (nativeMoverReady && win.id === 1) nativeResizeWindow(target);
+				else win.setBounds?.(target);
 			}
 			return;
 		}
 		if (!drag) return;
 		const dx = lastMouse.x - drag.mx;
 		const dy = lastMouse.y - drag.my;
+		// 普通点击（尤其双击的第一下）不能启动原生拖窗：否则 onUp 会排一次
+		// setBounds，双击刚 maximize 后又被这次旧 bounds 还原，表现为“双击没反应”。
+		if (!nativeDrag) {
+			if (dx * dx + dy * dy < DRAG_THRESHOLD * DRAG_THRESHOLD) return;
+			if (startNativeWindowDrag(win, drag.b)) nativeDrag = true;
+		}
+		if (nativeDrag) {
+			moveNativeWindowDrag({
+				x: drag.b.x + dx,
+				y: drag.b.y + dy,
+				width: drag.b.width,
+				height: drag.b.height,
+			});
+			return;
+		}
+		if (win.isMaximized?.()) {
+			// Electron 的 unmaximize 在右键按住时可能晚一拍才生效；此时 setBounds 会被
+			// Windows 忽略。每帧重试 unmaximize，状态一变下一帧立刻接管，避免窗口
+			// 停在最大化、直到松手才跳一下（2026-12-01 真实右键实测）。
+			win.unmaximize?.();
+			return;
+		}
 		if (dx === 0 && dy === 0) return;
 		moveWindow(win, drag.b.x + dx, drag.b.y + dy, drag.b);
 	};
 
-	// 一个 mousemove 监听同时负责追踪最新坐标和驱动 rAF（原来分两个监听）。
+	// 一个 mousemove 监听同时负责追踪最新坐标和驱动拖动。拖动帧直接在事件里同步执行：
+	// requestAnimationFrame 在窗口不可见（被遮挡/最小化/另一台显示器之外）时会被 Chromium
+	// 挂起，只靠 rAF 会让拖动在 mouseup 前完全不动（2026-12-01 测试实例在别的虚拟桌面实证）。
+	// setBounds 本身每帧最多一次 IPC，这里用时间戳节流到每帧（~16ms）一次，兼顾流畅与不堆积。
 	const onMove = (ev: MouseEvent): void => {
 		lastMouse = { x: ev.screenX, y: ev.screenY };
 		if (!drag && !mouseMode && !pendingMaxDrag && !rightDown) return;
-		if (pendingFrame) return; // 中间事件已被 lastMouse 记录，下一帧用最新的
-		pendingFrame = window.requestAnimationFrame(() => {
+		const now = performance.now();
+		if (now - lastFrameAt < 16) {
+			// 本帧已更新过：留给 rAF 兜底，可见窗口里仍按显示刷新率走。
+			if (!pendingFrame) {
+				pendingFrame = window.requestAnimationFrame(() => {
+					pendingFrame = 0;
+					applyMove();
+				});
+			}
+			return;
+		}
+		if (pendingFrame) {
+			window.cancelAnimationFrame(pendingFrame);
 			pendingFrame = 0;
-			applyMove();
-		});
+		}
+		lastFrameAt = now;
+		applyMove();
 	};
 
 	const onUp = (): void => {
@@ -389,6 +624,22 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			// return（还原窗口本身），再补一次把最终位移落地。
 			if (drag && !pendingMaxDrag && !rightDown) applyMove();
 		}
+		if (nativeDrag && drag) {
+			const dx = lastMouse.x - drag.mx;
+			const dy = lastMouse.y - drag.my;
+			const target = {
+				x: drag.b.x + dx,
+				y: drag.b.y + dy,
+				width: drag.b.width,
+				height: drag.b.height,
+			};
+			// 以 drag.b（最大化前缓存的 normal bounds）为准，避免 getBounds 在
+			// 原生 SetWindowPos 后每轮少 1~14px 造成连续拖拽窗口越来越小。
+			// helper 的 move 使用 SWP_NOSIZE，只移动不改尺寸；松手也不再调
+			// Electron setBounds，否则又会多出 1px 的“松手放大”。
+			moveNativeWindowDrag(target); // helper 先把最终位置落到原生窗口
+		}
+		nativeDrag = false;
 		drag = null;
 		pendingMaxDrag = null;
 		rightDown = null;
@@ -406,6 +657,9 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		if (on === applied) return;
 		applied = on;
 		if (on) {
+			// 预热原生窗口移动助手（仅 Windows；隐藏进程，不闪窗），避免第一次
+			// 按住拖动时才启动 PowerShell 造成迟滞。
+			ensureNativeMover();
 			// 启动时标定尺寸偏移，避免第一次拖动时多做两次 setBounds 卡顿。
 			const win = currentWindow();
 			if (win?.getBounds && !win.isMaximized?.()) {
@@ -427,7 +681,11 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			drag = null;
 			pendingMaxDrag = null;
 			rightDown = null;
-			suppressContextMenu = false;
+			nativeDrag = false;
+			normalBoundsCache = null;
+			suppressContextMenuUntil = 0;
+			lastFrameAt = 0;
+			stopNativeMover();
 			document.removeEventListener('contextmenu', onCtx, true);
 			document.removeEventListener('mousedown', onDown, true);
 			document.removeEventListener('dblclick', onDblClick, true);

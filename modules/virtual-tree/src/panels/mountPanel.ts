@@ -2421,7 +2421,12 @@ export class MountPanelView extends ItemView {
     return (ev.ctrlKey || ev.metaKey || (ev.type === 'auxclick' && ev.button === 1)) && 'tab';
   }
 
-  private async openVaultNode(mount: ExternalMount, node: MountNode, paneMode: PaneType | boolean = false): Promise<void> {
+  private async openVaultNode(
+    mount: ExternalMount,
+    node: MountNode,
+    paneMode: PaneType | boolean = false,
+    focus = false,
+  ): Promise<void> {
     const vaultPath = vaultJoinPath(mount, node.rel);
     const af = this.app.vault.getAbstractFileByPath(vaultPath);
     if (!(af instanceof TFile)) {
@@ -2472,9 +2477,10 @@ export class MountPanelView extends ItemView {
           af,
           this.plugin.settings.vaultMarkdownEditor === 'logseq' ? 'logseq' : 'native',
         );
-        return;
+      } else {
+        await leaf.openFile(af);
       }
-      await leaf.openFile(af);
+      if (focus) this.app.workspace.setActiveLeaf(leaf, { focus: true });
       return;
     }
     // vault 文件走原生 explorer 语义（2026-11-07 用户报:点同一个文件会开
@@ -4056,6 +4062,26 @@ export class MountPanelView extends ItemView {
     this.render();
   }
 
+  /**
+   * 新建文件/笔记成功后立刻打开并聚焦。
+   *
+   * 新建走的磁盘/vault API 只负责落盘，不会像 Obsidian 原生 explorer 那样
+   * 自动打开；用户看到的是文件已经在树上、但标签还停在 Home（2026-12-01
+   * 用户实报）。这里按挂载类型复用正常打开路由，统一落到新标签并聚焦。
+   */
+  private openCreatedFile(mount: ExternalMount, name: string, rel: string, abs: string): void {
+    const node: MountNode = { name, rel, abs, isDir: false, children: [] };
+    if (isVaultMount(mount)) {
+      void this.openVaultNode(mount, node, 'tab', true).catch((err) => {
+        new Notice(`打开新建文件失败：${(err as Error)?.message ?? '未知错误'}`);
+      });
+      return;
+    }
+    void this.plugin.openExternalEntry(mount, node).catch((err) => {
+      new Notice(`打开新建文件失败：${(err as Error)?.message ?? '未知错误'}`);
+    });
+  }
+
   private promptNewFile(mount: ExternalMount, dirAbs: string, dirRel: string): void {
     // 双输入框（文件名/扩展名,用户 2026-11-20）：文件名默认 untitled,扩展名
     // 记忆上一次成功创建的值（缺省 md）;名字空 = untitled;默认名重名 →
@@ -4087,6 +4113,7 @@ export class MountPanelView extends ItemView {
               new Notice(`已提交 ${fullName}`);
               rememberExt(fullName);
               this.rescan(mount, dirRel);
+              this.openCreatedFile(mount, fullName, dirRel ? `${dirRel}/${fullName}` : fullName, target);
             },
             (err) => new Notice(`创建失败:${(err as Error)?.message ?? '未知错误'}`),
           );
@@ -4118,6 +4145,7 @@ export class MountPanelView extends ItemView {
               new Notice(`已创建 ${target.slice(target.lastIndexOf('/') + 1)}`);
               rememberExt(fullName);
               this.rescan(mount, dirRel);
+              this.openCreatedFile(mount, fullName, dirRel ? `${dirRel}/${fullName}` : fullName, target);
             },
             (err) => new Notice(`创建失败：${(err as Error)?.message ?? '未知错误'}`),
           );
@@ -4143,6 +4171,7 @@ export class MountPanelView extends ItemView {
         new Notice(`已创建 ${target.slice(target.lastIndexOf('/') + 1)}`);
         rememberExt(fullName);
         this.rescan(mount, dirRel);
+        this.openCreatedFile(mount, fullName, dirRel ? `${dirRel}/${fullName}` : fullName, target);
       },
     ).open();
   }
@@ -4327,6 +4356,7 @@ export class MountPanelView extends ItemView {
             this.states.get(mount.id)?.open.add(node?.rel ?? '');
             this.render();
             new Notice(`已新建笔记「${mountDisplayName(m)}」`);
+            this.openCreatedFile(m, fileName, '', abs);
           });
       },
     ).open();

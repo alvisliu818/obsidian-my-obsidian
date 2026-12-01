@@ -63,6 +63,26 @@ const blockOfEl = new WeakMap<HTMLElement, Block>(); // .block-wrap → Block (d
 
 const MAX_QUERY_RESULTS = 200;
 
+/**
+ * True when Obsidian's native embed registry owns this target's extension.
+ *
+ * `![[Page]]` is tokenized below so md-editor can render its own page-embed
+ * box; targets handled by the registry (PDF, canvas, Drawio, …) must be left
+ * to MarkdownRenderer instead, or they turn into "page not found". `.md`
+ * stays on the custom page-embed path.
+ */
+function hasNativeEmbedHandler(app: unknown, target: string): boolean {
+	const path = target.split('|')[0].split('#')[0].trim();
+	const ext = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase();
+	if (!ext || ext === 'md' || ext === 'markdown') return false;
+	const registry = (
+		app as {
+			embedRegistry?: { embedByExtension?: Record<string, unknown> };
+		}
+	).embedRegistry;
+	return Boolean(registry?.embedByExtension?.[ext]);
+}
+
 /** Virtual scrolling: initial render cap and growth chunk (in visible blocks). */
 export const VIRTUAL_INITIAL_CAP = 150;
 export const VIRTUAL_CHUNK = 150;
@@ -990,6 +1010,9 @@ function attachStaticContent(content: HTMLElement, b: Block, host: BlockRenderHo
             // 里换成了 md 占位,到不了这里;到这里的媒体 wiki 嵌入是解析失败
             // 的(文件真不在),维持原生渲染 = broken embed 的诚实展示。
             if (mediaTypeOf(inner.split('|')[0].trim())) return m;
+            // PDF / canvas / 第三方注册的嵌入(如 Drawio)交给原生
+            // MarkdownRenderer + embed registry,不再建 page-embed 盒。
+            if (hasNativeEmbedHandler(host.app, inner)) return m;
             // 代码行范围嵌入(2026-11-19 阶段 B):target#L 行锚 + 非媒体
             // → 推专用 token,交换处走 codeEmbed 建盒(见 enhanceCodeEmbeds)。
             const codeHit = parseCodeEmbedInner(inner);

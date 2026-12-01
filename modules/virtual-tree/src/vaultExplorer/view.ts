@@ -213,7 +213,21 @@ export class VaultExplorerView extends ItemView {
 			b.addEventListener("click", (ev) => onClick(ev));
 			return b;
 		};
-		btn("lucide-edit", "新建笔记", () => void this.app.fileManager.createAndOpenMarkdownFile("", "tab"));
+		btn("lucide-edit", "新建笔记", () => {
+			const before = new Set(
+				this.app.workspace
+					.getLeavesOfType("markdown")
+					.map((l) => (l.view as unknown as { file?: TFile }).file?.path ?? ""),
+			);
+			void this.app.fileManager.createAndOpenMarkdownFile("", "tab").then(() => {
+				// 新建后确保落点标签被激活；部分打开设置会把新标签留在后台。
+				const leaf = this.app.workspace.getLeavesOfType("markdown").find((l) => {
+					const path = (l.view as unknown as { file?: TFile }).file?.path;
+					return !!path && !before.has(path);
+				});
+				if (leaf) this.app.workspace.setActiveLeaf(leaf, { focus: true });
+			});
+		});
 		btn("lucide-folder-plus", "新建文件夹", () => {
 			void this.app.fileManager
 				.createNewFolder(this.folderAt(this.lastClickedDir) ?? this.app.vault.getRoot())

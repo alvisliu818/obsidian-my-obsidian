@@ -138,6 +138,24 @@ try {
 		e,
 	);
 }
+// Drawio v0.7.2（doge-liang，MIT，2026-12-01 并入）：代码块 / `![[x.drawio]]`
+// 嵌入 / 独立 `.drawio` 文件三种入口；预览用上游内嵌的 GraphViewer（离线），
+// 编辑器可选独立安装的 offline webapp、在线 diagrams.net 或自定义地址。
+// 上游自己的 esbuild 有 `.txt` loader、viewer 消毒与 dynamic-import 降级，
+// 因此走 release 预构建 main.cjs 的 require 桥（同 lmath/llm-hub）；离线
+// webapp 不随仓库提交，设置页一键安装到宿主插件目录，见 modules/drawio/NOTICE.md。
+let DrawioPlugin: ModuleDescriptor["cls"] | null = null;
+try {
+	const drawioEntry = require("../modules/drawio/main.cjs") as {
+		default: new (app: unknown, manifest: unknown) => SubPluginLike;
+	};
+	DrawioPlugin = drawioEntry.default as unknown as ModuleDescriptor["cls"];
+} catch (e) {
+	console.error(
+		"[my-obsidian] drawio: 预构建产物载入失败（检查 modules/drawio/main.cjs 是否存在）",
+		e,
+	);
+}
 // Advanced URI v2.2.1（Vinzent03，MIT）：require 桥（见 modules/advanced-uri/NOTICE）。
 // 上游 tsconfig 非 strict 且其构建不过 tsc，直连会在宿主严格配置下爆 175 处
 // 类型噪音（obsidian 类型版本漂移 + strictNullChecks）——同 media-extended/
@@ -453,6 +471,23 @@ export default class MyObsidianPlugin extends Plugin {
 						manifest: { version: "2.0.1" },
 						migrateFrom: "lmath",
 						cls: LMathPlugin,
+					} satisfies ModuleDescriptor,
+				]
+			: []),
+		// Drawio v0.7.2（doge-liang，MIT，2026-12-01 并入）：预览在桌面/移动端
+		// 都可用，编辑仅桌面端；离线 webapp 可选安装。产物载入失败时整段消失，
+		// 其余模块照常；曾装独立版 drawio-editor 时继承它的 data.json。
+		...(DrawioPlugin
+			? [
+					{
+						id: "drawio-editor",
+						name: "Drawio",
+						summary:
+							"在笔记里嵌入、预览与编辑 draw.io 图：```drawio 代码块、![[x.drawio]] 嵌入、独立 .drawio 文件三种入口；预览用内嵌 GraphViewer 离线渲染。编辑需桌面端，可选本地离线编辑器（设置页一键安装）、在线 diagrams.net 或自定义地址。上游 doge-liang（MIT）。",
+						desktopOnly: false,
+						manifest: { version: "0.7.2" },
+						migrateFrom: "drawio-editor",
+						cls: DrawioPlugin,
 					} satisfies ModuleDescriptor,
 				]
 			: []),
