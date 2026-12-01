@@ -156,6 +156,22 @@ try {
 		e,
 	);
 }
+// FleurDict v1.5.11（gibsonchan5，MIT，2026-12-01 并入）：划词查词、PDF 双击/
+// 右键查词、AI 翻译与详解、生词本、SM-2 闪卡复习。模块带源码与上游预构建
+// main.cjs，沿用 drawio 的 require 桥；改上游源码后需在 modules/fleurdict 内
+// npm run build，再把 main.js 复制为 main.cjs。密钥默认走 Obsidian SecretStorage。
+let FleurDictPlugin: ModuleDescriptor["cls"] | null = null;
+try {
+	const fleurdictEntry = require("../modules/fleurdict/main.cjs") as {
+		default: new (app: unknown, manifest: unknown) => SubPluginLike;
+	};
+	FleurDictPlugin = fleurdictEntry.default as unknown as ModuleDescriptor["cls"];
+} catch (e) {
+	console.error(
+		"[my-obsidian] fleurdict: 预构建产物载入失败（检查 modules/fleurdict/main.cjs 是否存在）",
+		e,
+	);
+}
 // Advanced URI v2.2.1（Vinzent03，MIT）：require 桥（见 modules/advanced-uri/NOTICE）。
 // 上游 tsconfig 非 strict 且其构建不过 tsc，直连会在宿主严格配置下爆 175 处
 // 类型噪音（obsidian 类型版本漂移 + strictNullChecks）——同 media-extended/
@@ -488,6 +504,23 @@ export default class MyObsidianPlugin extends Plugin {
 						manifest: { version: "0.7.2" },
 						migrateFrom: "drawio-editor",
 						cls: DrawioPlugin,
+					} satisfies ModuleDescriptor,
+				]
+			: []),
+		// FleurDict v1.5.11（gibsonchan5，MIT，2026-12-01 并入）：划词查词、
+		// PDF 双重入口、AI 翻译/详解、生词本与 SM-2 闪卡。产物载入失败时整段
+		// 消失，其余模块照常；曾装独立版 fleurdict 时继承它的 data.json。
+		...(FleurDictPlugin
+			? [
+					{
+						id: "fleurdict",
+						name: "FleurDict",
+						summary:
+							"英语词典与生词本：双击/划词查词、PDF 双击与右键查词、AI 翻译与详解、生词本管理、SM-2 闪卡复习；支持本地/在线词典与欧路同步。上游 gibsonchan5（MIT）。",
+						desktopOnly: false,
+						manifest: { version: "1.5.11" },
+						migrateFrom: "fleurdict",
+						cls: FleurDictPlugin,
 					} satisfies ModuleDescriptor,
 				]
 			: []),

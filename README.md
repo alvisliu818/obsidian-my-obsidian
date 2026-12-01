@@ -24,6 +24,7 @@
 | Code Link | obsidian-code-link | 笔记里链接代码文件：悬停/嵌入预览、按符号（类/函数/方法）链接、tree-sitter 标签搜索（第三方） |
 | Current View | current-view | 按文件夹/文件模式/标签/frontmatter 自动切换原生 Markdown 的阅读、实时预览、源码视图，右键锁定（第三方，源码直连） |
 | Drawio | obsidian-drawio | 代码块 / 嵌入 / 独立 .drawio 文件的 draw.io 图预览与编辑；预览离线，编辑需桌面端，离线编辑器可选安装（第三方，预构建产物接入） |
+| FleurDict | fleurdict | 划词/PDF 查词、AI 翻译与详解、生词本、SM-2 闪卡复习；支持本地/在线词典与欧路同步（第三方，预构建产物接入） |
 | EasySync | easy-sync | 双向 OneDrive 同步：冲突保护、移动端支持、设置/插件同步；同步排除扩展了黑名单/白名单/正则模式（第三方，源码快照收编） |
 
 > 2026-10-30 起，各模块自己的插件 id 统一加 `my-` 前缀（如 `md-editor`），
@@ -57,6 +58,7 @@ GPL-3 是强 copyleft——衍生作品必须整体以 GPL-3 分发，这不是�
 | Code Link | observerw | MIT | https://github.com/observerw/obsidian-code-link |
 | Current View | Lucas Ostmann | MIT | https://github.com/luceast/obsidian-current-view |
 | Drawio | doge-liang | MIT；内置 draw.io viewer/stencil 为 Apache-2.0 | https://github.com/doge-liang/obsidian-drawio |
+| FleurDict | gibsonchan5 | MIT | https://github.com/gibsonchan-5/fleurdict |
 | EasySync | Jiao Yingxing | MIT | https://github.com/jiaoyingxing/easy-sync |
 
 - **Material Icon Theme** 另外打包了 Material Icon Theme 的图标美术资源（来源
