@@ -79440,3 +79440,17 @@ body.fleurdict-reading-mode .fleurdict-highlight-green {
   width: 100%;
   max-width: none !important;
 }
+
+/* === 主库 HOME（Life `life-home`）全宽 ===
+   用户 2026-12-01 指出主库 HOME 仍是窄栏：这里的 HOME 不是 Hearth 的
+   `hearth-home-view`，而是 Life 的 `life-home`，原规则 `.life-home`
+   带 `max-width: 900px; margin: 0 auto`。主区宽于 900px 时内容被居中
+   收窄；这里解除上限并去掉外层 view-content 的左右留白。 */
+.workspace-leaf-content[data-type="life-home"] > .view-content.life-home,
+.view-content.life-home {
+  width: 100%;
+  max-width: none !important;
+  margin: 0;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
