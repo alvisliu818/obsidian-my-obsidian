@@ -50,6 +50,8 @@ import {
 } from '../types';
 import { vaultJoinPath } from '../features/vaultFs';
 import { openExternalUrl } from '../features/linkMount';
+import { iconForEntry } from '../features/iconTheme';
+import { buildWebSearchUrl } from './newTabSearch';
 
 export const VIEW_TYPE_NEW_TAB = 'vt-new-tab';
 
@@ -232,7 +234,7 @@ export class NewTabView extends ItemView {
     this.searchEl = box.createEl('input', {
       cls: 'vt-newtab__input',
       type: 'text',
-      attr: { placeholder: '搜索文件或笔记（↑↓ 选择，回车打开）' },
+      attr: { placeholder: '搜索文件或笔记（↑↓ 选择，回车打开；Ctrl+Enter 搜索网页）' },
     });
     this.searchEl.addEventListener('input', this.onSearchInput);
     this.searchEl.addEventListener('keydown', this.onSearchKeyDown);
@@ -246,6 +248,15 @@ export class NewTabView extends ItemView {
     setIcon(newIcon, 'plus');
     newBtn.createSpan({ cls: 'vt-newtab__btn-label', text: '新建笔记' });
     newBtn.addEventListener('click', () => this.newNote());
+
+    const webBtn = actions.createEl('button', {
+      cls: 'vt-newtab__btn',
+      attr: { title: '用搜索框关键词搜索网页；留空则打开搜索首页' },
+    });
+    const webIcon = webBtn.createSpan({ cls: 'vt-newtab__btn-icon' });
+    setIcon(webIcon, 'globe');
+    webBtn.createSpan({ cls: 'vt-newtab__btn-label', text: '网页搜索' });
+    webBtn.addEventListener('click', () => this.searchWebFromInput());
 
     const refreshBtn = actions.createEl('button', {
       cls: 'vt-newtab__btn vt-newtab__btn--icon',
@@ -406,6 +417,21 @@ export class NewTabView extends ItemView {
       .sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0) || a.name.localeCompare(b.name, 'zh-CN'));
   }
 
+  /**
+   * 新标签页条目图标复用虚拟树的 iconForEntry：优先命中扩展市场/社区图标
+   * 主题，没有主题时回退到与树相同的 📄/📁，避免两处图标风格不一致。
+   */
+  private entryIcon(entry: LaunchEntry): HTMLElement {
+    return iconForEntry(this.plugin.app, {
+      name: entry.name,
+      isDir: entry.isDir,
+      mountPath: '',
+      rel: entry.kind === 'vault' ? entry.path : entry.rel || entry.path,
+      collapsed: true,
+      fallback: entry.isDir ? '📁' : '📄',
+    });
+  }
+
   private renderSection(
     key: SectionKey,
     title: string,
@@ -442,7 +468,7 @@ export class NewTabView extends ItemView {
       row.setAttribute('title', entry.sub);
       row.dataset.path = entry.path;
       const fileIcon = row.createSpan({ cls: 'vt-newtab__item-icon' });
-      setIcon(fileIcon, entry.isDir ? 'folder' : extOfPath(entry.path) === 'md' ? 'file-text' : 'file');
+      fileIcon.appendChild(this.entryIcon(entry));
       const text = row.createDiv({ cls: 'vt-newtab__item-text' });
       text.createDiv({ cls: 'vt-newtab__item-name', text: entry.name });
       text.createDiv({ cls: 'vt-newtab__item-sub', text: entry.sub });
@@ -958,14 +984,7 @@ export class NewTabView extends ItemView {
       row.dataset.i = String(i);
       const iconEl = row.createSpan({ cls: 'vt-newtab__suggest-icon' });
       if (suggestion.kind === 'entry') {
-        setIcon(
-          iconEl,
-          suggestion.entry.isDir
-            ? 'folder'
-            : extOfPath(suggestion.entry.path) === 'md'
-              ? 'file-text'
-              : 'file',
-        );
+        iconEl.appendChild(this.entryIcon(suggestion.entry));
         row.createSpan({ cls: 'vt-newtab__suggest-name', text: suggestion.entry.name });
         row.createSpan({ cls: 'vt-newtab__suggest-path', text: suggestion.entry.sub });
       } else if (suggestion.kind === 'create') {
@@ -1011,13 +1030,18 @@ export class NewTabView extends ItemView {
     }
   }
 
-  /** 搜索建议里的「网页搜索」：使用设置里的 URL 模板，交给系统/浏览器插件打开。 */
+  /** 顶部「网页搜索」按钮 / Ctrl+Enter：取搜索框当前关键词。 */
+  private searchWebFromInput(): void {
+    this.openWebSearch(this.searchEl?.value.trim() ?? '');
+  }
+
+  /** 搜索建议与顶部按钮共用的「网页搜索」：使用设置里的 URL 模板。 */
   private openWebSearch(query: string): void {
-    const template = this.plugin.settings.newTabWebSearchUrl?.trim();
-    if (!template) return;
-    const url = template.includes('{q}')
-      ? template.split('{q}').join(encodeURIComponent(query))
-      : `${template}${encodeURIComponent(query)}`;
+    const url = buildWebSearchUrl(this.plugin.settings.newTabWebSearchUrl, query);
+    if (!url) {
+      new Notice('未配置网页搜索地址，请在虚拟树设置中填写');
+      return;
+    }
     openExternalUrl(this.app, url);
   }
 
@@ -1026,6 +1050,11 @@ export class NewTabView extends ItemView {
       ev.preventDefault();
       this.searchEl.value = '';
       this.hideSuggestions();
+      return;
+    }
+    if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
+      ev.preventDefault();
+      this.searchWebFromInput();
       return;
     }
     const items = this.suggestions;

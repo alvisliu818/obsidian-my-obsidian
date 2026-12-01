@@ -230,7 +230,7 @@ export class VirtualTreeSettingTab extends PluginSettingTab {
       );
     new Setting(containerEl)
       .setName('网页搜索 URL')
-      .setDesc('搜索建议末尾的「网页搜索」入口使用的 URL 模板，{q} 为关键词；留空关闭。')
+      .setDesc('顶部「网页搜索」按钮和搜索建议使用的 URL 模板，{q} 为关键词；留空关闭。')
       .addText((tx) =>
         tx
           .setValue(s.newTabWebSearchUrl || '')

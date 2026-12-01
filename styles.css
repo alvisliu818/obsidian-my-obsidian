@@ -75503,6 +75503,24 @@ button.llm-hub-speech-btn {
 .vt-newtab__grid .vt-newtab__item-remove:hover { color: var(--text-normal); }
 .vt-newtab__item-icon { display: inline-flex; color: var(--text-muted); flex: 0 0 auto; }
 .vt-newtab__item-icon svg { width: 16px; height: 16px; }
+/* 行图标复用虚拟树的 .logseq-mount-icon：去掉树里的右间距，尺寸交给新标签页 */
+.vt-newtab__item-icon .logseq-mount-icon,
+.vt-newtab__suggest-icon .logseq-mount-icon {
+  width: 16px; height: 16px; margin-right: 0; font-size: 16px;
+}
+.vt-newtab__item-icon .logseq-mount-icon svg,
+.vt-newtab__suggest-icon .logseq-mount-icon svg {
+  width: 16px; height: 16px;
+}
+.vt-newtab__suggest-icon .logseq-mount-icon {
+  width: 15px; height: 15px; font-size: 15px;
+}
+.vt-newtab__suggest-icon .logseq-mount-icon svg {
+  width: 15px; height: 15px;
+}
+.vt-newtab__grid .vt-newtab__item-icon .logseq-mount-icon {
+  width: 28px; height: 28px; font-size: 28px;
+}
 .vt-newtab__item-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .vt-newtab__item-name {
   font-size: var(--font-ui-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
