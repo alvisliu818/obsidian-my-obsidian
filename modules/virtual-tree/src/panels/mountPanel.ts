@@ -470,12 +470,13 @@ export class MountPanelView extends ItemView {
       scannedAt: Date.now(),
     };
 
-    // 合并挂载：来源是本地文件夹和/或百度网盘目录，物理上仍独立。根层
-    // 只扫各来源的第一层，深层在展开时按同一个逻辑 rel 分别扫描再叠加。
+    // 合并挂载：来源是本地文件夹、百度网盘目录或 GitHub/Gitee 仓库目录，
+    // 物理上仍独立。根层只扫各来源的第一层，深层在展开时按同一个逻辑 rel
+    // 分别扫描再叠加。
     if (isMergedMount(mount)) {
       const sources = mergedSourcePaths(mount);
       if (sources.length < 2) {
-        state.error = '合并挂载需要至少两个来源文件夹。';
+        state.error = '合并挂载需要至少两个来源。';
         this.states.set(mount.id, state);
         return state;
       }
@@ -696,7 +697,7 @@ export class MountPanelView extends ItemView {
     const sources = mergedSourcePaths(mount);
     if (sources.length < 2) {
       state.loading = false;
-      state.error = '合并挂载需要至少两个来源文件夹。';
+      state.error = '合并挂载需要至少两个来源。';
       state.loaded.delete(rel);
       this.render();
       return;
@@ -732,7 +733,7 @@ export class MountPanelView extends ItemView {
           groups.push({ root: source, entries: normalized, kind: 'remote' });
         } catch (e) {
           const msg = String((e as Error)?.message || e);
-          remoteErrors.push(`百度网盘来源读取失败：${msg}`);
+          remoteErrors.push(`云端来源 ${remoteShortName(source)} 读取失败：${msg}`);
         }
         continue;
       }
@@ -2458,8 +2459,9 @@ export class MountPanelView extends ItemView {
         badge.setAttribute('title', node.mergeRoots.join('\n'));
       }
       if (node.sourceKind === 'remote') {
-        const badge = row.createSpan({ cls: 'logseq-mount-flag is-cloud', text: '网盘' });
-        badge.setAttribute('title', node.sourceRoot ?? '百度网盘');
+        const sourceBadge = remoteSourceBadge(node);
+        const badge = row.createSpan({ cls: 'logseq-mount-flag is-cloud', text: sourceBadge.text });
+        badge.setAttribute('title', sourceBadge.title);
       }
       if (node.shadowed?.length) {
         const badge = row.createSpan({ cls: 'logseq-mount-flag is-shadowed', text: '同名' });
@@ -2529,8 +2531,9 @@ export class MountPanelView extends ItemView {
     row.setAttribute('title', node.name);
     row.createSpan({ cls: 'logseq-mount-name', text: node.name });
     if (node.sourceKind === 'remote') {
-      const badge = row.createSpan({ cls: 'logseq-mount-flag is-cloud', text: '网盘' });
-      badge.setAttribute('title', node.sourceRoot ?? '百度网盘');
+      const sourceBadge = remoteSourceBadge(node);
+      const badge = row.createSpan({ cls: 'logseq-mount-flag is-cloud', text: sourceBadge.text });
+      badge.setAttribute('title', sourceBadge.title);
     }
     if (node.shadowed?.length) {
       const badge = row.createSpan({ cls: 'logseq-mount-flag is-shadowed', text: '同名' });
@@ -3234,19 +3237,22 @@ export class MountPanelView extends ItemView {
         .setIcon('search' as never)
         .onClick(() => this.openSearchInDir(mount, node && node.isDir ? node.rel : parentRelOf(node ? node.rel : ''))),
     );
-    if (isGitRepoPath(mount.path)) {
-      // 独立仓库浏览器：主区标签页，移动端全屏可用（不依赖统一挂载面板）。
-      menu.addItem((item) =>
-        item
-          .setTitle('在仓库浏览器中打开')
-          .setIcon('git-branch' as never)
-          .onClick(() => void this.plugin.openGitRepoBrowser(mount.id)),
-      );
-      const url = gitRepoWebUrl(node ? node.abs : mount.path, !node || node.isDir);
+    const gitPath = node && isGitRepoPath(node.abs) ? node.abs : isGitRepoPath(mount.path) ? mount.path : '';
+    if (gitPath) {
+      if (isRemoteMount(mount) && isGitRepoPath(mount.path)) {
+        // 独立仓库浏览器：主区标签页，移动端全屏可用（不依赖统一挂载面板）。
+        menu.addItem((item) =>
+          item
+            .setTitle('在仓库浏览器中打开')
+            .setIcon('git-branch' as never)
+            .onClick(() => void this.plugin.openGitRepoBrowser(mount.id)),
+        );
+      }
+      const url = gitRepoWebUrl(gitPath, !node || node.isDir);
       if (url) {
         menu.addItem((item) =>
           item
-            .setTitle(`在 ${mount.path.startsWith('gitee://') ? 'Gitee' : 'GitHub'} 中打开`)
+            .setTitle(`在 ${gitPath.startsWith('gitee://') ? 'Gitee' : 'GitHub'} 中打开`)
             .setIcon('arrow-up-right' as never)
             .onClick(() => window.open(url, '_blank')),
         );
@@ -4950,6 +4956,14 @@ export class MountPanelView extends ItemView {
 }
 
 // Small helper kept out of the class for readability.
+/** 合并挂载里远端条目的来源徽标：百度显示“网盘”，GitHub/Gitee 显示“Git”。 */
+function remoteSourceBadge(node: MountNode): { text: string; title: string } {
+  const root = node.sourceRoot ?? node.abs;
+  if (isBaiduPath(root)) return { text: '网盘', title: root };
+  if (isGitRepoPath(root)) return { text: 'Git', title: root };
+  return { text: '远端', title: root };
+}
+
 /** 区块 meta 行的路径展示：库内挂载按库内习惯以 / 开头；remote 挂载显示
  *  带标签的根名（[GitHub] o/r@ref）；库外保持绝对路径。 */
 function mountDisplayPath(mount: ExternalMount): string {

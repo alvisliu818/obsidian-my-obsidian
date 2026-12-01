@@ -156,6 +156,15 @@ describe('mergedRemoteRel — 百度 rel 必须相对来源根', () => {
   it('接口 rel 带挂载体前缀时也不重复祖先段', () => {
     expect(mergedRemoteRel('bdpan://sync', 'bdpan://sync/x/y.md', 'y.md', 'x')).toBe('x/y.md');
   });
+
+  it('Git 来源同样从 abs 反推出相对仓库目录的逻辑 rel', () => {
+    expect(
+      mergedRemoteRel('github://octocat/Hello-World@main', 'github://octocat/Hello-World@main/docs/a.md', 'a.md'),
+    ).toBe('docs/a.md');
+    expect(
+      mergedRemoteRel('gitee://owner/repo@dev', 'gitee://owner/repo@dev/a.md', 'a.md', ''),
+    ).toBe('a.md');
+  });
 });
 
 describe('mountFrom — 本地与百度混合来源', () => {
@@ -194,6 +203,46 @@ describe('mountFrom — 本地与百度混合来源', () => {
       label: '',
     });
     expect(mergedAbsForRel(m!, 'a.md', 'file')).toBe('bdpan:///docs/a.md');
+  });
+
+  it('接受本地 + GitHub/Gitee 来源', () => {
+    const m = mountFrom({
+      id: 'mix',
+      kind: 'merged',
+      path: '',
+      sources: ['D:\\资料\\A', 'github://octocat/Hello-World@main/docs'],
+      label: '',
+    });
+    expect(m?.kind).toBe('merged');
+    expect(mergedSourcePaths(m!)).toEqual(['D:\\资料\\A', 'github://octocat/Hello-World@main/docs']);
+    expect(mountDisplayName(m!)).toContain('A +');
+    expect(mountDisplayName(m!)).toContain('octocat/Hello-World@main');
+    expect(mergedAbsForRel(m!, 'a.md', 'file')).toBe('github://octocat/Hello-World@main/docs/a.md');
+  });
+
+  it('接受百度网盘 + Gitee 来源', () => {
+    const m = mountFrom({
+      id: 'mix',
+      kind: 'merged',
+      path: '',
+      sources: ['bdpan:///sync', 'gitee://owner/repo@dev'],
+      label: '',
+    });
+    expect(m?.kind).toBe('merged');
+    expect(m?.path).toBe('bdpan:///sync');
+    expect(mergedSourcePaths(m!)).toEqual(['bdpan:///sync', 'gitee://owner/repo@dev']);
+  });
+
+  it('百度网盘根 bdpan:// 作为来源时保留 scheme', () => {
+    const m = mountFrom({
+      id: 'mix',
+      kind: 'merged',
+      path: '',
+      sources: ['D:\\资料\\A', 'bdpan:///'],
+      label: '',
+    });
+    expect(m).not.toBeNull();
+    expect(mergedSourcePaths(m!)[1]).toBe('bdpan://');
   });
 });
 

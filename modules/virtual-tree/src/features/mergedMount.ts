@@ -1,11 +1,11 @@
 /**
  * 合并挂载的纯叠加逻辑。
  *
- * 各来源（本地文件夹 / 百度网盘目录）保持原样；虚拟树的一层 = 各来源根下
- * 同一相对目录的扫描结果并集。目录同名递归合并，文件同名按来源顺序先到
- * 先得（目录优先于同名文件），被遮盖的条目只做提示。
+ * 各来源（本地文件夹 / 百度网盘目录 / GitHub、Gitee 远程仓库目录）保持原样；
+ * 虚拟树的一层 = 各来源根下同一相对目录的扫描结果并集。目录同名递归合并，
+ * 文件同名按来源顺序先到先得（目录优先于同名文件），被遮盖的条目只做提示。
  *
- * 本模块不读目录、不 import obsidian：扫描由调用方完成（百度来源由面板
+ * 本模块不读目录、不 import obsidian：扫描由调用方完成（远端来源由面板
  * 异步拉取），测试只喂 ScanEntry。
  */
 import type { ScanEntry, MountNode } from './mountFilter';
@@ -14,7 +14,7 @@ import { exists, isDirectory, joinAbs } from './extFs';
 import { isRemotePath, remoteChildVPath } from './remotePath';
 import { isMergedMount, mergedSourcePaths, type ExternalMount } from '../types';
 
-/** 合并层里的来源形态：本地目录或远端虚拟目录（目前用于百度网盘）。 */
+/** 合并层里的来源形态：本地目录或远端虚拟目录（百度网盘 / GitHub / Gitee）。 */
 export type MergeSourceKind = 'local' | 'remote';
 
 /** 一个来源目录的一层扫描结果。root = 该来源的实际物理目录或虚拟目录。 */

@@ -1,5 +1,5 @@
 /**
- * 合并挂载编辑弹窗：两个物理文件夹，树上合成一个挂载项。
+ * 合并挂载编辑弹窗：两个独立来源，树上合成一个挂载项。
  *
  * 只保存来源路径与显示配置，不移动/复制任何文件。树上的叠加规则由
  * features/mergedMount.ts 负责；本文件只做输入校验和落配置。
@@ -10,7 +10,9 @@ import { compileFilter, validateMountPath } from '../features/mountFilter';
 import { exists, isDirectory } from '../features/extFs';
 import { isRemotePath, validRemotePath } from '../features/remotePath';
 import { isBaiduPath } from '../features/baiduPath';
+import { isGitRepoPath } from '../features/gitRepoPath';
 import { BaiduPanMountModal } from './baiduPanModal';
+import { GitRepoMountModal } from './gitRepoModal';
 import {
   hasSystemPicker,
   pickExternalPath,
@@ -79,7 +81,7 @@ export class MergedMountModal extends Modal {
     contentEl.createEl('p', {
       cls: 'setting-item-description',
       text:
-        '两个来源在磁盘/云端上仍然独立，虚拟文档树里会合成一个挂载项。来源可以是本地文件夹，也可以是百度网盘目录（bdpan://）。同名文件夹会递归合并；同名文件按来源顺序保留第一个，被遮盖的会在行尾标“同名”。',
+        '两个来源在磁盘/云端上仍然独立，虚拟文档树里会合成一个挂载项。来源可以是本地文件夹、百度网盘目录（bdpan://），也可以是 GitHub/Gitee 仓库目录（github:// / gitee://）。同名文件夹会递归合并；同名文件按来源顺序保留第一个，被遮盖的会在行尾标“同名”。',
     });
 
     for (let i = 0; i < 2; i += 1) {
@@ -89,7 +91,7 @@ export class MergedMountModal extends Modal {
       row.addText((t) => {
         this.sourceInputs[i] = t;
         t
-          .setPlaceholder('D:\\资料\\项目A 或 bdpan://sync')
+          .setPlaceholder('D:\\资料\\项目A、bdpan://sync 或 github://owner/repo@main')
           .setValue(this.sources[i])
           .onChange((v) => {
             this.sources[i] = v;
@@ -108,6 +110,12 @@ export class MergedMountModal extends Modal {
           .setButtonText('百度网盘')
           .setTooltip('从百度网盘选择一个云端目录')
           .onClick(() => this.pickBaiduSource(i)),
+      );
+      row.addButton((b) =>
+        b
+          .setButtonText('Git 仓库')
+          .setTooltip('从 GitHub / Gitee 选择一个仓库目录')
+          .onClick(() => this.pickGitSource(i)),
       );
     }
 
@@ -211,6 +219,19 @@ export class MergedMountModal extends Modal {
     }).open();
   }
 
+  private pickGitSource(index: number): void {
+    new GitRepoMountModal(this.plugin, {
+      onPick: ({ vPath, isDir }) => {
+        if (!isDir) {
+          new Notice('合并挂载只能选择 Git 仓库里的目录，不能选择单个文件。');
+          return;
+        }
+        this.sources[index] = vPath;
+        this.sourceInputs[index]?.setValue(vPath);
+      },
+    }).open();
+  }
+
   private showError(text: string): void {
     if (!this.errorEl) {
       this.errorEl = this.contentEl.createDiv({ cls: 'logseq-mount-modal-error' });
@@ -227,12 +248,12 @@ export class MergedMountModal extends Modal {
         return;
       }
       if (isRemotePath(p)) {
-        if (!isBaiduPath(p)) {
-          this.showError(`来源 ${i + 1}：合并挂载的云端来源目前只支持百度网盘 bdpan://。`);
+        if (!isBaiduPath(p) && !isGitRepoPath(p)) {
+          this.showError(`来源 ${i + 1}：云端来源只支持百度网盘 bdpan:// 或 GitHub/Gitee 仓库目录。`);
           return;
         }
         if (!validRemotePath(p)) {
-          this.showError(`来源 ${i + 1}：不是合法的百度网盘路径：${p}`);
+          this.showError(`来源 ${i + 1}：不是合法的云端路径：${p}`);
           return;
         }
         continue;

@@ -47,8 +47,9 @@ export type ExternalUnrefScope = 'folder' | 'parent' | 'grandparent' | 'all';
  *     各自的 API 后端；文件打开先落到本地工作副本（remoteWorkspace.ts），保存
  *     经 extFs 写钩子异步推回远端。
  *   - kind 'merged'（2026-12-02 合并挂载）：`sources` 是两个或多个**来源根**；
- *     可以是本地物理文件夹的绝对路径，也可以是 `bdpan://` 百度网盘目录。树按
- *     相对路径把各来源的条目叠加成一个挂载项，物理文件不搬家、不复制。
+ *     可以是本地物理文件夹的绝对路径、`bdpan://` 百度网盘目录，或 `github://` /
+ *     `gitee://` 远程 Git 仓库目录。树按相对路径把各来源的条目叠加成一个挂载
+ *     项，物理文件不搬家、不复制。
  */
 export type MountKind = 'external' | 'vault' | 'remote' | 'merged';
 
@@ -69,9 +70,9 @@ export interface ExternalMount {
   path: string;
   /**
    * 合并挂载的来源根（至少两个）。本地来源是绝对路径；云端来源目前支持
-   * `bdpan://` 百度网盘目录。`path` 等于第一个来源，供挂载 id、链接目录名
-   * 等沿用单路径字段的旧逻辑使用；树读取/打开文件时必须按节点实际 abs
-   * 路由，不能拿 `path` 拼相对路径。
+   * `bdpan://` 百度网盘目录，以及 `github://` / `gitee://` 远程 Git 仓库目录。
+   * `path` 等于第一个来源，供挂载 id、链接目录名等沿用单路径字段的旧逻辑
+   * 使用；树读取/打开文件时必须按节点实际 abs 路由，不能拿 `path` 拼相对路径。
    */
   sources?: string[];
   /** Label shown in the panel; '' = use the folder's own name. */
@@ -142,7 +143,7 @@ export function mergedSourcePaths(m: ExternalMount): string[] {
   const out: string[] = [];
   for (const raw of Array.isArray(m.sources) ? m.sources : []) {
     if (typeof raw !== 'string') continue;
-    const p = raw.trim().replace(/[\\/]+$/, '');
+    const p = normalizeSourcePath(raw);
     if (!p) continue;
     const key = p.replace(/\\/g, '/').toLowerCase();
     if (seen.has(key)) continue;
@@ -166,6 +167,17 @@ export function mountHostLabel(m: ExternalMount, mounts: readonly ExternalMount[
   return hostRel ? `${name} / ${hostRel}` : name;
 }
 
+/** data.json 里的来源路径归一：本地路径去尾部斜杠；远端路径保留 scheme 的
+ *  `//`，只去掉路径主体末尾的斜杠（否则 `bdpan://` 会被剥成 `bdpan:`）。 */
+function normalizeSourcePath(raw: string): string {
+  const s = raw.trim();
+  if (isRemotePath(s)) {
+    const m = s.match(/^([a-z][a-z0-9+.-]*:\/\/)(.*)$/i);
+    if (m) return m[1] + m[2].replace(/\/+$/, '');
+  }
+  return s.replace(/[\\/]+$/, '');
+}
+
 /** Drop anything malformed — `data.json` is user-editable. */
 export function mountFrom(raw: unknown): ExternalMount | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -182,7 +194,7 @@ export function mountFrom(raw: unknown): ExternalMount | null {
   const sourceKeys = new Set<string>();
   for (const raw of rawSources) {
     if (typeof raw !== 'string') continue;
-    const p = raw.trim().replace(/[\\/]+$/, '');
+    const p = normalizeSourcePath(raw);
     if (!p) continue;
     const key = p.replace(/\\/g, '/').toLowerCase();
     if (sourceKeys.has(key)) continue;
