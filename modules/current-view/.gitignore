@@ -1,0 +1,26 @@
+# VS Code
+.vscode/
+
+# IntelliJ
+*.iml
+.idea/
+
+# npm
+node_modules/
+.npm-cache/
+
+# Local tool state
+.claude/
+AGENTS.md
+REVIEW.md
+
+# Build output
+main.js
+*.map
+coverage/
+
+# Obsidian
+data.json
+
+# macOS
+.DS_Store

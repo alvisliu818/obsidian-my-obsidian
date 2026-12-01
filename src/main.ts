@@ -47,6 +47,11 @@ import OmnisearchPlugin from "../modules/omnisearch/src/main";
 import ObsidianGitPlugin from "../modules/obsidian-git/src/main";
 import SaveControlPlugin from "../modules/save-control/src/main";
 import OpenTabSettingsPlugin from "../modules/open-tab-settings/src/main";
+// current-view v1.6.4（Lucas Ostmann，MIT，2026-12-01 并入）：按文件夹/文件
+// 模式/标签/frontmatter 自动切换阅读、实时预览与源码视图；源码 9 个 TS 文件、
+// 零第三方运行依赖，宿主严格配置下走源码直连。独立版 data.json 由
+// migrateFrom 首次继承，适配溯源见 modules/current-view/NOTICE.md。
+import CurrentViewPlugin from "../modules/current-view/src/main";
 import AudioRecorderPlugin from "../modules/audio-recorder/src/main";
 import MediaJournalPlugin from "../modules/media-journal/src/main";
 import MusicPlayerPlugin from "../modules/music-player/src/main";
@@ -530,6 +535,18 @@ export default class MyObsidianPlugin extends Plugin {
 				"标签页打开方式定制：默认新标签页/新窗口打开、防止重复标签页、新标签页分组摆放，可按来源（文件列表/搜索/反链等）分别设置。上游 jesse-r-s-hines（MIT）。",
 			desktopOnly: false,
 			cls: OpenTabSettingsPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// Third-party (Lucas Ostmann, MIT, 2026-12-01 并入)：上游完整源码
+			// 直连，见 modules/current-view/NOTICE.md；settings tab 由宿主截获。
+			id: "current-view",
+			name: "Current View",
+			summary:
+				"按文件夹、文件模式、标签与 frontmatter 自动切换原生 Markdown 视图的阅读/实时预览/源码模式；文件管理器与 Notebook Navigator 显示锁定状态，右键可锁定或解锁，支持 Templater 新建文件延迟判定。上游 Lucas Ostmann（MIT）。",
+			desktopOnly: false,
+			manifest: { version: "1.6.4" },
+			migrateFrom: "current-view",
+			cls: CurrentViewPlugin as unknown as ModuleDescriptor["cls"],
 		},
 		{
 			// Third-party (Anatol Khmialeuski, MIT), kept whole — see
