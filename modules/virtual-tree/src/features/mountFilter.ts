@@ -121,6 +121,16 @@ export interface MountNode {
   children: MountNode[];
   /** A directory that exists but whose children were all filtered away. */
   empty?: boolean;
+  /**
+   * 合并挂载：该逻辑目录背后的物理目录（两个来源都含同名目录时长度 > 1）。
+   * 只有目录会带；`abs` 永远是第一个来源里的那个物理目录。
+   */
+  mergeRoots?: string[];
+  /**
+   * 合并挂载：同名冲突里被遮盖的物理条目。当前策略是目录优先、文件按来源
+   * 顺序先到先得；被遮盖的路径只用于悬浮提示，不参与打开。
+   */
+  shadowed?: string[];
 }
 
 /**

@@ -17,7 +17,8 @@ import { compareNames } from '../nameCompare';
 import { compileFilter, dirPruned, entryMatches, validateMountPath, type MountNode } from '../features/mountFilter';
 import { exists, isDirectory, joinAbs, scanExternal } from '../features/extFs';
 import { vaultScanLayer } from '../features/vaultFs';
-import { isRemoteMount, isVaultMount, vaultRelPath, type MountKind } from '../types';
+import { isMergedMount, isRemoteMount, isVaultMount, mergedSourcePaths, vaultRelPath, type MountKind } from '../types';
+import { MergedMountModal } from './mergedMountModal';
 import {
   hasSystemPicker,
   pickExternalPath,
@@ -349,6 +350,7 @@ export class MountListModal extends Modal {
       head.createSpan({ cls: 'logseq-mount-list-name', text: mountDisplayName(m) });
       if (isVaultMount(m)) head.createSpan({ cls: 'logseq-mount-list-off', text: '库内' });
       if (isRemoteMount(m)) head.createSpan({ cls: 'logseq-mount-list-off', text: '远端' });
+      if (isMergedMount(m)) head.createSpan({ cls: 'logseq-mount-list-off', text: '合并' });
       if (!m.enabled) head.createSpan({ cls: 'logseq-mount-list-off', text: '已停用' });
       if (m.attachTo) {
         head.createSpan({ cls: 'logseq-mount-list-off', text: `嵌套于 ${mountHostLabel(m, mounts)}` });
@@ -357,15 +359,27 @@ export class MountListModal extends Modal {
       // 库根条目 path 恒为空 = 库根，永远存在，不做误报。remote 挂载的 path
       // 是虚拟路径（github:// / bdpan://），不在磁盘上，跳过存在性检查。
       const isRoot = m.id === VAULT_ROOT_MOUNT_ID;
+      const mergedMissing = isMergedMount(m)
+        ? mergedSourcePaths(m).filter((p) => !isDirectory(p) && !exists(p))
+        : [];
       const missing = isRoot
         ? false
-        : isVaultMount(m)
-          ? !this.plugin.app.vault.getAbstractFileByPath(m.path)
-          : isRemoteMount(m)
-            ? false
-            : !isDirectory(m.path) && !exists(m.path);
-      if (missing) head.createSpan({ cls: 'logseq-mount-list-warn', text: '路径不存在' });
-      row.createDiv({ cls: 'logseq-mount-list-path', text: isRoot ? '（库根）' : m.path });
+        : isMergedMount(m)
+          ? mergedMissing.length > 0
+          : isVaultMount(m)
+            ? !this.plugin.app.vault.getAbstractFileByPath(m.path)
+            : isRemoteMount(m)
+              ? false
+              : !isDirectory(m.path) && !exists(m.path);
+      if (missing) head.createSpan({ cls: 'logseq-mount-list-warn', text: isMergedMount(m) ? '部分来源不存在' : '路径不存在' });
+      row.createDiv({
+        cls: 'logseq-mount-list-path',
+        text: isRoot
+          ? '（库根）'
+          : isMergedMount(m)
+            ? mergedSourcePaths(m).join('  +  ')
+            : m.path,
+      });
 
       const filters = row.createDiv({ cls: 'logseq-mount-list-filters' });
       if (m.include.trim()) filters.createSpan({ cls: 'logseq-mount-list-include', text: `+/${m.include}/` });
@@ -377,7 +391,8 @@ export class MountListModal extends Modal {
       // remote 挂载同样不给：改分支/换接入方式需要移除重挂或进挂载对话框。
       if (!isRoot && !isRemoteMount(m)) {
         actions.createEl('button', { cls: 'mod-cta', text: '编辑' }).addEventListener('click', () => {
-          new MountEditorModal(this.plugin, m).open();
+          if (isMergedMount(m)) this.plugin.editMount(m);
+          else new MountEditorModal(this.plugin, m).open();
         });
       }
       actions.createEl('button', { text: '重新扫描' }).addEventListener('click', () => {
@@ -396,6 +411,9 @@ export class MountListModal extends Modal {
         .setButtonText('添加挂载')
         .setCta()
         .onClick(() => new MountEditorModal(this.plugin).open()),
+    );
+    foot.addButton((b) =>
+      b.setButtonText('合并挂载').onClick(() => new MergedMountModal(this.plugin).open()),
     );
     foot.addButton((b) => b.setButtonText('关闭').onClick(() => this.close()));
   }

@@ -16,7 +16,8 @@
 import { Modal, Notice, TFile, TFolder, type App } from 'obsidian';
 import { readExternalText, scanExternalAsync, extOf } from '../features/extFs';
 import { isTextFileName } from '../features/mountFilter';
-import { isVaultMount, isRemoteMount, type ExternalMount } from '../types';
+import { isVaultMount, isRemoteMount, isMergedMount, mergedSourcePaths, type ExternalMount } from '../types';
+import { pickMergedEntries, type MergeLayerGroup } from '../features/mergedMount';
 import type { MountNode } from '../features/mountFilter';
 
 /** 一个搜索目标目录:挂载 + 挂载内相对路径('' = 挂载根)。 */
@@ -300,6 +301,35 @@ export class DirSearchModal extends Modal {
     }
 
     // external:Node fs 协作式递归(.git 等点目录不进入)
+    if (isMergedMount(mount)) {
+      const groups: MergeLayerGroup[] = [];
+      let scannedCount = 0;
+      for (const source of mergedSourcePaths(mount)) {
+        const rootAbs = rel0 ? this.joinAbs(source, rel0) : source;
+        const r = await scanExternalAsync(rootAbs, {
+          shouldEnterDir: (rel) => {
+            const seg = rel.split('/').pop() ?? '';
+            return !seg.startsWith('.');
+          },
+          keepFile: () => true,
+          limit: NAME_LIMIT,
+          depth: WALK_DEPTH,
+        });
+        if (r.truncated) truncated = true;
+        groups.push({
+          root: rootAbs,
+          entries: r.entries.map((e) => ({ ...e, rel: rel0 ? `${rel0}/${e.rel}` : e.rel })),
+        });
+        scannedCount += r.entries.length;
+        if (scannedCount >= NAME_LIMIT) break;
+      }
+      // 与树同口径：目录优先、同名文件取来源序第一个。
+      for (const e of pickMergedEntries(groups)) {
+        if (!push(e.rel, e.name, e.isDir)) break;
+      }
+      return { entries, truncated };
+    }
+
     const rootAbs = rel0 ? this.joinAbs(mount.path, rel0) : mount.path;
     const r = await scanExternalAsync(rootAbs, {
       shouldEnterDir: (rel) => {
@@ -335,6 +365,43 @@ export class DirSearchModal extends Modal {
         }
       };
       walk(af, this.target.rel);
+      return out;
+    }
+    if (isMergedMount(mount)) {
+      const groups: MergeLayerGroup[] = [];
+      let scannedCount = 0;
+      for (const source of mergedSourcePaths(mount)) {
+        const rootAbs = this.target.rel ? this.joinAbs(source, this.target.rel) : source;
+        const r = await scanExternalAsync(rootAbs, {
+          shouldEnterDir: (rel) => {
+            const seg = rel.split('/').pop() ?? '';
+            return !seg.startsWith('.');
+          },
+          keepFile: (_rel, name) => isTextFileName(name) && extOf(name) !== '',
+          limit: NAME_LIMIT,
+          depth: WALK_DEPTH,
+        });
+        groups.push({
+          root: rootAbs,
+          entries: r.entries.map((e) => ({
+            ...e,
+            rel: this.target.rel ? `${this.target.rel}/${e.rel}` : e.rel,
+          })),
+        });
+        scannedCount += r.entries.length;
+        if (scannedCount >= NAME_LIMIT) break;
+      }
+      // 目录优先也必须覆盖「A 是文件、B 是目录」的反对称冲突；统一交给
+      // pickMergedEntries，不能在这里边扫边按 rel 去重。
+      for (const e of pickMergedEntries(groups)) {
+        if (e.isDir) continue;
+        out.push({
+          rel: e.rel,
+          name: e.name,
+          read: async () => readExternalText(e.abs),
+        });
+        if (out.length >= NAME_LIMIT) break;
+      }
       return out;
     }
     const rootAbs = this.target.rel ? this.joinAbs(mount.path, this.target.rel) : mount.path;

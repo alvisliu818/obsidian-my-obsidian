@@ -15,6 +15,8 @@ import { MountListModal } from '../panels/mountModals';
 import { VIEW_TYPE_MOUNT_PANEL } from '../panels/mountPanel';
 import { gitVerifyToken } from '../features/gitRepoApi';
 import {
+  isMergedMount,
+  mergedSourcePaths,
   mountDisplayName,
   normalizeVaultFolder,
   VAULT_ROOT_MOUNT_ID,
@@ -823,7 +825,7 @@ export class VirtualTreeSettingTab extends PluginSettingTab {
     for (const m of mounts) {
       new Setting(containerEl)
         .setName(mountDisplayName(m))
-        .setDesc(m.path)
+        .setDesc(isMergedMount(m) ? mergedSourcePaths(m).join('  +  ') : m.path)
         .addExtraButton((b) =>
           b
             .setIcon('settings')

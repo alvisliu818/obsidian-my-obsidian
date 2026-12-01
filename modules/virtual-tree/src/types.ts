@@ -46,8 +46,11 @@ export type ExternalUnrefScope = 'folder' | 'parent' | 'grandparent' | 'all';
  *     gitee://（Git 仓库某分支）或 bdpan://（百度网盘目录）。条目按前缀分发到
  *     各自的 API 后端；文件打开先落到本地工作副本（remoteWorkspace.ts），保存
  *     经 extFs 写钩子异步推回远端。
+ *   - kind 'merged'（2026-12-02 合并挂载）：`sources` 是两个或多个**物理文件夹**
+ *     的绝对路径；`path` 固定等于第一个来源，只为兼容旧字段/链接名。树按相对
+ *     路径把各来源的条目叠加成一个挂载项，物理文件不搬家、不复制。
  */
-export type MountKind = 'external' | 'vault' | 'remote';
+export type MountKind = 'external' | 'vault' | 'remote' | 'merged';
 
 /**
  * 内置库根挂载的 id。面板默认渲染一个合成态的库根挂载（不在配置里）；
@@ -64,6 +67,12 @@ export interface ExternalMount {
   kind?: MountKind;
   /** Absolute Windows path (`D:\\notes`) or vault-relative path (`notes/inbox`). */
   path: string;
+  /**
+   * 合并挂载的物理来源根目录（绝对路径，至少两个）。`path` 等于第一个来源，
+   * 供挂载 id、链接目录名等沿用单路径字段的旧逻辑使用；树读取/打开文件时
+   * 必须按节点实际 abs 路由，不能拿 `path` 拼相对路径。
+   */
+  sources?: string[];
   /** Label shown in the panel; '' = use the folder's own name. */
   label: string;
   /** Only entries matching this survive. '' = keep everything. */
@@ -117,6 +126,31 @@ export function isRemoteMount(m: ExternalMount): boolean {
   return m.kind === 'remote';
 }
 
+/** 合并挂载判定：两个以上物理文件夹叠加成一个虚拟挂载项。 */
+export function isMergedMount(m: ExternalMount): boolean {
+  return m.kind === 'merged';
+}
+
+/**
+ * 合并挂载的去重来源列表。`data.json` 可手改，因此这里也做一次防御：
+ * 去空、去尾部斜杠、去重；非 merged 挂载返回空数组。
+ */
+export function mergedSourcePaths(m: ExternalMount): string[] {
+  if (!isMergedMount(m)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of Array.isArray(m.sources) ? m.sources : []) {
+    if (typeof raw !== 'string') continue;
+    const p = raw.trim().replace(/[\\/]+$/, '');
+    if (!p) continue;
+    const key = p.replace(/\\/g, '/').toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(p);
+  }
+  return out;
+}
+
 /** 库内相对路径归一：反斜杠转 `/`、去首尾斜杠。 */
 export function vaultRelPath(p: string): string {
   return p.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
@@ -140,25 +174,48 @@ export function mountFrom(raw: unknown): ExternalMount | null {
   // 都把它丢掉:物化还原为合成态、恒浮顶,用户排到库前面的挂载全部回落
   // (2026-11-07 用户实报「重新打开又变后面了」)。
   const isVaultRoot = m.id.trim() === VAULT_ROOT_MOUNT_ID;
-  if (typeof m.path !== 'string' || (!m.path.trim() && !isVaultRoot)) return null;
+  const isMergedRaw = m.kind === 'merged';
+  // 合并挂载至少两个物理来源；来源去空、去尾分隔符、按大小写不敏感去重。
+  const rawSources = Array.isArray(m.sources) ? m.sources : [];
+  const sources: string[] = [];
+  const sourceKeys = new Set<string>();
+  for (const raw of rawSources) {
+    if (typeof raw !== 'string') continue;
+    const p = raw.trim().replace(/[\\/]+$/, '');
+    if (!p) continue;
+    const key = p.replace(/\\/g, '/').toLowerCase();
+    if (sourceKeys.has(key)) continue;
+    sourceKeys.add(key);
+    sources.push(p);
+  }
+  if (isMergedRaw && sources.length < 2) return null;
+  if (typeof m.path !== 'string' && !isMergedRaw) return null;
+  if (typeof m.path === 'string' && !m.path.trim() && !isVaultRoot && !isMergedRaw) return null;
   const secs = Number(m.refreshSeconds);
   // attachTo 保留三种形态:裸 hostId、hostId/子路径。自引用(宿主是自己)丢弃,
   // 其余按顶层渲染;data.json 用户可编辑,故一律容错。
   const at = typeof m.attachTo === 'string' && m.attachTo.trim() ? m.attachTo.trim().replace(/\/+$/, '') : undefined;
   const selfHost = at ? mountHostOf(at).hostId === m.id.trim() : false;
   const attachTo = at && !selfHost ? at : undefined;
-  const kind: MountKind = m.kind === 'vault' ? 'vault' : m.kind === 'remote' ? 'remote' : 'external';
+  const kind: MountKind = isMergedRaw
+    ? 'merged'
+    : m.kind === 'vault'
+      ? 'vault'
+      : m.kind === 'remote'
+        ? 'remote'
+        : 'external';
   // vault 挂载的 path 是库内相对路径：归一分隔符与首尾斜杠；remote 挂载的 path
   // 是虚拟路径（github:// / gitee:// / bdpan://），必须是合法虚拟路径才放行；
   // external 照旧是绝对路径。空 path 无意义。
-  const rawPath = m.path.trim();
-  const path = kind === 'vault' ? vaultRelPath(rawPath) : rawPath;
+  const rawPath = typeof m.path === 'string' ? m.path.trim() : '';
+  const path = isMergedRaw ? sources[0] : kind === 'vault' ? vaultRelPath(rawPath) : rawPath;
   if (kind === 'remote' && !validRemotePath(path)) return null;
-  if (!path && !isVaultRoot) return null;
+  if (!path && !isVaultRoot && !isMergedRaw) return null;
   return {
     id: m.id.trim(),
     kind,
     path,
+    ...(isMergedRaw ? { sources } : {}),
     label: typeof m.label === 'string' ? m.label : '',
     include: typeof m.include === 'string' ? m.include : '',
     exclude: typeof m.exclude === 'string' ? m.exclude : '',
@@ -265,6 +322,12 @@ export function mountTreeOrderFrom(raw: unknown): Record<string, Record<string, 
 /** Display name for a mount: its label, else the folder's own name. */
 export function mountDisplayName(m: ExternalMount): string {
   if (m.label.trim()) return m.label.trim();
+  if (isMergedMount(m)) {
+    const names = mergedSourcePaths(m)
+      .map((p) => p.replace(/[\\/]+$/, '').split(/[\\/]+/).pop() || p)
+      .filter(Boolean);
+    return names.length ? names.join(' + ') : '合并挂载';
+  }
   // remote 挂载的 path 是虚拟路径，按前缀取短名（owner/repo@ref、同步空间…）
   if (m.kind === 'remote') return remoteShortName(m.path);
   const parts = m.path.replace(/[\\/]+$/, '').split(/[\\/]+/);

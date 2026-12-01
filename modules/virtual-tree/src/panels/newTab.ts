@@ -45,9 +45,12 @@ import {
   type RecentOpenEntry,
 } from './recentOpen';
 import {
+  isMergedMount,
+  mergedSourcePaths,
   mountDisplayName,
   VAULT_ROOT_MOUNT_ID,
 } from '../types';
+import { mergedAbsForRel, pickMergedEntries, type MergeLayerGroup } from '../features/mergedMount';
 import { vaultJoinPath } from '../features/vaultFs';
 import { openExternalUrl } from '../features/linkMount';
 import { iconForEntry } from '../features/iconTheme';
@@ -349,7 +352,9 @@ export class NewTabView extends ItemView {
     }
     return {
       kind: 'ext',
-      path: joinAbs(mount.path, fav.rel),
+      path:
+        mergedAbsForRel(mount, fav.rel, fav.isDir ? 'dir' : 'file') ??
+        joinAbs(mount.path, fav.rel),
       name: fav.name,
       sub: `${mountDisplayName(mount)} / ${fav.rel}`,
       isDir: fav.isDir,
@@ -886,20 +891,42 @@ export class NewTabView extends ItemView {
     }
     for (const mount of this.plugin.settings.externalMounts ?? []) {
       if (!mount.enabled || mount.kind === 'vault' || mount.kind === 'remote') continue;
-      if (!exists(mount.path) || !isDirectory(mount.path)) continue;
-      let scanned;
-      try {
-        scanned = scanExternal(mount.path, {
-          shouldEnterDir: () => true,
-          keepFile: () => true,
-          limit: 1500,
-          depth: 4,
-        });
-      } catch (e) {
-        console.warn('[virtual-tree] new-tab scan failed', mount.path, e);
-        continue;
+      const roots = isMergedMount(mount) ? mergedSourcePaths(mount) : [mount.path];
+      const groups: MergeLayerGroup[] = [];
+      for (const root of roots) {
+        if (!exists(root) || !isDirectory(root)) continue;
+        let scanned;
+        try {
+          scanned = scanExternal(root, {
+            shouldEnterDir: () => true,
+            keepFile: () => true,
+            limit: 1500,
+            depth: 4,
+          });
+        } catch (e) {
+          console.warn('[virtual-tree] new-tab scan failed', root, e);
+          continue;
+        }
+        groups.push({ root, entries: scanned.entries });
+        if (!isMergedMount(mount)) {
+          for (const entry of scanned.entries) {
+            if (entry.isDir) continue;
+            add({
+              kind: 'ext',
+              path: entry.abs,
+              name: entry.name,
+              sub: `${mountDisplayName(mount)} / ${entry.rel}`,
+              isDir: false,
+              mountId: mount.id,
+              rel: entry.rel,
+            });
+          }
+        }
       }
-      for (const entry of scanned.entries) {
+      if (!isMergedMount(mount)) continue;
+      // 目录优先 + 同名文件先到先得必须与树完全同口径；先收集所有来源再拍平，
+      // 否则「A 是文件、B 是目录」时会把真正可见的 B 目录跳过。
+      for (const entry of pickMergedEntries(groups)) {
         if (entry.isDir) continue;
         add({
           kind: 'ext',

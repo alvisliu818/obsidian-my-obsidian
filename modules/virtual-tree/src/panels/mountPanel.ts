@@ -19,8 +19,10 @@ import type VirtualTreePlugin from '../main';
 import { compareNames } from '../nameCompare';
 import type { ExternalMount } from '../types';
 import {
+  isMergedMount,
   isRemoteMount,
   isVaultMount,
+  mergedSourcePaths,
   mountDisplayName,
   mountHostOf,
   VAULT_ROOT_MOUNT_ID,
@@ -89,6 +91,7 @@ import {
   type MountNode,
 } from '../features/mountFilter';
 import { runOpeners, type OpenerCtx } from '../openers';
+import { mergeOverlayLayers, mergedAbsForRel, type MergeLayerGroup } from '../features/mergedMount';
 import { extOfName, openWithAppAt, openWithMatches, revealAbs } from '../features/openWith';
 import { syncKey } from '../features/syncToVault';
 import {
@@ -467,6 +470,32 @@ export class MountPanelView extends ItemView {
       scannedAt: Date.now(),
     };
 
+    // 合并挂载：来源是两个仍然独立的物理文件夹。根层只扫各来源的第一层，
+    // 深层在展开时按同一个逻辑 rel 分别扫，再做叠加——不预读整盘。
+    if (isMergedMount(mount)) {
+      const sources = mergedSourcePaths(mount);
+      if (sources.length < 2) {
+        state.error = '合并挂载需要至少两个来源文件夹。';
+        this.states.set(mount.id, state);
+        return state;
+      }
+      const present = sources.filter((p) => isDirectory(p));
+      if (!present.length) {
+        state.error = '所有来源文件夹都不存在，请检查路径。';
+        this.states.set(mount.id, state);
+        return state;
+      }
+      if (present.length < sources.length) {
+        const missing = sources.filter((p) => !isDirectory(p));
+        state.error = `部分来源不存在：${missing.join('；')}`;
+      }
+      if (f.errors.include) state.error = `包含正则无效，已忽略：/${f.errors.include}/`;
+      else if (f.errors.exclude) state.error = `排除正则无效，已忽略：/${f.errors.exclude}/`;
+      this.states.set(mount.id, state);
+      this.loadLayer(mount, '', state);
+      return state;
+    }
+
     // 库内挂载：根与各层都从 vault 索引读（TFolder.children 在内存里），
     // 不碰 extFs；文件不存在（被删/被移）给错误行，与库外同一套 UI。
     if (isVaultMount(mount)) {
@@ -548,6 +577,11 @@ export class MountPanelView extends ItemView {
    * tree is always complete, just filled in lazily.
    */
   private loadLayer(mount: ExternalMount, rel: string, state: MountState): void {
+    // 合并挂载：同一逻辑目录在各来源分别 readdir，再做一层叠加。
+    if (isMergedMount(mount)) {
+      this.loadLayerMerged(mount, rel, state);
+      return;
+    }
     // remote 挂载：读一层是网络请求，走异步分支（数据到达后自行重绘）
     if (isRemoteMount(mount)) {
       this.loadLayerRemote(mount, rel, state);
@@ -639,6 +673,76 @@ export class MountPanelView extends ItemView {
     const parent = this.findNode(state.tree, rel);
     if (!parent) {
       // 与库内分支同因：挂载点还不在树里，撤掉 loaded 留待下次重试。
+      state.loaded.delete(rel);
+      return;
+    }
+    parent.children = children;
+    parent.empty = children.length === 0;
+    this.diffLayer(mount.id, rel, children, state);
+  }
+
+  /**
+   * 合并挂载读一层：对每个物理来源的同一相对目录分别做 depth:0 扫描，
+   * 再用 mergeOverlayLayers 合并。目录同名递归合并；文件同名先到先得。
+   */
+  private loadLayerMerged(mount: ExternalMount, rel: string, state: MountState): void {
+    if (state.loaded.has(rel)) return;
+    state.loaded.add(rel);
+
+    const filtering = this.plugin.settings.mountFilterEnabled !== false;
+    const f = filtering
+      ? compileFilter({ include: mount.include, exclude: mount.exclude })
+      : compileFilter(EMPTY_FILTER);
+    const sources = mergedSourcePaths(mount);
+    if (sources.length < 2) {
+      state.error = '合并挂载需要至少两个来源文件夹。';
+      state.loaded.delete(rel);
+      return;
+    }
+
+    const groups: MergeLayerGroup[] = [];
+    // 只有「来源根不存在」才算来源缺失；某个来源没有这一层子目录、
+    // 或这一层在某个来源里是**同名文件**，都是叠加语义本身，不报错。
+    const missing = sources.filter((p) => !isDirectory(p));
+    for (const source of sources) {
+      if (missing.includes(source)) continue;
+      const dirAbs = rel ? joinAbs(source, rel) : source;
+      if (!isDirectory(dirAbs)) continue;
+      const { entries } = scanExternal(dirAbs, {
+        shouldEnterDir: (childRel) => !dirPruned(rel ? `${rel}/${childRel}` : childRel, f),
+        keepFile: (childRel) => entryMatches(rel ? `${rel}/${childRel}` : childRel, f),
+        depth: 0,
+      });
+      // scanExternal 的 rel 是相对「正在读的目录」；合并树要求相对挂载根，
+      // 深层展开时把父级 rel 补回去，否则节点的 identity 只剩余文件名。
+      groups.push({
+        root: dirAbs,
+        entries: rel ? entries.map((e) => ({ ...e, rel: `${rel}/${e.rel}` })) : entries,
+      });
+    }
+
+    if (!groups.length) {
+      state.loaded.delete(rel);
+      return;
+    }
+
+    const { nodes } = mergeOverlayLayers(groups);
+    const children = this.applyHideRules(nodes);
+    this.sortChildren(mount.id, rel, children);
+
+    const errors: string[] = [];
+    if (f.errors.include) errors.push(`包含正则无效，已忽略：/${f.errors.include}/`);
+    if (f.errors.exclude) errors.push(`排除正则无效，已忽略：/${f.errors.exclude}/`);
+    if (missing.length) errors.push(`部分来源不存在：${missing.join('；')}`);
+    state.error = errors.length ? errors.join('；') : undefined;
+
+    if (!rel) {
+      state.tree = children;
+      this.diffLayer(mount.id, rel, children, state);
+      return;
+    }
+    const parent = this.findNode(state.tree, rel);
+    if (!parent) {
       state.loaded.delete(rel);
       return;
     }
@@ -995,14 +1099,20 @@ export class MountPanelView extends ItemView {
       .filter((x) => !isVaultMount(x))
       .slice()
       .sort((a, b) => b.path.length - a.path.length)) {
-      const root = norm(m.path);
-      if (!(target === root || target.startsWith(root + '/'))) continue;
-      const rootSlash = m.path.replace(/[\\/]+$/, '').replace(/\\/g, '/');
-      const absSlash = abs.replace(/\\/g, '/');
-      const rel = absSlash.toLowerCase().startsWith(rootSlash.toLowerCase())
-        ? absSlash.slice(rootSlash.length).replace(/^\/+/, '')
-        : '';
-      candidates.push({ mount: m, mountId: m.id, rel, kind: 'external' });
+      // 合并挂载的物理根有多个；任一来源命中都要生成候选，否则从第二来源
+      // 打开的文件点「定位」会提示“不在任何挂载目录内”。
+      const roots = isMergedMount(m) ? mergedSourcePaths(m) : [m.path];
+      for (const rootRaw of roots) {
+        const root = norm(rootRaw);
+        if (!(target === root || target.startsWith(root + '/'))) continue;
+        const rootSlash = rootRaw.replace(/[\\/]+$/, '').replace(/\\/g, '/');
+        const absSlash = abs.replace(/\\/g, '/');
+        const rel = absSlash.toLowerCase().startsWith(rootSlash.toLowerCase())
+          ? absSlash.slice(rootSlash.length).replace(/^\/+/, '')
+          : '';
+        candidates.push({ mount: m, mountId: m.id, rel, kind: 'external' });
+        break; // 一个挂载只产生一个候选（最长/第一个命中的来源）
+      }
     }
     if (!candidates.length) {
       new Notice('当前文件不在任何挂载目录内');
@@ -1492,7 +1602,13 @@ export class MountPanelView extends ItemView {
     const node: MountNode = found ?? {
       name: rel.split('/').pop() || rel,
       rel,
-      abs: isRemoteMount(mount) ? (rel ? `${mount.path}/${rel}` : mount.path) : isVaultMount(mount) ? '' : joinAbs(mount.path, rel),
+      abs: isRemoteMount(mount)
+        ? (rel ? `${mount.path}/${rel}` : mount.path)
+        : isVaultMount(mount)
+          ? ''
+          : isMergedMount(mount)
+            ? mergedAbsForRel(mount, rel, isDir ? 'dir' : 'file') ?? joinAbs(mount.path, rel)
+            : joinAbs(mount.path, rel),
       isDir,
       children: [],
     };
@@ -1577,7 +1693,9 @@ export class MountPanelView extends ItemView {
       .openExternalUnreferencedFilesPanel({
         folderAbs,
         ...scope,
-        rootAbs: mount.path,
+        // 合并挂载没有唯一物理根：用当前文件夹自己的 abs（第二来源也正确），
+        // 而不是 mount.path（= 第一来源）。
+        rootAbs: isMergedMount(mount) ? folderAbs : mount.path,
         label: label || mountDisplayName(mount),
       })
       .catch((error: unknown) => {
@@ -1600,6 +1718,11 @@ export class MountPanelView extends ItemView {
     scopeLabel: string;
   } {
     const mode = this.plugin.settings.externalUnrefScope ?? 'all';
+    // 合并挂载没有单一物理根：向上走“父/祖父”会跨出来源边界，直接按
+    // 整个虚拟文档树的范围扫描，避免把另一个来源误排除。
+    if (isMergedMount(mount)) {
+      return { mode: 'all', scopeAbs: null, scopeLabel: '整个虚拟文档树' };
+    }
     if (mode === 'all') {
       return { mode, scopeAbs: null, scopeLabel: '整个虚拟文档树' };
     }
@@ -1744,6 +1867,11 @@ export class MountPanelView extends ItemView {
       }),
     );
     head.createSpan({ cls: 'logseq-mount-name', text: headLabel });
+    if (isMergedMount(mount)) {
+      const srcCount = mergedSourcePaths(mount).length;
+      const badge = head.createSpan({ cls: 'logseq-mount-flag is-merged', text: `合并 ${srcCount} 源` });
+      badge.setAttribute('title', mergedSourcePaths(mount).join('\n'));
+    }
     // 「已固定」徽标默认不展示（设置 → 外部挂载 → 显示「已固定」徽标）：
     // pinned 的语义已由"浮到顶部"的位置表达，徽标纯装饰。
     if (mount.pinned && this.plugin.settings.mountShowPinnedBadge) {
@@ -2274,6 +2402,14 @@ export class MountPanelView extends ItemView {
       // 悬浮显示完整名称（横向滚动之外的第二通道，2026-11-18）
       row.setAttribute('title', node.name);
       row.createSpan({ cls: 'logseq-mount-name', text: node.name });
+      if (node.mergeRoots && node.mergeRoots.length > 1) {
+        const badge = row.createSpan({ cls: 'logseq-mount-flag is-merged', text: `合并 ${node.mergeRoots.length}` });
+        badge.setAttribute('title', node.mergeRoots.join('\n'));
+      }
+      if (node.shadowed?.length) {
+        const badge = row.createSpan({ cls: 'logseq-mount-flag is-shadowed', text: '同名' });
+        badge.setAttribute('title', `被遮盖的同名条目：\n${node.shadowed.join('\n')}`);
+      }
       if (node.empty) row.createSpan({ cls: 'logseq-mount-flag', text: '空' });
       this.renderTagBadges(row, mount, node);
       row.addEventListener('click', () => {
@@ -2337,6 +2473,10 @@ export class MountPanelView extends ItemView {
     );
     row.setAttribute('title', node.name);
     row.createSpan({ cls: 'logseq-mount-name', text: node.name });
+    if (node.shadowed?.length) {
+      const badge = row.createSpan({ cls: 'logseq-mount-flag is-shadowed', text: '同名' });
+      badge.setAttribute('title', `被遮盖的同名条目：\n${node.shadowed.join('\n')}`);
+    }
     // 修改时间（用户 2026-11-20：树显示状态和对应的时间——时间部分落地;
     // 状态(新增/修改)需要基线概念,下轮做）。muted 小字靠右,挤压时隐藏。
     // 状态徽标（new/mod，与会话基线对比的差量,见 diffLayer）
@@ -3449,14 +3589,18 @@ export class MountPanelView extends ItemView {
         // Mount header: directory-level ops land on the mount ROOT, matching
         // how the SiYuan file tree exposes 新建 on the tree root.
         // 「打开方式」子菜单（目录）：文件管理器 + forDirs 自定义项。
-        this.addOpenWithSubmenu(menu, {
-          abs: mount.path,
-          name: mountDisplayName(mount),
-          isDir: true,
-          route: 'external',
-          mount,
-          node: null,
-        });
+        // 合并挂载没有唯一物理根，头部不提供「在文件管理器显示」——
+        // 需要时在具体来源目录行上用右键入口。
+        if (!isMergedMount(mount)) {
+          this.addOpenWithSubmenu(menu, {
+            abs: mount.path,
+            name: mountDisplayName(mount),
+            isDir: true,
+            route: 'external',
+            mount,
+            node: null,
+          });
+        }
         this.addTreeFileMenuItems(menu, mount, null);
         menu.addItem((item) =>
           item.setTitle('在此目录搜索').setIcon('search' as never).onClick(() => this.openSearchInDir(mount, '')),
@@ -3465,7 +3609,7 @@ export class MountPanelView extends ItemView {
         const insideVaultFolder = isDirectory(mount.path)
           ? this.vaultRelFromAbs(mount.path)
           : null;
-        if (insideVaultFolder) {
+        if (insideVaultFolder && !isMergedMount(mount)) {
           menu.addItem((item) =>
             item
               .setTitle('查找未引用文件（面板）')
@@ -3483,20 +3627,32 @@ export class MountPanelView extends ItemView {
               ),
           );
         }
-        // Git 管理(思源 git 面板对齐):挂载头行 = 挂载根目录
-        menu.addItem((item) =>
-          item
-            .setTitle('Git 管理…')
-            .setIcon('git-branch' as never)
-            .onClick(() => new GitPanelModal(this.app, mount.path, mountDisplayName(mount)).open()),
-        );
-        // 整个挂载（头行）也能同步到库：文件夹走 /J 一次带过整棵子树。
-        this.addSyncMenuItems(menu, mount.path, mountDisplayName(mount), isDirectory(mount.path));
-        // 库外目录直接纳入 Easy Sync 同步（无需 mklink）；移除只停同步，云端保留。
-        this.addExternalEasySyncMenuItems(menu, mount.path, mountDisplayName(mount));
-        // 已链接/已同步的挂载头行补「取消链接到库内」（子行由上面的
-        // 「链接到库 / 取消链接到库内」两态项承担，头行没有那个两态项）。
-        this.addUnlinkMenuItems(menu, mount.path, mountDisplayName(mount));
+        // Git 管理(思源 git 面板对齐):挂载头行 = 挂载根目录。合并挂载没有
+        // 唯一物理根，整棵头的 Git/同步入口会只作用到第一来源，故改为提示；
+        // 需要操作某个来源时，右键该来源的目录/文件行走实际 node.abs。
+        if (!isMergedMount(mount)) {
+          menu.addItem((item) =>
+            item
+              .setTitle('Git 管理…')
+              .setIcon('git-branch' as never)
+              .onClick(() => new GitPanelModal(this.app, mount.path, mountDisplayName(mount)).open()),
+          );
+          // 整个挂载（头行）也能同步到库：文件夹走 /J 一次带过整棵子树。
+          this.addSyncMenuItems(menu, mount.path, mountDisplayName(mount), isDirectory(mount.path));
+          // 库外目录直接纳入 Easy Sync 同步（无需 mklink）；移除只停同步，云端保留。
+          this.addExternalEasySyncMenuItems(menu, mount.path, mountDisplayName(mount));
+          // 已链接/已同步的挂载头行补「取消链接到库内」（子行由上面的
+          // 「链接到库 / 取消链接到库内」两态项承担，头行没有那个两态项）。
+          this.addUnlinkMenuItems(menu, mount.path, mountDisplayName(mount));
+        } else {
+          menu.addItem((item) =>
+            item
+              .setTitle('合并挂载：Git/同步请在单个来源文件夹上操作')
+              .setIcon('info' as never)
+              .setDisabled(true)
+              .onClick(() => undefined),
+          );
+        }
         // 在此挂载(si-yuan「挂载文件/文件夹…「xxx」下」):把库外路径嵌套挂到
         // 本挂载项之下;嵌套挂载行渲染在本挂载的真实内容之前。
         menu.addItem((item) =>
@@ -3506,7 +3662,9 @@ export class MountPanelView extends ItemView {
             .onClick(() => new MountEditorModal(this.plugin, undefined, mount.id).open()),
         );
         menu.addSeparator();
-        this.addFileMenuEventItems(menu, mount.path, true);
+        // 合并挂载根不是一个真实目录，原生 file-menu 的路径动作会只落到
+        // 第一来源；转发原生菜单项对聚合根没有意义，跳过。
+        if (!isMergedMount(mount)) this.addFileMenuEventItems(menu, mount.path, true);
         menu.addItem((item) =>
           item.setTitle('编辑这个挂载…').setIcon('settings' as never).onClick(() => this.plugin.editMount(mount)),
         );
@@ -3942,7 +4100,10 @@ export class MountPanelView extends ItemView {
 
   private addTreeFileMenuItems(menu: Menu, mount: ExternalMount, node: MountNode | null): void {
     const dirNode = node?.isDir ? node : null;
-    const newDirAbs = dirNode ? dirNode.abs : node ? parentAbsOf(node.rel, mount.path) : mount.path;
+    // 合并挂载的节点 abs 已经是实际来源路径；文件节点必须回到文件自己的
+    // 物理父目录，不能拿 mount.path（= 第一来源根）去拼，否则第二来源的
+    // 文件会在错误的位置新建。
+    const newDirAbs = dirNode ? dirNode.abs : node ? dirOf(node.abs) : mount.path;
     // 新建目标:文件夹节点/挂载根进它自己;文件节点进它的上级目录。
     const canNew = node === null || node.isDir || true; // 文件也能在其上级新建,始终给
     void canNew;
@@ -4208,6 +4369,7 @@ export class MountPanelView extends ItemView {
         type: 'folder',
         name: node.name,
         folder_absolute_path: node.abs,
+        ...(node.mergeRoots?.length ? { folder_absolute_paths: node.mergeRoots } : {}),
         file_list: collectFiles(node.rel),
       };
     }
@@ -4239,6 +4401,7 @@ export class MountPanelView extends ItemView {
       type: 'mount',
       name: mountDisplayName(mount),
       folder_absolute_path: mount.path,
+      ...(isMergedMount(mount) ? { folder_absolute_paths: mergedSourcePaths(mount) } : {}),
       file_list: files,
     };
   }
@@ -4706,6 +4869,7 @@ export class MountPanelView extends ItemView {
 /** 区块 meta 行的路径展示：库内挂载按库内习惯以 / 开头；remote 挂载显示
  *  带标签的根名（[GitHub] o/r@ref）；库外保持绝对路径。 */
 function mountDisplayPath(mount: ExternalMount): string {
+  if (isMergedMount(mount)) return mergedSourcePaths(mount).join('  ⇄  ');
   if (isVaultMount(mount)) return `/${mount.path.replace(/^\/+/, '')}`;
   if (isRemoteMount(mount)) return remoteRootLabel(mount.path);
   return mount.path;
@@ -4731,11 +4895,6 @@ function findNode(nodes: MountNode[], rel: string): MountNode | null {
 function parentRelOf(rel: string): string {
   const idx = rel.lastIndexOf('/');
   return idx < 0 ? '' : rel.slice(0, idx);
-}
-
-/** 挂载根 + 父目录相对路径 → 绝对路径（与 joinAbs 一致，只是先算 rel）。 */
-function parentAbsOf(rel: string, mountRoot: string): string {
-  return joinAbs(mountRoot, parentRelOf(rel));
 }
 
 /**

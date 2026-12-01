@@ -120,19 +120,34 @@ function normPath(p: string): string {
  * 不在任何挂载内返回 null。用于把一条 ext 记录还原成能喂给
  * `openExternalEntry` 的 (mount, node)。
  */
-export function resolveMountForAbs<T extends { path: string }>(
+export function resolveMountForAbs<T extends { path: string; sources?: string[] }>(
   mounts: T[],
   abs: string,
 ): { mount: T; rel: string } | null {
   const target = normPath(abs);
+  const absSlash = abs.replace(/\\/g, '/');
+  let best: { mount: T; rel: string; rootLen: number } | null = null;
   for (const m of mounts) {
-    const root = normPath(m.path);
-    if (target === root) return { mount: m, rel: '' };
-    // root 已规范化（小写、去尾分隔符），与 absSlash 逐字符对齐，可直接按长度切。
-    if (target.startsWith(root + '/')) {
-      const absSlash = abs.replace(/\\/g, '/');
-      return { mount: m, rel: absSlash.slice(root.length).replace(/^\/+/, '') };
+    // 合并挂载有多个物理根：任一来源命中即可，rel 相对的是命中的那个来源。
+    const roots = Array.isArray(m.sources) && m.sources.length ? m.sources : [m.path];
+    for (const rootRaw of roots) {
+      const root = normPath(rootRaw ?? '');
+      if (!root) continue;
+      if (target === root) {
+        const hit = { mount: m, rel: '', rootLen: root.length };
+        if (!best || hit.rootLen > best.rootLen) best = hit;
+        continue;
+      }
+      // root 已规范化（小写、去尾分隔符），与 absSlash 逐字符对齐，可直接按长度切。
+      if (target.startsWith(root + '/')) {
+        const hit = {
+          mount: m,
+          rel: absSlash.slice(root.length).replace(/^\/+/, ''),
+          rootLen: root.length,
+        };
+        if (!best || hit.rootLen > best.rootLen) best = hit;
+      }
     }
   }
-  return null;
+  return best ? { mount: best.mount, rel: best.rel } : null;
 }

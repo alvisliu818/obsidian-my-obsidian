@@ -190,4 +190,22 @@ describe('recentOpen — resolveMountForAbs', () => {
   it('returns null for a path outside every mount', () => {
     expect(resolveMountForAbs(mounts, 'C:\\elsewhere\\x.md')).toBeNull();
   });
+
+  it('resolves both physical roots of a merged mount', () => {
+    const merged = [
+      {
+        id: 'merged',
+        path: 'D:\\A',
+        sources: ['D:\\A', 'E:\\B'],
+        label: '',
+      },
+    ];
+    expect(resolveMountForAbs(merged, 'D:\\A\\one.md')).toMatchObject({
+      rel: 'one.md',
+    });
+    expect(resolveMountForAbs(merged, 'E:\\B\\sub\\two.md')).toMatchObject({
+      rel: 'sub/two.md',
+    });
+    expect(resolveMountForAbs(merged, 'F:\\outside.md')).toBeNull();
+  });
 });

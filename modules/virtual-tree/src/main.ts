@@ -28,6 +28,7 @@ import {
 } from './panels/newTab';
 import { TagFilterPanelView, VIEW_TYPE_TAG_FILTER_PANEL } from './panels/tagFilterPanel';
 import { MountEditorModal, MountListModal, MountPositionModal, VaultMountPickModal } from './panels/mountModals';
+import { MergedMountModal } from './panels/mergedMountModal';
 import { ImageView, VIEW_TYPE_IMAGE, IMAGE_EXTENSIONS, isImageFile } from './views/ImageView';
 import { VideoView, VIEW_TYPE_VIDEO, VIDEO_EXTENSIONS, isVideoFile } from './views/VideoView';
 import { OfficeView, VIEW_TYPE_OFFICE } from './views/OfficeView';
@@ -55,6 +56,7 @@ import {
   type ScanEntry,
   isReadOnlyEntry,
 } from './features/mountFilter';
+import { pickMergedEntries, type MergeLayerGroup } from './features/mergedMount';
 import { applyMarkedTabIcons, autoMarkFileTabIcons, markLeafTabIcon } from './features/tabIcon';
 import { parseExtVideoTarget } from './features/videoTimestamps';
 import { parseExtCodeTarget } from './features/codeFileLinks';
@@ -66,6 +68,7 @@ import {
   editorChoiceFromExternalText,
   mountDisplayName,
   mountHostOf,
+  mergedSourcePaths,
   listMountTargets,
   VAULT_ROOT_MOUNT_ID,
   vaultRelPath,
@@ -83,7 +86,7 @@ import {
   unlinkBySource,
   unlinkVaultEntry,
 } from './features/syncToVault';
-import { isRemoteMount } from './types';
+import { isMergedMount, isRemoteMount } from './types';
 import { invalidateVaultParentPlans } from './features/vaultFs';
 import type { RecentOpenEntry } from './types';
 import {
@@ -784,6 +787,12 @@ export default class VirtualTreePlugin extends Plugin {
     );
     menu.addItem((item) =>
       item
+        .setTitle('合并挂载两个文件夹…')
+        .setIcon('folder-plus' as never)
+        .onClick(() => new MergedMountModal(this).open()),
+    );
+    menu.addItem((item) =>
+      item
         .setTitle('挂载 Git 仓库…')
         .setIcon('git-branch' as never)
         .onClick(() =>
@@ -893,6 +902,10 @@ menu.addItem((item) =>
 
   /** Edit an existing mount. */
   editMount(mount: ExternalMount): void {
+    if (isMergedMount(mount)) {
+      new MergedMountModal(this, mount).open();
+      return;
+    }
     new MountEditorModal(this, mount).open();
   }
 
@@ -913,19 +926,37 @@ menu.addItem((item) =>
   async addMount(draft: Omit<ExternalMount, 'id' | 'enabled'>, atIndex?: number): Promise<ExternalMount> {
     // 库内挂载的 path 是相对路径：分隔符/首尾斜杠归一；remote 挂载的 path 是
     // 虚拟路径(仅去空白 —— 结尾的 bdpan:/// 里的斜杠是路径语义的一部分);
-    // 库外照旧是绝对路径。
+    // 库外照旧是绝对路径。合并挂载以 sources 为准，path 固定落到第一个来源。
+    const mergedSources =
+      draft.kind === 'merged'
+        ? (draft.sources ?? [])
+            .map((p) => p.trim().replace(/[\\/]+$/, ''))
+            .filter(Boolean)
+            .filter((p, i, all) => all.findIndex((x) => x.replace(/\\/g, '/').toLowerCase() === p.replace(/\\/g, '/').toLowerCase()) === i)
+        : undefined;
+    if (draft.kind === 'merged' && (!mergedSources || mergedSources.length < 2)) {
+      throw new Error('合并挂载至少需要两个来源文件夹。');
+    }
     const trimmed =
-      draft.kind === 'vault'
-        ? vaultRelPath(draft.path)
-        : draft.kind === 'remote'
-          ? draft.path.trim()
-          : draft.path.trim().replace(/[\\/]+$/, '');
+      draft.kind === 'merged'
+        ? mergedSources![0]
+        : draft.kind === 'vault'
+          ? vaultRelPath(draft.path)
+          : draft.kind === 'remote'
+            ? draft.path.trim()
+            : draft.path.trim().replace(/[\\/]+$/, '');
     const base = this.vaultBasePath() || 'mount';
     let id = safeSegment(draft.label.trim() || trimmed.split(/[\\/]+/).pop() || base);
     // Ids become folder names under Mounts/, so they must stay unique there.
     let n = 2;
     while (this.settings.externalMounts.some((m) => m.id === id)) id = `${safeSegment(draft.label || base)}_${n++}`;
-    const mount: ExternalMount = { ...draft, path: trimmed, id, enabled: true };
+    const mount: ExternalMount = {
+      ...draft,
+      path: trimmed,
+      ...(mergedSources ? { sources: mergedSources } : {}),
+      id,
+      enabled: true,
+    };
     if (atIndex === undefined || atIndex >= this.settings.externalMounts.length) {
       this.settings.externalMounts.push(mount);
     } else {
@@ -1523,7 +1554,7 @@ menu.addItem((item) =>
       new Notice('该文件不在任何已启用挂载内');
       return;
     }
-    const rel = entry.path.slice(hit.mount.path.replace(/[\\/]+$/, '').length + 1) || baseNameOf(entry.path);
+    const rel = hit.rel || baseNameOf(entry.path);
     const node: MountNode = {
       name: baseNameOf(entry.path),
       rel,
@@ -1897,17 +1928,34 @@ menu.addItem((item) =>
         if (filter.include && !filter.include.test(rel)) return false;
         return true;
       };
-      let entries: ScanEntry[];
-      try {
-        entries = scanExternal(mount.path, {
-          shouldEnterDir: this.dirPruner(filter, vaultRoot, mount.path),
-          keepFile: keep,
-        }).entries;
-      } catch (e) {
-        console.warn('[virtual-tree] listExternalSearchFiles: scan failed for', mount.path, e);
-        continue;
+      const roots = isMergedMount(mount) ? mergedSourcePaths(mount) : [mount.path];
+      const groups: MergeLayerGroup[] = [];
+      for (const root of roots) {
+        let entries: ScanEntry[];
+        try {
+          entries = scanExternal(root, {
+            shouldEnterDir: this.dirPruner(filter, vaultRoot, root),
+            keepFile: keep,
+          }).entries;
+        } catch (e) {
+          console.warn('[virtual-tree] listExternalSearchFiles: scan failed for', root, e);
+          continue;
+        }
+        groups.push({ root, entries });
+        if (!isMergedMount(mount)) {
+          for (const entry of entries) {
+            if (entry.isDir) continue;
+            if (vaultRoot && entry.abs.replace(/\\/g, '/').toLowerCase().startsWith(`${vaultRoot}/`)) {
+              continue;
+            }
+            out.push({ abs: entry.abs, name: entry.name, mtime: entry.mtime ?? 0 });
+          }
+        }
       }
-      for (const entry of entries) {
+      if (!isMergedMount(mount)) continue;
+      // 目录优先 / 同名文件先到先得必须与树同口径；先收集全部来源再拍平，
+      // 避免「A 是文件、B 是目录」时把真正可见的 B 目录及其内容漏掉。
+      for (const entry of pickMergedEntries(groups)) {
         if (entry.isDir) continue;
         if (vaultRoot && entry.abs.replace(/\\/g, '/').toLowerCase().startsWith(`${vaultRoot}/`)) {
           continue;
@@ -1937,17 +1985,32 @@ menu.addItem((item) =>
         if (filter.include && !filter.include.test(rel)) return false;
         return true;
       };
-      let scanned: { entries: ScanEntry[] };
-      try {
-        scanned = await scanExternalAsync(mount.path, {
-          shouldEnterDir: this.dirPruner(filter, vaultRoot, mount.path),
-          keepFile: keep,
-        });
-      } catch (e) {
-        console.warn('[virtual-tree] listExternalSearchFilesAsync: scan failed for', mount.path, e);
-        continue;
+      const roots = isMergedMount(mount) ? mergedSourcePaths(mount) : [mount.path];
+      const groups: MergeLayerGroup[] = [];
+      for (const root of roots) {
+        let scanned: { entries: ScanEntry[] };
+        try {
+          scanned = await scanExternalAsync(root, {
+            shouldEnterDir: this.dirPruner(filter, vaultRoot, root),
+            keepFile: keep,
+          });
+        } catch (e) {
+          console.warn('[virtual-tree] listExternalSearchFilesAsync: scan failed for', root, e);
+          continue;
+        }
+        groups.push({ root, entries: scanned.entries });
+        if (!isMergedMount(mount)) {
+          for (const entry of scanned.entries) {
+            if (entry.isDir) continue;
+            if (vaultRoot && entry.abs.replace(/\\/g, '/').toLowerCase().startsWith(`${vaultRoot}/`)) {
+              continue;
+            }
+            out.push({ abs: entry.abs, name: entry.name, mtime: entry.mtime ?? 0 });
+          }
+        }
       }
-      for (const entry of scanned.entries) {
+      if (!isMergedMount(mount)) continue;
+      for (const entry of pickMergedEntries(groups)) {
         if (entry.isDir) continue;
         if (vaultRoot && entry.abs.replace(/\\/g, '/').toLowerCase().startsWith(`${vaultRoot}/`)) {
           continue;
@@ -2001,17 +2064,22 @@ menu.addItem((item) =>
     const norm = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '');
     const target = norm(abs);
     const targetLower = target.toLowerCase();
-    let best: { mount: ExternalMount; rel: string } | null = null;
+    let best: { mount: ExternalMount; rel: string; rootLen: number } | null = null;
     for (const mount of this.settings.externalMounts ?? []) {
       if (!mount?.enabled || !mount.path) continue;
-      const root = norm(mount.path);
-      if (!targetLower.startsWith(root.toLowerCase())) continue;
-      const rel = target.slice(root.length).replace(/^\//, '');
-      if (!rel) continue; // 挂载根本身不是文件
-      if (!best || root.length > norm(best.mount.path).length) {
-        best = { mount, rel };
+      const roots = isMergedMount(mount) ? mergedSourcePaths(mount) : [mount.path];
+      for (const rootRaw of roots) {
+        const root = norm(rootRaw);
+        const rootLower = root.toLowerCase();
+        // 必须按路径段匹配：E:/foo 不能命中 E:/foobar/x.md。
+        if (targetLower !== rootLower && !targetLower.startsWith(`${rootLower}/`)) continue;
+        const rel = target.slice(root.length).replace(/^\//, '');
+        if (!rel) continue; // 挂载根本身不是文件
+        if (!best || root.length > best.rootLen) {
+          best = { mount, rel, rootLen: root.length };
+        }
       }
     }
-    return best;
+    return best ? { mount: best.mount, rel: best.rel } : null;
   }
 }
