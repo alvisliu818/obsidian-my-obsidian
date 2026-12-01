@@ -131,6 +131,12 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 
 	// ---------------- 右键：自绘完整系统菜单 ----------------
 	const onCtx = (ev: MouseEvent): void => {
+		if (suppressContextMenu) {
+			suppressContextMenu = false;
+			ev.preventDefault();
+			ev.stopPropagation();
+			return;
+		}
 		if (!inBlank(ev.target)) return; // 标签本体/按钮 → 原生菜单照旧
 		ev.preventDefault();
 		ev.stopPropagation();
@@ -178,6 +184,13 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 	 * 按下就还原，一次普通点击也会把窗口缩回去。
 	 */
 	let pendingMaxDrag: { mx: number; my: number; b: BoundsLike } | null = null;
+	/**
+	 * 右键按住顶栏空白区再移动：不立即还原/移动，先过 4px 阈值，避免普通
+	 * 右键单击（要弹自绘菜单）被当成拖窗。
+	 */
+	let rightDown: { mx: number; my: number; b: BoundsLike; maxed: boolean } | null = null;
+	/** 右键拖窗后吞掉紧随其后的 contextmenu，避免拖完又弹菜单。 */
+	let suppressContextMenu = false;
 	/** 菜单「移动/大小」触发的跟随模式：鼠标移动即移动/缩放窗口，点击或 Esc 结束。 */
 	let mouseMode: { mode: 'move' | 'size'; sx: number; sy: number; b: BoundsLike } | null = null;
 	let pendingFrame = 0;
@@ -209,7 +222,17 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			endMouseMode();
 			return; // 结束键的那次按下不启动拖窗
 		}
-		if (!inBlank(ev.target) || ev.button !== 0) return;
+		if (!inBlank(ev.target)) return;
+		if (ev.button === 2) {
+			// 右键按住空白区：先记录，等鼠标移动过阈值再还原/拖窗；原地松手
+			// 不拦截 contextmenu，照常弹自绘菜单。
+			const win = currentWindow();
+			if (!win?.getBounds) return;
+			lastMouse = { x: ev.screenX, y: ev.screenY };
+			rightDown = { mx: ev.screenX, my: ev.screenY, b: win.getBounds(), maxed: win.isMaximized?.() ?? false };
+			return;
+		}
+		if (ev.button !== 0) return;
 		const win = currentWindow();
 		if (!win?.getBounds) return;
 		// 掐掉宿主/Chromium 可能同时发起的原生拖窗（no-drag 样式在部分布局
@@ -288,6 +311,22 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			restoreAndStartDrag(win);
 			return;
 		}
+		if (rightDown && !drag) {
+			const dx = lastMouse.x - rightDown.mx;
+			const dy = lastMouse.y - rightDown.my;
+			if (dx * dx + dy * dy < DRAG_THRESHOLD * DRAG_THRESHOLD) return;
+			if (rightDown.maxed) {
+				pendingMaxDrag = { mx: rightDown.mx, my: rightDown.my, b: rightDown.b };
+				rightDown = null;
+				restoreAndStartDrag(win);
+			} else {
+				const b = moveBounds(win, rightDown.b);
+				drag = { mx: rightDown.mx, my: rightDown.my, b };
+				rightDown = null;
+			}
+			suppressContextMenu = true;
+			return;
+		}
 		if (mouseMode) {
 			const dx = lastMouse.x - mouseMode.sx;
 			const dy = lastMouse.y - mouseMode.sy;
@@ -313,7 +352,7 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 	// 一个 mousemove 监听同时负责追踪最新坐标和驱动 rAF（原来分两个监听）。
 	const onMove = (ev: MouseEvent): void => {
 		lastMouse = { x: ev.screenX, y: ev.screenY };
-		if (!drag && !mouseMode && !pendingMaxDrag) return;
+		if (!drag && !mouseMode && !pendingMaxDrag && !rightDown) return;
 		if (pendingFrame) return; // 中间事件已被 lastMouse 记录，下一帧用最新的
 		pendingFrame = window.requestAnimationFrame(() => {
 			pendingFrame = 0;
@@ -328,9 +367,15 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		}
 		// mouseup 早于 rAF、或这一帧刚完成「最大化还原」时，drag 可能已经建立
 		// 但最新位移还没落地；只要还有拖拽状态就补一次最终帧。
-		if (drag || mouseMode || pendingMaxDrag) applyMove();
+		if (drag || mouseMode || pendingMaxDrag || rightDown) {
+			applyMove();
+			// 第一次 applyMove 可能刚把 pendingMaxDrag/rightDown 转成 drag 并
+			// return（还原窗口本身），再补一次把最终位移落地。
+			if (drag && !pendingMaxDrag && !rightDown) applyMove();
+		}
 		drag = null;
 		pendingMaxDrag = null;
+		rightDown = null;
 	};
 
 	const onKey = (ev: KeyboardEvent): void => {
@@ -365,6 +410,8 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			endMouseMode();
 			drag = null;
 			pendingMaxDrag = null;
+			rightDown = null;
+			suppressContextMenu = false;
 			document.removeEventListener('contextmenu', onCtx, true);
 			document.removeEventListener('mousedown', onDown, true);
 			document.removeEventListener('dblclick', onDblClick, true);
