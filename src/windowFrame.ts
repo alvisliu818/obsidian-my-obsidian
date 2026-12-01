@@ -14,7 +14,8 @@
  *  - 开（suppressTitlebarMenu=true）→ 空白区 no-drag（根除原生菜单），右键弹
  *    Obsidian 自绘菜单，完整对齐 Windows 系统菜单六项：
  *      还原(R) / 移动(M) / 大小(S) / 最小化(N) / 最大化(X) / 关闭(C) Alt+F4
- *    + 「关闭 Obsidian 和内核」；左键拖窗、空白区双击最大化/还原、菜单移动缩放自实现。
+ *    + 「关闭 Obsidian 和内核」；左键拖窗（最大化时拖拽会先还原再跟手）、
+ *    空白区双击最大化/还原、菜单移动缩放自实现。
  *  - 关（false/缺省）→ 样式与监听器全部撤除，恢复原生 drag 行为，零代码。
  */
 import { Menu, Notice, Platform, type Plugin } from 'obsidian';
@@ -29,6 +30,8 @@ interface ElectronWin {
 	unmaximize?: () => void;
 	restore?: () => void;
 	getBounds?: () => BoundsLike;
+	/** Electron 的「最大化前窗口位置」，用于最大化状态直接拖拽还原。 */
+	getNormalBounds?: () => BoundsLike;
 	setBounds?: (b: BoundsLike) => void;
 }
 
@@ -169,10 +172,18 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 
 	// ---------------- 左键拖窗 / 菜单触发的移动·大小 ----------------
 	let drag: { mx: number; my: number; b: BoundsLike } | null = null;
+	/**
+	 * 最大化窗口上的按下：先只记录起点，等鼠标真正移动超过阈值再还原窗口。
+	 * Windows 的标题栏行为是「最大化时单击不动、拖动才还原并跟随鼠标」，若
+	 * 按下就还原，一次普通点击也会把窗口缩回去。
+	 */
+	let pendingMaxDrag: { mx: number; my: number; b: BoundsLike } | null = null;
 	/** 菜单「移动/大小」触发的跟随模式：鼠标移动即移动/缩放窗口，点击或 Esc 结束。 */
 	let mouseMode: { mode: 'move' | 'size'; sx: number; sy: number; b: BoundsLike } | null = null;
 	let pendingFrame = 0;
 	let lastMouse = { x: 0, y: 0 };
+	/** 拖动判定阈值（CSS px），低于它视为点击，避免最大化窗口轻轻一碰就还原。 */
+	const DRAG_THRESHOLD = 4;
 
 	const endMouseMode = (): void => {
 		mouseMode = null;
@@ -200,12 +211,21 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		}
 		if (!inBlank(ev.target) || ev.button !== 0) return;
 		const win = currentWindow();
-		if (!win?.getBounds || win.isMaximized?.()) return;
+		if (!win?.getBounds) return;
 		// 掐掉宿主/Chromium 可能同时发起的原生拖窗（no-drag 样式在部分布局
 		// 下并不可靠），否则两路一起改 bounds 会让窗口尺寸漂移。
 		ev.preventDefault();
 		ev.stopPropagation();
 		lastMouse = { x: ev.screenX, y: ev.screenY };
+		if (win.isMaximized?.()) {
+			// 最大化时绝不能 return：顶栏已经被本插件强制 no-drag，原生拖动
+			// 也被掐掉，直接 return 会让「点击标题栏拖动」完全无反应（2026-12-01
+			// 用户实报）。这里改为等待移动阈值，移动后还原并接管拖动。
+			drag = null;
+			pendingMaxDrag = { mx: ev.screenX, my: ev.screenY, b: win.getBounds() };
+			return;
+		}
+		pendingMaxDrag = null;
 		const b = moveBounds(win, win.getBounds());
 		drag = { mx: ev.screenX, my: ev.screenY, b };
 	};
@@ -225,10 +245,49 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		else win.maximize?.();
 	};
 
+	/**
+	 * 最大化窗口拖动：还原到最大化前的尺寸，并让鼠标仍落在标题栏相同的相对
+	 * 横向位置；随后把这次移动交给常规 drag 流程。只有真正移动超过阈值才会
+	 * 调用，单击不会触发。
+	 */
+	const restoreAndStartDrag = (win: ElectronWin): void => {
+		const pending = pendingMaxDrag;
+		if (!pending) return;
+		const maxB = pending.b;
+		const normal = win.getNormalBounds?.();
+		const width = Math.min(maxB.width, normal && normal.width > 0 ? normal.width : Math.round(maxB.width * 0.8));
+		const height = Math.min(maxB.height, normal && normal.height > 0 ? normal.height : Math.round(maxB.height * 0.8));
+		const ratio = maxB.width > 0 ? Math.min(1, Math.max(0, (pending.mx - maxB.x) / maxB.width)) : 0.5;
+		// 纵向回到最大化前的顶部位置：Windows 最大化边框会带几条像素的不可见
+		// 阴影（getBounds 常见 -7/-8），直接用鼠标 screenY 反推会把还原后的
+		// 窗口顶到屏幕外；有 normal 就信 normal。
+		const fallbackY = pending.my - Math.min(Math.max(0, pending.my - maxB.y), Math.min(32, height - 1));
+		const placed: BoundsLike = {
+			x: Math.round(pending.mx - width * ratio),
+			y: Math.round(normal && Number.isFinite(normal.y) ? normal.y : fallbackY),
+			width,
+			height,
+		};
+		win.unmaximize?.();
+		const b = moveBounds(win, placed);
+		win.setBounds?.({ x: b.x, y: b.y, width: b.width, height: b.height });
+		pendingMaxDrag = null;
+		// 仍然以按下点为拖拽原点：还原动作本身已经把窗口摆到鼠标下，后续帧
+		// 继续按「当前鼠标 - 按下点」跟手，快速甩动也不会丢掉位移。
+		drag = { mx: pending.mx, my: pending.my, b };
+	};
+
 	/** 每帧只做一次 IPC；用最新鼠标位置而非触发 scheduling 的那次事件，避免滞后一帧。 */
 	const applyMove = (): void => {
 		const win = currentWindow();
 		if (!win) return;
+		if (pendingMaxDrag && !drag) {
+			const dx = lastMouse.x - pendingMaxDrag.mx;
+			const dy = lastMouse.y - pendingMaxDrag.my;
+			if (dx * dx + dy * dy < DRAG_THRESHOLD * DRAG_THRESHOLD) return;
+			restoreAndStartDrag(win);
+			return;
+		}
 		if (mouseMode) {
 			const dx = lastMouse.x - mouseMode.sx;
 			const dy = lastMouse.y - mouseMode.sy;
@@ -254,7 +313,7 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 	// 一个 mousemove 监听同时负责追踪最新坐标和驱动 rAF（原来分两个监听）。
 	const onMove = (ev: MouseEvent): void => {
 		lastMouse = { x: ev.screenX, y: ev.screenY };
-		if (!drag && !mouseMode) return;
+		if (!drag && !mouseMode && !pendingMaxDrag) return;
 		if (pendingFrame) return; // 中间事件已被 lastMouse 记录，下一帧用最新的
 		pendingFrame = window.requestAnimationFrame(() => {
 			pendingFrame = 0;
@@ -266,10 +325,12 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 		if (pendingFrame) {
 			window.cancelAnimationFrame(pendingFrame);
 			pendingFrame = 0;
-			// mouseup 早于 rAF 时补上最后一帧，避免末尾位移丢失。
-			applyMove();
 		}
+		// mouseup 早于 rAF、或这一帧刚完成「最大化还原」时，drag 可能已经建立
+		// 但最新位移还没落地；只要还有拖拽状态就补一次最终帧。
+		if (drag || mouseMode || pendingMaxDrag) applyMove();
 		drag = null;
+		pendingMaxDrag = null;
 	};
 
 	const onKey = (ev: KeyboardEvent): void => {
@@ -302,6 +363,8 @@ export function setupTitlebarWindowMenu(plugin: Plugin, initial: boolean): void 
 			style.remove();
 			document.documentElement.removeAttribute('data-myobsidian-titlebar');
 			endMouseMode();
+			drag = null;
+			pendingMaxDrag = null;
 			document.removeEventListener('contextmenu', onCtx, true);
 			document.removeEventListener('mousedown', onDown, true);
 			document.removeEventListener('dblclick', onDblClick, true);
