@@ -15,7 +15,8 @@
     的 `src/*` 路径别名冲突）。
   - 模块经宿主 descriptor 静态引入，宿主统一 id `spaced-repetition`，
     设置页经宿主 addSettingTab 截获内嵌。
-  - styles.css 全文并入根 styles.css 分段。
+  - styles.css 全文并入根 styles.css 分段，由
+    `scripts/merge-spaced-repetition-styles.mjs` 幂等维护。
 - 运行时依赖（已在根 PnP 环境）: ts-fsrs、clozecraft、minimatch、
   pagerank.js。chart.js/gridjs/short-uuid 上游声明但未使用。
 - 运行性质: isDesktopOnly: false。
