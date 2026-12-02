@@ -1,0 +1,27 @@
+{
+	"name": "encryption",
+	"version": "0.0.1",
+	"private": true,
+	"license": "MIT",
+	"contributors": [
+		{
+			"name": "Hēsperus",
+			"github": "hesprs"
+		}
+	],
+	"type": "module",
+	"scripts": {
+		"dev": "MODE=dev bun --bun tsdown",
+		"compile": "bun --bun tsdown",
+		"fix": "oxlint --silent --fix && bun fmt",
+		"check": "oxlint && bun fmt --check",
+		"tests": "bun test --parallel"
+	},
+	"devDependencies": {
+		"@hesprs/sync-engine-sdk": "workspace:*",
+		"@noble/ciphers": "^2.4.0",
+		"@repo/shared": "workspace:*",
+		"hash-wasm": "catalog:",
+		"uni-kv": "catalog:"
+	}
+}

@@ -1,0 +1,21 @@
+test-files
+.ignore
+.obsidian
+.trash
+.obsidianignore
+Sync Engine Logs
+.vscode
+**/dist
+**/.turbo
+**/node_modules
+**/cache
+**/.env
+/packages/*/dist/
+# 宿主 require 桥与部署需要最终产物（2026-12-02 收编时新增）
+!/dist/
+!/dist/main.cjs
+!/dist/styles.css
+!/dist/modules/
+!/dist/modules/*.js
+dist/manifest.json
+

@@ -1,0 +1,69 @@
+name: 🐛 Bug Report
+description: File a bug report to help us improve.
+title: '[Bug]: '
+labels: ['bug']
+assignees:
+  - hesprs
+
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to fill out this bug report!
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce and Outcome
+      description: How can we reproduce this behavior? And then what happened?
+      placeholder: |
+        1. Go to '...'
+        2. Click on '...'
+        3. Wait for '...'
+        4. See error '...'
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-outcome
+    attributes:
+      label: Expected Outcome
+      description: Tell us what do you think is the correct behavior.
+      placeholder: Tell us what you expect!
+    validations:
+      required: true
+
+  - type: input
+    id: provider
+    attributes:
+      label: Backend
+      description: What type of backend and what service you are using?
+      placeholder: e.g. Nextcloud WebDAV, Amazon S3
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Please go to plugin settings - `Development` - `Export logs`, click `Export`, copy and paste the content of the full log. This will be automatically formatted into code, so no need for backticks.
+      render: shell
+      placeholder: If the log contains information that is improper to disclose, it's OK to only paste "General logs" and sections with "ERROR" labels.
+
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Issue Policies
+      description: By submitting this issue, I agree to follow the issue policies below.
+      options:
+        - label: "I agree to follow this project's issue policies and confirm:"
+          required: true
+
+  - type: markdown
+    attributes:
+      value: |
+        - I have updated Sync Engine and its modules to latest versions but the bug persists. The latest version of Sync Engine can be found in the [GitHub releases page](https://github.com/hesprs/sync-engine/releases/latest) and modules are in [the module catalog in the documentation website](https://sync.consensia.cc/usage/modules).
+        - I have provided clear and reproducible information about the bug.
+        - I have ensured that this issue only contains one bug.
+        - I have checked historical bugs and there's no entry fitting this scenario.
+        - I have confirmed that the issue doesn't contain any sensitive information.
+        - I understand that issues where maintainers have requested clarification / coordinated testing but the reporter hasn't provide any further information will be closed after 72 hours.

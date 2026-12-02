@@ -1,0 +1,29 @@
+import { buildUrl, parseWebDAVError } from './utils';
+import { toError } from '@repo/shared/error';
+import type { Request } from '@hesprs/sync-engine-sdk';
+
+export type WebdavConnectionOptions = { endpoint: string };
+
+const CHECK_CONNECTION_BODY = `<?xml version="1.0" encoding="utf-8"?>
+<D:propfind xmlns:D="DAV:">
+  <D:propname/>
+</D:propfind>`;
+
+export async function checkConnection(
+	{ endpoint }: WebdavConnectionOptions,
+	request: Request,
+): Promise<void | Error> {
+	try {
+		const response = await request(buildUrl(endpoint, '/'), {
+			body: CHECK_CONNECTION_BODY,
+			contentType: 'application/xml',
+			headers: { Depth: '0' },
+			method: 'PROPFIND',
+			throw: false,
+		});
+		if (response.status === 200 || response.status === 207) return;
+		return new Error(parseWebDAVError(response.text()) ?? `HTTP ${response.status}`);
+	} catch (error) {
+		return toError(error);
+	}
+}

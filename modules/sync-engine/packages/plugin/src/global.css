@@ -1,0 +1,138 @@
+@unocss;
+
+.view-action[aria-disabled='true'] {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.se-border {
+	border-style: solid;
+}
+
+input[type='checkbox']:indeterminate::after {
+	content: '';
+	top: -1px;
+	inset-inline-start: -1px;
+	position: absolute;
+	width: var(--checkbox-size);
+	height: var(--checkbox-size);
+	display: block;
+	background-color: var(--checkbox-marker-color);
+	mask-position: 52% 52%;
+	mask-size: 65%;
+	mask-repeat: no-repeat;
+	mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2012%208'%3E%3Cpath%20fill='%23000'%20d='M1%203h10v2H1z'/%3E%3C/svg%3E");
+}
+input[type='checkbox']:indeterminate {
+	background-color: var(--checkbox-color);
+	border-color: var(--checkbox-color);
+}
+
+.conflict.ours,
+.conflict.theirs {
+	position: relative;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.conflict.ours {
+	background-color: rgb(0, 255, 208);
+}
+
+.conflict.theirs {
+	background-color: rgb(0, 132, 255);
+}
+
+.conflict.deleted {
+	background-color: rgb(246, 5, 34);
+}
+
+input[type='text'].se-invalid-input {
+	border-color: var(--text-warning);
+	--background-modifier-border-focus: var(--text-warning);
+	background-image: var(--sync-engine-warning);
+	background-repeat: no-repeat;
+	background-position: right calc(var(--input-height) * 0.5 - 0.5rem) center;
+	background-size: 1rem 1rem;
+	padding-right: calc(0.9 * var(--input-height));
+}
+
+.se-prominent {
+	--flair-background: var(--color-accent);
+	--flair-color: var(--text-on-accent);
+}
+
+.se-cropped-icon {
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M0 0H100V50H75A25 25 0 0 0 50 75V100H0Z' fill='white'/%3E%3C/svg%3E");
+}
+
+.se-setting-hide-name {
+	.setting-item-name {
+		display: none;
+	}
+	.setting-item-description {
+		padding-top: 0;
+	}
+}
+
+.se-setting-rendered-desc {
+	.setting-item-description {
+		> *:first-child {
+			margin-top: 0;
+		}
+		> *:last-child {
+			margin-bottom: 0;
+		}
+	}
+}
+
+/* ======== Settings ======== */
+.se-setting input[type='text'] {
+	width: 175px;
+}
+.is-mobile .se-setting input[type='text'] {
+	width: 150px;
+}
+
+/* Artificial high specificity to override Obsidian styles */
+div.se-setting .setting-group .setting-items {
+	.setting-item {
+		flex-direction: row;
+	}
+	@container (max-width: 500px) {
+		.setting-item:not(:is(.mod-toggle, .mod-navigable)),
+		.se-column {
+			flex-direction: column;
+			.setting-item-control {
+				width: 100%;
+				> input[type='text'],
+				> button,
+				> .dropdown {
+					max-width: unset;
+					flex: 1;
+				}
+				> button.se-button-shrink {
+					flex: 0 1;
+				}
+			}
+		}
+	}
+}
+
+.setting-item.se-editable-list {
+	.setting-item-info,
+	.setting-item-icon {
+		display: none;
+	}
+	.setting-item-control {
+		width: 100%;
+		> input[type='text'],
+		> .dropdown {
+			flex: 1;
+			min-width: 0;
+		}
+		> button {
+			width: unset;
+		}
+	}
+}

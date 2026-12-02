@@ -121,6 +121,33 @@ try {
 		e,
 	);
 }
+// Sync Engine v3.4.3（Hēsperus，MIT，2026-12-02 并入）：S3 / WebDAV / GDrive /
+// Dropbox 同步 + 端到端加密 + 智能合并。上游是 Bun + Turbo + tsdown 的独立
+// 插件工程（Solid/UnoCSS、自研 SynthKernel），源码直连宿主的 esbuild/tsc 会
+// 与别名和严格类型检查冲突，因此沿用 llm-hub/lmath 的 **预构建产物 + require
+// 桥**：改上游源码后先在 modules/sync-engine 内用 Bun 1.4.4 重新 build，再构建
+// 宿主。产物是 CJS，`module.exports` 直接是 Plugin 子类（没有 default 包装）。
+// 后端模块（s3/encryption/...）是运行时按 magic bytes 发现并加载的独立 .js，
+// 随 dist/modules 一起部署到插件目录的 modules/，不进入宿主 bundle。
+// 宿主 esbuild 的 .js 解析会受上游 package.json 的 `"type": "module"` 影响，
+// 把 CJS 产物当成 ESM（commonjs-variable-in-esm 告警），所以产物落盘为
+// `dist/main.cjs`，由宿主按扩展名直接走 CJS。
+let SyncEnginePlugin: ModuleDescriptor["cls"] | null = null;
+try {
+	const syncEngineEntry = require("../modules/sync-engine/dist/main.cjs") as
+		| (new (app: unknown, manifest: unknown) => SubPluginLike)
+		| {
+				default: new (app: unknown, manifest: unknown) => SubPluginLike;
+		  };
+	SyncEnginePlugin = (typeof syncEngineEntry === "function"
+		? syncEngineEntry
+		: syncEngineEntry.default) as unknown as ModuleDescriptor["cls"];
+} catch (e) {
+	console.error(
+		"[my-obsidian] sync-engine: 预构建产物载入失败（先在 modules/sync-engine 内构建 dist/main.js 并复制为 main.cjs）",
+		e,
+	);
+}
 // LMath v2.0.1（Lenin，MIT）：整仓嵌套在 modules/lmath，不保留上游 .git，
 // 源码与构建产物全部随宿主 git 跟踪（main.js 由 .gitignore 白名单放行）。
 // 与 llm-hub 同款取上游**已构建产物** main.js：mathjs 依赖打进包、.ttf 字体靠
@@ -470,6 +497,25 @@ export default class MyObsidianPlugin extends Plugin {
 						// 曾作为独立插件装在库里的话，首次启动继承它的 data.json（API key 等）。
 						migrateFrom: "llm-hub",
 						cls: LlmHubPlugin,
+					} satisfies ModuleDescriptor,
+				]
+			: []),
+		// Sync Engine v3.4.3（Hēsperus，MIT，2026-12-02 并入）：S3 / WebDAV /
+		// GDrive / Dropbox 同步、端到端加密、智能合并。产物载入失败时整段消失，
+		// 其余模块照常；曾装独立版 sync-engine 时继承它的 data.json 与已有配置。
+		...(SyncEnginePlugin
+			? [
+					{
+						id: "sync-engine",
+						name: "Sync Engine",
+						summary:
+							"多后端同步：S3（含 R2/MinIO 等兼容存储）、WebDAV、Google Drive、Dropbox；端到端加密、智能合并、实时/定时同步与冲突处理。上游 Hēsperus（MIT）。",
+						desktopOnly: false,
+						// 上游用 manifest.version 做模块兼容判断与设置版本语义，保持 3.4.3。
+						manifest: { version: "3.4.3" },
+						// 曾作为独立插件装在库里的话，首次启动继承它的 data.json。
+						migrateFrom: "sync-engine",
+						cls: SyncEnginePlugin,
 					} satisfies ModuleDescriptor,
 				]
 			: []),

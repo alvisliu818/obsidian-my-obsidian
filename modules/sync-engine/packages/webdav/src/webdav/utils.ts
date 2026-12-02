@@ -1,0 +1,23 @@
+import parseXML from '@repo/shared/parse-xml';
+import { parseUrl } from '@repo/shared/path';
+import type { Stat } from '@hesprs/sync-engine-sdk';
+
+type WebdavError = { error?: { message?: string } };
+
+export function parseWebDAVError(xml: string): string | undefined {
+	try {
+		return (parseXML<WebdavError>(xml).error?.message ?? xml).trim() || undefined;
+	} catch {
+		/* Ignore malformed error XML and use the HTTP fallback. */
+	}
+}
+
+export function getFileUid(stat: Stat, key: string) {
+	if (stat.isDir) throw new Error(`WebDAV write returned a folder stat for ${key}.`);
+	return stat.uid;
+}
+
+export function buildUrl(endpoint: string, key: string) {
+	if (key === '/') return `${endpoint}/`;
+	return `${endpoint}/${parseUrl(key, true)}`;
+}

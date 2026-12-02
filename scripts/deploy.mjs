@@ -352,6 +352,52 @@ if (!only) {
 	}
 }
 
+// ---- Sync Engine 运行时模块（s3/encryption/webdav/...）----
+// Sync Engine 的后端不是宿主 bundle 的一部分：它按 magic bytes 扫描
+// `<插件目录>/modules/*.js` 发现并加载。dist/modules 里是上游发布的、带
+// integrity 的官方模块；漏部署 = 设置页只有“模块管理”，没有任何可用后端。
+// 只覆盖比目标旧的模块，用户自行升级过的更高版本保持不动。
+if (wanted("sync-engine-modules")) {
+	const modSrc = path.join(ROOT, "modules", "sync-engine", "dist", "modules");
+	const modDst = path.join(TARGET, "modules");
+	if (existsSync(modSrc)) {
+		mkdirSync(modDst, { recursive: true });
+		const versionOf = (file) => {
+			try {
+				const magic = /^\s*\/\*!([\s\S]*?)\*\//.exec(readFileSync(file, "utf8"))?.[1] ?? "";
+				return /^version:\s*(.+)$/m.exec(magic)?.[1]?.trim() ?? "";
+			} catch {
+				return "";
+			}
+		};
+		const cmp = (a, b) => {
+			const pa = a.split(".").map((n) => Number.parseInt(n, 10) || 0);
+			const pb = b.split(".").map((n) => Number.parseInt(n, 10) || 0);
+			for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+				if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
+			}
+			return 0;
+		};
+		for (const f of readdirSync(modSrc).filter((name) => name.endsWith(".js"))) {
+			const src = path.join(modSrc, f);
+			const dst = path.join(modDst, f);
+			const srcVersion = versionOf(src);
+			const dstVersion = existsSync(dst) ? versionOf(dst) : "";
+			if (dstVersion && srcVersion && cmp(dstVersion, srcVersion) > 0) {
+				console.log(`  modules/${f}  (目标版本 ${dstVersion} > 随包 ${srcVersion}，保留)`);
+				continue;
+			}
+			if (dstVersion && srcVersion && cmp(dstVersion, srcVersion) === 0) {
+				console.log(`  modules/${f}  (unchanged, skip)`);
+				continue;
+			}
+			atomicWriteFile(src, dst);
+		}
+	} else {
+		console.warn("  ! 缺少 modules/sync-engine/dist/modules —— 同步后端不可用");
+	}
+}
+
 // ---- 懒加载分包（lazy/*.js：重依赖模块首次触碰才 require 的次级 bundle）----
 if (wanted("lazy")) {
 	const lazyDir = path.join(ROOT, "lazy");

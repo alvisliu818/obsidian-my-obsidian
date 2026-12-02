@@ -1,0 +1,9 @@
+{
+	"extends": "../tsconfig.json",
+	"compilerOptions": {
+		"paths": { "@/*": ["./src/*"], "@": ["./src"] },
+		"jsx": "preserve",
+		"jsxImportSource": "vue"
+	},
+	"include": ["src/**/*.ts", "src/**/*.vue", ".vitepress/**/*.ts"]
+}

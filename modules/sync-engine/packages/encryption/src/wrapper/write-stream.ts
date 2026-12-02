@@ -1,0 +1,52 @@
+import { encryptContentChunk } from './content';
+import {
+	CONTENT_CHUNK_SIZE,
+	DECRYPTION_ERROR_MESSAGE,
+	deriveFileKey,
+	FILE_SALT_LENGTH,
+	getEncryptedFileSize,
+	importAesGcmKey,
+} from './shared';
+import { PartBuffer } from '@repo/shared/binary';
+import type { Binary } from '@hesprs/sync-engine-sdk';
+
+export default async function createEncryptedReadableStream(
+	rootFileKey: Binary,
+	source: ReadableStream<Binary>,
+	rawFileSize: number,
+): Promise<ReadableStream<Binary>> {
+	const encryptedFileSize = getEncryptedFileSize(rawFileSize);
+	const fileSalt = crypto.getRandomValues(new Uint8Array(FILE_SALT_LENGTH));
+	const fileKey = await importAesGcmKey(
+		await deriveFileKey(rootFileKey, fileSalt, encryptedFileSize),
+	);
+
+	const pending = new PartBuffer();
+	let consumedRawBytes = 0;
+	let chunkIndex = 0;
+
+	return source.pipeThrough(
+		new TransformStream<Binary, Binary>({
+			async flush(controller) {
+				if (consumedRawBytes !== rawFileSize) throw new Error(DECRYPTION_ERROR_MESSAGE);
+				if (pending.size > 0)
+					controller.enqueue(
+						await encryptContentChunk(fileKey, pending.slice(pending.size), chunkIndex),
+					);
+			},
+			start(controller) {
+				controller.enqueue(fileSalt);
+			},
+			async transform(chunk, controller) {
+				consumedRawBytes += chunk.byteLength;
+				if (consumedRawBytes > rawFileSize) throw new Error(DECRYPTION_ERROR_MESSAGE);
+				pending.push(chunk);
+				while (pending.size >= CONTENT_CHUNK_SIZE) {
+					const plainChunk = pending.slice(CONTENT_CHUNK_SIZE);
+					controller.enqueue(await encryptContentChunk(fileKey, plainChunk, chunkIndex));
+					chunkIndex += 1;
+				}
+			},
+		}),
+	);
+}
