@@ -16,6 +16,7 @@
 - **可编辑性**：`ExternalCodeView` 默认跟随 md-editor 的「以只读模式打开」设置；CSS Editor 打开/复用时会把该视图的只读开关纠正为可编辑（每个标签独立，不写回宿主设置），因为片段本来就是用来编辑的。布局恢复出的 deferred 叶子会先 `loadIfDeferred` 再聚焦，避免纠正落在尚未挂载的空视图上。
 - **活动片段反推**：删除/启停命令按当前活动 `ExternalCodeView` 的绝对路径反查 `.obsidian/snippets`；绝对路径与片段目录都先归一化再比较（大小写不敏感），避免 Windows 路径/大小写差异导致命令误判。
 - **删除顺序**：先 detach 对应编辑器叶子让 Monaco 完成最后一次落盘，再删文件，防止防抖保存把刚删除的文件写回来。
+- **设置页右键「编辑」**：在「设置 → 外观 → CSS 样式代码片段」的原生列表行上补一个右键菜单项「编辑」，点击后用宿主 Code Editor 打开该片段。1.15 的设置是独立弹窗，监听器绑定在 `app.setting.win.document` 上；菜单也在设置窗口内自绘，避免 Obsidian `Menu` 固定挂到主窗口导致看不见。
 - **保留功能**：创建片段、快速切换、删除、启停、Ribbon、`Meta+/` 热键拦截、删除确认。
 - **移除的 CM 专用设置**：折行 / 缩进 / 相对行号；这些现在由宿主 Code Editor 的全局编辑器设置控制。设置页只保留「删除前确认」。
 - **id 与迁移**：模块 id `css-editor`，`migrateFrom: "css-editor"`；若用户仍启用独立版 CSS Editor，宿主 descriptor 的 `skipWhenPluginEnabled: "css-editor"` 会让位，避免命令/视图重复注册。

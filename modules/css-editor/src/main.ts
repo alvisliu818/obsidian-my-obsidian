@@ -12,6 +12,7 @@ import {
 import { CssSnippetCreateModal } from "./modals/CssSnippetCreateModal";
 import { CSSEditorSettingTab } from "./settings/CssEditorSettingTab";
 import { DEFAULT_SETTINGS } from "./settings/settings";
+import { installSnippetSettingsContextMenu } from "./utils/settings-context-menu";
 import { handleError } from "./utils/handle-error";
 import { tryDeleteSnippet } from "./utils/delete-snippet";
 import icon from "./icons/css-icon.svg";
@@ -103,6 +104,10 @@ export default class CssEditorPlugin extends Plugin {
 		);
 
 		this.addSettingTab(new CSSEditorSettingTab(this.app, this));
+
+		// 核心「设置 → 外观 → CSS 样式代码片段」列表的右键「编辑」入口。
+		// 设置 1.15 是独立窗口，监听器由 util 绑定到 app.setting.win.document。
+		installSnippetSettingsContextMenu(this);
 	}
 
 	onunload() {}
