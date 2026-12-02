@@ -1,0 +1,27 @@
+# Intellij
+*.iml
+.idea
+
+# npm
+node_modules
+
+# main.js 是宿主 require 桥加载的预构建产物，必须随源码入库；
+# 上游「只发 release」的忽略规则在这里不适用。
+
+# Exclude sourcemaps
+*.map
+
+# obsidian
+data.json
+
+# Exclude macOS Finder (System Explorer) View States
+.DS_Store
+
+# Exclude Obsidian cache files
+.obsidian-cache
+
+# Exclude Obsidian plugin files in the test vault
+
+test/vault/.obsidian/plugins/css-editor/main.js
+test/vault/.obsidian/plugins/css-editor/manifest.json
+test/vault/.obsidian/plugins/css-editor/styles.css

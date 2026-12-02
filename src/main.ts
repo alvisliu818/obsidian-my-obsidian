@@ -185,6 +185,24 @@ try {
 		e,
 	);
 }
+// CSS Editor v1.15.0（Zachatoo，MIT，2026-12-02 并入）：CSS 片段管理
+// （创建/快速切换/删除/启停）。上游编辑器部分是 CodeMirror 视图；宿主版
+// 已删掉该视图，片段统一交给 md-editor 的 ExternalCodeView（Monaco）打开。
+// 上游源码用 `src/*` baseUrl 裸导入 + svg text loader，因此保留其模块内
+// esbuild 配置，走预构建 main.js + require 桥。产物 CJS 导出 `{ default }`。
+// 许可证与适配见 modules/css-editor/NOTICE.md。
+let CssEditorPlugin: ModuleDescriptor["cls"] | null = null;
+try {
+	const cssEditorEntry = require("../modules/css-editor/main.js") as {
+		default: new (app: unknown, manifest: unknown) => SubPluginLike;
+	};
+	CssEditorPlugin = cssEditorEntry.default as unknown as ModuleDescriptor["cls"];
+} catch (e) {
+	console.error(
+		"[my-obsidian] css-editor: 预构建产物载入失败（先在 modules/css-editor 里 npm run build）",
+		e,
+	);
+}
 // Drawio v0.7.2（doge-liang，MIT，2026-12-01 并入）：代码块 / `![[x.drawio]]`
 // 嵌入 / 独立 `.drawio` 文件三种入口；预览用上游内嵌的 GraphViewer（离线），
 // 编辑器可选独立安装的 offline webapp、在线 diagrams.net 或自定义地址。
@@ -794,6 +812,26 @@ export default class MyObsidianPlugin extends Plugin {
 						// 命令注册都不能安全地双开，否则模板会执行两次。
 						skipWhenPluginEnabled: "templater-obsidian",
 						cls: TemplaterPlugin,
+					} satisfies ModuleDescriptor,
+				]
+			: []),
+		// CSS Editor v1.15.0（Zachatoo，MIT，2026-12-02 并入）：只保留
+		// 片段管理，编辑器复用 md-editor 的 ExternalCodeView（Monaco）。
+		// 不注册上游 CssEditorView/CodeMirror 扩展，因此没有自己的视图类型；
+		// 删除/启停命令按当前活动编辑器反推片段。曾装独立版时继承 data.json；
+		// 独立版仍启用则让位，避免命令和视图重复。
+		...(CssEditorPlugin
+			? [
+					{
+						id: "css-editor",
+						name: "CSS Editor",
+						summary:
+							"CSS 片段管理：创建、快速切换、删除、启用/停用 `.obsidian/snippets` 下的 CSS 片段；编辑统一使用宿主 Code Editor（Monaco），支持 CSS 语法高亮、补全与诊断。上游 Zachatoo（MIT）。",
+						desktopOnly: true,
+						manifest: { version: "1.15.0" },
+						migrateFrom: "css-editor",
+						skipWhenPluginEnabled: "css-editor",
+						cls: CssEditorPlugin,
 					} satisfies ModuleDescriptor,
 				]
 			: []),

@@ -1,0 +1,13 @@
+.suggestion-item .css-editor-suggestion-description {
+	color: var(--text-muted);
+}
+
+.suggestion-item .css-editor-status {
+	margin-top: auto;
+	margin-bottom: auto;
+}
+
+.css-editor-create-modal input,
+.css-editor-rename-modal input {
+	width: 100%;
+}

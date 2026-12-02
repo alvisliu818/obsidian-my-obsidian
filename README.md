@@ -24,6 +24,7 @@
 | Code Link | obsidian-code-link | 笔记里链接代码文件：悬停/嵌入预览、按符号（类/函数/方法）链接、tree-sitter 标签搜索（第三方） |
 | Current View | current-view | 按文件夹/文件模式/标签/frontmatter 自动切换原生 Markdown 的阅读、实时预览、源码视图，右键锁定（第三方，源码直连） |
 | Templater | templater-obsidian | 模板引擎：类 Handlebars 的 `<% … %>` 语法、模板文件夹/热键、启动模板、按文件夹/正则自动套用、用户脚本与系统命令、语法高亮与补全（第三方，预构建产物接入） |
+| CSS Editor | css-editor | CSS 片段管理：创建、快速切换、删除、启用/停用 `.obsidian/snippets` 下的 CSS 片段；编辑统一使用宿主 Code Editor（Monaco）（第三方，预构建产物接入） |
 | Attachment Manager | attachments-library + obsidian-binary-file-manager + pixnote | 监听二进制文件并生成 metadata note：可放原文件旁边或专门文件夹，默认完整原文件名前缀（`foo.pdf` → `foo.pdf.md`），支持 PDF/EXIF、回填、导入、模板正文、未链接扫描与 Bases 索引（三插件合并） |
 | Commander | obsidian-commander | 可视化整理 ribbon、编辑器/文件右键菜单、状态栏、页面头部、文件树与空状态：添加命令、换图标、改名、隐藏；支持宏与启动宏（第三方，预构建产物接入） |
 | Drawio | obsidian-drawio | 代码块 / 嵌入 / 独立 .drawio 文件的 draw.io 图预览与编辑；预览离线，编辑需桌面端，离线编辑器可选安装（第三方，预构建产物接入） |
@@ -41,6 +42,9 @@
 > Templater 若仍以独立插件 `templater-obsidian` 启用，内置模块会按
 > `skipWhenPluginEnabled` 主动让位，避免命令/文件监听重复；停用独立版并重启后，
 > 内置模块自动接管，设置从独立版 `data.json` 一次性迁入。
+
+> CSS Editor 若仍以独立插件 `css-editor` 启用，内置模块同样按
+> `skipWhenPluginEnabled` 让位，避免命令与视图重复。
 
 ## 宿主自研：脚本命令右键菜单
 
@@ -86,6 +90,7 @@ GPL-3 是强 copyleft——衍生作品必须整体以 GPL-3 分发，这不是�
 | Code Link | observerw | MIT | https://github.com/observerw/obsidian-code-link |
 | Current View | Lucas Ostmann | MIT | https://github.com/luceast/obsidian-current-view |
 | Templater | SilentVoid / Zachatoo | AGPL-3.0-only | https://github.com/SilentVoid13/Templater |
+| CSS Editor | Zachatoo | MIT | https://github.com/Zachatoo/obsidian-css-editor |
 | Attachment Manager | José Compadre Junior / qawatake / Sofiabytes | MIT（依赖 `pdf-lib` MIT、`exifreader` MPL-2.0） | https://github.com/compadrejunior/attachments-library |
 | Commander | jsmorabito & phibr0 | MIT | https://github.com/phibr0/obsidian-commander |
 | Drawio | doge-liang | MIT；内置 draw.io viewer/stencil 为 Apache-2.0 | https://github.com/doge-liang/obsidian-drawio |
@@ -108,7 +113,10 @@ GPL-3 是强 copyleft——衍生作品必须整体以 GPL-3 分发，这不是�
 - **Code Link** 的 tree-sitter 核心 wasm 同样构建期内嵌（独立版运行时从 CDN
   拉，内嵌后 glue/wasm 同版本且离线可用），语言级解析器仍按上游设计运行时
   下载；出处/版本/适配见 `modules/code-link/NOTICE.md`。
-- 这些第三方模块的源码未作功能性修改，仅为主仓的构建与装载方式做了适配；
+- **CSS Editor** 是唯一做了功能性改动的第三方模块：删除上游的 CodeMirror
+  编辑视图/扩展，CSS 片段改由宿主 `md-editor` 的 `ExternalCodeView`（Monaco）
+  打开；详见 `modules/css-editor/NOTICE.md`。
+- 除 CSS Editor 外，这些第三方模块的源码未作功能性修改，仅为主仓的构建与装载方式做了适配；
   如需同步上游更新，可在各自目录用 `git subtree pull`。
 
 ## 构建

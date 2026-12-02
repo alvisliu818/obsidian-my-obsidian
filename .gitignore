@@ -8,6 +8,8 @@ main.js
 !modules/lmath/main.js
 # Templater 的上游构建产物 main.js 同样是宿主 require 桥的运行时依赖
 !modules/templater/main.js
+# CSS Editor 的预构建产物 main.js 是宿主 require 桥的运行时依赖
+!modules/css-editor/main.js
 # Drawio 的 release 预构建产物 main.cjs 同样是宿主 require 桥的运行时依赖
 !modules/drawio/main.cjs
 # FleurDict 的上游预构建产物 main.cjs 由宿主 require 桥加载，必须随源码入库

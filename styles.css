@@ -86326,3 +86326,21 @@ li.CodeMirror-hint-active {
     background: #0088ff;
     color: white;
 }
+
+/* ==================== CSS Editor (modules/css-editor) ==================== */
+/* 上游 Zachatoo（MIT）整仓嵌套在 modules/css-editor，本段是它的
+   styles.css 原文。不要手改这里：改 modules/css-editor 上游样式后
+   跑 node scripts/merge-css-editor-styles.mjs 重新合并。 */
+.suggestion-item .css-editor-suggestion-description {
+	color: var(--text-muted);
+}
+
+.suggestion-item .css-editor-status {
+	margin-top: auto;
+	margin-bottom: auto;
+}
+
+.css-editor-create-modal input,
+.css-editor-rename-modal input {
+	width: 100%;
+}
