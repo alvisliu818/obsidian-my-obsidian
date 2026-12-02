@@ -49,6 +49,7 @@ import {
     OutputStream,
 } from "./output_channels/OutputHandlerCode";
 import {Readable} from "stream";
+import {TextDecoder} from "util";
 import {Notice} from "obsidian";
 import {OutputChannel} from "./output_channels/OutputChannel";
 import {ParsingResult} from "./variables/parseVariables";
@@ -57,6 +58,12 @@ import {
 } from "./shells/Shell";
 
 export class ShellCommandExecutor {
+
+    /**
+     * Null when output is already UTF-8. For shells that use a legacy code page (cmd.exe), the child process streams
+     * are switched to binary mode and these decoders convert the raw bytes to text.
+     */
+    private outputDecoders: {stdout: TextDecoder, stderr: TextDecoder} | null = null;
 
     constructor(
         private plugin: SC_Plugin,
@@ -292,8 +299,16 @@ export class ShellCommandExecutor {
                     // The exception is caught locally below, but it's ok because it's then rethrown as the error message does not match '/spawn\s+ENAMETOOLONG/i'.
                     throw new Error("Child process's stdout and/or stderr stream is null.");
                 }
-                child_process.stdout.setEncoding("utf8"); // Receive stdout and ...
-                child_process.stderr.setEncoding("utf8"); // ... stderr as strings, not as Buffer objects.
+                child_process.stdout.setEncoding(shell.getOutputEncoding() === "utf8" ? "utf8" : "binary"); // Receive stdout and ...
+                child_process.stderr.setEncoding(shell.getOutputEncoding() === "utf8" ? "utf8" : "binary"); // ... stderr as strings, not as Buffer objects.
+                if (shell.getOutputEncoding() === "utf8") {
+                    this.outputDecoders = null;
+                } else {
+                    this.outputDecoders = {
+                        stdout: new TextDecoder(shell.getOutputEncoding()),
+                        stderr: new TextDecoder(shell.getOutputEncoding()),
+                    };
+                }
 
                 // Define a terminator
                 const processTerminator = () => {
@@ -344,8 +359,8 @@ export class ShellCommandExecutor {
                     // The exception is caught locally below, but it's ok because it's then rethrown as the error message does not match '/spawn\s+ENAMETOOLONG/i'.
                     throw new Error("Child process's stdout and/or stderr stream is null.");
                 }
-                const stdout: string = child_process.stdout.read() ?? "";
-                let stderr: string = child_process.stderr.read() ?? ""; // let instead of const: stderr can be emptied later due to ignoring.
+                const stdout: string = this.decodeOutput(child_process.stdout.read() ?? "", "stdout");
+                let stderr: string = this.decodeOutput(child_process.stderr.read() ?? "", "stderr"); // let instead of const: stderr can be emptied later due to ignoring.
     
                 // Did the shell command execute successfully?
                 if (exitCode === null || exitCode > 0) {
@@ -420,7 +435,7 @@ export class ShellCommandExecutor {
                 childProcess.stdout.pause();
                 childProcess.stderr.pause();
     
-                const outputContent = readableStream.read() ?? "";
+                const outputContent = this.decodeOutput(readableStream.read() ?? "", outputStreamName, true);
                 const outputChannel: OutputChannel | undefined = outputChannels[outputStreamName];
                 if (undefined === outputChannel) {
                     throw new Error("Output channel is undefined.");
@@ -470,6 +485,20 @@ export class ShellCommandExecutor {
                 resolve();
             });
         });
+    }
+
+    /**
+     * Converts raw output bytes from a non-UTF-8 shell (cmd.exe) to a string.
+     * The streams are set to "binary" encoding, so each character represents one byte; Buffer.from() restores the bytes.
+     */
+    private decodeOutput(output: string, outputStreamName: OutputStream, streaming = false): string {
+        if (null === this.outputDecoders) {
+            return output;
+        }
+        return this.outputDecoders[outputStreamName].decode(
+            Buffer.from(output, "binary"),
+            {stream: streaming},
+        );
     }
 
     public static getWorkingDirectory(plugin: SC_Plugin) {

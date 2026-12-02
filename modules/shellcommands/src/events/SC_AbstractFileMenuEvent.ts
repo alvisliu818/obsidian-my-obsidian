@@ -34,6 +34,11 @@ export abstract class SC_AbstractFileMenuEvent extends SC_MenuEvent {
             if ((this.file_or_folder === "folder" && file instanceof TFolder) || (this.file_or_folder === "file" && file instanceof TFile)) {
                 // The menu is correct.
 
+                // Let subclasses filter the event by file properties (e.g. extension) before creating a menu item.
+                if (this.file_or_folder === "file" && !this.matchesFileFilter(t_shell_command, file as TFile)) {
+                    return;
+                }
+
                 // File/folder for declareExtraVariables()
                 switch (this.file_or_folder) {
                     case "file":
@@ -47,6 +52,13 @@ export abstract class SC_AbstractFileMenuEvent extends SC_MenuEvent {
                 await this.addTShellCommandToMenu(t_shell_command, menu);
             }
         };
+    }
+
+    /**
+     * Can be overridden by file menu events to hide the command for some files. Folder menu events do not use this.
+     */
+    protected matchesFileFilter(t_shell_command: TShellCommand, file: TFile): boolean {
+        return true;
     }
     
     public getType(): EventType {

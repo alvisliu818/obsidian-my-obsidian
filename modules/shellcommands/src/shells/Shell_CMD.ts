@@ -49,6 +49,14 @@ export class Shell_CMD extends BuiltinShell {
         return ";";
     }
 
+    /**
+     * cmd.exe writes stdout/stderr using the active Windows console code page. On Chinese Windows this is GBK,
+     * so decoding it as UTF-8 produces mojibake. Other shells keep the default UTF-8 behavior.
+     */
+    public getOutputEncoding(): string {
+        return "gbk";
+    }
+
     public translateAbsolutePath(originalPath: string): string {
         return normalizePath2(originalPath, true);
     }

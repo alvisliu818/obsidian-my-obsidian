@@ -74,6 +74,16 @@ export abstract class Shell {
      */
     public abstract getPathSeparator(): ":" | ";";
 
+    /**
+     * Returns the encoding used by the shell for stdout/stderr text.
+     *
+     * Most shells emit UTF-8, but Windows cmd.exe uses the active console code page (usually GBK on Chinese Windows).
+     * Shell implementations can override this to let ShellCommandExecutor decode the output correctly.
+     */
+    public getOutputEncoding(): string {
+        return "utf8";
+    }
+
     public getShellCommandWrapper(): string | undefined {
         if (this._getShellCommandWrapper) {
             return this._getShellCommandWrapper() ?? undefined; // If the call returns null, convert it to undefined. Null works well in CustomShellConfiguration, but undefined is used in ParsingProcess to denote that some content is not present for parsing.
