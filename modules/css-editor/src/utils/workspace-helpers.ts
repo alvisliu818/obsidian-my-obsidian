@@ -95,6 +95,10 @@ export async function openSnippetInCodeEditor(
 		const viewAbs = (leaf.view as unknown as ExternalCodeViewLike | null)
 			?.abs;
 		if (sameAbs(state?.abs ?? viewAbs ?? "", abs)) {
+			// 恢复的布局可能把该叶子挂成 deferred：此时 leaf.view 还是 empty，
+			// readOnly 读不到。先加载再聚焦，确保后面的可编辑纠正作用到真正的
+			// ExternalCodeView 上。
+			await leaf.loadIfDeferred();
 			workspace.setActiveLeaf(leaf, { focus: true });
 			ensureEditable(leaf);
 			return;

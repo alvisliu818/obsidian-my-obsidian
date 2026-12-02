@@ -13,7 +13,7 @@
 ## 宿主适配
 
 - **编辑器统一**：删除上游的 `CssEditorView`、`codemirror-extensions/`、`components/Search.ts`、`utils/colors.ts`、`utils/view-helpers.ts`。CSS 片段现在交给宿主 `md-editor` 的 `ExternalCodeView`（Monaco / Code Editor，视图类型 `logseq-external-code`）打开；片段路径仍是 `<configDir>/snippets/<name>.css`。
-- **可编辑性**：`ExternalCodeView` 默认跟随 md-editor 的「以只读模式打开」设置；CSS Editor 打开/复用时会把该视图的只读开关纠正为可编辑（每个标签独立，不写回宿主设置），因为片段本来就是用来编辑的。
+- **可编辑性**：`ExternalCodeView` 默认跟随 md-editor 的「以只读模式打开」设置；CSS Editor 打开/复用时会把该视图的只读开关纠正为可编辑（每个标签独立，不写回宿主设置），因为片段本来就是用来编辑的。布局恢复出的 deferred 叶子会先 `loadIfDeferred` 再聚焦，避免纠正落在尚未挂载的空视图上。
 - **活动片段反推**：删除/启停命令按当前活动 `ExternalCodeView` 的绝对路径反查 `.obsidian/snippets`；绝对路径与片段目录都先归一化再比较（大小写不敏感），避免 Windows 路径/大小写差异导致命令误判。
 - **删除顺序**：先 detach 对应编辑器叶子让 Monaco 完成最后一次落盘，再删文件，防止防抖保存把刚删除的文件写回来。
 - **保留功能**：创建片段、快速切换、删除、启停、Ribbon、`Meta+/` 热键拦截、删除确认。

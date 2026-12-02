@@ -162,6 +162,7 @@ async function openSnippetInCodeEditor(app, file, openInNewTab) {
     const state = leaf2.getViewState().state;
     const viewAbs = (_a = leaf2.view) == null ? void 0 : _a.abs;
     if (sameAbs((_c = (_b = state == null ? void 0 : state.abs) != null ? _b : viewAbs) != null ? _c : "", abs)) {
+      await leaf2.loadIfDeferred();
       workspace.setActiveLeaf(leaf2, { focus: true });
       ensureEditable(leaf2);
       return;
