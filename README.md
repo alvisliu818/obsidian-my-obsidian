@@ -23,8 +23,12 @@
 | LaTeX Delimiters | latex-delimiter-renderer | 渲染 `\(…\)` / `\[…\]` 公式而不改源文件：原生编辑器（实时预览/阅读模式）、logseq 块编辑器、内嵌、闪卡、库外文件（第三方） |
 | Code Link | obsidian-code-link | 笔记里链接代码文件：悬停/嵌入预览、按符号（类/函数/方法）链接、tree-sitter 标签搜索（第三方） |
 | Current View | current-view | 按文件夹/文件模式/标签/frontmatter 自动切换原生 Markdown 的阅读、实时预览、源码视图，右键锁定（第三方，源码直连） |
+| Attachment Manager | attachments-library + obsidian-binary-file-manager + pixnote | 监听二进制文件并生成 metadata note：可放原文件旁边或专门文件夹，默认完整原文件名前缀（`foo.pdf` → `foo.pdf.md`），支持 PDF/EXIF、回填、导入、模板正文、未链接扫描与 Bases 索引（三插件合并） |
+| Commander | obsidian-commander | 可视化整理 ribbon、编辑器/文件右键菜单、状态栏、页面头部、文件树与空状态：添加命令、换图标、改名、隐藏；支持宏与启动宏（第三方，预构建产物接入） |
 | Drawio | obsidian-drawio | 代码块 / 嵌入 / 独立 .drawio 文件的 draw.io 图预览与编辑；预览离线，编辑需桌面端，离线编辑器可选安装（第三方，预构建产物接入） |
 | FleurDict | fleurdict | 划词/PDF 查词、AI 翻译与详解、生词本、SM-2 闪卡复习；支持本地/在线词典与欧路同步（第三方，预构建产物接入） |
+| Office Suite | office-suite | 原生 WYSIWYG 编辑 DOCX/XLSX/PPTX/PDF 与 CSV/TSV：Word 富文本、表格公式、幻灯片放映、PDF 标注/高亮/手写、防抖自动保存；支持按文件夹及黑白名单正则设置只读；纯本地、不依赖 Docker。默认接管 Office 扩展名（第三方，预构建产物接入） |
+| OnlyOffice | obsidian-onlyoffice | 用本机 Docker 中的 OnlyOffice Document Server 编辑 DOCX/XLSX/PPTX/PDF；多文档、自动保存回调、新建模板、JWT 鉴权；支持按文件夹及黑白名单正则设置只读；Docker 启动步骤见 `modules/onlyoffice/SERVER_SETUP.md`（第三方，预构建产物接入） |
 | EasySync | easy-sync | 双向 OneDrive 同步：冲突保护、移动端支持、设置/插件同步；同步排除扩展了黑名单/白名单/正则模式（第三方，源码快照收编） |
 | Sync Engine | sync-engine | S3（含 R2/MinIO 等兼容存储）/ WebDAV / GDrive / Dropbox 同步，端到端加密、智能合并、实时/定时同步与冲突处理；后端模块在设置页按需启用（第三方，预构建产物接入） |
 
@@ -32,6 +36,21 @@
 > 不再与来源插件的上游 id 重名；下表「来源插件」列保持写上游原 id。
 
 历史用 `git subtree` 挂在 `modules/<子功能>/` 下，各插件原来的提交都能追溯。
+
+## 宿主自研：脚本命令右键菜单
+
+文件树与编辑器的右键菜单里会多出「脚本命令 (N)」子菜单，实时列出库根
+`scripts/obsidian/` 下的所有文件（含子目录，按相对路径显示），每个文件就是一个可点击命令；
+新增、改名、删除文件后下一次右键即生效。目录可在设置页「脚本菜单目录」中修改。
+
+- `.js` / `.mjs` / `.cjs` 在 Obsidian 渲染进程内执行，兼容 QuickAdd 的
+  `module.exports = async ({ app, quickAddApi }) => { … }` 写法；也接受 `.default` / `.run`。
+- `.ps1`、`.py`、`.bat` / `.cmd`、`.sh` / `.bash` 在桌面端交给后台子进程，完成后用 Notice
+  显示退出码与最后 800 字符输出；移动端不执行外部脚本，只打开文件。
+- 其他文件（如 `.md`）作为普通标签页打开。
+
+> 脚本会以库的权限运行，只放可信文件；`.js` 的 `new Function` 执行等同于插件代码，
+> 请勿让不可信来源写入该目录。
 
 ## 许可：GPL-3.0
 
@@ -58,8 +77,12 @@ GPL-3 是强 copyleft——衍生作品必须整体以 GPL-3 分发，这不是�
 | LaTeX Delimiters | Andreas Burger | MIT | https://github.com/BurgerAndreas/latex-delimiter-renderer |
 | Code Link | observerw | MIT | https://github.com/observerw/obsidian-code-link |
 | Current View | Lucas Ostmann | MIT | https://github.com/luceast/obsidian-current-view |
+| Attachment Manager | José Compadre Junior / qawatake / Sofiabytes | MIT（依赖 `pdf-lib` MIT、`exifreader` MPL-2.0） | https://github.com/compadrejunior/attachments-library |
+| Commander | jsmorabito & phibr0 | MIT | https://github.com/phibr0/obsidian-commander |
 | Drawio | doge-liang | MIT；内置 draw.io viewer/stencil 为 Apache-2.0 | https://github.com/doge-liang/obsidian-drawio |
 | FleurDict | gibsonchan5 | MIT | https://github.com/gibsonchan-5/fleurdict |
+| Office Suite | VishalRashmika | GPL-3.0-or-later | https://github.com/VishalRashmika/office-suite |
+| OnlyOffice | PixeroJan | Unlicense（public domain） | https://github.com/PixeroJan/obsidian-onlyoffice |
 | EasySync | Jiao Yingxing | MIT | https://github.com/jiaoyingxing/easy-sync |
 | Sync Engine | Hēsperus | MIT | https://github.com/hesprs/sync-engine |
 

@@ -16,6 +16,7 @@ allowBuilds:
   better-sqlite3: true
   core-js-pure: true
   esbuild: true
+  exifreader: false
   node-pty: true
   protobufjs: true
   svelte-preprocess: true

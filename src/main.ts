@@ -52,6 +52,7 @@ import OpenTabSettingsPlugin from "../modules/open-tab-settings/src/main";
 // 零第三方运行依赖，宿主严格配置下走源码直连。独立版 data.json 由
 // migrateFrom 首次继承，适配溯源见 modules/current-view/NOTICE.md。
 import CurrentViewPlugin from "../modules/current-view/src/main";
+import AttachmentManagerPlugin from "../modules/attachment-manager/src/main";
 import AudioRecorderPlugin from "../modules/audio-recorder/src/main";
 import MediaJournalPlugin from "../modules/media-journal/src/main";
 import MusicPlayerPlugin from "../modules/music-player/src/main";
@@ -196,6 +197,57 @@ try {
 } catch (e) {
 	console.error(
 		"[my-obsidian] fleurdict: 预构建产物载入失败（检查 modules/fleurdict/main.cjs 是否存在）",
+		e,
+	);
+}
+// OnlyOffice 1.0.2（PixeroJan，Unlicense，2026-12-02 并入）：用本机 Docker 里的
+// OnlyOffice Document Server 编辑 DOCX/XLSX/PPTX/PDF；本地 HTML 服务提供
+// embedded-editor.html，回调服务接收保存。上游 esbuild 已把 express/jose/
+// mime-types 打进 bundle，宿主没有这些依赖，因此走预构建 main.cjs 的 require
+// 桥（同 drawio/fleurdict）；运行时附件由 deploy.mjs 一并部署。
+let OnlyOfficePlugin: ModuleDescriptor["cls"] | null = null;
+try {
+	const onlyOfficeEntry = require("../modules/onlyoffice/main.cjs") as {
+		default: new (app: unknown, manifest: unknown) => SubPluginLike;
+	};
+	OnlyOfficePlugin = onlyOfficeEntry.default as unknown as ModuleDescriptor["cls"];
+} catch (e) {
+	console.error(
+		"[my-obsidian] onlyoffice: 预构建产物载入失败（检查 modules/onlyoffice/main.cjs 是否存在）",
+		e,
+	);
+}
+// Office Suite 1.4.1（VishalRashmika，GPL-3.0-or-later，2026-12-02 并入）：原生
+// DOCX/XLSX/PPTX/PDF/CSV/TSV WYSIWYG 编辑，不依赖 Docker/外部服务。上游
+// esbuild 已把 jszip/pdf-lib/prosemirror 等依赖打进 bundle，宿主没有这些包，
+// 因此同样走预构建 main.cjs 的 require 桥；运行时不需要额外附件。
+let OfficeSuitePlugin: ModuleDescriptor["cls"] | null = null;
+try {
+	const officeSuiteEntry = require("../modules/office-suite/main.cjs") as {
+		default: new (app: unknown, manifest: unknown) => SubPluginLike;
+	};
+	OfficeSuitePlugin = officeSuiteEntry.default as unknown as ModuleDescriptor["cls"];
+} catch (e) {
+	console.error(
+		"[my-obsidian] office-suite: 预构建产物载入失败（检查 modules/office-suite/main.cjs 是否存在）",
+		e,
+	);
+}
+// Commander v0.7.1（jsmorabito & phibr0，MIT，2026-12-02 并入）：用按钮/菜单/
+// 状态栏/页面头部等可视化编辑器整理 Obsidian 界面，支持图标、隐藏项、宏与
+// 启动宏。上游是 Preact + SCSS + Tailwind + `src/*` baseUrl 别名的独立构建链，
+// 且 `src/*` 别名会与宿主 obsidian-git 的别名冲突；因此沿用 drawio/fleurdict
+// 的预构建 main.cjs require 桥。改上游源码后先在 modules/commander 内构建，
+// 再复制 main.js 为 main.cjs 并合并 styles.css，见 modules/commander/NOTICE.md。
+let CommanderPlugin: ModuleDescriptor["cls"] | null = null;
+try {
+	const commanderEntry = require("../modules/commander/main.cjs") as {
+		default: new (app: unknown, manifest: unknown) => SubPluginLike;
+	};
+	CommanderPlugin = commanderEntry.default as unknown as ModuleDescriptor["cls"];
+} catch (e) {
+	console.error(
+		"[my-obsidian] commander: 预构建产物载入失败（检查 modules/commander/main.cjs 是否存在）",
 		e,
 	);
 }
@@ -346,6 +398,9 @@ import { langFromExt } from "../modules/code-editor/src/exec/runner";
 // 原生 Markdown 编辑器的 @ 检索：文件名模糊匹配 + omnisearch 全文兜底，
 // 回车插入 obsidian://open 链接（见 atLinkSuggest.ts 文件头）。
 import { registerAtLinkSuggest } from "./atLinkSuggest";
+// 「脚本命令」右键子菜单：动态读取 scripts/obsidian 下所有文件作为命令
+// （用户 2026-12-02；目录可在设置里改，见 scriptMenu.ts 文件头）。
+import { registerScriptMenu } from "./scriptMenu";
 
 /**
  * Reached through a require bridge rather than imported, because the bridge's
@@ -570,6 +625,55 @@ export default class MyObsidianPlugin extends Plugin {
 					} satisfies ModuleDescriptor,
 				]
 			: []),
+		// Office Suite 1.4.1（VishalRashmika，GPL-3.0-or-later，2026-12-02 并入）：
+		// 原生 WYSIWYG 编辑 DOCX/XLSX/PPTX/PDF/CSV/TSV，无 Docker、无外部服务。
+		// 与 OnlyOffice 扩展名重叠：本模块作为默认点击编辑器先启动并抢先注册，
+		// OnlyOffice 注册失败时会自动安装「Open with OnlyOffice」右键入口，
+		// 两套编辑器都保留可达路径。扩展名归属在 boot 时固定，开关需重启。
+		...(OfficeSuitePlugin
+			? [
+					{
+						id: "office-suite",
+						name: "Office Suite",
+						summary:
+							"原生 WYSIWYG 编辑 DOCX/XLSX/PPTX/PDF 与 CSV/TSV：Word 富文本、表格公式、幻灯片放映、PDF 标注/高亮/手写、防抖自动保存；纯本地、不依赖 Docker。默认接管 Office 扩展名，OnlyOffice 通过右键菜单并存。上游 VishalRashmika（GPL-3.0-or-later）。",
+						desktopOnly: true,
+						manifest: { version: "1.4.1" },
+						migrateFrom: "office-suite",
+						// 与 OnlyOffice 都抢 .docx/.xlsx/.pptx/.pdf，且 OnlyOffice 自己还会
+						// 提前到 virtual-tree 之前；bootBefore 不传递，所以这里直接写
+						// virtual-tree，确保两轮移动后 Office Suite 仍在最前、OnlyOffice
+						// 紧随其后，先占者归 Office Suite。
+						bootBefore: "virtual-tree",
+						restartOnEnable: true,
+						cls: OfficeSuitePlugin,
+					} satisfies ModuleDescriptor,
+				]
+			: []),
+		// OnlyOffice 1.0.2（PixeroJan，Unlicense，2026-12-02 并入）：通过本机
+		// Docker Document Server 编辑 DOCX/XLSX/PPTX/PDF；桌面专属（webview +
+		// 文件系统适配器）。产物载入失败时整段消失，其余模块照常；曾装独立版
+		// onlyoffice 时继承它的 data.json。
+		...(OnlyOfficePlugin
+			? [
+					{
+						id: "onlyoffice",
+						name: "OnlyOffice",
+						summary:
+							"用本机 Docker 中的 OnlyOffice Document Server 编辑 DOCX/XLSX/PPTX/PDF：多文档标签页、自动保存回调、新建文档模板、JWT 鉴权、本地 HTML/回调服务；支持按文件夹与黑白名单正则设置只读；端口与密钥可在设置页配置。启用/关闭后需重启 Obsidian 才接管/释放 Office 扩展名。上游 PixeroJan（Unlicense）。",
+						desktopOnly: true,
+						manifest: { version: "1.0.2" },
+						migrateFrom: "onlyoffice",
+						// virtual-tree 的只读 Office 预览器也会抢 .docx/.xlsx/.pptx；
+						// Office Suite 已排在最前，OnlyOffice 通常注册失败并落到右键
+						// 入口；保留 bootBefore 让 Office Suite 关闭时它仍能优先接管。
+						bootBefore: "virtual-tree",
+						// 已带旧扩展名的引导下热加载无法抢回 .docx，开关只保存状态。
+						restartOnEnable: true,
+						cls: OnlyOfficePlugin,
+					} satisfies ModuleDescriptor,
+				]
+			: []),
 		{
 			// GPL-3.0: merging it in is what switched the whole repo to GPL-3.
 			// Kept whole, upstream is Swaggeroo.
@@ -746,6 +850,19 @@ export default class MyObsidianPlugin extends Plugin {
 			cls: AdvancedRenameAndDeleteHandlerPlugin as unknown as ModuleDescriptor["cls"],
 		},
 		{
+			// 2026-12-02 用户要求：把 attachments-library、Binary File Manager、
+			// PixNote（image-context）三个侧车/元数据插件合并为一个附件管理模块。
+			// 三者的自动建笔记逻辑统一到 SidecarManager，避免同时启用时重复建 note；
+			// 位置支持「原文件旁边 / 专门文件夹」，默认文件名 {{FULLNAME}}（foo.pdf.md）。
+			id: "attachment-manager",
+			name: "Attachment Manager",
+			summary:
+				"合并 Attachments Library、Binary File Manager、PixNote：监听二进制文件并生成元数据笔记，可选原文件旁边或专门文件夹、默认完整原文件名前缀；支持 PDF/EXIF、回填、导入、模板正文与未链接扫描。上游 José Compadre Junior / qawatake / Sofiabytes（MIT）。",
+			desktopOnly: false,
+			manifest: { version: "1.0.0" },
+			cls: AttachmentManagerPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
 			// Third-party (RainCat1998 / mnaoumov, MIT), kept whole — see
 			// modules/custom-attachment-location/NOTICE. Large surface (147
 			// files / ~28k lines, 1673 errors under the host's strict config):
@@ -850,6 +967,26 @@ export default class MyObsidianPlugin extends Plugin {
 			desktopOnly: false,
 			cls: ScrollingPlugin as unknown as ModuleDescriptor["cls"],
 		},
+		// Commander v0.7.1（jsmorabito & phibr0，MIT，2026-12-02 并入）：可视化
+		// 整理 ribbon、编辑器菜单、文件菜单、状态栏、页面头部、文件树与空状态，
+		// 支持隐藏菜单项、图标映射、间距、宏与启动宏。必须排在 ribbon-organizer
+		// 之前启动，让后者在 layout-ready 收集 ribbon 时已能看到 Commander 的
+		// 自定义按钮；设置列表仍按 descriptors 顺序显示在主设置页。
+		...(CommanderPlugin
+				? [
+						{
+							id: "commander",
+							name: "Commander",
+							summary:
+								"可视化整理 Obsidian 界面：ribbon、编辑器/文件右键菜单、状态栏、页面头部、文件树与空状态均可添加命令、换图标、改名和隐藏；支持宏、启动宏、图标映射与工具栏间距。上游 jsmorabito & phibr0（MIT）。",
+							desktopOnly: false,
+							manifest: { version: "0.7.1" },
+							// 独立版 id 为 cmdr；首次启动且数据片为空时继承其 data.json。
+							migrateFrom: "cmdr",
+							cls: CommanderPlugin,
+						} satisfies ModuleDescriptor,
+					]
+				: []),
 		{
 			// Third-party (xooooooooox / X.O., MIT), kept whole — see
 			// modules/ribbon-organizer/NOTICE.md.
@@ -1312,6 +1449,9 @@ export default class MyObsidianPlugin extends Plugin {
 		// 条,启动完应为 43 条）。
 		this.scheduleSettingTabRefresh?.();
 		this.registerCodeFiles();
+		// 文件树 / 编辑器右键「脚本命令」：每次展开时扫描库内脚本目录，
+		// 不缓存文件清单——新增/改名/删除下一次右键即生效。
+		registerScriptMenu(this);
 		// 库内代码块运行（原生编辑器 + 阅读模式）：执行层要 spawn 子进程，桌面端专属
 		if (Platform.isDesktopApp) registerNativeCodeBlockRun(this);
 		registerAtLinkSuggest(this);
@@ -1669,6 +1809,17 @@ export default class MyObsidianPlugin extends Plugin {
 	 */
 	private getBootDescriptors(): ModuleDescriptor[] {
 		const order = [...this.descriptors];
+		// bootBefore 先应用：把「应拥有扩展名」的模块提到预览模块之前，
+		// 运行时 registerExtensions 才是它先占。设置列表仍按 descriptors 原序。
+		for (const d of this.descriptors) {
+			if (!d.bootBefore) continue;
+			const index = order.indexOf(d);
+			const target = order.findIndex((x) => x.id === d.bootBefore);
+			if (index === -1 || target === -1 || index < target) continue;
+			order.splice(index, 1);
+			const newTarget = order.findIndex((x) => x.id === d.bootBefore);
+			order.splice(newTarget, 0, d);
+		}
 		for (const d of this.descriptors) {
 			if (!d.bootAfter) continue;
 			const index = order.indexOf(d);

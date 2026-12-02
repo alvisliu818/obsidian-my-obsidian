@@ -110,6 +110,30 @@ for (const f of ["main.js", "manifest.json", "styles.css"]) {
 	atomicWriteFile(src, path.join(TARGET, f));
 }
 
+// ---- OnlyOffice runtime attachments ----
+// 模块的本地 HTML 服务从 manifest.dir 读 embedded-editor.html；新建文档时
+// 从 <插件目录>/assets/Start.{docx,xlsx,pptx} 取模板。它们不进 main.js，
+// 漏部署 = 编辑器空白 / 新建文档提示找不到模板（2026-12-02 收编时核对）。
+if (!only) {
+	const ooDir = path.join(ROOT, "modules", "onlyoffice");
+	const html = path.join(ooDir, "embedded-editor.html");
+	if (existsSync(html)) {
+		atomicWriteFile(html, path.join(TARGET, "embedded-editor.html"));
+	} else {
+		console.warn("  ! 缺少 modules/onlyoffice/embedded-editor.html —— OnlyOffice 视图会空白");
+	}
+	const ooAssets = path.join(ooDir, "assets");
+	if (existsSync(ooAssets)) {
+		mkdirSync(path.join(TARGET, "assets"), { recursive: true });
+		for (const f of readdirSync(ooAssets)) {
+			if (!/^Start\.(docx|xlsx|pptx)$/i.test(f)) continue;
+			atomicWriteFile(path.join(ooAssets, f), path.join(TARGET, "assets", f));
+		}
+	} else {
+		console.warn("  ! 缺少 modules/onlyoffice/assets/ —— 新建 OnlyOffice 文档将没有模板");
+	}
+}
+
 // ---- Monaco 运行时资源 ----
 // logseq 模块现在用 Monaco(开源 VS Code 内核)做代码编辑器。Monaco 的 worker
 // 与 CSS 不能打进 main.js:worker 要经 `new Worker(app:// URL)` 起(且 app://

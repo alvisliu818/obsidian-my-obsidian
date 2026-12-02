@@ -1,9 +1,9 @@
 {
   "id": "obsidian-my-obsidian",
   "name": "My Obsidian",
-  "version": "0.2.28",
+  "version": "0.2.30",
   "minAppVersion": "1.13.0",
-  "description": "One plugin for the author's Obsidian add-ons: Logseq-style block editor, in-app browser, Jupyter notebooks, breadcrumb navigation, audio recorder and more — each can be switched off in the settings.",
+  "description": "One plugin for the author's Obsidian add-ons: Logseq-style block editor, in-app browser, Jupyter notebooks, breadcrumb navigation, native Office editing via Office Suite, Docker-based Office editing via OnlyOffice, audio recorder and more — each can be switched off in the settings.",
   "author": "alvisliu",
   "authorUrl": "https://github.com/alvisliu818",
   "isDesktopOnly": true

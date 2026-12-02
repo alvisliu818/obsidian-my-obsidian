@@ -1,0 +1,393 @@
+.cmdr {
+	transition: transform 400ms 0s;
+
+	&.status-bar-item {
+		margin: 0;
+		// Match core icon items (.plugin-editor-status, .plugin-sync). The default
+		// 3px vertical padding plus .clickable-icon's made icon items taller and
+		// grew the status bar.
+		padding: 0 var(--size-2-2);
+	}
+}
+
+// Fix tooltip positioning for status bar items
+// Obsidian's tooltip system uses data-tooltip-position to determine tooltip placement
+// For status bar items at the bottom, we ensure tooltips appear above with proper spacing
+.status-bar-item.cmdr[data-tooltip-position="top"] {
+	// Ensure proper positioning context for tooltip calculation
+	position: relative;
+}
+
+.cmdr-removing {
+	transform: translateX(100%);
+	z-index: 0;
+}
+
+.cmdr-ribbon-removing {
+	transform: scale(0%);
+}
+
+.cmdr-menu-item {
+	display: flex;
+}
+
+.cmdr-slider .clickable-icon.is-disabled {
+	opacity: 0.35;
+	cursor: default;
+	pointer-events: none;
+}
+
+.cmdr-menu-more-options {
+	color: var(--text-muted);
+	position: absolute;
+	right: 6px;
+	padding-top: 2px;
+	transform: scale(0.9);
+	transition: all 150ms ease;
+	display: none;
+	&.is-visible {
+		display: block;
+	}
+	&:hover {
+		color: var(--text-primary);
+	}
+}
+
+.cmdr-confirm-delete-modal {
+	z-index: 99;
+}
+
+.cmdr-hide-suggestions {
+	display: none !important;
+}
+
+.cmdr-name-input-wrapper-parent {
+	display: block !important;
+}
+
+.cmdr-confetti-canvas {
+	position: fixed;
+	width: 100vw;
+	height: 100vh;
+	top: 0;
+	left: 0;
+	pointer-events: none;
+	z-index: 100;
+}
+
+.cmdr-editable {
+	display: inline-block;
+
+	input {
+		padding: 0;
+		border: none;
+		height: unset;
+		background-color: transparent !important;
+		border-bottom: 1px solid var(--interactive-accent);
+		border-radius: 0;
+	}
+}
+
+.cmdr-adder {
+	opacity: 0;
+	transition: opacity 120ms ease;
+
+	&:hover {
+		opacity: 1;
+	}
+	&.view-action {
+		// place adder button to the left of commander-added buttons
+		order: -1001;
+	}
+}
+
+.cmdr-page-header {
+	// place commander buttons to the left of view and Obsidian buttons
+	order: -1000;
+}
+
+.cmdr-mobile-modify-grid {
+	padding: 22px;
+
+	.cmdr-mobile-modify-option {
+		display: flex;
+		width: 100%;
+		justify-content: space-between;
+		align-items: center;
+		margin-bottom: 16px;
+
+		> input {
+			max-width: 70%;
+		}
+
+		.dropdown {
+			margin: auto;
+		}
+	}
+}
+
+.cmdr-credits {
+	display: flex;
+
+	> span {
+		color: var(--text-muted);
+		font-size: 14px;
+	}
+}
+
+.cmdr-about {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	padding-bottom: 64px;
+
+	hr {
+		width: 100%;
+		margin-top: 0;
+	}
+
+	.cmdr-about-links {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0;
+		font-size: 13px;
+
+		a {
+			color: var(--text-muted);
+			text-decoration: none;
+			cursor: pointer;
+
+			&:hover {
+				color: var(--text-accent);
+				text-decoration: underline;
+			}
+		}
+	}
+
+	.cmdr-icon-wrapper {
+		display: flex;
+
+		> svg {
+			width: 90px;
+			height: 90px;
+		}
+	}
+
+	.cmdr-version {
+		text-decoration: none;
+		font-size: 12px;
+		color: var(--text-muted);
+	}
+}
+
+.cmdr-name-input-wrapper {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+
+	.cmdr-name-input-field {
+		position: relative;
+		display: flex;
+		flex: 1;
+		min-width: 0;
+	}
+
+	button {
+		margin: 8px;
+		flex-shrink: 0;
+	}
+}
+
+.setting-item-control .cmdr-editable {
+	width: 2em;
+	text-align: center;
+
+	input,
+	span {
+		width: 2em;
+		color: var(--text-normal);
+	}
+}
+
+.cmdr-slider {
+	// Match core's .setting-item-control layout: reset button sits inline to the
+	// left of the value + slider, vertically centred and right-aligned as a
+	// group. `gap` spaces all three children evenly.
+	.cmdr-slider-control {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: var(--size-4-2);
+		width: 100%;
+	}
+}
+
+// Extra spacing between *all* toolbar icons (core + Commander's), driven by the
+// "custom spacing" slider. The whole block is gated on `.cmdr-custom-spacing`,
+// which `updateSpacing()` only adds while the slider is above 0 — so at the
+// default of 0 Commander adds no margin anywhere and native/theme spacing is
+// untouched (toggling the plugin on/off is a no-op).
+//
+// Title-bar / status-bar / ribbon buttons previously subtracted a hard-coded 8px
+// here (`calc(var(--cmdr-spacing) - 8px)`), which made the slider a no-op at the
+// old default of 8 and pulled those icons together for any value below it. They
+// now use the same raw value as .view-action. A persisted spacing of 8 is
+// migrated to 0 (see loadSettings); other custom values apply uniformly.
+.cmdr-custom-spacing {
+	.view-action:not(:last-child),
+	.titlebar-button:not(:last-child),
+	.status-bar-item:not(:last-child) {
+		margin-right: var(--cmdr-spacing);
+	}
+
+	.side-dock-ribbon-action:not(:last-child) {
+		margin-bottom: var(--cmdr-spacing);
+	}
+}
+
+.cmdr-mm-item {
+	display: flex;
+	flex-direction: row !important;
+	align-items: center !important;
+	justify-content: space-between;
+	padding: 24px 0px;
+	> *:first-child {
+		flex-grow: 1;
+	}
+	> *:last-child {
+		display: flex;
+	}
+	> * {
+		display: flex;
+		flex-direction: column;
+		> span {
+			margin-right: 4px;
+			margin-bottom: 2px;
+			font-size: 12px;
+			color: var(--text-muted);
+			font-weight: bold;
+			margin-left: 2px;
+		}
+	}
+	.cmdr-slider {
+		padding-bottom: 0;
+		.cmdr-editable {
+			width: initial;
+			font-size: smaller;
+			span {
+				color: var(--text-muted);
+			}
+		}
+	}
+}
+
+.cmdr-mm-actions {
+	width: 100%;
+	display: flex;
+	flex-direction: row !important;
+	justify-content: end;
+	gap: 8px;
+
+	button {
+		all: unset;
+		cursor: pointer;
+		color: var(--text-accent);
+		padding: 6px;
+		border-radius: 4px;
+		transition: all 150ms ease;
+		text-transform: uppercase;
+		font-weight: bold;
+		font-size: small;
+		&:hover {
+			color: var(--text-accent-hover);
+			background-color: var(--background-secondary);
+		}
+		&::before {
+			content: "+ ";
+		}
+		&:active {
+			transform: scale(0.98);
+		}
+	}
+}
+
+.cmdr-mm-control {
+	margin-top: 24px;
+	width: 100%;
+	display: flex;
+	justify-content: center;
+	gap: 8px;
+}
+
+.cmdr-mm-action-options {
+	display: flex;
+}
+
+// Command rows whose mode doesn't apply to this device (declarative settings)
+.cmdr-mode-inactive {
+	opacity: 0.5;
+}
+
+// About block mounted inside a declarative settings row
+.setting-item.cmdr-about-row {
+	display: flex;
+	// Obsidian Mobile lays .setting-item out as a start-aligned column, so set
+	// direction and alignment explicitly.
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	text-align: center;
+	border: none;
+	padding: var(--size-4-8) 0;
+
+	// Drop the old tab layout's bottom padding and span the full row so the
+	// content centers.
+	.cmdr-about {
+		width: 100%;
+		padding-bottom: 0;
+	}
+}
+
+// Reveal Obsidian's own (otherwise hidden) right ribbon once it holds
+// Commander buttons. Mirrors core's left-ribbon rules; `body.show-ribbon`
+// keeps the core "Show ribbon" toggle in charge, and the extra specificity
+// overrides core's `.is-hidden` (set when the right sidebar has no tabs).
+body.show-ribbon .workspace-ribbon.mod-secondary.cmdr-right-ribbon {
+	display: flex;
+	margin-top: var(--header-height);
+	border-inline-end: none;
+	border-inline-start: var(--divider-width) solid var(--divider-color);
+
+	// Core only gives the left ribbon its collapsed colour
+	// (`.workspace-ribbon.mod-primary.is-collapsed`); mirror it so both
+	// ribbons change colour together when their sidebar opens or closes.
+	&.is-collapsed {
+		transition: background-color 250ms 95ms ease-in-out;
+		background-color: var(--ribbon-background-collapsed);
+	}
+}
+
+// On macOS core pins the right sidebar toggle to the window's top-right
+// corner and reserves 38px at the end of the top-right tab bar for it. With
+// the ribbon showing, the toggle belongs in the ribbon's corner instead: size
+// it to the ribbon like core does for the left one
+// (`.workspace-ribbon .sidebar-toggle-button`) and give the tab bar its
+// normal padding back.
+.show-ribbon.mod-macos.is-hidden-frameless:not(.is-popout-window, .is-mobile):not(.mod-rtl)
+	.workspace:has(> .workspace-ribbon.cmdr-right-ribbon) {
+	// Also draw the corner's bottom outline, as core's
+	// `.workspace-ribbon.mod-primary:before` does on the left.
+	.sidebar-toggle-button.mod-secondary {
+		width: var(--ribbon-width);
+		height: var(--header-height);
+		box-sizing: border-box;
+		padding-inline-end: 0;
+		justify-content: center;
+		border-bottom: var(--tab-outline-width) solid var(--tab-outline-color);
+	}
+
+	.workspace-tabs.mod-top-right-space .workspace-tab-header-container {
+		padding-right: var(--size-4-2);
+	}
+}

@@ -17,6 +17,9 @@
     设置页经宿主 addSettingTab 截获内嵌。
   - styles.css 全文并入根 styles.css 分段，由
     `scripts/merge-spaced-repetition-styles.mjs` 幂等维护。
+  - 修复启动时复习序列侧栏标签显示为 `lucide-ghost` 和原始 view type：
+    `SidebarManager.init()` 先注册视图，再恢复/激活 review queue leaf，
+    避免 Obsidian 把 leaf 还原成 DeferredView 后表头不再刷新。
 - 运行时依赖（已在根 PnP 环境）: ts-fsrs、clozecraft、minimatch、
   pagerank.js。chart.js/gridjs/short-uuid 上游声明但未使用。
 - 运行性质: isDesktopOnly: false。

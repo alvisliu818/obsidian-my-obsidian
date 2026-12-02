@@ -51,6 +51,7 @@ const extras = collect([
 	'monaco.css',
 	'MyKernel.cjs',
 	'assets',
+	'embedded-editor.html',
 	'syfe-kernel.py',
 	'community-catalog.json',
 	'media-kinds.json',

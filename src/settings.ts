@@ -20,10 +20,15 @@ export interface ModuleState {
 	data: unknown;
 }
 
+/** 「脚本命令」右键子菜单默认读取的库内目录（相对库根）。 */
+export const DEFAULT_SCRIPT_MENU_FOLDER = "scripts/obsidian";
+
 export interface MyObsidianSettings {
 	modules: Record<string, ModuleState>;
 	/** 宿主自己的代码文件视图接管哪些扩展名（Markdown 永远不在其中） */
 	codeFileExtensions?: string[];
+	/** 「脚本命令」右键子菜单读取的目录（相对库根）。空 = 默认 scripts/obsidian。 */
+	scriptMenuFolder?: string;
 	/** true = 接管无边框窗口顶栏的标签条空白区:右键弹「最小化/还原/关闭」
 	 *  Obsidian 简版菜单;false/缺省 = 完全放手,原生完整系统菜单与拖窗照旧
 	 *  （主窗口 drag 区自带,无需代码）。用户 2026-11-21 终版定案。 */
@@ -49,6 +54,20 @@ export interface ModuleDescriptor {
 	 * wrapper has to see the earlier module's result.
 	 */
 	bootAfter?: string;
+	/**
+	 * Boot this module before another one, without changing the settings order.
+	 * Used when two modules claim the same file extensions: Obsidian's
+	 * `registerExtensions` is first-claimant-wins, so the editor that should
+	 * own e.g. `.docx` has to boot before the read-only previewer.
+	 */
+	bootBefore?: string;
+	/**
+	 * Enabling this module cannot take effect by a live reload, because its
+	 * extensions/views are already held by a module that booted earlier. The
+	 * toggle saves the state and asks for a restart instead of reporting a
+	 * half-working module.
+	 */
+	restartOnEnable?: boolean;
 	/**
 	 * Per-module manifest overrides, merged over the host's manifest before
 	 * the copy is handed to the instance.
@@ -109,7 +128,7 @@ export interface HostServices {
 	getProxy(): string;
 }
 
-export const DEFAULT_SETTINGS: MyObsidianSettings = { modules: {}, codeFileExtensions: [], suppressTitlebarMenu: false, proxy: "" };
+export const DEFAULT_SETTINGS: MyObsidianSettings = { modules: {}, codeFileExtensions: [], scriptMenuFolder: DEFAULT_SCRIPT_MENU_FOLDER, suppressTitlebarMenu: false, proxy: "" };
 
 export function defaultModuleState(desktopOnly: boolean): ModuleState {
 	return { enabled: !desktopOnly || isDesktopApp(), data: {} };
@@ -696,8 +715,15 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 						// Loading can happen right away; unloading cannot —
 						// a plugin cannot revoke commands/views safely once
 						// registered, so that waits for the next restart.
-						if (value) await this.host.reload(m.id);
-						else new Notice(`「${m.name}」已关闭，重启 Obsidian 后生效`);
+						if (value) {
+							if (m.restartOnEnable) {
+								new Notice(`「${m.name}」已启用，重启 Obsidian 后生效`);
+							} else {
+								await this.host.reload(m.id);
+							}
+						} else {
+							new Notice(`「${m.name}」已关闭，重启 Obsidian 后生效`);
+						}
 					}),
 				)
 				.addExtraButton((btn) =>
@@ -759,6 +785,25 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 							.map((s) => s.trim().replace(/^\./, "").toLowerCase())
 							.filter(Boolean);
 						this.host.settings.codeFileExtensions = list;
+						await this.host.save();
+					}),
+			);
+
+		// 「脚本命令」右键子菜单（2026-12-02）：目录相对库根，默认 scripts/obsidian。
+		// 每次右键都重新扫描，新增/改名/删除无需重启；空值回落默认目录。
+		new SettingCtor(listEl)
+			.setName("脚本菜单目录")
+			.setDesc(
+				"文件树/编辑器右键「脚本命令」从该目录读取所有文件作为命令（相对库根）。" +
+					`留空 = ${DEFAULT_SCRIPT_MENU_FOLDER}。.js/.mjs/.cjs 在应用内按 QuickAdd 约定执行，` +
+					".py/.ps1/.sh/.bat/.cmd 走代码运行器，其余文件作为普通文件打开。",
+			)
+			.addText((text) =>
+				text
+					.setPlaceholder(DEFAULT_SCRIPT_MENU_FOLDER)
+					.setValue(this.host.settings.scriptMenuFolder ?? DEFAULT_SCRIPT_MENU_FOLDER)
+					.onChange(async (value) => {
+						this.host.settings.scriptMenuFolder = value.trim() || DEFAULT_SCRIPT_MENU_FOLDER;
 						await this.host.save();
 					}),
 			);

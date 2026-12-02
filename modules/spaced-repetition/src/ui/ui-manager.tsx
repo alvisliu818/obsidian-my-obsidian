@@ -94,12 +94,14 @@ export class UIManager {
     public async onLayoutReady() {
         // Closes all still open tab views when the plugin is loaded, because it causes bugs / empty windows otherwise
         this.tabViewManager.closeAllTabViews();
+        // Register the review queue view before restoring/activating its leaf. Otherwise
+        // Obsidian restores the leaf as a DeferredView with the raw view type and the
+        // fallback lucide-ghost icon, and the header never refreshes after registration.
+        this.sidebarManager.init();
         await this.sidebarManager.activateReviewQueueViewPanel();
         await this.plugin.dataManager.sync();
 
         await this.statusBarManager.createStatusBarItems();
-
-        this.sidebarManager.init();
 
         this.registerSRFocusListener();
     }
