@@ -37,10 +37,10 @@ const TAG_CACHE_TTL = 10000;
 const LOGSEQ_VIEW_TYPE = "md-editor";
 /** obsidian-logseq 打开库外 markdown 的外壳视图（虚拟文档树点击 md 走的正是它）。
  *  它自己没有 file，真正的块编辑器托管在 blockEditor 里。 */
-const LOGSEQ_EXTERNAL_VIEW_TYPE = "logseq-external-block";
+const EXTERNAL_BLOCK_VIEW_TYPE = "my-external-block";
 /** 代码文件编辑器（MD Editor 的 Monaco 视图；库内代码扩展名与库外代码文件都走它）。
  *  没有标题也没有块——面包屑按**缩进**给出函数/循环/条件层级。 */
-const EXTERNAL_CODE_VIEW_TYPE = "logseq-external-code";
+const EXTERNAL_CODE_VIEW_TYPE = "my-external-code";
 /** obsidian-logseq Block 的极小子集（面包屑只读 text / children / parent） */
 interface LgBlockLike {
 	text: string;
@@ -100,7 +100,7 @@ interface MonacoCodeEditorLike {
 	setScrollTop?: (v: number) => void;
 }
 
-/** 代码文件编辑器视图（logseq-external-code）——按缩进显示结构路径。 */
+/** 代码文件编辑器视图（my-external-code）——按缩进显示结构路径。 */
 interface ExternalCodeViewLike {
 	contentEl: HTMLElement;
 	/** 磁盘绝对路径（库外）或库内绝对路径 */
@@ -404,7 +404,7 @@ export default class BreadcrumbNavPlugin extends Plugin {
 		this.app.workspace.getLeavesOfType("markdown").forEach((leaf) => push(leaf.view));
 		this.app.workspace.getLeavesOfType(LOGSEQ_VIEW_TYPE).forEach((leaf) => push(leaf.view));
 		this.app.workspace
-			.getLeavesOfType(LOGSEQ_EXTERNAL_VIEW_TYPE)
+			.getLeavesOfType(EXTERNAL_BLOCK_VIEW_TYPE)
 			.forEach((leaf) => push(leaf.view));
 		if (this.settings.codeBreadcrumb) {
 			this.app.workspace
@@ -439,7 +439,7 @@ export default class BreadcrumbNavPlugin extends Plugin {
 	private isLogseqExternalView(v: unknown): v is LogseqExternalView {
 		if (!v || typeof v !== "object") return false;
 		const c = v as Partial<LogseqExternalView> & { getViewType?: () => string };
-		return c.getViewType?.() === LOGSEQ_EXTERNAL_VIEW_TYPE && !!c.contentEl;
+		return c.getViewType?.() === EXTERNAL_BLOCK_VIEW_TYPE && !!c.contentEl;
 	}
 
 	// ============ 文件路径（面包屑首项前面的目录链） ============
@@ -606,7 +606,7 @@ export default class BreadcrumbNavPlugin extends Plugin {
 	 * （聚焦、缩放、结构变化时更新）；交互对齐 markdown 版 renderBar：点某级 =
 	 * 聚焦该块（路径截断到该级），悬浮弹同级块菜单，末尾 ▸ 弹下一级。
 	 *
-	 * 库外文件走的是外壳视图（logseq-external-block）：面包屑仍挂在壳上，但
+	 * 库外文件走的是外壳视图（my-external-block）：面包屑仍挂在壳上，但
 	 * __lg* 状态、lgp-block-focus 事件和所有跳转方法都在它托管的块编辑器上，
 	 * 所以这里分出「挂 bar 的 host」和「取数据/执行动作的 inner」两件事。
 	 */

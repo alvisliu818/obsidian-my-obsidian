@@ -23,7 +23,7 @@ import { createLegacyEngine } from '../office/legacy';
 import { addOpenWithMenuItems, openWithSystemDefault } from '../features/openWith';
 import { extOf } from '../features/extFs';
 
-export const VIEW_TYPE_OFFICE = 'logseq-office';
+export const VIEW_TYPE_OFFICE = 'my-office';
 
 /** What a leaf remembers so it can reopen the same document. */
 export interface OfficeViewState {

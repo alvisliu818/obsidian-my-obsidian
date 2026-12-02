@@ -360,15 +360,15 @@ describe('buildExternalPaneMenu', () => {
   it('offers the popout item only when popout windows exist', () => {
     const withPopout = fakeHost({ popout: true });
     const menu = fakeMenu();
-    buildExternalPaneMenu(withPopout, menu as unknown as Menu, target({ popout: { viewType: 'logseq-external-block', getState: () => ({ abs: ABS }) } }));
+    buildExternalPaneMenu(withPopout, menu as unknown as Menu, target({ popout: { viewType: 'my-external-block', getState: () => ({ abs: ABS }) } }));
     const item = menu.items.find((i) => i.title === '在新窗口中打开');
     expect(item?.section).toBe('open');
     item!.onClick!();
-    expect(withPopout.viewStates).toEqual([{ type: 'logseq-external-block', state: { abs: ABS }, active: true }]);
+    expect(withPopout.viewStates).toEqual([{ type: 'my-external-block', state: { abs: ABS }, active: true }]);
 
     const noPopout = fakeHost({ popout: false });
     const menu2 = fakeMenu();
-    buildExternalPaneMenu(noPopout, menu2 as never, target({ popout: { viewType: 'logseq-external-block', getState: () => ({}) } }));
+    buildExternalPaneMenu(noPopout, menu2 as never, target({ popout: { viewType: 'my-external-block', getState: () => ({}) } }));
     expect(menu2.items.some((i) => i.title === '在新窗口中打开')).toBe(false);
   });
 

@@ -36,9 +36,9 @@ export interface SaveTarget {
 
 /** 库外视图的类型常量（logseq 模块注册的三个）。 */
 export const EXTERNAL_VIEW_TYPES = [
-  "logseq-external-block",
-  "logseq-external-code",
-  "logseq-external-file",
+  "my-external-block",
+  "my-external-code",
+  "my-external-file",
 ] as const;
 
 /** 库外视图暴露给本模块的保存探针（isDirty 是合并时新增的小接口）。 */

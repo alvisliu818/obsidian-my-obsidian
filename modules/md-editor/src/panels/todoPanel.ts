@@ -8,7 +8,7 @@ import type LogseqEditorPlugin from '../main';
 import type { IndexedBlock } from '../index/blockIndex';
 import { plainText } from '../features/query';
 
-export const VIEW_TYPE_TODO_PANEL = 'logseq-todo-panel';
+export const VIEW_TYPE_TODO_PANEL = 'my-todo-panel';
 
 type Filter = 'TODO' | 'DOING' | 'DONE' | 'ALL';
 const FILTERS: { key: Filter; label: string }[] = [

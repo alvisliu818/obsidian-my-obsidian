@@ -7,7 +7,7 @@ import { CssFile } from "src/CssFile";
  * 这个文件只负责：算出片段的绝对路径、找到/复用已开的编辑器叶子、
  * 从当前活动编辑器反推片段、删除时关闭对应叶子。
  */
-const CODE_EDITOR_VIEW_TYPE = "logseq-external-code";
+const CODE_EDITOR_VIEW_TYPE = "my-external-code";
 
 type AdapterWithFullPath = {
 	getFullPath?: (path: string) => string;

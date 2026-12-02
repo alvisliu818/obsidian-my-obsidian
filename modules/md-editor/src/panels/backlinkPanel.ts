@@ -1,8 +1,8 @@
 /**
  * References side panels (native sidebar panes, 2026-11-21 用户「跟原生一样的
  * 侧边面板」): one class, two fixed-mode instances —
- *   linked   → logseq-backlink-panel  「Linked references」([[wiki links]] 反链)
- *   unlinked → logseq-unlinked-mentions-panel「Unlinked references」(纯文本提及)
+ *   linked   → my-backlink-panel  「Linked references」([[wiki links]] 反链)
+ *   unlinked → my-unlinked-mentions-panel「Unlinked references」(纯文本提及)
  * 内容跟随当前活动文件;点条目跳转到引用块/文件。(原单面板双 tab 版被拆开,
  * 用户要的是两个独立面板,与原生 Backlinks 面板同款停靠方式。)
  */
@@ -11,8 +11,8 @@ import { ItemView, type WorkspaceLeaf } from 'obsidian';
 import type LogseqEditorPlugin from '../main';
 import { plainText } from '../features/query';
 
-export const VIEW_TYPE_BACKLINK_PANEL = 'logseq-backlink-panel';
-export const VIEW_TYPE_UNLINKED_PANEL = 'logseq-unlinked-mentions-panel';
+export const VIEW_TYPE_BACKLINK_PANEL = 'my-backlink-panel';
+export const VIEW_TYPE_UNLINKED_PANEL = 'my-unlinked-mentions-panel';
 
 export class BacklinkPanelView extends ItemView {
   plugin: LogseqEditorPlugin;

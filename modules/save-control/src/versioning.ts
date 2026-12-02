@@ -136,7 +136,7 @@ export function setupVersioning(plugin: SaveControlPlugin) {
         view.reload();
         return;
       }
-      // 块编辑器 shell（logseq-external-block）：真正的编辑器托管在里面。
+      // 块编辑器 shell（my-external-block）：真正的编辑器托管在里面。
       view.blockEditor?.reload?.();
     });
   }

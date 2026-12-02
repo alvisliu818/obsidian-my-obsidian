@@ -9,7 +9,7 @@ import type LogseqEditorPlugin from '../main';
 import type { IndexedBlock } from '../index/blockIndex';
 import { plainText } from '../features/query';
 
-export const VIEW_TYPE_TAG_PANEL = 'logseq-tag-panel';
+export const VIEW_TYPE_TAG_PANEL = 'my-tag-panel';
 
 const MAX_ITEMS = 500;
 

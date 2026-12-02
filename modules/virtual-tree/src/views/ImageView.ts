@@ -34,7 +34,7 @@ import {
 import { pickSavePath } from '../features/systemDialog';
 import { vaultFileFromAbs } from '../features/vaultPath';
 
-export const VIEW_TYPE_IMAGE = 'logseq-image';
+export const VIEW_TYPE_IMAGE = 'my-image';
 
 /** Extensions this viewer can display. */
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif', 'ico'];

@@ -60,7 +60,7 @@ afterEach(() => {
 
 describe("isExtensionFree", () => {
 	it("reports free and taken extensions", () => {
-		const { registrar } = fakeRegistrar({ csv: "logseq-office" });
+		const { registrar } = fakeRegistrar({ csv: "my-office" });
 		expect(isExtensionFree(registrar, "csv")).toBe(false);
 		expect(isExtensionFree(registrar, "ts")).toBe(true);
 	});
@@ -85,7 +85,7 @@ describe("registerFreeExtensions", () => {
 		// module boot, then the host's code-file list — which also contains
 		// .csv — hit registerExtensions. Obsidian threw, onload died, and the
 		// vault lost every style.
-		const { registrar, typeByExtension, calls } = fakeRegistrar({ csv: "logseq-office" });
+		const { registrar, typeByExtension, calls } = fakeRegistrar({ csv: "my-office" });
 		const result = registerFreeExtensions(
 			registrar,
 			["adoc", "csv", "py", "ts"],
@@ -97,12 +97,12 @@ describe("registerFreeExtensions", () => {
 		expect(calls).toHaveLength(1);
 		expect(calls[0].extensions).toEqual(["adoc", "py", "ts"]);
 		// The previous owner keeps the extension.
-		expect(typeByExtension.csv).toBe("logseq-office");
+		expect(typeByExtension.csv).toBe("my-office");
 		expect(typeByExtension.ts).toBe("code-view");
 	});
 
 	it("makes no call at all when everything is taken", () => {
-		const { registrar, calls } = fakeRegistrar({ csv: "logseq-office" });
+		const { registrar, calls } = fakeRegistrar({ csv: "my-office" });
 		const result = registerFreeExtensions(registrar, ["csv"], "code-view", "code files");
 		expect(result).toEqual({ registered: [], skipped: ["csv"] });
 		expect(calls).toHaveLength(0);
@@ -110,12 +110,12 @@ describe("registerFreeExtensions", () => {
 
 	it("logs skipped extensions with their current owner", () => {
 		const info = vi.spyOn(console, "info").mockImplementation(() => {});
-		const { registrar } = fakeRegistrar({ csv: "logseq-office", css: "some-other-plugin" });
+		const { registrar } = fakeRegistrar({ csv: "my-office", css: "some-other-plugin" });
 		registerFreeExtensions(registrar, ["csv", "css", "ts"], "code-view", "code files");
 		expect(info).toHaveBeenCalledTimes(1);
 		const line = String(info.mock.calls[0][0]);
 		expect(line).toContain("code files");
-		expect(line).toContain("csv (→ logseq-office)");
+		expect(line).toContain("csv (→ my-office)");
 		expect(line).toContain("css (→ some-other-plugin)");
 	});
 
@@ -158,18 +158,18 @@ describe("takeOverExtensions", () => {
 		// The video-player shape: core owns mp4, mkv is free. Both must end up
 		// mapped to our view type; only mp4 is unregistered first.
 		const { registrar, typeByExtension, unregistered, calls } = fakeRegistrar({ mp4: "video" });
-		const result = takeOverExtensions(registrar, ["mp4", "mkv"], "logseq-video", "video player");
+		const result = takeOverExtensions(registrar, ["mp4", "mkv"], "my-video", "video player");
 		expect(result.registered).toEqual(["mp4", "mkv"]);
 		expect(unregistered).toEqual([["mp4"]]);
-		expect(calls).toEqual([{ extensions: ["mp4", "mkv"], viewType: "logseq-video" }]);
-		expect(typeByExtension.mp4).toBe("logseq-video");
-		expect(typeByExtension.mkv).toBe("logseq-video");
+		expect(calls).toEqual([{ extensions: ["mp4", "mkv"], viewType: "my-video" }]);
+		expect(typeByExtension.mp4).toBe("my-video");
+		expect(typeByExtension.mkv).toBe("my-video");
 	});
 
 	it("logs the takeover with the previous owner's name", () => {
 		const info = vi.spyOn(console, "info").mockImplementation(() => {});
 		const { registrar } = fakeRegistrar({ mp4: "video", webm: "video" });
-		takeOverExtensions(registrar, ["mp4", "webm", "mkv"], "logseq-video", "video player");
+		takeOverExtensions(registrar, ["mp4", "webm", "mkv"], "my-video", "video player");
 		const line = String(info.mock.calls[0][0]);
 		expect(line).toContain("video player");
 		expect(line).toContain("mp4 (was video)");
@@ -178,8 +178,8 @@ describe("takeOverExtensions", () => {
 
 	it("restores the previous owners when the unload hook runs", () => {
 		const { registrar, typeByExtension, unloadHooks } = fakeRegistrar({ mp4: "video" });
-		takeOverExtensions(registrar, ["mp4", "mkv"], "logseq-video", "video player");
-		expect(typeByExtension.mp4).toBe("logseq-video");
+		takeOverExtensions(registrar, ["mp4", "mkv"], "my-video", "video player");
+		expect(typeByExtension.mp4).toBe("my-video");
 		expect(unloadHooks).toHaveLength(1);
 		unloadHooks[0]();
 		// mp4 goes back to core's view type; mkv (ours, no previous owner) is
@@ -190,8 +190,8 @@ describe("takeOverExtensions", () => {
 
 	it("still claims everything when nothing was taken", () => {
 		const { registrar, typeByExtension, unregistered } = fakeRegistrar();
-		takeOverExtensions(registrar, ["mkv", "avi"], "logseq-video", "video player");
+		takeOverExtensions(registrar, ["mkv", "avi"], "my-video", "video player");
 		expect(unregistered).toEqual([]);
-		expect(typeByExtension).toEqual({ mkv: "logseq-video", avi: "logseq-video" });
+		expect(typeByExtension).toEqual({ mkv: "my-video", avi: "my-video" });
 	});
 });

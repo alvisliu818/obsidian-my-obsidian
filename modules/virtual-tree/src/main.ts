@@ -248,6 +248,18 @@ export default class VirtualTreePlugin extends Plugin {
     this.registerView(VIEW_TYPE_IMAGE, (leaf) => new ImageView(leaf, this));
     this.registerView(VIEW_TYPE_OFFICE, (leaf) => new OfficeView(leaf, this));
     this.registerView(VIEW_TYPE_VIDEO, (leaf) => new VideoView(leaf, this));
+    // 旧 workspace 兼容：2026-12-03 前这些视图以 logseq-* 落盘。只注册旧名
+    // 恢复历史标签，新代码一律用 my-*；视图自身 getViewType() 返回 my-*，
+    // 下次保存布局即迁移。迁移期结束后可整段删除。
+    for (const [legacyType, factory] of [
+      ["logseq-mount-panel", (leaf: WorkspaceLeaf) => new MountPanelView(leaf, this)],
+      ["logseq-git-repo-browser", (leaf: WorkspaceLeaf) => new GitRepoBrowserView(leaf, this)],
+      ["logseq-image", (leaf: WorkspaceLeaf) => new ImageView(leaf, this)],
+      ["logseq-office", (leaf: WorkspaceLeaf) => new OfficeView(leaf, this)],
+      ["logseq-video", (leaf: WorkspaceLeaf) => new VideoView(leaf, this)],
+    ] as const) {
+      this.registerView(legacyType, factory);
+    }
 
     // 挂载面板是单例面板，但 workspace.json 里可能残留多个叶子（守卫存在前
     // 落盘的，主库实测左侧标签组里存了 2 个；启动布局还原不经过 activatePanel
@@ -1824,7 +1836,7 @@ menu.addItem((item) =>
                 return Promise.resolve();
               }
               // 代码/文本文件:`[[ext:<abs>#L42]]` 行锚与裸文件链接(codeFileLinks
-              // 生成的同款)→ ExternalCodeView('logseq-external-code',视图类型
+              // 生成的同款)→ ExternalCodeView('my-external-code',视图类型
               // 由 logseq 注册,字符串单源在那边;不反向 import 免成环)。
               // 视频分支没接住的 ext: 目标落到这里,再按文本代码扩展名门控。
               const codeParsed = parseExtCodeTarget(linktext);
@@ -1836,7 +1848,7 @@ menu.addItem((item) =>
                 !isMarkdownFile(codeName) &&
                 codeName.toLowerCase() !== 'canvas'
               ) {
-                void self.openExternalInView('logseq-external-code', {
+                void self.openExternalInView('my-external-code', {
                   abs: codeParsed.abs,
                   name: codeName,
                   line: codeParsed.line ?? undefined,

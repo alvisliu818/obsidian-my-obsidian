@@ -35,7 +35,7 @@ import { applyHeaderPath, headerSegmentsFor, isUnderMount, matchMountFor } from 
 import { addOpenWithSubmenu } from '../../../virtual-tree/src/features/externalPaneMenu';
 import { copyAbsolutePathAt } from '../../../virtual-tree/src/features/openWith';
 
-export const VIEW_TYPE_EXTERNAL_BLOCK = 'logseq-external-block';
+export const VIEW_TYPE_EXTERNAL_BLOCK = 'my-external-block';
 
 /** What the shell remembers so it can reopen the same file. */
 export interface ExternalBlockViewState {

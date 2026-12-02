@@ -23,7 +23,7 @@ import {
 import type LogseqEditorPlugin from '../main';
 import { DEFAULT_CONTENT_SEARCH, type ContentSearchOptions } from '../types';
 
-export const VIEW_TYPE_CONTENT_SEARCH = 'logseq-content-search';
+export const VIEW_TYPE_CONTENT_SEARCH = 'my-content-search';
 
 /** Files examined before giving up (a vault can hold tens of thousands). */
 const MAX_FILES = 5000;

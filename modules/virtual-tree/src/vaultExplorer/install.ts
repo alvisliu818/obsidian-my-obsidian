@@ -34,8 +34,8 @@ export interface VaultExplorerHandle {
  * file-explorer 叶子上的统一面板视图。渲染逻辑全量继承 MountPanelView
  * （库树就是内置挂载 __vault_root__），唯独身份方法必须保持核心
  * file-explorer——getViewType 决定叶子状态的序列化类型：此前直接用
- * MountPanelView（viewType 报 logseq-mount-panel），Obsidian 落盘时把
- * explorer 叶子写成 logseq-mount-panel，下次启动经 mount-panel 工厂还原成
+ * MountPanelView（viewType 报 my-mount-panel），Obsidian 落盘时把
+ * explorer 叶子写成 my-mount-panel，下次启动经 mount-panel 工厂还原成
  * 真挂载面板、Obsidian 再自动补一个新 explorer 叶子又被毒化——文件浏览器
  * 叶子每启动转生一次挂载面板，侧栏「外部挂载」面板越积越多（2026-11-05
  * 用户报告的「启动出现多个外部挂载面板」，主库 workspace.json 实锤两个）。

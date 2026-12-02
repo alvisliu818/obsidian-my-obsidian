@@ -309,8 +309,8 @@ export class LifeHomeView extends ItemView {
 		cloudBtn.addEventListener('click', () => {
 			// 优先走 virtual-tree 自己的激活逻辑(统一文件面板/左侧栏,和 ribbon 一致)
 			const vt = this.hostModule<{ activatePanel?: (t: string) => Promise<void> }>('virtual-tree');
-			if (vt?.activatePanel) void vt.activatePanel('logseq-mount-panel');
-			else void this.openModuleView('logseq-mount-panel');
+			if (vt?.activatePanel) void vt.activatePanel('my-mount-panel');
+			else void this.openModuleView('my-mount-panel');
 			new Notice('在挂载面板右键 OneDrive / 百度网盘文件 →「云端历史版本」。');
 		});
 

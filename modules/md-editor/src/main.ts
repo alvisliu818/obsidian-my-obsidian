@@ -265,6 +265,24 @@ export default class LogseqEditorPlugin extends Plugin {
     this.registerView(VIEW_TYPE_EXTERNAL_BLOCK, (leaf) => new ExternalBlockView(leaf, this));
     this.registerView(VIEW_TYPE_CONTENT_SEARCH, (leaf) => new ContentSearchPanelView(leaf, this));
     this.registerView(VIEW_TYPE_RECENT_PANEL, (leaf) => new RecentPanelView(leaf, this));
+    // 旧 workspace 兼容：2026-12-03 前这些视图以 logseq-* 落盘。只保留旧名的
+    // 工厂用于恢复历史标签；新代码一律用 my-*，视图自身 getViewType() 也返回
+    // my-*，下一次保存布局即完成迁移。迁移期结束后可整段删除。
+    for (const [legacyType, factory] of [
+      ["logseq-todo-panel", (leaf: WorkspaceLeaf) => new TodoPanelView(leaf, this)],
+      ["logseq-backlink-panel", (leaf: WorkspaceLeaf) => new BacklinkPanelView(leaf, this, 'linked')],
+      ["logseq-unlinked-mentions-panel", (leaf: WorkspaceLeaf) => new BacklinkPanelView(leaf, this, 'unlinked')],
+      ["logseq-tag-panel", (leaf: WorkspaceLeaf) => new TagPanelView(leaf, this)],
+      ["logseq-flashcard-panel", (leaf: WorkspaceLeaf) => new FlashcardPanelView(leaf, this)],
+      ["logseq-external-file", (leaf: WorkspaceLeaf) => new ExternalFileView(leaf, this)],
+      ["logseq-external-code", (leaf: WorkspaceLeaf) => new ExternalCodeView(leaf, this)],
+      ["logseq-code-doc", (leaf: WorkspaceLeaf) => new CodeDocView(leaf, this)],
+      ["logseq-external-block", (leaf: WorkspaceLeaf) => new ExternalBlockView(leaf, this)],
+      ["logseq-content-search", (leaf: WorkspaceLeaf) => new ContentSearchPanelView(leaf, this)],
+      ["logseq-recent-panel", (leaf: WorkspaceLeaf) => new RecentPanelView(leaf, this)],
+    ] as const) {
+      this.registerView(legacyType, factory);
+    }
     phase('views');
 
     // 库内 .code-workspace 等代码扩展名的注册**不在这里**做:宿主 onload 的
@@ -1723,7 +1741,7 @@ export default class LogseqEditorPlugin extends Plugin {
   /** Current editing mode of the active editor (menu check + chip label). */
   private currentMode(): 'edit' | 'source' | 'native' {
     if (this.app.workspace.getActiveViewOfType(BlockEditorView)) return 'edit';
-    // 库外壳视图(logseq-external-block)内持块编辑器,同属 Logseq 编辑模式——
+    // 库外壳视图(my-external-block)内持块编辑器,同属 Logseq 编辑模式——
     // 不认它的话,库外文件的状态栏模式芯片直接隐身。
     if (this.app.workspace.getActiveViewOfType(ExternalBlockView)) return 'edit';
     const md = this.app.workspace.getActiveViewOfType(MarkdownView);

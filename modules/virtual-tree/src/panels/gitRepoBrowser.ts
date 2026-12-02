@@ -33,7 +33,7 @@ import { clearGitRepoCache, gitDownloadFile, gitListDir } from "../features/gitR
 import { gitRepoShortName, gitRepoWebUrl, isGitRepoPath } from "../features/gitRepoPath";
 import { isMarkdownFile, isTextFileName, type MountNode } from "../features/mountFilter";
 
-export const VIEW_TYPE_GIT_REPO_BROWSER = "logseq-git-repo-browser";
+export const VIEW_TYPE_GIT_REPO_BROWSER = "my-git-repo-browser";
 
 /** 预览上限：超过就不把整份文件读进内存（二进制/超大文件交给编辑器）。 */
 const PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
