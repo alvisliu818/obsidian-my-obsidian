@@ -1,0 +1,16 @@
+packages:
+    - "."
+
+onlyBuiltDependencies:
+    - "@codemirror/language@https://codeload.github.com/lishid/cm-language/tar.gz/cc6a2cc30288db6be3f879ddf0e3ef64f14ed6ab"
+
+# pnpm 12 的供应链策略：GitHub 依赖的 prepare 脚本默认被拦截。
+# 上游只声明了 onlyBuiltDependencies（pnpm 9/10 可识别），pnpm 12 还要显式
+# allowBuilds。只放行 Templater 固定的 lishid/cm-language 与构建必需的
+# esbuild；其余测试驱动/原生 LevelDB 的 postinstall 明确拒绝，不阻断安装。
+allowBuilds:
+    "@codemirror/language@https://codeload.github.com/lishid/cm-language/tar.gz/cc6a2cc30288db6be3f879ddf0e3ef64f14ed6ab": true
+    esbuild: true
+    classic-level: false
+    edgedriver: false
+    geckodriver: false

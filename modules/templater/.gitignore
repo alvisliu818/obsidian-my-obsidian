@@ -1,0 +1,61 @@
+# Editors
+
+## Intellij
+*.iml
+.idea
+
+## VSCode
+.vscode/
+
+# npm
+node_modules
+
+# build
+# main.js 是聚合宿主 require 桥加载的上游预构建产物，必须随源码入库；
+# 聚合仓根 .gitignore 的全局 main.js 规则由精确例外放行。
+main.test.js
+*.js.map
+
+# test
+tests_jest/
+.obsidian-cache/
+test/vault/.obsidian/plugins/templater-obsidian/main.js
+test/vault/.obsidian/plugins/templater-obsidian/manifest.json
+test/vault/.obsidian/plugins/templater-obsidian/styles.css
+
+# Obsidian
+/data.json
+.hotreload
+resources/
+
+# Other
+RESOURCES.md
+
+### macOS ###
+# General
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Icon must end with two \r
+Icon
+
+
+# Thumbnails
+._*
+
+# Files that might appear in the root of a volume
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# Directories potentially created on remote AFP share
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk

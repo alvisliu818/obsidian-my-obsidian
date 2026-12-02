@@ -166,6 +166,25 @@ try {
 		e,
 	);
 }
+// Templater v2.27.0（SilentVoid，AGPL-3.0-only，2026-12-02 并入）：模板引擎
+// （`<% … %>` 变量/函数/JS、模板文件夹、模板热键、启动模板、文件夹/正则模板、
+// 用户脚本与系统命令）。上游 esbuild 带 esbuild-plugin-toml、rusty_engine wasm
+// 内嵌、GitHub 版 @codemirror/language 与 `src/*` baseUrl 裸导入，宿主无法等价
+// 复现；沿用 lmath/drawio 的预构建产物 + require 桥。改源码后先在
+// modules/templater 内 `pnpm run build`，再构建宿主。产物是 CJS，导出为
+// `{ default: Plugin 子类 }`。许可证与适配见 modules/templater/NOTICE.md。
+let TemplaterPlugin: ModuleDescriptor["cls"] | null = null;
+try {
+	const templaterEntry = require("../modules/templater/main.js") as {
+		default: new (app: unknown, manifest: unknown) => SubPluginLike;
+	};
+	TemplaterPlugin = templaterEntry.default as unknown as ModuleDescriptor["cls"];
+} catch (e) {
+	console.error(
+		"[my-obsidian] templater: 预构建产物载入失败（先在 modules/templater 里 pnpm run build）",
+		e,
+	);
+}
 // Drawio v0.7.2（doge-liang，MIT，2026-12-01 并入）：代码块 / `![[x.drawio]]`
 // 嵌入 / 独立 `.drawio` 文件三种入口；预览用上游内嵌的 GraphViewer（离线），
 // 编辑器可选独立安装的 offline webapp、在线 diagrams.net 或自定义地址。
@@ -754,6 +773,30 @@ export default class MyObsidianPlugin extends Plugin {
 			desktopOnly: false,
 			cls: OpenTabSettingsPlugin as unknown as ModuleDescriptor["cls"],
 		},
+		// Templater v2.27.0（SilentVoid，AGPL-3.0-only，2026-12-02 并入）：
+		// 顺序在 current-view **之前**——Current View 的文件创建事件会查
+		// app.plugins.plugins["templater-obsidian"] 来判断是否等待模板执行；
+		// 兼容别名由 startModule 在 Templater onload 后挂上，必须先生效。
+		// 产物载入失败时整段消失，其余模块照常；曾装独立版时继承 data.json。
+		...(TemplaterPlugin
+			? [
+					{
+						id: "templater",
+						name: "Templater",
+						summary:
+							"模板引擎：类 Handlebars 的 `<% … %>` 语法插入变量、函数结果与 JavaScript；模板文件夹、模板热键、启动模板、按文件夹/正则自动套用、用户脚本、系统命令、语法高亮与编辑器补全。上游 SilentVoid（AGPL-3.0-only）。",
+						desktopOnly: false,
+						// 上游用 manifest.version 做设置迁移/显示，保持 2.27.0。
+						manifest: { version: "2.27.0" },
+						// 曾作为独立插件装过时，首次启动继承 templater-obsidian 的 data.json。
+						migrateFrom: "templater-obsidian",
+						// 独立版仍启用时让位：Templater 的 file-open/create 监听和
+						// 命令注册都不能安全地双开，否则模板会执行两次。
+						skipWhenPluginEnabled: "templater-obsidian",
+						cls: TemplaterPlugin,
+					} satisfies ModuleDescriptor,
+				]
+			: []),
 		{
 			// Third-party (Lucas Ostmann, MIT, 2026-12-01 并入)：上游完整源码
 			// 直连，见 modules/current-view/NOTICE.md；settings tab 由宿主截获。
@@ -1608,6 +1651,13 @@ export default class MyObsidianPlugin extends Plugin {
 			const pluginsMap = (this.app as App).plugins?.plugins as Record<string, unknown> | undefined;
 			if (pluginsMap && "dataview" in pluginsMap) delete pluginsMap["dataview"];
 		}
+		if (this.live.has("templater")) {
+			const pluginsMap = (this.app as App).plugins?.plugins as Record<string, unknown> | undefined;
+			// 只在键仍指向本模块实例时摘除；独立版 templater-obsidian 的实例不能误删。
+			if (pluginsMap && pluginsMap["templater-obsidian"] === this.live.get("templater")) {
+				delete pluginsMap["templater-obsidian"];
+			}
+		}
 		for (const [id, inst] of this.live) {
 			try {
 				inst.onunload?.();
@@ -1843,6 +1893,21 @@ export default class MyObsidianPlugin extends Plugin {
 			bootlog.push(`${d.id}: disabled`);
 			return;
 		}
+		// 独立版让位（2026-12-02 templater 并入）：合并版与独立版同时 onload
+		// 会重复注册命令/文件监听（模板执行两次），但自动停用用户插件是破坏性
+		// 操作。这里只检查库的 community-plugins.json，若独立版仍启用就跳过本
+		// 模块，等用户停用它并重启后由合并版接管。dataview 等未声明此字段的
+		// 模块行为不变。
+		if (
+			d.skipWhenPluginEnabled &&
+			this.isPluginEnabledInVault(d.skipWhenPluginEnabled)
+		) {
+			console.info(
+				`[my-obsidian] ${d.id}: standalone "${d.skipWhenPluginEnabled}" is enabled, skip merged module`,
+			);
+			bootlog.push(`${d.id}: skipped (standalone ${d.skipWhenPluginEnabled} enabled)`);
+			return;
+		}
 		// 移动端整包：桌面专用模块（Electron/Node/pty 等）即使从桌面同步来
 		// 的 settings 里是开的也一律跳过；桌面端 Platform.isMobileApp 恒 false，
 		// 行为完全不变。
@@ -1861,6 +1926,52 @@ export default class MyObsidianPlugin extends Plugin {
 		} catch (e) {
 			console.error(`[my-obsidian] ${d.id} failed to load`, e);
 			new Notice(`「${d.name}」载入失败，其余功能不受影响（详情见控制台）`);
+		}
+	}
+
+	/**
+	 * Whether a third-party plugin id is listed in `<configDir>/community-plugins.json`.
+	 *
+	 * 优先读配置文件而不是 `app.plugins.enabledPlugins`：后者在 Obsidian 不同
+	 * 版本/加载阶段形状不一致，且独立版可能尚未实例化；配置文件才是「用户
+	 * 勾选了它」的持久事实。移动端没有 Node fs，退回插件表探测。
+	 */
+	private isPluginEnabledInVault(id: string): boolean {
+		try {
+			if (Platform.isDesktopApp) {
+				const fs = require("node:fs") as typeof import("node:fs");
+				const path = require("node:path") as typeof import("node:path");
+				const adapter = this.app.vault.adapter as unknown as {
+					getBasePath?: () => string;
+				};
+				const base = adapter.getBasePath?.();
+				if (base) {
+					const configPath = path.join(
+						base,
+						this.app.vault.configDir,
+						"community-plugins.json",
+					);
+					const raw = fs.readFileSync(configPath, "utf8");
+					const list = JSON.parse(raw) as unknown;
+					if (Array.isArray(list)) return list.includes(id);
+				}
+			}
+			const plugins = (this.app as unknown as {
+				plugins?: {
+					enabledPlugins?: unknown;
+					plugins?: Record<string, unknown>;
+				};
+			}).plugins;
+			if (plugins?.enabledPlugins instanceof Set) {
+				return plugins.enabledPlugins.has(id);
+			}
+			if (Array.isArray(plugins?.enabledPlugins)) {
+				return plugins.enabledPlugins.includes(id);
+			}
+			return !!plugins?.plugins?.[id];
+		} catch (e) {
+			console.warn(`[my-obsidian] 检查独立插件 ${id} 启用状态失败`, e);
+			return false;
 		}
 	}
 
@@ -1954,6 +2065,20 @@ export default class MyObsidianPlugin extends Plugin {
 			if (pluginsMap && !("dataview" in pluginsMap)) {
 				Object.defineProperty(pluginsMap, "dataview", {
 					get: () => this.live.get("dataview"),
+					configurable: true,
+					enumerable: false,
+				});
+			}
+		}
+		// Templater 收编（2026-12-02）：兼容别名保留上游 id `templater-obsidian`。
+		// Current View 的「新建文件等待模板执行」会查这个键；用户模板里常见的
+		// `tp.app.plugins.plugins["templater-obsidian"]` 也照旧可用。独立版仍启用
+		// 时键已存在，不覆盖；onunload 只摘自己挂的那个。
+		if (d.id === "templater") {
+			const pluginsMap = (this.app as App).plugins?.plugins as Record<string, unknown> | undefined;
+			if (pluginsMap && !("templater-obsidian" in pluginsMap)) {
+				Object.defineProperty(pluginsMap, "templater-obsidian", {
+					get: () => this.live.get("templater"),
 					configurable: true,
 					enumerable: false,
 				});

@@ -23,6 +23,7 @@
 | LaTeX Delimiters | latex-delimiter-renderer | 渲染 `\(…\)` / `\[…\]` 公式而不改源文件：原生编辑器（实时预览/阅读模式）、logseq 块编辑器、内嵌、闪卡、库外文件（第三方） |
 | Code Link | obsidian-code-link | 笔记里链接代码文件：悬停/嵌入预览、按符号（类/函数/方法）链接、tree-sitter 标签搜索（第三方） |
 | Current View | current-view | 按文件夹/文件模式/标签/frontmatter 自动切换原生 Markdown 的阅读、实时预览、源码视图，右键锁定（第三方，源码直连） |
+| Templater | templater-obsidian | 模板引擎：类 Handlebars 的 `<% … %>` 语法、模板文件夹/热键、启动模板、按文件夹/正则自动套用、用户脚本与系统命令、语法高亮与补全（第三方，预构建产物接入） |
 | Attachment Manager | attachments-library + obsidian-binary-file-manager + pixnote | 监听二进制文件并生成 metadata note：可放原文件旁边或专门文件夹，默认完整原文件名前缀（`foo.pdf` → `foo.pdf.md`），支持 PDF/EXIF、回填、导入、模板正文、未链接扫描与 Bases 索引（三插件合并） |
 | Commander | obsidian-commander | 可视化整理 ribbon、编辑器/文件右键菜单、状态栏、页面头部、文件树与空状态：添加命令、换图标、改名、隐藏；支持宏与启动宏（第三方，预构建产物接入） |
 | Drawio | obsidian-drawio | 代码块 / 嵌入 / 独立 .drawio 文件的 draw.io 图预览与编辑；预览离线，编辑需桌面端，离线编辑器可选安装（第三方，预构建产物接入） |
@@ -36,6 +37,10 @@
 > 不再与来源插件的上游 id 重名；下表「来源插件」列保持写上游原 id。
 
 历史用 `git subtree` 挂在 `modules/<子功能>/` 下，各插件原来的提交都能追溯。
+
+> Templater 若仍以独立插件 `templater-obsidian` 启用，内置模块会按
+> `skipWhenPluginEnabled` 主动让位，避免命令/文件监听重复；停用独立版并重启后，
+> 内置模块自动接管，设置从独立版 `data.json` 一次性迁入。
 
 ## 宿主自研：脚本命令右键菜单
 
@@ -52,13 +57,16 @@
 > 脚本会以库的权限运行，只放可信文件；`.js` 的 `new Function` 执行等同于插件代码，
 > 请勿让不可信来源写入该目录。
 
-## 许可：GPL-3.0
+## 许可：GPL-3.0（并入 AGPL 模块后整体按 AGPL-3.0 对待）
 
-**本仓库整体按 GPL-3.0 分发**（根 `LICENSE`）。
+**本仓库以 GPL-3.0 为基础**（根 `LICENSE`）。
 
 原因：并入了两个 GPL-3 的第三方插件（AI image analyzer、Omnisearch）。
 GPL-3 是强 copyleft——衍生作品必须整体以 GPL-3 分发，这不是可选项。
-自研的六个子功能由作者本人重新许可，不存在障碍。
+
+此外，`terminal`（AGPL-3.0-or-later）与 `templater`（AGPL-3.0-only）也是
+强 copyleft；与 GPL-3 组合后，聚合作品对外分发时应按 AGPL-3.0 对待。
+本仓库为个人库内使用、不对外分发（见各模块 NOTICE）。
 
 各第三方模块**自己的许可声明仍然保留**，各自的版权与义务不因合并而消失：
 
@@ -77,6 +85,7 @@ GPL-3 是强 copyleft——衍生作品必须整体以 GPL-3 分发，这不是�
 | LaTeX Delimiters | Andreas Burger | MIT | https://github.com/BurgerAndreas/latex-delimiter-renderer |
 | Code Link | observerw | MIT | https://github.com/observerw/obsidian-code-link |
 | Current View | Lucas Ostmann | MIT | https://github.com/luceast/obsidian-current-view |
+| Templater | SilentVoid / Zachatoo | AGPL-3.0-only | https://github.com/SilentVoid13/Templater |
 | Attachment Manager | José Compadre Junior / qawatake / Sofiabytes | MIT（依赖 `pdf-lib` MIT、`exifreader` MPL-2.0） | https://github.com/compadrejunior/attachments-library |
 | Commander | jsmorabito & phibr0 | MIT | https://github.com/phibr0/obsidian-commander |
 | Drawio | doge-liang | MIT；内置 draw.io viewer/stencil 为 Apache-2.0 | https://github.com/doge-liang/obsidian-drawio |

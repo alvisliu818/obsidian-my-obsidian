@@ -87,6 +87,15 @@ export interface ModuleDescriptor {
 	 */
 	migrateFrom?: string;
 	/**
+	 * 若该 id 的独立插件仍在库的启用列表里，本模块本次不启动。
+	 *
+	 * 少数插件（Templater、Dataview 的完整版等）在独立版与合并版同时 onload
+	 * 时会重复注册命令/文件创建监听，甚至让模板被执行两次。宿主给这类模块
+	 * 一个让位开关：独立版还开着就跳过合并版，等用户停用独立版并重启后再由
+	 * 合并版接管；不做自动停用用户插件这种破坏性动作。
+	 */
+	skipWhenPluginEnabled?: string;
+	/**
 	 * 内层子插件实例会注册的设置 tab id 清单（如 momentum 的 WorkLife 报
 	 * worklife-calendar）。垫片按此截获这类 tab 进「其他」区，避免它们
 	 * 在设置侧栏单独成栏。
