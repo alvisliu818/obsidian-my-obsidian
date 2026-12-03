@@ -14,7 +14,7 @@
  * That is the whole trick. No module had to be rewritten to become a module.
  */
 import { Notice, Platform, Plugin, TFile } from "obsidian";
-import type { App, PluginManifest } from "obsidian";
+import type { App, EventRef, PluginManifest } from "obsidian";
 import {
 	DEFAULT_SETTINGS,
 	MyObsidianSettingTab,
@@ -29,6 +29,7 @@ import {
 	installMenuScrollController,
 	refreshRibbonScrollFollow,
 	setMenuFollowMouseScroll,
+	setRibbonFollowMouseScroll,
 	stopRibbonScrollFollow,
 } from "./menuScroll";
 
@@ -499,11 +500,11 @@ export default class MyObsidianPlugin extends Plugin {
 	private scheduleSettingTabRefresh?: () => void;
 
 	/**
-	 * 启动分包：onload 关键路径只等待一小段预算，剩余模块在后台按原 boot
-	 * 顺序继续。Obsidian 的 PluginManager 在 enablePlugin 后 3s 仍未看到
-	 * onload resolve 就会弹「插件加载时间过长」——本插件 60+ 模块串行启动
-	 * （主库 55k 文件、8MB 设置）会越过这条线。把重型模块移出关键路径，
-	 * 既让核心判定先结束，也让首屏先画出来。
+	 * 启动分包：onload 立即返回，所有模块在下一个宏任务里按原 boot 顺序
+	 * 启动。Obsidian 的 PluginManager 在 enablePlugin 后 3s 仍未看到 onload
+	 * resolve 就会弹「插件加载时间过长」——本插件 60+ 模块串行启动（主库
+	 * 55k 文件、8MB 设置）会越过这条线；主库上单个首屏模块也可能超过剩余
+	 * 预算。因此 onload 不再同步启动任何模块，避免把模块耗时算进核心计时。
 	 */
 	private bootStartedAt = 0;
 	private bootRemaining: ModuleDescriptor[] = [];
@@ -515,13 +516,10 @@ export default class MyObsidianPlugin extends Plugin {
 	private unloading = false;
 	/** 正在 onload 的模块；设置页 enableModule 与后台队列不能重复启动同一模块。 */
 	private readonly booting = new Set<string>();
-	/**
-	 * onload 内等待模块启动的预算（ms）。Obsidian 核心的「加载时间过长」
-	 * 计时从 enablePlugin 开始，且包含 63MB main.js 的读取/执行，因此这里
-	 * 必须明显小于 3s。测试库全部 62 个模块约 538ms，预算内可全启完；
-	 * 主库超出预算的模块转后台。
-	 */
-	private static readonly BOOT_BUDGET_MS = 600;
+	/** 收编模块注册过的视图类型（用于启动后修延迟叶的 ghost 头部）。 */
+	private readonly moduleViewTypes = new Set<string>();
+	/** 延迟叶修复的合并计时器（视图晚注册时补扫一次）。 */
+	private deferredRepairTimer = 0;
 
 	readonly descriptors: ModuleDescriptor[] = [
 		{
@@ -1415,6 +1413,8 @@ export default class MyObsidianPlugin extends Plugin {
 
 	async onload(): Promise<void> {
 		const hostOnloadT0 = performance.now();
+		(window as unknown as { __hostOnloadStartMs?: number }).__hostOnloadStartMs =
+			Math.round(hostOnloadT0);
 		// FML/ERH 的账本后端开关:index-core 的 plugin-kv shim 检测此标记,
 		// true 时它们的 LocalDataStore 走本机 sqlite(Runtime/unified-index/
 		// plugin-kv.sqlite),否则回退原 IDB。桌面端恒开(shim 自检 node:sqlite)。
@@ -1592,6 +1592,7 @@ export default class MyObsidianPlugin extends Plugin {
 		// 占位叶修复要在 onload 里先登记：布局就绪可能早于后台模块启动完成，
 		// 真正换真视图的时机由 bootFinished + layoutReady 两个条件共同决定。
 		this.registerPlaceholderRepair();
+		this.watchLateViewRegistrations();
 		// 顶栏右键窗口菜单(用户 2026-11-21 终版):开=接管 spacer 弹自定义简版
 		// 菜单;关(默认)=完全放手,主窗口 drag 区原生完整系统菜单/拖窗免费回归。
 		setupTitlebarWindowMenu(this, this.settings.suppressTitlebarMenu === true);
@@ -1605,50 +1606,36 @@ export default class MyObsidianPlugin extends Plugin {
 			name: "关闭 Obsidian 和内核",
 			callback: () => this.closeHostAndKernel(),
 		});
-		// 关键路径只等到预算线：首屏核心模块（文件树/编辑器/Office/生活面板）
-		// 先起来，其余模块转后台。onload 必须在核心的 3s 判定内 resolve。
-		await this.bootModulesWithBudget();
+		// 关键路径不启动任何模块：核心 3s 计时包含 63MB main.js 的读取/执行，
+		// 主库上把虚拟树/Office 等模块的同步 onload 塞进来就可能再次越线。全部
+		// 模块在 onload resolve 后的下一个宏任务里按原 boot 顺序启动。
+		this.bootModulesWithBudget();
 		this.scheduleSettingTabRefresh?.();
 		(window as unknown as { __hostOnloadMs?: number }).__hostOnloadMs = Math.round(
 			performance.now() - hostOnloadT0,
 		);
-		// 后台启动完成时由 finishBoot() 调 onModulesBooted()；预算内全启完
-		// 则这里已经跑过，无需重复。
+		// 后台启动完成时由 finishBoot() 调 onModulesBooted()。
 	}
 
 	/**
-	 * 先按 boot 顺序启动模块，耗时到达 BOOT_BUDGET_MS 就停手并把剩余模块
-	 * 排进后台队列。这里刻意不按「关键模块名单」硬编码：getBootDescriptors()
-	 * 已经把 bootBefore/bootAfter 的扩展名归属顺序算好，前缀启动保持原顺序；
-	 * 主库前几个恰好是 Virtual Tree / md-editor / Office / life 这些首屏模块。
+	 * 不在 onload 内启动模块：把全部模块排进后台队列后立即返回。队列用
+	 * setTimeout(0) 等宿主 onload 先 resolve；否则 async 函数会同步执行到
+	 * 第一个模块 onload 的同步段，又吃回核心的 3s 预算。
 	 */
-	private async bootModulesWithBudget(): Promise<void> {
+	private bootModulesWithBudget(): void {
 		const descriptors = this.getBootDescriptors();
 		this.bootStartedAt = performance.now();
-		let index = 0;
-		for (; index < descriptors.length; index++) {
-			if (this.unloading) return;
-			// 至少启动第一个模块，避免 loadSettings 偶发慢时首屏一个模块都没有；
-			// 之后到达预算线立即停手。
-			if (index > 0 && performance.now() - this.bootStartedAt >= MyObsidianPlugin.BOOT_BUDGET_MS) {
-				break;
-			}
-			await this.bootModule(descriptors[index]);
-		}
-		if (index >= descriptors.length) {
+		if (descriptors.length === 0) {
 			this.finishBoot();
 			return;
 		}
-		this.bootRemaining = descriptors.slice(index);
+		this.bootRemaining = descriptors.slice();
 		(window as unknown as { __bootDeferred?: string[] }).__bootDeferred =
 			this.bootRemaining.map((d) => d.id);
 		console.info(
-			`[my-obsidian] ${index}/${descriptors.length} modules booted in ` +
-				`${Math.round(performance.now() - this.bootStartedAt)}ms, ` +
+			`[my-obsidian] 0/${descriptors.length} modules booted inline, ` +
 				`${this.bootRemaining.length} deferred to background`,
 		);
-		// 必须等 onload 先 resolve：直接 void drainBootQueue() 会同步执行到
-		// 第一个后台模块的 onload 同步段，把预算又吃回去。
 		const generation = this.bootGeneration;
 		window.setTimeout(() => {
 			void this.drainBootQueue(generation).catch((e) => {
@@ -1686,7 +1673,7 @@ export default class MyObsidianPlugin extends Plugin {
 		});
 	}
 
-	/** 全部模块启动完成（无论预算内还是后台）只跑一次收尾。 */
+	/** 全部模块启动完成后只跑一次收尾。 */
 	private finishBoot(): void {
 		if (this.bootFinished) return;
 		this.bootFinished = true;
@@ -1721,20 +1708,131 @@ export default class MyObsidianPlugin extends Plugin {
 		if (this.unloading) return;
 		this.placeholderRepairDone = true;
 		this.repairPlaceholderLeaves();
+		void this.repairDeferredLeaves().catch((e: unknown) => {
+			console.warn("[my-obsidian] deferred leaf repair failed", e);
+		});
 	}
 
 	/**
-	 * 模块全部启动后的宿主收尾。延迟模块在后台完成时从 finishBoot() 进来；
-	 * 预算内全启完时仍在 onload 内，行为与旧版一致。
+	 * 延迟叶(lucide-ghost)修复。
+	 *
+	 * 布局恢复早于模块注册视图时，Obsidian 只给**后台**标签建 DeferredView：
+	 * 标题是裸 view type、图标是 lucide-ghost；核心在 view-registered 时刻
+	 * 刻意跳过 DeferredView 不刷新，而 getViewState() 又把这套占位值写回
+	 * workspace.json —— 于是每次启动侧栏都留一个鬼图标，直到用户点它。
+	 *
+	 * 模块全部启动后，凡「类型已由收编模块注册 + 状态图标仍是 lucide-ghost」
+	 * 的延迟叶，按原 state 重设一次：此时工厂已就位，setViewState 会实例化
+	 * 真视图并重算标题/图标，下一次保存即覆盖占位值。成本按叶计（实测每叶
+	 * 2–11ms），逐个 await 避免一次性建太多视图卡住主线程。
+	 */
+	private async repairDeferredLeaves(): Promise<void> {
+		if (this.unloading) return;
+		const registry = (
+			this.app as unknown as {
+				viewRegistry?: { getViewCreatorByType?: (type: string) => unknown };
+			}
+		).viewRegistry;
+		const getViewCreatorByType = registry?.getViewCreatorByType;
+		if (typeof getViewCreatorByType !== "function") return;
+		const targets: Array<{
+			leaf: {
+				isDeferred?: boolean;
+				getViewState?: () => { type?: string; state?: Record<string, unknown>; icon?: string };
+				setViewState: (state: { type: string; state?: Record<string, unknown> }) => Promise<void>;
+			};
+			type: string;
+			state: Record<string, unknown>;
+		}> = [];
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const candidate = leaf as unknown as (typeof targets)[number]["leaf"];
+			if (candidate.isDeferred !== true) return;
+			let viewState: { type?: string; state?: Record<string, unknown>; icon?: string } = {};
+			try {
+				viewState = candidate.getViewState?.() ?? {};
+			} catch {
+				return;
+			}
+			const type = viewState.type;
+			if (!type || viewState.icon !== "lucide-ghost") return;
+			if (!this.moduleViewTypes.has(type)) return;
+			if (!registry) return;
+			if (!getViewCreatorByType.call(registry, type)) return;
+			targets.push({ leaf: candidate, type, state: viewState.state ?? {} });
+		});
+		if (targets.length === 0) return;
+		console.info(`[my-obsidian] resolving ${targets.length} deferred leaf(s)`);
+		const startedAt = performance.now();
+		let resolved = 0;
+		for (const target of targets) {
+			if (this.unloading) return;
+			// 同一类型可能有多片叶；前一次 setViewState 后它们已不是延迟态，
+			// 这里按实例逐个确认，避免重复重建。
+			if (target.leaf.isDeferred !== true) continue;
+			try {
+				await target.leaf.setViewState({ type: target.type, state: target.state });
+				resolved++;
+				console.info(`[my-obsidian] deferred leaf resolved: ${target.type}`);
+			} catch (e) {
+				console.warn(`[my-obsidian] deferred leaf repair failed for ${target.type}`, e);
+			}
+		}
+		(
+			window as unknown as {
+				__deferredLeafRepair?: { found: number; resolved: number; ms: number };
+			}
+		).__deferredLeafRepair = {
+			found: targets.length,
+			resolved,
+			ms: Math.round(performance.now() - startedAt),
+		};
+	}
+
+	/**
+	 * 视图晚注册兜底：模块可能把 registerView 放进自己的 onLayoutReady（如
+	 * spaced-repetition 的复习面板），也可能在设置页被临时启用。这类注册晚于
+	 * 启动收尾扫描，命中时补扫一次即可；boot 完成前一律交给
+	 * maybeRepairPlaceholders 统一处理，避免在布局恢复中途建视图。
+	 */
+	private watchLateViewRegistrations(): void {
+		const registry = (
+			this.app as unknown as {
+				viewRegistry?: { on?: (name: string, cb: (type: string) => void) => EventRef };
+			}
+		).viewRegistry;
+		if (typeof registry?.on !== "function") return;
+		this.registerEvent(
+			registry.on("view-registered", (type: string) => {
+				if (!this.moduleViewTypes.has(type)) return;
+				this.scheduleDeferredLeafRepair();
+			}),
+		);
+	}
+
+	private scheduleDeferredLeafRepair(): void {
+		if (!this.bootFinished || this.unloading || this.deferredRepairTimer !== 0) return;
+		this.deferredRepairTimer = window.setTimeout(() => {
+			this.deferredRepairTimer = 0;
+			void this.repairDeferredLeaves().catch((e: unknown) => {
+				console.warn("[my-obsidian] deferred leaf repair failed", e);
+			});
+		}, 100);
+	}
+
+	/**
+	 * 模块全部启动后的宿主收尾：所有模块都在 onload resolve 之后的后台队列里
+	 * 启动，因此这里总是在核心判定结束后执行。
 	 */
 	private onModulesBooted(): void {
 		if (this.unloading) return;
 		// 菜单 / Ribbon 跟随鼠标滚动（2026-12-03 宿主级设置）：Menu 补丁放在
 		// 所有模块的 Menu patch 之后安装，卸载时只还原自己这一层；Ribbon 真正
 		// 的滚动容器是 .side-dock-actions/.side-dock-settings，原生 mousemove
-		// 挂在外层 .workspace-ribbon 上，故这里补一层。
+		// 挂在外层 .workspace-ribbon 上，故这里补一层。两个开关独立：菜单只管
+		// 右键菜单，Ribbon 默认关闭，点击侧栏图标不会被光标带着自动滚动。
 		this.register(installMenuScrollController());
 		setMenuFollowMouseScroll(this.settings.menuFollowMouseScroll === true);
+		setRibbonFollowMouseScroll(this.settings.ribbonFollowMouseScroll === true);
 		this.registerEvent(this.app.workspace.on("layout-change", () => refreshRibbonScrollFollow()));
 		this.app.workspace.onLayoutReady(() => refreshRibbonScrollFollow());
 		this.register(stopRibbonScrollFollow);
@@ -1915,6 +2013,10 @@ export default class MyObsidianPlugin extends Plugin {
 		this.unloading = true;
 		this.bootGeneration++;
 		this.bootRemaining = [];
+		if (this.deferredRepairTimer !== 0) {
+			window.clearTimeout(this.deferredRepairTimer);
+			this.deferredRepairTimer = 0;
+		}
 		// dataview 收编（2026-11-23）：摘原型垫片与 plugins 表别名。
 		if (this.live.has("dataview")) {
 			uninstallDataviewIndexBridge();
@@ -2313,6 +2415,20 @@ export default class MyObsidianPlugin extends Plugin {
 		const manifest = { ...this.manifest, ...d.manifest, name: d.name } as PluginManifest;
 		const inst = new d.cls(this.app as App, manifest);
 		const host = this;
+		// 记录模块注册的视图类型：启动后要用它判断哪些延迟叶可以修（见
+		// repairDeferredLeaves）。只旁观，不改变 registerView 的语义。
+		const registerViewOfModule = (
+			inst as unknown as { registerView?: (type: string, creator: unknown) => void }
+		).registerView;
+		if (typeof registerViewOfModule === "function") {
+			(inst as unknown as { registerView: (type: string, creator: unknown) => void }).registerView = (
+				type: string,
+				creator: unknown,
+			) => {
+				host.moduleViewTypes.add(type);
+				registerViewOfModule.call(inst, type, creator);
+			};
+		}
 		inst.loadData = async (): Promise<unknown> => state.data ?? {};
 		inst.saveData = async (data: unknown): Promise<void> => {
 			state.data = data;

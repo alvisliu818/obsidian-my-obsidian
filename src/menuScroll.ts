@@ -14,6 +14,9 @@
  *  - 给 Ribbon 的真实滚动容器补一个同款 mousemove 跟随；
  *  - 开关切换即时生效，无需重启 Obsidian。
  *
+ * 2026-12-03 用户要求「侧栏图标点击不要自动滚动」：Ribbon 跟随从菜单开关里
+ * 拆出来，由 `ribbonFollowMouseScroll` 独立控制；默认关闭，菜单仍可单独跟随。
+ *
  * 移动端菜单是底部抽屉、没有 hover，保持原生不动。
  */
 import { Menu } from "obsidian";
@@ -45,6 +48,7 @@ interface MenuScrollState {
 }
 
 let menuFollowMouseScroll = false;
+let ribbonFollowMouseScroll = false;
 let menuControllerInstalled = false;
 let menuControllerProto:
 	| {
@@ -189,7 +193,7 @@ export function enableMenuHoverAutoScroll(menu: Menu): void {
 }
 
 function ribbonFollowHandler(ev: MouseEvent): void {
-	if (!menuFollowMouseScroll || isMobile()) return;
+	if (!ribbonFollowMouseScroll || isMobile()) return;
 	const el = ev.currentTarget as HTMLElement | null;
 	if (!el || !el.isConnected) return;
 	const clientHeight = el.clientHeight;
@@ -224,7 +228,7 @@ function detachRibbonScroller(el: HTMLElement): void {
  */
 export function refreshRibbonScrollFollow(): void {
 	if (typeof document === "undefined") return;
-	const shouldFollow = menuFollowMouseScroll && !isMobile();
+	const shouldFollow = ribbonFollowMouseScroll && !isMobile();
 	const scrollers: HTMLElement[] = [];
 	for (const ribbon of Array.from(document.querySelectorAll<HTMLElement>(".workspace-ribbon"))) {
 		const inner = Array.from(ribbon.querySelectorAll<HTMLElement>(RIBBON_SCROLL_SELECTOR));
@@ -242,10 +246,22 @@ export function refreshRibbonScrollFollow(): void {
 	}
 }
 
-/** 设置开关（宿主设置页 onChange 调用）；菜单在下一次弹出时应用，Ribbon 立即应用。 */
+/** 菜单开关（宿主设置页 onChange 调用）；菜单在下一次弹出时应用。 */
 export function setMenuFollowMouseScroll(enabled: boolean): void {
 	menuFollowMouseScroll = enabled;
+}
+
+/**
+ * 侧栏 Ribbon 图标列表开关（宿主设置页 onChange 调用）：立即挂/摘
+ * `mousemove` 跟随。关闭后点击图标时列表不会被光标位置带着滚动。
+ */
+export function setRibbonFollowMouseScroll(enabled: boolean): void {
+	ribbonFollowMouseScroll = enabled;
 	refreshRibbonScrollFollow();
+}
+
+export function getRibbonFollowMouseScroll(): boolean {
+	return ribbonFollowMouseScroll;
 }
 
 export function getMenuFollowMouseScroll(): boolean {

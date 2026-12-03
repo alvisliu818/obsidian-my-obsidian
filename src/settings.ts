@@ -12,7 +12,7 @@ import type { App, PluginManifest } from "obsidian";
 import { Notice, PluginSettingTab, Setting as SettingCtor, setIcon } from "obsidian";
 import { DEFAULT_CODE_EXTENSIONS } from "./codeFileView";
 import { setTitlebarMenuSuppressed } from "./windowFrame";
-import { setMenuFollowMouseScroll } from "./menuScroll";
+import { setMenuFollowMouseScroll, setRibbonFollowMouseScroll } from "./menuScroll";
 
 export interface ModuleState {
 	/** Master switch. Off = the module is never loaded at all. */
@@ -38,9 +38,12 @@ export interface MyObsidianSettings {
 	 *  注入的 hostServices.getProxy() 提供给需要联网的模块（2026-11-23：
 	 *  Plugin Community 的克隆走它），实时读取改动即时生效。 */
 	proxy?: string;
-	/** 菜单与左右 Ribbon 是否跟随光标自动滚动（2026-12-03 从 Virtual Tree
-	 *  提升为宿主级设置）。true = 跟随；false/缺省 = 只走滚轮，菜单滚动条隐藏。 */
+	/** 长右键菜单是否跟随光标自动滚动（2026-12-03 从 Virtual Tree 提升为
+	 *  宿主级设置）。true = 跟随；false/缺省 = 只走滚轮，菜单滚动条隐藏。 */
 	menuFollowMouseScroll?: boolean;
+	/** 左右两侧 Ribbon 图标列表是否跟随光标自动滚动（2026-12-03 从菜单开关
+	 *  拆出）。false/缺省 = 列表保持不动，点击图标不会自动滚动；true = 跟随。 */
+	ribbonFollowMouseScroll?: boolean;
 }
 
 /** Catalogue of what can be switched on. Order = the order shown in settings. */
@@ -139,11 +142,11 @@ export interface SubPluginLike {
 export interface HostServices {
 	/** 宿主设置里的全局代理（http/https/socks5，空 = 直连） */
 	getProxy(): string;
-	/** 宿主设置里的「菜单与 Ribbon 跟随鼠标滚动」（实时读取） */
+	/** 宿主设置里的「菜单跟随鼠标滚动」（实时读取；不含 Ribbon 开关） */
 	getMenuFollowMouseScroll(): boolean;
 }
 
-export const DEFAULT_SETTINGS: MyObsidianSettings = { modules: {}, codeFileExtensions: [], scriptMenuFolder: DEFAULT_SCRIPT_MENU_FOLDER, suppressTitlebarMenu: false, proxy: "", menuFollowMouseScroll: false };
+export const DEFAULT_SETTINGS: MyObsidianSettings = { modules: {}, codeFileExtensions: [], scriptMenuFolder: DEFAULT_SCRIPT_MENU_FOLDER, suppressTitlebarMenu: false, proxy: "", menuFollowMouseScroll: false, ribbonFollowMouseScroll: false };
 
 export function defaultModuleState(desktopOnly: boolean): ModuleState {
 	return { enabled: !desktopOnly || isDesktopApp(), data: {} };
@@ -512,7 +515,7 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 		new SettingCtor(menuHost)
 			.setName("菜单跟随鼠标滚动")
 			.setDesc(
-				"开启后，长右键菜单和左右两侧 Ribbon 图标列表会跟随光标位置自动滚动；" +
+				"开启后，长右键菜单会跟随光标位置自动滚动；" +
 					"关闭后只用滚轮滚动，菜单滚动条隐藏。移动端不适用。",
 			)
 			.addToggle((toggle) =>
@@ -528,8 +531,33 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 				moduleId: "__host__",
 				moduleLabel: "My Obsidian",
 				name: "菜单跟随鼠标滚动",
-				desc: "开启后长右键菜单与左右 Ribbon 图标列表跟随光标自动滚动；关闭只用滚轮并隐藏菜单滚动条",
+				desc: "开启后长右键菜单跟随光标自动滚动；关闭只用滚轮并隐藏菜单滚动条",
 				node: menuNode,
+			});
+		}
+
+		const ribbonHost = createDiv();
+		new SettingCtor(ribbonHost)
+			.setName("侧栏图标跟随鼠标滚动")
+			.setDesc(
+				"开启后，左右两侧 Ribbon 图标列表会跟随光标位置自动滚动；" +
+					"关闭后列表保持当前位置，点击图标时不会自己滚动，只用滚轮滚动。移动端不适用。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.host.settings.ribbonFollowMouseScroll === true).onChange(async (value) => {
+					this.host.settings.ribbonFollowMouseScroll = value;
+					setRibbonFollowMouseScroll(value);
+					await this.host.save();
+				}),
+			);
+		const ribbonNode = ribbonHost.querySelector<HTMLElement>(".setting-item");
+		if (ribbonNode) {
+			entries.push({
+				moduleId: "__host__",
+				moduleLabel: "My Obsidian",
+				name: "侧栏图标跟随鼠标滚动",
+				desc: "开启后左右 Ribbon 图标列表跟随光标自动滚动；关闭后点击图标不会自动滚动",
+				node: ribbonNode,
 			});
 		}
 
@@ -813,18 +841,31 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 
 		listEl.createEl("h3", { text: "全局" });
 		// 菜单 / Ribbon 跟随鼠标滚动（2026-12-03 用户要求从 Virtual Tree 子设置
-		// 提升为宿主级）：关 = 只走滚轮，菜单滚动条隐藏；开 = 长菜单与左右
-		// Ribbon 图标列表都跟随光标位置滚动。
+		// 提升为宿主级）。两个开关独立：菜单开关只管右键菜单，Ribbon 开关只管
+		// 左右侧栏图标列表；Ribbon 默认关闭，点击图标不会再被光标带着滚动。
 		new SettingCtor(listEl)
 			.setName("菜单跟随鼠标滚动")
 			.setDesc(
-				"开启后，长右键菜单和左右两侧 Ribbon 图标列表会跟随光标位置自动滚动；" +
+				"开启后，长右键菜单会跟随光标位置自动滚动；" +
 					"关闭后只用滚轮滚动，菜单滚动条隐藏。移动端不适用。",
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.host.settings.menuFollowMouseScroll === true).onChange(async (value) => {
 					this.host.settings.menuFollowMouseScroll = value;
 					setMenuFollowMouseScroll(value);
+					await this.host.save();
+				}),
+			);
+		new SettingCtor(listEl)
+			.setName("侧栏图标跟随鼠标滚动")
+			.setDesc(
+				"开启后，左右两侧 Ribbon 图标列表会跟随光标位置自动滚动；" +
+					"关闭后列表保持当前位置，点击图标时不会自己滚动，只用滚轮滚动。移动端不适用。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.host.settings.ribbonFollowMouseScroll === true).onChange(async (value) => {
+					this.host.settings.ribbonFollowMouseScroll = value;
+					setRibbonFollowMouseScroll(value);
 					await this.host.save();
 				}),
 			);
