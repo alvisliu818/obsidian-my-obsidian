@@ -29,6 +29,7 @@
 | Attachment Manager | attachments-library + obsidian-binary-file-manager + pixnote | 监听二进制文件并生成 metadata note：可放原文件旁边或专门文件夹，默认完整原文件名前缀（`foo.pdf` → `foo.pdf.md`），支持 PDF/EXIF、回填、导入、模板正文、未链接扫描与 Bases 索引（三插件合并） |
 | Commander | obsidian-commander | 可视化整理 ribbon、编辑器/文件右键菜单、状态栏、页面头部、文件树与空状态：添加命令、换图标、改名、隐藏；支持宏与启动宏（第三方，预构建产物接入） |
 | Drawio | obsidian-drawio | 代码块 / 嵌入 / 独立 .drawio 文件的 draw.io 图预览与编辑；预览离线，编辑需桌面端，离线编辑器可选安装（第三方，预构建产物接入） |
+| Excalidraw | obsidian-excalidraw-plugin | 手绘白板与 Excalidraw 绘图：独立 `.excalidraw` 文件、`.excalidraw.md` 笔记、代码块/嵌入渲染，画笔、形状、文本、图片、框架、脚本引擎与库；设置从独立版迁入（第三方，预构建产物接入） |
 | FleurDict | fleurdict | 划词/PDF 查词、AI 翻译与详解、生词本、SM-2 闪卡复习；支持本地/在线词典与欧路同步（第三方，预构建产物接入） |
 | Office Suite | office-suite | 原生 WYSIWYG 编辑 DOCX/XLSX/PPTX/PDF 与 CSV/TSV：Word 富文本、表格公式、幻灯片放映、PDF 标注/高亮/手写、防抖自动保存；支持按文件夹及黑白名单正则设置只读；纯本地、不依赖 Docker。默认接管 Office 扩展名（第三方，预构建产物接入） |
 | OnlyOffice | obsidian-onlyoffice | 用本机 Docker 中的 OnlyOffice Document Server 编辑 DOCX/XLSX/PPTX/PDF；多文档、自动保存回调、新建模板、JWT 鉴权；支持按文件夹及黑白名单正则设置只读；Docker 启动步骤见 `modules/onlyoffice/SERVER_SETUP.md`（第三方，预构建产物接入） |
@@ -69,8 +70,9 @@
 原因：并入了两个 GPL-3 的第三方插件（AI image analyzer、Omnisearch）。
 GPL-3 是强 copyleft——衍生作品必须整体以 GPL-3 分发，这不是可选项。
 
-此外，`terminal`（AGPL-3.0-or-later）与 `templater`（AGPL-3.0-only）也是
-强 copyleft；与 GPL-3 组合后，聚合作品对外分发时应按 AGPL-3.0 对待。
+此外，`terminal`（AGPL-3.0-or-later）、`templater`（AGPL-3.0-only）与
+`excalidraw`（AGPL-3.0）也是强 copyleft；与 GPL-3 组合后，聚合作品对外分发时
+应按 AGPL-3.0 对待。
 本仓库为个人库内使用、不对外分发（见各模块 NOTICE）。
 
 各第三方模块**自己的许可声明仍然保留**，各自的版权与义务不因合并而消失：
@@ -96,6 +98,7 @@ GPL-3 是强 copyleft——衍生作品必须整体以 GPL-3 分发，这不是�
 | Attachment Manager | José Compadre Junior / qawatake / Sofiabytes | MIT（依赖 `pdf-lib` MIT、`exifreader` MPL-2.0） | https://github.com/compadrejunior/attachments-library |
 | Commander | jsmorabito & phibr0 | MIT | https://github.com/phibr0/obsidian-commander |
 | Drawio | doge-liang | MIT；内置 draw.io viewer/stencil 为 Apache-2.0 | https://github.com/doge-liang/obsidian-drawio |
+| Excalidraw | Zsolt Viczian | AGPL-3.0（上游 package.json 写 MIT，与 LICENSE 冲突，按 AGPL 处理） | https://github.com/zsviczian/obsidian-excalidraw-plugin |
 | FleurDict | gibsonchan5 | MIT | https://github.com/gibsonchan-5/fleurdict |
 | Office Suite | VishalRashmika | GPL-3.0-or-later | https://github.com/VishalRashmika/office-suite |
 | OnlyOffice | PixeroJan | Unlicense（public domain） | https://github.com/PixeroJan/obsidian-onlyoffice |
@@ -115,10 +118,13 @@ GPL-3 是强 copyleft——衍生作品必须整体以 GPL-3 分发，这不是�
 - **Code Link** 的 tree-sitter 核心 wasm 同样构建期内嵌（独立版运行时从 CDN
   拉，内嵌后 glue/wasm 同版本且离线可用），语言级解析器仍按上游设计运行时
   下载；出处/版本/适配见 `modules/code-link/NOTICE.md`。
-- **CSS Editor** 是唯一做了功能性改动的第三方模块：删除上游的 CodeMirror
+- **CSS Editor** 是做了功能性改动的第三方模块：删除上游的 CodeMirror
   编辑视图/扩展，CSS 片段改由宿主 `md-editor` 的 `ExternalCodeView`（Monaco）
   打开；详见 `modules/css-editor/NOTICE.md`。
-- 除 CSS Editor 外，这些第三方模块的源码未作功能性修改，仅为主仓的构建与装载方式做了适配；
+- **Excalidraw** 为宿主单插件 id 做了三处定向适配（裁剪命令前缀、长按实例
+  查找、脚本卸载命令 id），并在宿主侧补 `_loaded` 与旧 id 兼容别名；详见
+  `modules/excalidraw/NOTICE.md`。
+- 除 CSS Editor 与 Excalidraw 外，这些第三方模块的源码未作功能性修改，仅为主仓的构建与装载方式做了适配；
   如需同步上游更新，可在各自目录用 `git subtree pull`。
 
 ## 构建

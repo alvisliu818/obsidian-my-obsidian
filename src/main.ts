@@ -231,6 +231,26 @@ try {
 		e,
 	);
 }
+// Excalidraw 2.29.4（Zsolt Viczian，AGPL-3.0，2026-12-03 并入）：官方 release
+// 预构建 main.cjs 的 require 桥（入口直接导出 Plugin 类，不是 { default }）。
+// release 自带 React 19 运行时，顶层只 require obsidian/@codemirror/@lezer，
+// 与宿主 external 对齐；改上游后重建并替换 main.cjs/合并 styles.css，见
+// modules/excalidraw/NOTICE.md。
+let ExcalidrawPlugin: ModuleDescriptor["cls"] | null = null;
+try {
+	const excalidrawEntry = require("../modules/excalidraw/main.cjs") as
+		| (new (app: unknown, manifest: unknown) => SubPluginLike)
+		| { default: new (app: unknown, manifest: unknown) => SubPluginLike };
+	const excalidrawCtor = typeof excalidrawEntry === "function"
+		? excalidrawEntry
+		: excalidrawEntry.default;
+	ExcalidrawPlugin = excalidrawCtor as unknown as ModuleDescriptor["cls"];
+} catch (e) {
+	console.error(
+		"[my-obsidian] excalidraw: 预构建产物载入失败（检查 modules/excalidraw/main.cjs 是否存在）",
+		e,
+	);
+}
 // FleurDict v1.5.11（gibsonchan5，MIT，2026-12-01 并入）：划词查词、PDF 双击/
 // 右键查词、AI 翻译与详解、生词本、SM-2 闪卡复习。模块带源码与上游预构建
 // main.cjs，沿用 drawio 的 require 桥；改上游源码后需在 modules/fleurdict 内
@@ -652,6 +672,26 @@ export default class MyObsidianPlugin extends Plugin {
 						manifest: { version: "0.7.2" },
 						migrateFrom: "drawio-editor",
 						cls: DrawioPlugin,
+					} satisfies ModuleDescriptor,
+				]
+			: []),
+		// Excalidraw 2.29.4（Zsolt Viczian，AGPL-3.0，2026-12-03 并入）：官方
+		// release 预构建产物；.excalidraw 独立文件、.excalidraw.md、代码块/嵌入
+		// 与脚本引擎由上游自己处理。注册 view/扩展名与 WorkspaceLeaf 原型补丁，
+		// 热切换不保证幂等，开关需重启；独立版仍启用时让位，停用后迁移设置。
+		...(ExcalidrawPlugin
+			? [
+					{
+						id: "excalidraw",
+						name: "Excalidraw",
+						summary:
+							"手绘白板与 Excalidraw 绘图：独立 .excalidraw 文件、.excalidraw.md 笔记与代码块/嵌入渲染，画笔、形状、文本、图片、框架、脚本引擎与库；设置从独立版 obsidian-excalidraw-plugin 迁入。上游 Zsolt Viczian（AGPL-3.0）。",
+						desktopOnly: false,
+						manifest: { version: "2.29.4" },
+						migrateFrom: "obsidian-excalidraw-plugin",
+						skipWhenPluginEnabled: "obsidian-excalidraw-plugin",
+						restartOnEnable: true,
+						cls: ExcalidrawPlugin,
 					} satisfies ModuleDescriptor,
 				]
 			: []),
@@ -1731,6 +1771,13 @@ export default class MyObsidianPlugin extends Plugin {
 				delete pluginsMap["templater-obsidian"];
 			}
 		}
+		// Excalidraw 2.29.4：只在兼容别名仍指向本模块实例时摘除，独立版实例不误删。
+		if (this.live.has("excalidraw")) {
+			const pluginsMap = (this.app as App).plugins?.plugins as Record<string, unknown> | undefined;
+			if (pluginsMap && pluginsMap["obsidian-excalidraw-plugin"] === this.live.get("excalidraw")) {
+				delete pluginsMap["obsidian-excalidraw-plugin"];
+			}
+		}
 		for (const [id, inst] of this.live) {
 			try {
 				inst.onunload?.();
@@ -2118,6 +2165,13 @@ export default class MyObsidianPlugin extends Plugin {
 			getProxy: () => this.settings.proxy ?? "",
 			getMenuFollowMouseScroll: () => this.settings.menuFollowMouseScroll === true,
 		};
+		// Excalidraw 2.29.4：上游多处（MonkeyPatchManager 的 setViewState 重定向、
+		// ExcalidrawAutomate、MarkdownPostProcessor）用 Component._loaded 判断
+		// 插件是否加载完成；宿主绕过 Plugin.load() 直接 onload，默认 false。
+		// 只为本模块置位，避免改变其它模块的 Component.addChild 语义。
+		if (d.id === "excalidraw") {
+			(inst as unknown as { _loaded?: boolean })._loaded = true;
+		}
 		// 启动性能观测（2026-11-06）：逐模块 onload 耗时——「界面出现慢」的
 		// 分段定位。全量在 host.moduleInitMs（探针可读），≥150ms 打 console.info
 		// dataview 收编（2026-11-23）：原型垫片必须在模块 onload（FullIndex 构造）
@@ -2153,6 +2207,21 @@ export default class MyObsidianPlugin extends Plugin {
 			}
 		}
 		this.live.set(d.id, inst);
+		// Excalidraw 2.29.4：上游内部与脚本生态按旧插件 id 查实例；宿主单 id
+		// 下保留只读兼容别名，指向本模块实例。独立版仍启用时模块被 skip，
+		// 不会覆盖 app.plugins.plugins 里独立版自己的键。
+		if (d.id === "excalidraw") {
+			const pluginsMap = (this.app as App).plugins?.plugins as
+				| Record<string, unknown>
+				| undefined;
+			if (pluginsMap && !("obsidian-excalidraw-plugin" in pluginsMap)) {
+				Object.defineProperty(pluginsMap, "obsidian-excalidraw-plugin", {
+					get: () => this.live.get("excalidraw"),
+					configurable: true,
+					enumerable: false,
+				});
+			}
+		}
 		// dataview 收编（2026-11-23）：第三方 id 兼容别名——外部插件（hearth 卡片、
 		// tasknotes 等）与用户 dataviewjs 经 app.plugins.plugins.dataview.api 的
 		// 查找路径保持不变；独立版 dataview 仍启用时键已存在，不覆盖。onunload 摘除。
