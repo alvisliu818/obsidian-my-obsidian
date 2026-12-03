@@ -3,6 +3,7 @@
  *
  * - MOBILE_BUILD=vt  ：宿主壳 + EasySync + Material Icon Theme + 虚拟文档树
  * - MOBILE_BUILD=core：在 vt 基础上再加 MD Editor（块编辑器）+ Code Editor（Monaco）
+ * - MOBILE_BUILD=git-save：在 core 基础上再加 Save Control + Life/Momentum 生活面板
  *
  * 与 mobile-full-node-plugin 配合：本插件负责模块裁剪与 descriptors 改写，
  * Node/Electron 内建由那边解析到 src/mobile-node-stub.ts。
@@ -22,10 +23,14 @@ const KEEP_VT = [...KEEP_EASY, /modules\/material-icon-theme\//, /modules\/virtu
 // breadcrumb：md editor 笔记顶部的面包屑栏（.bcn-bar）。移动端此前被 stub 掉，
 // 而自带 .block-editor-breadcrumb 又被 CSS 隐藏 → 顶部整条空白（2026-11-25 实报）。
 const KEEP_CORE = [...KEEP_VT, /modules\/md-editor\//, /modules\/code-editor\//, /modules\/breadcrumb\//];
+// Life + Momentum：生活面板及伴生看板（习惯/任务/健身/营养、日历/日程/
+// 财务/hello 代码块）。纯 DOM/HTTP 模块，移动端可加载；它依赖 MD Editor 的
+// 日记入口与 Code Editor 的 Monaco 对比视图，二者在 core/git-save 均已保留。
+const KEEP_LIFE = [/modules\/life\//, /modules\/momentum\//];
 // 2026-11-25 用户组合包：EasySync + 虚拟文档树（含 GitHub/Gitee 挂载）+
 // MD Editor / Code Editor（挂载文件与库内代码的编辑路由）+ Save Control
-// （移动端快照存库内插件目录）。
-const KEEP_GIT_SAVE = [...KEEP_CORE, /modules\/save-control\//];
+// （移动端快照存库内插件目录）+ Life / Momentum 生活面板。
+const KEEP_GIT_SAVE = [...KEEP_CORE, ...KEEP_LIFE, /modules\/save-control\//];
 
 // 注意：extensionRegistry 必须保留真实实现——virtual-tree 直接 import 它的
 // registerFreeExtensions/takeOverExtensions；stub 掉会让虚拟树加载失败。
@@ -37,6 +42,9 @@ const HOST_HELPERS = [
 function shouldStub(spec, keep, helpers) {
   const s = spec.split(path.sep).join('/');
   if (keep.some((re) => re.test(s))) return false;
+  // 模块内部的相对导入如 `./modules/cockpit` 不是「模块根」路径，保留真实实现；
+  // 否则 Momentum 的 ./modules/* 子模块会被误判成未保留模块而 stub。
+  if (s.startsWith('./modules/')) return false;
   if (/\/modules\//.test(s)) return true;
   if (helpers.some((h) => s === `./${h}` || s.endsWith(`/${h}`) || s.endsWith(`/${h}.ts`))) return true;
   return false;
@@ -93,6 +101,26 @@ const ENTRY = {
 \t\t\tsummary: "笔记顶部的面包屑（文件 › 标题 / 块层级）。",
 \t\t\tdesktopOnly: false,
 \t\t\tcls: BreadcrumbNavPlugin as unknown as ModuleDescriptor["cls"],
+\t\t},`,
+  life: `\t\t{
+\t\t\t// MOBILE_BUILD=git-save：生活面板 + Momentum 伴生看板。
+\t\t\t// VSCode diff 等桌面专属入口在模块内按 Platform.isMobileApp 降级，
+\t\t\t// 移动端统一走内置对比标签页。
+\t\t\tid: "life",
+\t\t\tname: "Life",
+\t\t\tsummary: "生活面板：时钟、计时、倒数日、代办、任务、习惯打卡、大日历、计划、记账；并入 Momentum（习惯/任务/健身/营养看板、Google Tasks 与 Drive 同步、日历/日程/财务/hello 代码块）。",
+\t\t\tdesktopOnly: false,
+\t\t\tcls: LifePlugin as unknown as ModuleDescriptor["cls"],
+\t\t\tcompanion: {
+\t\t\t\tid: "momentum",
+\t\t\t\tname: "Momentum",
+\t\t\t\tcls: MomentumPlugin as unknown as ModuleDescriptor["cls"],
+\t\t\t},
+\t\t\tsubPages: [
+\t\t\t\t{ id: "momentum", name: "Momentum" },
+\t\t\t\t{ id: "inner:worklife-calendar", name: "WorkLife Calendar" },
+\t\t\t],
+\t\t\tinternalTabIds: ["worklife-calendar"],
 \t\t},`,
   save: `\t\t{
 \t\t\t// MOBILE_BUILD=git-save：保存控制 + 版本历史（移动端快照存库内插件目录）。
@@ -162,8 +190,8 @@ export const mobileCorePlugin = makePlugin(
 
 export const mobileGitSavePlugin = makePlugin(
   KEEP_GIT_SAVE,
-  [ENTRY.easy, ENTRY.icon, ENTRY.tree, ENTRY.md, ENTRY.code, ENTRY.crumb, ENTRY.save],
-  'mobile-git-save-easysync-icons-tree-code-savecontrol',
+  [ENTRY.easy, ENTRY.icon, ENTRY.tree, ENTRY.md, ENTRY.code, ENTRY.crumb, ENTRY.life, ENTRY.save],
+  'mobile-git-save-easysync-icons-tree-code-life-savecontrol',
   // 与 core 同：保留真实 codeFileView（库内代码扩展名视图），Monaco 懒包改静态。
   HOST_HELPERS,
   true,

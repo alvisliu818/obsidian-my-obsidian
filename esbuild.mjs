@@ -29,7 +29,7 @@ const mobileVt = process.env.MOBILE_BUILD === "vt";
 const mobileCore = process.env.MOBILE_BUILD === "core";
 const mobileEasy = process.env.MOBILE_BUILD === "easy";
 // 2026-11-25 组合包：EasySync + 虚拟文档树（GitHub/Gitee 挂载）+ MD/Code
-// Editor + Save Control。
+// Editor + Save Control + Life/Momentum 生活面板。
 const mobileGitSave = process.env.MOBILE_BUILD === "git-save";
 const isMobileBuild = mobileFull || mobileVt || mobileCore || mobileEasy || mobileGitSave;
 const { mobileFullNodePlugin } = isMobileBuild
@@ -44,7 +44,7 @@ if (mobileVt) console.log("[mobile] 精简构建：宿主壳 + EasySync + Materi
 if (mobileCore) console.log("[mobile] 核心构建：EasySync + Material Icon Theme + 虚拟树 + MD Editor + Code Editor");
 if (mobileEasy) console.log("[mobile] 极简构建：仅 EasySync");
 if (mobileGitSave)
-  console.log("[mobile] Git+存档构建：EasySync + Material Icon Theme + 虚拟树 + MD Editor + Code Editor + Save Control");
+  console.log("[mobile] Git+存档构建：EasySync + Material Icon Theme + 虚拟树 + MD Editor + Code Editor + Save Control + Life/Momentum");
 
 const banner = `window.__myBundleTag = "bundle-1793683236";
 /*

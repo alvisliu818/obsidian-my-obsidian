@@ -6,7 +6,7 @@
  * 计时：运行态墙钟法（settings.timerRun）,面板关闭也计时——本模块 onload
  * 注册 1s 哨兵（registerInterval）到点 Notice,TimerView 开着时由它自己走针。
  */
-import { Menu, Notice, Plugin, TFile, type Tasks, type WorkspaceLeaf } from 'obsidian';
+import { Menu, Notice, Platform, Plugin, TFile, type Tasks, type WorkspaceLeaf } from 'obsidian';
 import { LifeStore } from './store';
 import { LifeSettingTab } from './ui/settingsTab';
 import type { VaultLogRecord, VaultLogSnapshotFile } from './types';
@@ -604,6 +604,8 @@ export default class LifePlugin extends Plugin {
 	 * `code --diff <基线> <当前>` 起原生两栏对比。可执行文件探测:
 	 * 设置路径 → 常见安装位置 → PATH。失败返回 false(弹 Notice)。 */
 	async openRecordDiffInVscode(path: string): Promise<boolean> {
+		// 移动端没有 Node/Electron：eval('require') 不可用，直接回落内置对比视图。
+		if (Platform.isMobileApp) return false;
 		const before = await this.recordBaselineContent(path);
 		if (before === null) {
 			new Notice('无基线内容:git 模块未启用或无库记录影子');
