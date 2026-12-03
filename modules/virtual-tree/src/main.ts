@@ -13,7 +13,7 @@
  * plugin table (legacy alias ids), never through static imports.
  */
 
-import { Menu, Notice, Platform, Plugin, TFile, WorkspaceLeaf, type PaneType, type WorkspaceTabs } from 'obsidian';
+import { Menu, Notice, Platform, Plugin, TFile, WorkspaceLeaf, type PaneType, type TAbstractFile, type WorkspaceTabs } from 'obsidian';
 import { startTitleRenameObserver } from './titleRename';
 import { around } from 'monkey-around';
 import { VirtualTreeSettingTab } from './settings/tab';
@@ -34,6 +34,7 @@ import { VideoView, VIEW_TYPE_VIDEO, VIDEO_EXTENSIONS, isVideoFile } from './vie
 import { OfficeView, VIEW_TYPE_OFFICE } from './views/OfficeView';
 import { OFFICE_EXTENSIONS } from './office/types';
 import { registerFreeExtensions, takeOverExtensions } from '../../../src/extensionRegistry';
+import { isOfficeLockFileName } from '../../shared/officeLock';
 import { pickExternalPath } from './features/systemDialog';
 import { openWithSystemDefault, revealInSystemExplorer } from './features/openWith';
 import {
@@ -395,7 +396,19 @@ export default class VirtualTreePlugin extends Plugin {
     // 读的是内存里的 vault 树，代价极低；库外磁盘扫描不受影响。去抖是必须
     // 的：Obsidian 启动索引时会对每个现存文件发一次 create 事件。
     let vaultRefreshTimer = 0;
-    const refreshVaultMountsSoon = (): void => {
+    const refreshVaultMountsSoon = (file?: TAbstractFile): void => {
+      // Office/LibreOffice lock files are created/deleted by the document
+      // application while opening/closing a file. They never become tree rows
+      // (applyHideRules drops them), so a full mount refresh here only makes
+      // the sidebar flicker. Ignore those events when the setting is on.
+      if (
+        file &&
+        this.settings.ignoreOfficeLocks !== false &&
+        file instanceof TFile &&
+        isOfficeLockFileName(file.name)
+      ) {
+        return;
+      }
       // 面板恒有内置库根挂载（__vault_root__，mountPanel.vaultRootMount），
       // 不再按"有无显式库内挂载"设门槛——根树同样吃 vault 结构事件。
       if (vaultRefreshTimer) window.clearTimeout(vaultRefreshTimer);

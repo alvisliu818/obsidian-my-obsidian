@@ -755,6 +755,12 @@ export interface VirtualTreeSettings {
   hidePatterns?: string[];
   /** 例外名单：命中即始终显示，优先于隐藏名单（黑名单的例外通道）。 */
   showPatterns?: string[];
+  /**
+   * 忽略 Office / LibreOffice 临时锁文件（`~$...`、`.~lock....#`）：
+   * 不显示在树里，不参与「新增/修改」徽标，也不触发结构刷新。
+   * 缺省开；关闭后按普通文件处理。
+   */
+  ignoreOfficeLocks?: boolean;
   favorites?: FavoriteEntry[];
   externalSplitView: boolean;
   /**
@@ -875,6 +881,8 @@ export const DEFAULT_VIRTUAL_TREE_SETTINGS: VirtualTreeSettings = {
   // 隐藏项默认列出（2026-11-27 用户要求）：Obsidian 索引剔除 .obsidian 等
   // 点开头路径，库内层不补磁盘 readdir 就永远看不到它们。
   mountShowHidden: true,
+  // Office/LibreOffice 临时锁文件属于应用打开文档时的噪音，默认忽略。
+  ignoreOfficeLocks: true,
   // 聚集默认保留上下文（祖先链 + 兄弟组），"仅目标与子树"在设置里选。
   focusMode: 'context',
   mountShowRootPath: false,
@@ -1131,6 +1139,8 @@ export function virtualTreeSettingsFrom(raw: unknown): VirtualTreeSettings {
   s.showPatterns = Array.isArray(o.showPatterns)
     ? o.showPatterns.filter((p): p is string => typeof p === 'string' && p.trim() !== '')
     : [];
+  // 缺字段 = 默认开；只有显式 false 才关闭。
+  s.ignoreOfficeLocks = o.ignoreOfficeLocks !== false;
   // 标签:定义 + 文件↔标签映射(思源 tag-store 对齐)。必须进归一化,否则
   // loadSettings 丢字段、下次 saveSettings 把盘上的数据抹掉(实测复现)。
   s.tags = tagsFrom(o.tags);

@@ -15,12 +15,21 @@
  */
 
 import { compareNames } from '../nameCompare';
+import { isOfficeLockFileName } from '../../../shared/officeLock';
 import {
 	compilePatternList,
 	matchesPathPattern,
 	patternsHit,
 	type PatternSpec,
 } from '../../../shared/patternList';
+
+/** Drop Office/LibreOffice owner-lock entries before hide rules and diffLayer. */
+export function filterOfficeLocks<T extends { name: string; isDir: boolean }>(
+	entries: T[],
+	enabled = true,
+): T[] {
+	return enabled ? entries.filter((n) => n.isDir || !isOfficeLockFileName(n.name)) : entries;
+}
 
 /** A file/dir entry as reported by the scanner, before filtering. */
 export interface ScanEntry {

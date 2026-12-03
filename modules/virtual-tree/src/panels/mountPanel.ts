@@ -83,6 +83,7 @@ import {
   dirPruned,
   entryMatches,
   EMPTY_FILTER,
+  filterOfficeLocks,
   isHiddenByRules,
   isMarkdownFile,
   isTextFileName,
@@ -832,8 +833,13 @@ export class MountPanelView extends ItemView {
    */
   private applyHideRules(children: MountNode[]): MountNode[] {
     const rules = this.currentHideRules();
-    if (!rules.active) return children;
-    return children.filter((n) => !isHiddenByRules(n.rel, n.name, rules));
+    // Office/LibreOffice owner files are application noise. Drop them before
+    // diffLayer sees them, otherwise opening a Word document creates a green
+    // "新增" badge (and closing it looks like a deletion) even though the lock
+    // file is not user content. Default on; setting can turn it off.
+    let out = filterOfficeLocks(children, this.plugin.settings.ignoreOfficeLocks !== false);
+    if (!rules.active) return out;
+    return out.filter((n) => !isHiddenByRules(n.rel, n.name, rules));
   }
 
   /**

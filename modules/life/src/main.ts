@@ -13,7 +13,7 @@ import type { VaultLogRecord, VaultLogSnapshotFile } from './types';
 import { VIEW_LIFE_CALENDAR, LifeCalendarView } from './views/calendar';
 import { VIEW_LIFE_HOME, LifeHomeView } from './views/home';
 import { VIEW_LIFE_VAULTLOG, LifeVaultLogView } from './views/vaultlog';
-import { dailyDue, periodDue, scanVaultSig, diffWithRenames, changeSummary, dayKeyOf, parseHHmm, diffLines, type LineDiff, type VaultDiffWithRenames } from './vaultLog';
+import { dailyDue, periodDue, scanVaultSig, filterSigTable, officeLockIgnorer, diffWithRenames, changeSummary, dayKeyOf, parseHHmm, diffLines, type LineDiff, type VaultDiffWithRenames } from './vaultLog';
 import { VIEW_LIFE_DIFF, VaultLogDiffView } from './vaultLogDiffView';
 import { dispatchVaultDiffToCm, setVaultDiffEntry, vaultDiffExtension } from './editorDiffCm6';
 import { TFile as _TFileReuse } from 'obsidian';
@@ -446,7 +446,8 @@ export default class LifePlugin extends Plugin {
 	private async buildVaultShadowBaseline(): Promise<void> {
 		if (this.shadowReady || this.vaultDiffBaseline() !== 'record') return;
 		this.shadowReady = true;
-		const files = this.app.vault.getFiles();
+		const ignorePath = officeLockIgnorer(this.store.settings.vaultLog?.ignoreOfficeLocks !== false);
+		const files = this.app.vault.getFiles().filter((f) => !ignorePath(f.path));
 		let i = 0;
 		const step = async (): Promise<void> => {
 			const t0 = performance.now();
@@ -674,7 +675,9 @@ export default class LifePlugin extends Plugin {
 	async recordVaultChanges(
 		trigger: 'period' | 'daily' | 'midnight' | 'quit' | 'manual' = 'manual',
 	): Promise<VaultLogRecord> {
-		const cur = scanVaultSig(this.app.vault);
+		const ignoreLocks = this.store.settings.vaultLog?.ignoreOfficeLocks !== false;
+		const ignorePath = officeLockIgnorer(ignoreLocks);
+		const cur = scanVaultSig(this.app.vault, ignorePath);
 		const snap = await this.loadVaultLogSnapshot();
 		// 主快照读不到（文件缺失/损坏/瞬时读错误）时不能当「首次记录」：
 		// 否则会把当前库直接写成今日基线，今天的所有变化被吞掉（2026-11-30
@@ -683,6 +686,7 @@ export default class LifePlugin extends Plugin {
 		if (!snap && prev) {
 			console.warn('[life] 库快照读取失败，改用今日基线做对比');
 		}
+		const prevSig = prev ? filterSigTable(prev.sig, ignorePath) : {};
 		const now = new Date();
 		const today = dayKeyOf(now);
 		const s = this.store.settings;
@@ -713,13 +717,13 @@ export default class LifePlugin extends Plugin {
 			this.refreshHomeViews();
 			return rec;
 		}
-		const diff = diffWithRenames(prev.sig, cur);
+		const diff = diffWithRenames(prevSig, cur);
 		// 今天的第一次记录:prev 就是「今天之前最后一次打点」的库 → 冻结为
 		// 今日基线(HOME 的「今日库变化」= 现在 vs 这份快照);同一天后续记录
 		// 不再覆盖它。旧格式快照没有 date,也按「上次打点」当基线。
 		if (prev.date !== today) {
-			this.dayBaseline = prev;
-			await this.saveDayBaseline(prev);
+			this.dayBaseline = { ...prev, sig: prevSig };
+			await this.saveDayBaseline(this.dayBaseline);
 		}
 		await this.saveVaultLogSnapshot(cur, today, now.toISOString());
 		// record 基线:影子推进到本次记录时点(下次对比的 before)。

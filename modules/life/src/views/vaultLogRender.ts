@@ -351,6 +351,20 @@ export function renderVaultLogSettingsInto(
 			});
 		});
 
+	// Office 锁文件属于应用打开文档时的噪音,不计入库记录的新增/修改/删除。
+	new Setting(container)
+		.setName('忽略 Office 临时锁文件')
+		.setDesc(
+			'Word / Excel / PowerPoint 打开文档时生成以 ~$ 开头的临时锁文件,' +
+				'LibreOffice 生成 .~lock.… #。开启后这些文件不计入库记录,也不写入今日基线。',
+		)
+		.addToggle((t) => {
+			t.setValue(vl.ignoreOfficeLocks !== false).onChange(async (v) => {
+				vl.ignoreOfficeLocks = v;
+				onChange?.();
+			});
+		});
+
 	// 修改对比基线(2026-11-21 用户改成设置项):编辑器修改装点/对比视图与
 	// 「撤回」的对比基准。
 	if (vl.diffEnabled !== false) new Setting(container)

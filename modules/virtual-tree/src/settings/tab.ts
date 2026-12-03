@@ -526,6 +526,19 @@ export class VirtualTreeSettingTab extends PluginSettingTab {
       );
 
     containerEl.createEl('h3', { text: '隐藏 / 例外名单' });
+    new Setting(containerEl)
+      .setName('忽略 Office 临时锁文件')
+      .setDesc(
+        'Word / Excel / PowerPoint 打开文档时会生成以 ~$ 开头的临时锁文件，LibreOffice 会生成 .~lock.… #。' +
+          '开启后这些文件不显示在虚拟文档树里，不产生「新增 / 修改」徽标，也不会因为打开、关闭文档而触发树刷新。',
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.ignoreOfficeLocks !== false).onChange(async (v) => {
+          this.plugin.settings.ignoreOfficeLocks = v;
+          await this.plugin.saveSettings();
+          this.plugin.refreshMounts();
+        }),
+      );
     // 逐行条目：纯文本按 名字/路径段 匹配，也接受裸正则与 /正则/flags。
     // 作用于所有挂载（库内 / 库外 / 远端），rel 用挂载内相对路径。
     new Setting(containerEl)

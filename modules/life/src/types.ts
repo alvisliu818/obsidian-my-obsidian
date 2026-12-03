@@ -237,6 +237,9 @@ export interface VaultLogSettings {
 	remind: boolean;
 	/** 每日提醒时间 HH:mm(''=关;只提醒当日待办/任务概要,不触发记录) */
 	remindTime: string;
+	/** 忽略 Office / LibreOffice 临时锁文件（~$...、.~lock....#）：
+	 *  不计入新增/修改/删除。缺省开。 */
+	ignoreOfficeLocks?: boolean;
 }
 
 export const DEFAULT_VAULT_LOG_SETTINGS: VaultLogSettings = {
@@ -247,6 +250,7 @@ export const DEFAULT_VAULT_LOG_SETTINGS: VaultLogSettings = {
 	periodMin: 0,
 	remind: true,
 	remindTime: '',
+	ignoreOfficeLocks: true,
 };
 
 /** 库快照文件(主快照 + 当日基线共用):记录归属日/时刻 + 签名表。 */

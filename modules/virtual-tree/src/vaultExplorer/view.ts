@@ -22,8 +22,9 @@
  *    the created folder via `ensureSideLeaf(..., { state: { newFile: path } })`.
  */
 
-import { ItemView, Menu, Notice, TFile, TFolder, setIcon, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Menu, Notice, TFile, TFolder, setIcon, type TAbstractFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type VirtualTreePlugin from "../main";
+import { isOfficeLockFileName } from "../../../shared/officeLock";
 import {
 	vxExpandedForReveal,
 	vxFlatten,
@@ -97,14 +98,25 @@ export class VaultExplorerView extends ItemView {
 	// vault → model adapter (lazy, zero copying)
 	// ------------------------------------------------------------------
 
+	/** Office/LibreOffice owner files are noise for the explorer too. */
+	private ignores(file: TAbstractFile): boolean {
+		return (
+			this.plugin.settings.ignoreOfficeLocks !== false &&
+			file instanceof TFile &&
+			isOfficeLockFileName(file.name)
+		);
+	}
+
 	/** The live children of a vault folder as lazy model nodes. */
 	private nodesOf(folder: TFolder): VxNode[] {
-		return folder.children.map((child): VxNode => {
-			if (child instanceof TFolder) {
-				return { path: child.path, name: child.name, isDir: true, children: this.nodesOf(child) };
-			}
-			return { path: child.path, name: child.name, isDir: false, children: null };
-		});
+		return folder.children
+			.filter((child) => !this.ignores(child))
+			.map((child): VxNode => {
+				if (child instanceof TFolder) {
+					return { path: child.path, name: child.name, isDir: true, children: this.nodesOf(child) };
+				}
+				return { path: child.path, name: child.name, isDir: false, children: null };
+			});
 	}
 
 	private mtimeOf(node: VxNode): number | undefined {
@@ -142,11 +154,15 @@ export class VaultExplorerView extends ItemView {
 		// Vault structure events: a debounced refresh covers create/delete;
 		// rename must also repoint the expanded set before repainting.
 		const refresh = this.debounce(() => this.refresh(), 200);
-		this.registerEvent(this.app.vault.on("create", () => refresh()));
-		this.registerEvent(this.app.vault.on("delete", () => refresh()));
-		this.registerEvent(this.app.vault.on("modify", () => refresh()));
+		const refreshUnlessIgnored = (file: TAbstractFile): void => {
+			if (!this.ignores(file)) refresh();
+		};
+		this.registerEvent(this.app.vault.on("create", refreshUnlessIgnored));
+		this.registerEvent(this.app.vault.on("delete", refreshUnlessIgnored));
+		this.registerEvent(this.app.vault.on("modify", refreshUnlessIgnored));
 		this.registerEvent(
 			this.app.vault.on("rename", (file, oldPath) => {
+				if (this.ignores(file)) return;
 				this.expanded = vxRepathExpanded(this.expanded, oldPath, file.path);
 				refresh();
 			}),

@@ -1,7 +1,7 @@
 // 库记录引擎纯逻辑:diff 语义/重命名配对/调度判定/行锚解析(阶段 C, 2026-11-19;
 // 识别改进 2026-11-20;列表倒序与日期筛选 2026-11-21)。
 import { describe, expect, it } from 'vitest';
-import { diffSigTable, diffWithRenames, changeSummary, parseHHmm, dailyDue, periodDue, sigKey, scanVaultSig, sortVaultLogRecordsDesc, filterVaultLogRecordsByDate, diffLines } from '../src/vaultLog';
+import { diffSigTable, diffWithRenames, changeSummary, parseHHmm, dailyDue, periodDue, sigKey, scanVaultSig, filterSigTable, officeLockIgnorer, sortVaultLogRecordsDesc, filterVaultLogRecordsByDate, diffLines } from '../src/vaultLog';
 import type { VaultLogRecord } from '../src/types';
 import { parseCodeEmbedInner } from '../../md-editor/src/features/codeEmbed';
 
@@ -92,6 +92,23 @@ describe('签名表与形状判定', () => {
   it('scanVaultSig 覆盖 getFiles 全量', () => {
     const vault = { getFiles: () => [{ path: 'a.md', stat: { mtime: 1, size: 2 } }] };
     expect(scanVaultSig(vault)).toEqual({ 'a.md': '1:2' });
+  });
+  it('scanVaultSig 可按忽略器跳过 Office 锁文件', () => {
+    const vault = {
+      getFiles: () => [
+        { path: 'a.md', stat: { mtime: 1, size: 2 } },
+        { path: 'a/~$稿.docx', stat: { mtime: 2, size: 3 } },
+      ],
+    };
+    expect(scanVaultSig(vault, officeLockIgnorer(true))).toEqual({ 'a.md': '1:2' });
+    expect(scanVaultSig(vault, officeLockIgnorer(false))).toEqual({
+      'a.md': '1:2',
+      'a/~$稿.docx': '2:3',
+    });
+  });
+  it('filterSigTable 同步清理旧快照里的锁文件，避免误报删除', () => {
+    const prev = { 'a.md': '1:2', 'a/~$稿.docx': '2:3' };
+    expect(filterSigTable(prev, officeLockIgnorer(true))).toEqual({ 'a.md': '1:2' });
   });
   it('parseCodeEmbedInner:target#L 行锚形状(嵌入链接复用)', () => {
     expect(parseCodeEmbedInner('E2E/x.py#L2-L4')).toEqual({ target: 'E2E/x.py', start: 2, end: 4 });

@@ -20,7 +20,7 @@ import { SnapshotPreviewModal } from './snapshotPreview';
 import { monthGrid, todayKey, formatDuration, dateKey, parseDateKey, daysInMonth, localClockFromIso } from '../util';
 import { normalizeHomeSectionOrder } from '../homeSections';
 import { taskOccursOn } from '../taskModel';
-import { changeSummary, filterVaultLogRecordsByDate, sortVaultLogRecordsDesc, scanVaultSig, diffWithRenames } from '../vaultLog';
+import { changeSummary, filterSigTable, officeLockIgnorer, filterVaultLogRecordsByDate, sortVaultLogRecordsDesc, scanVaultSig, diffWithRenames } from '../vaultLog';
 import type { VaultLogRecord } from '../types';
 import {
 	renderDiffListsInto,
@@ -572,8 +572,10 @@ export class LifeHomeView extends ItemView {
 			return;
 		}
 
-		const cur = scanVaultSig(this.app.vault);
-		const diff = diffWithRenames(base.sig, cur);
+		const s = this.plugin.store.settings;
+		const ignorePath = officeLockIgnorer(s.vaultLog?.ignoreOfficeLocks !== false);
+		const cur = scanVaultSig(this.app.vault, ignorePath);
+		const diff = diffWithRenames(filterSigTable(base.sig, ignorePath), cur);
 		const total = diff.added.length + diff.modified.length + diff.deleted.length + diff.renames.length;
 		const today = todayKey();
 		const baseLabel = !base.date
@@ -914,8 +916,9 @@ export class LifeHomeView extends ItemView {
 	private collectCalendarFiles(key: string): { added: string[]; modified: string[] } {
 		const s = this.plugin.store.settings;
 		if (key === todayKey() && this.plugin.dayBaseline) {
-			const cur = scanVaultSig(this.app.vault);
-			const diff = diffWithRenames(this.plugin.dayBaseline.sig, cur);
+			const ignorePath = officeLockIgnorer(s.vaultLog?.ignoreOfficeLocks !== false);
+			const cur = scanVaultSig(this.app.vault, ignorePath);
+			const diff = diffWithRenames(filterSigTable(this.plugin.dayBaseline.sig, ignorePath), cur);
 			return { added: diff.added, modified: diff.modified };
 		}
 		const added = new Set<string>();

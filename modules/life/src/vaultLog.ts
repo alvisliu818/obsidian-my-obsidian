@@ -13,6 +13,7 @@
  * 记录并提醒。纯函数 parseHHmm/dailyDue/periodDue 单测覆盖。
  */
 import type { VaultLogRecord } from './types';
+import { isOfficeLockPath } from '../../shared/officeLock';
 
 export interface FileSig {
 	mtime: number;
@@ -38,15 +39,38 @@ export function sigKey(mtime: number, size: number): string {
 	return `${mtime}:${size}`;
 }
 
-/** 库内全部文件的签名表(vault 元数据同步读取,零 IO)。 */
-export function scanVaultSig(vault: {
-	getFiles: () => { path: string; stat: { mtime: number; size: number } }[];
-}): SigTable {
+/** 库内全部文件的签名表(vault 元数据同步读取,零 IO)。
+ *  `shouldIgnore` 用于跳过 Office 临时锁文件等非用户内容。 */
+export function scanVaultSig(
+	vault: {
+		getFiles: () => { path: string; stat: { mtime: number; size: number } }[];
+	},
+	shouldIgnore?: (path: string) => boolean,
+): SigTable {
 	const out: SigTable = {};
 	for (const f of vault.getFiles()) {
+		if (shouldIgnore?.(f.path)) continue;
 		out[f.path] = sigKey(f.stat.mtime, f.stat.size);
 	}
 	return out;
+}
+
+/** 过滤旧快照里的忽略路径；当前扫描已排除它们，旧表也要同步排除，
+ *  否则下一次 diff 会把它们误报成「删除」。 */
+export function filterSigTable(
+	sig: SigTable,
+	shouldIgnore: (path: string) => boolean,
+): SigTable {
+	const out: SigTable = {};
+	for (const p of Object.keys(sig)) {
+		if (!shouldIgnore(p)) out[p] = sig[p];
+	}
+	return out;
+}
+
+/** 当前设置的 Office / LibreOffice 临时锁文件忽略器。缺省开。 */
+export function officeLockIgnorer(enabled: boolean): (path: string) => boolean {
+	return (path: string) => enabled && isOfficeLockPath(path);
 }
 
 /** 相对上一次快照的变化(路径升序,稳定输出)。 */
