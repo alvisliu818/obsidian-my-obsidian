@@ -47,7 +47,7 @@ import type { RunHandle } from '../../../code-editor/src/exec/pythonRunner';
 
 export { relativeDisplayPath };
 
-export const VIEW_TYPE_EXTERNAL_CODE = 'my-external-code';
+export const VIEW_TYPE_EXTERNAL_CODE = 'md-external-code';
 
 /**
  * 必须继承 FileView：宿主 getActiveFile() 只认 FileView。库内代码文件经

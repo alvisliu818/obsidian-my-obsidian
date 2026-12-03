@@ -44,7 +44,7 @@ import {
   type VideoMarkRow,
 } from '../features/videoTimestamps';
 
-export const VIEW_TYPE_VIDEO = 'my-video';
+export const VIEW_TYPE_VIDEO = 'vt-video';
 
 /**
  * Extensions this player accepts. The browser-decodable ones play in place;

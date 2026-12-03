@@ -27,7 +27,7 @@ import { readTextAny, writeTextAny } from '../../../virtual-tree/src/features/re
 import { isTextMount } from '../../../virtual-tree/src/features/mountFilter';
 import { toObsidianMath } from '../features/latexSource';
 
-export const VIEW_TYPE_EXTERNAL_FILE = 'my-external-file';
+export const VIEW_TYPE_EXTERNAL_FILE = 'md-external-file';
 
 /** What a leaf remembers so it can reopen the same external file. */
 export interface ExternalFileViewState {

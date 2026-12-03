@@ -1644,7 +1644,7 @@ export default class MyObsidianPlugin extends Plugin {
 	}
 
 	/**
-	 * 单一插件 id 时代的跨模块实例访问。旧的 my-* 插件表别名已移除：
+	 * 单一插件 id 时代的跨模块实例访问。旧的插件表别名已移除：
 	 * 兄弟模块一律经由宿主实例查找——
 	 *   `app.plugins.plugins["obsidian-my-obsidian"]?.moduleInstance("md-editor")`
 	 * 外部第三方插件的 id（dataview/iconize/tasknotes…）不受影响。

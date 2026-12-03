@@ -21,7 +21,7 @@ import { FilePropsView, VIEW_TYPE_FILE_PROPS } from './view';
 import { formatTagValue, parseTagValue, TAGS_PROP_KEY, TagsPromptModal } from './tags';
 
 /** 属性变更广播（其他模块据此刷新自己的属性缓存，如虚拟文档树的标签徽标）。 */
-export const FILE_PROPS_CHANGED_EVENT = 'my-obsidian:file-props-changed';
+export const FILE_PROPS_CHANGED_EVENT = 'obsidian-my-obsidian:file-props-changed';
 
 export interface FilePropsRow {
 	path: string;

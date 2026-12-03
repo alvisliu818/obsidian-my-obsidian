@@ -872,7 +872,7 @@ export class BlockEditorView extends TextFileView implements BlockRenderHost {
       // 收不到——显式通知它记「写盘」版本,顺带交出写盘前基线让它补一条
       // 「写盘前」(同内容去重在那边做,通常只有该文件第一条会真正落盘)。
       // save-control 模块实例：单一插件 id 下经宿主 moduleInstance 查找
-      // （2026-11-03 起插件表 my-* 别名已移除；保留旧键读法作回落）。
+      // （2026-11-03 起插件表旧别名已移除；保留旧键读法作回落）。
       // 注意要走两层 .plugins:第一层是 Plugins 实例,插件实例
       // 表在其 .plugins 字段上——只走一层会在实例上永远读到 undefined,
       // hook 静默失效。

@@ -534,7 +534,7 @@ export default class LifePlugin extends Plugin {
 				abs?: string;
 				reloadFromDisk?: () => Promise<void>;
 			} | null;
-			if (v?.viewType !== 'my-external-code' || typeof v.reloadFromDisk !== 'function') continue;
+			if (v?.viewType !== 'md-external-code' || typeof v.reloadFromDisk !== 'function') continue;
 			const abs = typeof v.abs === 'string' ? v.abs.replace(/\\/g, '/').toLowerCase() : '';
 			if (abs.endsWith('/' + wanted) || abs === wanted) await v.reloadFromDisk();
 		}
@@ -561,7 +561,7 @@ export default class LifePlugin extends Plugin {
 		this.app.workspace.iterateAllLeaves((leaf) => leaves.push(leaf));
 		for (const leaf of leaves) {
 			const v = leaf.view as { viewType?: string; applyVaultDiffDecorations?: () => Promise<void> } | null;
-			if (v?.viewType === 'my-external-code' && typeof v.applyVaultDiffDecorations === 'function') {
+			if (v?.viewType === 'md-external-code' && typeof v.applyVaultDiffDecorations === 'function') {
 				try {
 					await v.applyVaultDiffDecorations();
 				} catch {

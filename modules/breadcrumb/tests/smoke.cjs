@@ -562,7 +562,7 @@ const nextBtnOf = (item) => item.children.find((c) => c.className === "bcn-popup
 	});
 
 	// ---------- 场景 17：虚拟文档树（库外文件外壳视图）也有面包屑 ----------
-	// 点击虚拟文档树里的 md 打开的是 obsidian-logseq 的 my-external-block
+	// 点击虚拟文档树里的 md 打开的是宿主 md-editor 的 md-external-block
 	// 外壳：自己没有 file，块编辑器托管在 blockEditor 上，路径来自 abs/rel。
 	const MOUNT_ABS = "E:\\HOME\\Local\\mount-menu-e2e";
 	const extInner = document.createElement("div");
@@ -594,7 +594,7 @@ const nextBtnOf = (item) => item.children.find((c) => c.className === "bcn-popup
 			zoomTo: (b) => zoomed.push(b),
 			revealBlock: (b) => zoomed.push(b),
 		},
-		getViewType: () => "my-external-block",
+		getViewType: () => "md-external-block",
 	};
 	const extApp = {
 		vault: app.vault,
@@ -613,7 +613,7 @@ const nextBtnOf = (item) => item.children.find((c) => c.className === "bcn-popup
 		workspace: {
 			getActiveViewOfType: () => null,
 			activeLeaf: { view: extView },
-			getLeavesOfType: (type) => (type === "my-external-block" ? [{ view: extView }] : []),
+			getLeavesOfType: (type) => (type === "md-external-block" ? [{ view: extView }] : []),
 			getLeaf: () => ({ openFile: async () => {} }),
 			on: () => ({}),
 		},
@@ -680,7 +680,7 @@ const nextBtnOf = (item) => item.children.find((c) => c.className === "bcn-popup
 		fileName: "probe.py",
 		abs: "/tmp/mount/probe.py",
 		editor: codeEditor,
-		getViewType: () => "my-external-code",
+		getViewType: () => "md-external-code",
 	};
 	const codeApp = {
 		vault: app.vault,
@@ -689,7 +689,7 @@ const nextBtnOf = (item) => item.children.find((c) => c.className === "bcn-popup
 		workspace: {
 			getActiveViewOfType: () => null,
 			activeLeaf: { view: codeView },
-			getLeavesOfType: (type) => (type === "my-external-code" ? [{ view: codeView }] : []),
+			getLeavesOfType: (type) => (type === "md-external-code" ? [{ view: codeView }] : []),
 			getLeaf: () => ({ openFile: async () => {} }),
 			on: () => ({}),
 		},

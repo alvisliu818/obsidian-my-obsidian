@@ -141,22 +141,22 @@ import {
 } from '../features/panelToolbar';
 import { pickRevealTarget } from '../features/revealTarget';
 
-export const VIEW_TYPE_MOUNT_PANEL = 'my-mount-panel';
+export const VIEW_TYPE_MOUNT_PANEL = 'vt-mount-panel';
 
 /** Must match the row height in styles.css so the spacer maths stays honest. */
 const MOUNT_ROW_HEIGHT = 25;
 
 /** 带 abs 的外部视图类型（activeAbsPath 按它取当前文件；与各视图的 getViewType 对齐）。 */
 const EXTERNAL_ABS_VIEW_TYPES = new Set([
-	'my-external-block',
-	'my-external-code',
-	'my-external-file',
-	'my-code-doc',
+	'md-external-block',
+	'md-external-code',
+	'md-external-file',
+	'md-code-doc',
 	// 图片/视频查看器（2026-11-24 用户：打开 duck.jpg 点定位没反应）。
 	// 它们是带 abs 的 ItemView，但没有 view.file，getActiveFile() 取不到，
 	// 必须从 view.abs 拿真实路径。
-	'my-image',
-	'my-video',
+	'vt-image',
+	'vt-video',
 ]);
 /** Rows drawn beyond the viewport on each side, so fast scrolling stays filled. */
 const MOUNT_OVERSCAN = 8;
@@ -1054,7 +1054,7 @@ export class MountPanelView extends ItemView {
 
   /**
    * 从绝对路径反查库内相对路径（仅当它确实是库内文件时）。
-   * 外部视图（my-image 等）没有 view.file，getActiveFile() 还可能残留
+   * 外部视图（vt-image 等）没有 view.file，getActiveFile() 还可能残留
    * 旧 TFile；用 abs 反查才是可靠来源。
    */
   private vaultRelFromAbs(abs: string): string | null {

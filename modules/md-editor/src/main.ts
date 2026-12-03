@@ -266,8 +266,8 @@ export default class LogseqEditorPlugin extends Plugin {
     this.registerView(VIEW_TYPE_CONTENT_SEARCH, (leaf) => new ContentSearchPanelView(leaf, this));
     this.registerView(VIEW_TYPE_RECENT_PANEL, (leaf) => new RecentPanelView(leaf, this));
     // 旧 workspace 兼容：2026-12-03 前这些视图以 logseq-* 落盘。只保留旧名的
-    // 工厂用于恢复历史标签；新代码一律用 my-*，视图自身 getViewType() 也返回
-    // my-*，下一次保存布局即完成迁移。迁移期结束后可整段删除。
+    // 工厂用于恢复历史标签；新代码一律用 md-*，视图自身 getViewType() 也返回
+    // 新类型，下一次保存布局即完成迁移。迁移期结束后可整段删除。
     for (const [legacyType, factory] of [
       ["logseq-todo-panel", (leaf: WorkspaceLeaf) => new TodoPanelView(leaf, this)],
       ["logseq-backlink-panel", (leaf: WorkspaceLeaf) => new BacklinkPanelView(leaf, this, 'linked')],
@@ -1741,7 +1741,7 @@ export default class LogseqEditorPlugin extends Plugin {
   /** Current editing mode of the active editor (menu check + chip label). */
   private currentMode(): 'edit' | 'source' | 'native' {
     if (this.app.workspace.getActiveViewOfType(BlockEditorView)) return 'edit';
-    // 库外壳视图(my-external-block)内持块编辑器,同属 Logseq 编辑模式——
+    // 库外壳视图(md-external-block)内持块编辑器,同属 Logseq 编辑模式——
     // 不认它的话,库外文件的状态栏模式芯片直接隐身。
     if (this.app.workspace.getActiveViewOfType(ExternalBlockView)) return 'edit';
     const md = this.app.workspace.getActiveViewOfType(MarkdownView);

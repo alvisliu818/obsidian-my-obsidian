@@ -11,7 +11,7 @@ Logseq 里是「页面 ➡️ 块层级」，Obsidian 里对应「文件 ➡️ 
 ## 功能
 
 - **虚拟文档树打开的文件也有面包屑**：从 [obsidian-logseq](../obsidian-logseq) 的
-  虚拟文档树（挂载面板）点开库外 md，打开的是它的 `my-external-block` 外壳视图，
+  虚拟文档树（挂载面板）点开库外 md，打开的是它的 `md-external-block` 外壳视图，
   这类文件同样给出「文件名 › 块层级」的完整面包屑与交互。
 
 - **面包屑常驻**：打开笔记即显示，占据笔记顶部一栏空间（不遮挡正文）；默认吸顶，滚动时固定在文件路径下方。
@@ -78,7 +78,7 @@ breadcrumb-nav/          ← 把 dist/ 里的东西复制到这里
 - **数据来源**：`app.metadataCache.getFileCache(file).headings`（`HeadingCache[]`）用栈构建 `HeadingNode` 树，
   先序遍历顺序即文档顺序，`key` 取标题起始偏移量。
 - **三种能挂面包屑的视图**：原生 Markdown 视图、obsidian-logseq 的块编辑器
-  （`md-editor`）、以及它打开库外文件的外壳视图（`my-external-block`）。
+  （`md-editor`）、以及它打开库外文件的外壳视图（`md-external-block`）。
   外壳视图自己没有 `file`，块层级状态（`__lgFocusPath` / `__lgFocusBlocks` / `__lgRoots`）和
   跳转方法都在它托管的块编辑器上，所以面包屑挂在壳上、数据与动作走内部编辑器。
 - **文件路径**：库内文件取 `file.path` 去掉文件名；库外文件（`TExternalFile`，`path` 是

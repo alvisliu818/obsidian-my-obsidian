@@ -109,7 +109,7 @@ ${curr}`, "Failed to create file.");
 
 // src/utils/workspace-helpers.ts
 var import_obsidian2 = require("obsidian");
-var CODE_EDITOR_VIEW_TYPE = "my-external-code";
+var CODE_EDITOR_VIEW_TYPE = "md-external-code";
 function ensureEditable(leaf) {
   var _a;
   const view = leaf.view;

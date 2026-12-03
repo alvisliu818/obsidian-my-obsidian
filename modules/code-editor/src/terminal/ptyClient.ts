@@ -189,7 +189,7 @@ function findNodeInPathEnv(): string | null {
 }
 
 /** 找系统 node.exe：where → PATH 双格式扫描 → 常见安装位置（含灵犀便携 node） */
-const NODE_PATH_CACHE_KEY = 'my-obsidian.nodePathCache';
+const NODE_PATH_CACHE_KEY = 'obsidian-my-obsidian.nodePathCache';
 
 /**
  * findNodeExe 的持久缓存包装（启动提速,2026-11-06）：GUI 启动的 Obsidian

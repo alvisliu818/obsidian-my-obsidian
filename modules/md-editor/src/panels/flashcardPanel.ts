@@ -11,7 +11,7 @@ import { applyReview } from '../features/flashcards';
 import { plainText } from '../features/query';
 import { toObsidianMath } from '../features/latexSource';
 
-export const VIEW_TYPE_FLASHCARD_PANEL = 'my-flashcard-panel';
+export const VIEW_TYPE_FLASHCARD_PANEL = 'md-flashcard-panel';
 
 const GRADES: { g: Grade; label: string; cls: string }[] = [
   { g: 'again', label: 'Again', cls: 'fc-grade-again' },

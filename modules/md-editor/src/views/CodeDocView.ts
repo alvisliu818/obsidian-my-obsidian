@@ -32,7 +32,7 @@ import { addOpenWithSubmenu } from '../../../virtual-tree/src/features/externalP
 import { copyAbsolutePathAt } from '../../../virtual-tree/src/features/openWith';
 import type { MountNode } from '../../../virtual-tree/src/features/mountFilter';
 
-export const VIEW_TYPE_CODE_DOC = 'my-code-doc';
+export const VIEW_TYPE_CODE_DOC = 'md-code-doc';
 
 export interface CodeDocViewState {
   abs: string;

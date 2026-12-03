@@ -59,7 +59,7 @@ export interface BreadcrumbNavSettings {
 	maxMenuItems: number;
 	/** 悬浮多少毫秒后弹出菜单（0 = 立即） */
 	hoverDelayMs: number;
-	/** 代码文件（my-external-code）顶部按缩进显示函数/循环层级 */
+	/** 代码文件（md-external-code）顶部按缩进显示函数/循环层级 */
 	codeBreadcrumb: boolean;
 }
 

@@ -96,7 +96,7 @@ export class TagFilterPanelView extends ItemView {
 	private setActive(next: string[]): void {
 		this.plugin.activeTagFilterIds = next;
 		this.render();
-		for (const leaf of this.app.workspace.getLeavesOfType('my-mount-panel')) {
+		for (const leaf of this.app.workspace.getLeavesOfType('vt-mount-panel')) {
 			(leaf.view as { render?: () => void }).render?.();
 		}
 		// vaultVirtualExplorer 接管:挂载面板长在 file-explorer 里,按类型再刷一遍

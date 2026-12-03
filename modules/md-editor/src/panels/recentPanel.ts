@@ -16,7 +16,7 @@ import type LogseqEditorPlugin from '../main';
 import { virtualTreeOf } from '../../../virtual-tree/src/main';
 import { addOpenWithMenuItems } from '../../../virtual-tree/src/features/openWith';
 
-export const VIEW_TYPE_RECENT_PANEL = 'my-recent-panel';
+export const VIEW_TYPE_RECENT_PANEL = 'md-recent-panel';
 
 /** How many entries are kept; the list is trimmed on every insert. */
 export const RECENT_LIMIT = 60;
