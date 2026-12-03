@@ -12,6 +12,7 @@ import type { App, PluginManifest } from "obsidian";
 import { Notice, PluginSettingTab, Setting as SettingCtor, setIcon } from "obsidian";
 import { DEFAULT_CODE_EXTENSIONS } from "./codeFileView";
 import { setTitlebarMenuSuppressed } from "./windowFrame";
+import { setMenuFollowMouseScroll } from "./menuScroll";
 
 export interface ModuleState {
 	/** Master switch. Off = the module is never loaded at all. */
@@ -37,6 +38,9 @@ export interface MyObsidianSettings {
 	 *  注入的 hostServices.getProxy() 提供给需要联网的模块（2026-11-23：
 	 *  Plugin Community 的克隆走它），实时读取改动即时生效。 */
 	proxy?: string;
+	/** 菜单与左右 Ribbon 是否跟随光标自动滚动（2026-12-03 从 Virtual Tree
+	 *  提升为宿主级设置）。true = 跟随；false/缺省 = 只走滚轮，菜单滚动条隐藏。 */
+	menuFollowMouseScroll?: boolean;
 }
 
 /** Catalogue of what can be switched on. Order = the order shown in settings. */
@@ -135,9 +139,11 @@ export interface SubPluginLike {
 export interface HostServices {
 	/** 宿主设置里的全局代理（http/https/socks5，空 = 直连） */
 	getProxy(): string;
+	/** 宿主设置里的「菜单与 Ribbon 跟随鼠标滚动」（实时读取） */
+	getMenuFollowMouseScroll(): boolean;
 }
 
-export const DEFAULT_SETTINGS: MyObsidianSettings = { modules: {}, codeFileExtensions: [], scriptMenuFolder: DEFAULT_SCRIPT_MENU_FOLDER, suppressTitlebarMenu: false, proxy: "" };
+export const DEFAULT_SETTINGS: MyObsidianSettings = { modules: {}, codeFileExtensions: [], scriptMenuFolder: DEFAULT_SCRIPT_MENU_FOLDER, suppressTitlebarMenu: false, proxy: "", menuFollowMouseScroll: false };
 
 export function defaultModuleState(desktopOnly: boolean): ModuleState {
 	return { enabled: !desktopOnly || isDesktopApp(), data: {} };
@@ -500,8 +506,35 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 	 * 不会像模块页那样自动重建，搬走就缺行。
 	 */
 	private collectHostEntries(): SettingSearchEntry[] {
-		const host = createDiv();
-		new SettingCtor(host)
+		const entries: SettingSearchEntry[] = [];
+
+		const menuHost = createDiv();
+		new SettingCtor(menuHost)
+			.setName("菜单跟随鼠标滚动")
+			.setDesc(
+				"开启后，长右键菜单和左右两侧 Ribbon 图标列表会跟随光标位置自动滚动；" +
+					"关闭后只用滚轮滚动，菜单滚动条隐藏。移动端不适用。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.host.settings.menuFollowMouseScroll === true).onChange(async (value) => {
+					this.host.settings.menuFollowMouseScroll = value;
+					setMenuFollowMouseScroll(value);
+					await this.host.save();
+				}),
+			);
+		const menuNode = menuHost.querySelector<HTMLElement>(".setting-item");
+		if (menuNode) {
+			entries.push({
+				moduleId: "__host__",
+				moduleLabel: "My Obsidian",
+				name: "菜单跟随鼠标滚动",
+				desc: "开启后长右键菜单与左右 Ribbon 图标列表跟随光标自动滚动；关闭只用滚轮并隐藏菜单滚动条",
+				node: menuNode,
+			});
+		}
+
+		const titleHost = createDiv();
+		new SettingCtor(titleHost)
 			.setName("顶栏右键窗口菜单")
 			.setDesc(
 				"开启后,无边框窗口顶栏的标签条空白区右键弹「还原/移动/大小/最小化/最大化/关闭 Obsidian 和内核/关闭」Obsidian 自绘菜单;按住右键拖动空白区可直接拖动窗口(最大化时先还原到原大小);关闭则恢复 Windows 原生完整系统菜单。标签本身的右键菜单不受影响。",
@@ -513,15 +546,18 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 					await this.host.save();
 				}),
 			);
-		const node = host.querySelector<HTMLElement>(".setting-item");
-		if (!node) return [];
-		return [{
-			moduleId: "__host__",
-			moduleLabel: "My Obsidian",
-			name: "顶栏右键窗口菜单",
-			desc: "开启后接管标签栏空白区，右键弹自绘系统菜单；按住右键拖动空白区可直接拖窗（最大化时先还原）",
-			node,
-		}];
+		const titleNode = titleHost.querySelector<HTMLElement>(".setting-item");
+		if (titleNode) {
+			entries.push({
+				moduleId: "__host__",
+				moduleLabel: "My Obsidian",
+				name: "顶栏右键窗口菜单",
+				desc: "开启后接管标签栏空白区，右键弹自绘系统菜单；按住右键拖动空白区可直接拖窗（最大化时先还原）",
+				node: titleNode,
+			});
+		}
+
+		return entries;
 	}
 
 	/** 离散爬取全部模块设置项(每模块之间让出主线程;单模块失败不影响整体)。 */
@@ -774,6 +810,24 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 						.onClick(() => this.openModulePage(key, label)),
 				);
 		}
+
+		listEl.createEl("h3", { text: "全局" });
+		// 菜单 / Ribbon 跟随鼠标滚动（2026-12-03 用户要求从 Virtual Tree 子设置
+		// 提升为宿主级）：关 = 只走滚轮，菜单滚动条隐藏；开 = 长菜单与左右
+		// Ribbon 图标列表都跟随光标位置滚动。
+		new SettingCtor(listEl)
+			.setName("菜单跟随鼠标滚动")
+			.setDesc(
+				"开启后，长右键菜单和左右两侧 Ribbon 图标列表会跟随光标位置自动滚动；" +
+					"关闭后只用滚轮滚动，菜单滚动条隐藏。移动端不适用。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.host.settings.menuFollowMouseScroll === true).onChange(async (value) => {
+					this.host.settings.menuFollowMouseScroll = value;
+					setMenuFollowMouseScroll(value);
+					await this.host.save();
+				}),
+			);
 
 		listEl.createEl("p", {
 			text: "这些扩展名由本插件打开（Obsidian 原本对它们没有视图，点了只会是一片空白）。带 ▶ 运行的会在运行前自动保存。改动后需要重启 Obsidian。",

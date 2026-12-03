@@ -7,7 +7,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { Menu } from 'obsidian';
-import { disableMenuHoverAutoScroll } from '../src/features/menuScroll';
+import { disableMenuHoverAutoScroll, enableMenuHoverAutoScroll } from '../../../src/menuScroll';
 
 function fakeScroll() {
   return {
@@ -21,7 +21,7 @@ function fakeItem() {
 }
 
 function fakeDom() {
-  return { classList: { add: vi.fn() } } as unknown as HTMLElement;
+  return { classList: { add: vi.fn(), remove: vi.fn() } } as unknown as HTMLElement;
 }
 
 describe('disableMenuHoverAutoScroll', () => {
@@ -89,6 +89,31 @@ describe('disableMenuHoverAutoScroll', () => {
     } finally {
       delete (globalThis as { document?: unknown }).document;
     }
+  });
+
+  it('restores the native mousemove listener, styles and item scrolling when enabled again', () => {
+    const scroll = fakeScroll();
+    const dom = fakeDom();
+    const originalScrollIntoView = vi.fn();
+    const item = { dom: { scrollIntoView: originalScrollIntoView } as unknown as HTMLElement };
+    const menu = { dom, scrollEl: scroll, items: [item] } as unknown as Menu;
+    const nativeAdd = scroll.addEventListener;
+
+    disableMenuHoverAutoScroll(menu);
+    const el = scroll as unknown as {
+      addEventListener: (type: string, listener: unknown) => void;
+    };
+    el.addEventListener('mousemove', () => undefined);
+    expect(nativeAdd).not.toHaveBeenCalled();
+
+    enableMenuHoverAutoScroll(menu);
+    el.addEventListener('mousemove', () => undefined);
+    expect(nativeAdd).toHaveBeenCalledTimes(1);
+    expect(scroll.style.overflowY).toBe('');
+    expect(scroll.style.maxHeight).toBe('');
+    expect(scroll.style.overscrollBehavior).toBe('');
+    expect(dom.classList.remove).toHaveBeenCalledWith('lgp-menu-wheel-scroll');
+    expect(item.dom.scrollIntoView).toBe(originalScrollIntoView);
   });
 
   it('leaves mobile menus untouched', () => {

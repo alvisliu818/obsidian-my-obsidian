@@ -575,12 +575,6 @@ export interface VirtualTreeSettings {
    */
   nativeFileMenu: boolean;
   /**
-   * 右键菜单跟随鼠标滚动（2026-11-30 用户要求做成开关）：默认关——长菜单
-   * 不追光标，滚动只走滚轮（滚动条隐藏）；打开恢复 Obsidian 原生行为，
-   * 光标在菜单上移动时菜单跟随滚动。
-   */
-  menuFollowMouseScroll?: boolean;
-  /**
    * parent 属性挂载（2026-11-03 用户需求）：笔记 frontmatter 写 `parent:`
    * 指到另一篇笔记时，虚拟树把笔记挂到那篇笔记名下作为子文档显示。
    * 真实位置不动，纯树形展示；`[[..]]` / 纯名称 / 库内路径都认，
@@ -866,8 +860,6 @@ export const DEFAULT_VIRTUAL_TREE_SETTINGS: VirtualTreeSettings = {
   titleRenameEnabled: true,
   // 右键菜单接入原生文件列表菜单（用户 2026-11-24 需求本体，开关用于关）
   nativeFileMenu: true,
-  // 菜单默认滚轮滚动（2026-11-27 决策），跟随鼠标在设置里开。
-  menuFollowMouseScroll: false,
   mountLinkEnabled: true,
   // 库外未引用默认查整个虚拟文档树（用户 2026-11-30 明确要求）；大挂载
   // 首次建索引慢时可改成父/祖父文件夹收窄来源。
@@ -1026,8 +1018,6 @@ export function virtualTreeSettingsFrom(raw: unknown): VirtualTreeSettings {
   s.parentMountEnabled = o.parentMountEnabled !== false;
   s.titleRenameEnabled = o.titleRenameEnabled !== false;
   s.nativeFileMenu = o.nativeFileMenu !== false;
-  // 菜单跟随鼠标滚动:显式 true 才开,缺席/其他值落默认(滚轮滚动)。
-  s.menuFollowMouseScroll = o.menuFollowMouseScroll === true;
   s.mountLinkEnabled = o.mountLinkEnabled !== false;
   // 库外未引用范围：只认四个合法值，其它/缺席落默认 'all'（整个虚拟树）。
   s.externalUnrefScope =

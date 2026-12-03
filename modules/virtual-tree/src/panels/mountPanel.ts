@@ -124,7 +124,6 @@ import { cloudProviderOf } from '../features/cloudVersions';
 import { OutlookMailMountModal } from './outlookMailModal';
 import { TrashManagerModal } from './trashModal';
 import { deleteToTrash, deleteVaultEntryToCustomTrash, isObsidianTrashRoot, resolveTrashRoot } from '../features/trashStore';
-import { disableMenuHoverAutoScroll } from '../features/menuScroll';
 import { DirSearchModal } from './searchModal';
 import { GitPanelModal } from './gitPanelModal';
 import { isFavorited, removeFavorite, toggleFavorite } from '../features/favorites';
@@ -3342,15 +3341,6 @@ export class MountPanelView extends ItemView {
   }
 
   /**
-   * 右键菜单滚动行为（设置「菜单跟随鼠标滚动」）：默认关——不追光标，
-   * 只用滚轮滚动；打开时保持 Obsidian 原生跟随鼠标，什么都不打补丁。
-   */
-  private applyMenuScrollMode(menu: Menu): void {
-    if (this.plugin.settings.menuFollowMouseScroll === true) return;
-    disableMenuHoverAutoScroll(menu);
-  }
-
-  /**
    * Right-click menu.
    *
    * `preventDefault` is essential: without it Obsidian opens ITS menu for the
@@ -3370,8 +3360,6 @@ export class MountPanelView extends ItemView {
       // vault API），菜单项见 wireVaultMenuItems。
       if (isVaultMount(mount)) {
         this.wireVaultMenuItems(menu, mount, node);
-        // 长菜单不追光标：滚动只走滚轮（2026-11-27 用户要求）
-        this.applyMenuScrollMode(menu);
         menu.showAtMouseEvent(e);
         return;
       }
@@ -3382,7 +3370,6 @@ export class MountPanelView extends ItemView {
       // 是虚拟路径，按节点实际路径同样走这支。
       if (isRemoteMount(mount) || (!!node && isRemotePath(node.abs))) {
         this.wireRemoteMenuItems(menu, mount, node);
-        this.applyMenuScrollMode(menu);
         menu.showAtMouseEvent(e);
         return;
       }
@@ -3764,7 +3751,6 @@ export class MountPanelView extends ItemView {
         );
       }
 
-      this.applyMenuScrollMode(menu);
       menu.showAtMouseEvent(e);
     });
   }

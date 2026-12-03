@@ -25,6 +25,12 @@ import {
 	type SubPluginLike,
 	type HostServices,
 } from "./settings";
+import {
+	installMenuScrollController,
+	refreshRibbonScrollFollow,
+	setMenuFollowMouseScroll,
+	stopRibbonScrollFollow,
+} from "./menuScroll";
 
 import VirtualTreePlugin from "../modules/virtual-tree/src/main";
 import CodeEditorPlugin from "../modules/code-editor/src/main";
@@ -1494,6 +1500,15 @@ export default class MyObsidianPlugin extends Plugin {
 			}
 		}
 		for (const d of this.getBootDescriptors()) await this.bootModule(d);
+		// 菜单 / Ribbon 跟随鼠标滚动（2026-12-03 宿主级设置）：Menu 补丁放在
+		// 所有模块的 Menu patch 之后安装，卸载时只还原自己这一层；Ribbon 真正
+		// 的滚动容器是 .side-dock-actions/.side-dock-settings，原生 mousemove
+		// 挂在外层 .workspace-ribbon 上，故这里补一层。
+		this.register(installMenuScrollController());
+		setMenuFollowMouseScroll(this.settings.menuFollowMouseScroll === true);
+		this.registerEvent(this.app.workspace.on("layout-change", () => refreshRibbonScrollFollow()));
+		this.app.workspace.onLayoutReady(() => refreshRibbonScrollFollow());
+		this.register(stopRibbonScrollFollow);
 		// 占位叶换真:布局恢复与插件加载竞态,恢复时未注册的 viewType 会被
 		// Obsidian 建成通用占位视图(空白标签,点击无反应)——布局就绪后统一
 		// 换回真视图(见 repairPlaceholderLeaves 注释)。onLayoutReady 在布局
@@ -1763,6 +1778,7 @@ export default class MyObsidianPlugin extends Plugin {
 			);
 		}
 		await this.migrateVirtualTreeSettings();
+		await this.migrateMenuFollowMouseScroll(raw);
 		await this.migrateStandaloneSettings();
 	}
 
@@ -1850,6 +1866,27 @@ export default class MyObsidianPlugin extends Plugin {
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
+	}
+
+	/**
+	 * 一次性迁移（2026-12-03）：Virtual Tree 子设置 `menuFollowMouseScroll`
+	 * 提升为宿主级 `settings.menuFollowMouseScroll`。老库里的 true 不能因为
+	 * 设置搬家而回落到默认 false；宿主已有同名字段时以宿主为准，只清掉旧键。
+	 */
+	private async migrateMenuFollowMouseScroll(
+		raw: Partial<MyObsidianSettings> | null,
+	): Promise<void> {
+		const hadHostValue =
+			raw !== null && Object.prototype.hasOwnProperty.call(raw, "menuFollowMouseScroll");
+		const legacyData = (raw?.modules?.["virtual-tree"] as ModuleState | undefined)?.data;
+		if (!legacyData || typeof legacyData !== "object") return;
+		const bag = legacyData as Record<string, unknown>;
+		if (!Object.prototype.hasOwnProperty.call(bag, "menuFollowMouseScroll")) return;
+		if (!hadHostValue) {
+			this.settings.menuFollowMouseScroll = bag.menuFollowMouseScroll === true;
+		}
+		delete bag.menuFollowMouseScroll;
+		await this.saveSettings();
 	}
 
 	/** 汇总所有 descriptor 声明的内层 tab id（垫片判定用） */
@@ -2059,6 +2096,7 @@ export default class MyObsidianPlugin extends Plugin {
 		//（实时 getter——宿主设置改动即时生效，无需重启模块）。
 		(inst as unknown as { hostServices?: HostServices }).hostServices = {
 			getProxy: () => this.settings.proxy ?? "",
+			getMenuFollowMouseScroll: () => this.settings.menuFollowMouseScroll === true,
 		};
 		// 启动性能观测（2026-11-06）：逐模块 onload 耗时——「界面出现慢」的
 		// 分段定位。全量在 host.moduleInitMs（探针可读），≥150ms 打 console.info
