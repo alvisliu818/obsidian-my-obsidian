@@ -77,6 +77,10 @@ import HearthPlugin from "../modules/hearth/src/main";
 // 宿主严格配置（strict + noUnusedLocals）下零错误 → 按收编判据走**源码直连**，
 // 不需要 require 桥。它是 `\(…\)` / `\[…\]` 公式渲染的正主，见模块内 NOTICE。
 import LatexDelimiterRendererPlugin from "../modules/latex-delimiter-renderer/src/main";
+// Fold Anywhere v2.1.1（Boninall，MIT，2026-12-03 并入）：源码直连。上游
+// 只依赖 Obsidian 导出的 CM6（@codemirror/* 在宿主构建里全部 external），
+// 另有 monkey-around（仓内已有依赖）；适配见模块 NOTICE。
+import FoldAnywherePlugin from "../modules/fold-anywhere/src/foldAnyWhereIndex";
 // 自研统一索引搜索（modules/index-core 的消费层）：node:sqlite 磁盘索引，
 // 与 omnisearch（minisearch/内存）平行，桌面端专用（node:sqlite 需要 Electron）。
 import UnifiedSearchPlugin from "../modules/unified-search/src/main";
@@ -1170,6 +1174,22 @@ export default class MyObsidianPlugin extends Plugin {
 				"渲染标准 LaTeX 公式分隔符：行内 \\(…\\) 与独立 \\[...\\]，不改动笔记源文件。原生编辑器的实时预览与阅读模式、logseq 块编辑器（含库外文件）均可；公式里的下标不会把强调漏进正文。上游 Andreas Burger（MIT）。",
 			desktopOnly: false,
 			cls: LatexDelimiterRendererPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// Third-party (Boninall, MIT, 2026-12-03 并入): source-direct —
+			// upstream only needs Obsidian's exported CM6 (host externalizes
+			// @codemirror/*), plus monkey-around already in the repo.
+			// Standalone data.json is inherited once; if the standalone plugin
+			// is still enabled, the merged module yields to it.
+			id: "fold-anywhere",
+			name: "Fold Anywhere",
+			summary:
+				"在任意位置用成对标记折叠文本：选区折叠、起止标记、按行折叠，支持自动折叠、右键菜单与命令；标记在实时预览里显示为可点击图标。上游 Boninall（MIT）。",
+			desktopOnly: false,
+			manifest: { version: "2.1.1" },
+			migrateFrom: "fold-anywhere",
+			skipWhenPluginEnabled: "fold-anywhere",
+			cls: FoldAnywherePlugin as unknown as ModuleDescriptor["cls"],
 		},
 		{
 			// 自研（无上游）：索引本体在 modules/index-core，本模块只是它的

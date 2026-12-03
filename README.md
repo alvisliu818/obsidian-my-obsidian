@@ -21,6 +21,7 @@
 | Git | obsidian-git | 库内 git 集成：自动备份、源管理视图、行作者标注（第三方，支持分离布局） |
 | Vault Explorer | obsidian-vault-explorer | frontmatter 可视化库浏览器：网格/列表/表格/动态四种版式、属性过滤与自定义过滤器（第三方） |
 | LaTeX Delimiters | latex-delimiter-renderer | 渲染 `\(…\)` / `\[…\]` 公式而不改源文件：原生编辑器（实时预览/阅读模式）、logseq 块编辑器、内嵌、闪卡、库外文件（第三方） |
+| Fold Anywhere | fold-anywhere | 用成对标记（默认 `%% REGION %%` / `%% ENDREGION %%`）或按行标记折叠任意文本：选区折叠、右键菜单、命令、打开时自动折叠；原生编辑器显示可点击图标（第三方，源码直连） |
 | Code Link | obsidian-code-link | 笔记里链接代码文件：悬停/嵌入预览、按符号（类/函数/方法）链接、tree-sitter 标签搜索（第三方） |
 | Current View | current-view | 按文件夹/文件模式/标签/frontmatter 自动切换原生 Markdown 的阅读、实时预览、源码视图，右键锁定（第三方，源码直连） |
 | Templater | templater-obsidian | 模板引擎：类 Handlebars 的 `<% … %>` 语法、模板文件夹/热键、启动模板、按文件夹/正则自动套用、用户脚本与系统命令、语法高亮与补全（第三方，预构建产物接入） |
@@ -87,6 +88,7 @@ GPL-3 是强 copyleft——衍生作品必须整体以 GPL-3 分发，这不是�
 | Git | Vinzent03 | MIT | https://github.com/Vinzent03/obsidian-git |
 | Vault Explorer | DecafDev | MIT | https://github.com/decaf-dev/obsidian-vault-explorer |
 | LaTeX Delimiters | Andreas Burger | MIT | https://github.com/BurgerAndreas/latex-delimiter-renderer |
+| Fold Anywhere | Boninall (Quorafind) | MIT | https://github.com/Quorafind/Obsidian-Fold-Anywhere |
 | Code Link | observerw | MIT | https://github.com/observerw/obsidian-code-link |
 | Current View | Lucas Ostmann | MIT | https://github.com/luceast/obsidian-current-view |
 | Templater | SilentVoid / Zachatoo | AGPL-3.0-only | https://github.com/SilentVoid13/Templater |
