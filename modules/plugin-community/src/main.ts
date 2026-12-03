@@ -159,10 +159,11 @@ export default class PluginCommunityPlugin extends Plugin {
 		// 兜底重试：数据在途（目录网络拉取）时首轮 enhance 空手而归——只要还有
 		// 空壳就限时补跑（2s × 15 次 ≈ 30s 覆盖慢网;每次真增强都会消掉一批空壳，
 		// 空壳清零即停）。观察器是主通道，这里只兜「变更恰好都错过」的窗口。
-		const shells = [...modal.querySelectorAll<HTMLElement>('.community-item.tappable')].filter(
-			(c) => !c.querySelector('.community-item-name'),
-		).length;
-		if (shells === 0) return;
+		// 用 :has 只找第一张空壳，不要每轮把 1 万多张卡全扫一遍。
+		const hasShell = modal.querySelector<HTMLElement>(
+			'.community-item.tappable:not(:has(.community-item-name))',
+		);
+		if (!hasShell) return;
 		const key = `${doc.location?.href ?? 'main'}`;
 		const attempts = (this.shellRetry.get(key) ?? 0) + 1;
 		if (attempts > 15) return;

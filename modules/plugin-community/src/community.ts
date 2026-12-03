@@ -132,15 +132,16 @@ export function ensureMarketStyles(doc: Document): void {
 	doc.head.appendChild(style);
 }
 
-/** 市场弹窗的一次增强：过滤块 + 详情块 + 克隆操作 + 卡片筛选/徽标 + 空壳卡兜底填充。 */
+/** 市场弹窗的一次增强：卡片兜底 + 筛选块 + 详情块 + 克隆操作。 */
 export function enhanceCommunityModal(modal: HTMLElement, ctx: EnhanceCtx): void {
 	ensureMarketStyles(modal.ownerDocument);
+	// 1.15 的市场弹窗会先放 1 万多张空壳；兜底填充顺便让后面的筛选看到卡片身份。
+	const filled = fillShellCards(modal, ctx);
 	enhanceControls(modal, ctx);
 	enhanceDetail(modal, ctx);
 	enhanceClone(modal, ctx);
 	applyFilter(modal, ctx);
-	fillShellCards(modal, ctx);
-	cleanupShellFill(modal);
+	if (filled) cleanupShellFill(modal);
 }
 
 // ---------------------------------------------------------------------------
@@ -284,30 +285,33 @@ function renderCloneRow(row: HTMLElement, repo: string, ctx: EnhanceCtx): void {
 // nameEl/authorEl/descEl，直接搬进壳里。核心后续自己填充时数据源相同无冲突。
 // ---------------------------------------------------------------------------
 
-function fillShellCards(modal: HTMLElement, ctx: EnhanceCtx): void {
+function fillShellCards(modal: HTMLElement, ctx: EnhanceCtx): number {
 	const doc = modal.ownerDocument;
-	if (!doc) return;
+	if (!doc) return 0;
 	const cards = [...doc.querySelectorAll<HTMLElement>('.community-item.tappable')];
-	const shells = cards.filter((c) => !c.querySelector('.community-item-name')?.textContent?.trim());
-	// 最小壳数阈值（2026-11-22 用户实报「插件重复显示」）：搜索结果等小列表里
-	// 核心填充是正常的,补丁抢填会与核心二次填充竞态——卡内双份内容、甚至残留
-	// 壳被按位置错填成搜索结果（列表同插件两张卡）。兜底只服务全量浏览场景
-	// （核心渲染 1 万多张空壳且填充失效）,壳数低于阈值一律不插手。
-	if (shells.length < SHELL_FILL_MIN) return; // 没有空壳（核心填充正常）——无事可做
+	// 只数一遍空壳，低于阈值视为核心正常填充的小列表，不插手。
+	let shellCount = 0;
+	for (const card of cards) {
+		if (!card.querySelector('.community-item-name')?.textContent?.trim()) shellCount++;
+	}
+	if (shellCount < SHELL_FILL_MIN) return 0;
 	// 精确数据源：弹窗实例的 itemsVisible——注意它是【条目对象数组】（不是 id
 	// 数组），第 i 个对象就带 name/author/description/downloads/updated 与核心
 	// 预渲染的 nameEl/authorEl/descEl。补丁在 onModalOpen 捕获实例（main.ts）。
 	const inst = ctx.lastCommunityModal;
-	const visible = inst?.itemsVisible;
-	if (!Array.isArray(visible) || !visible.length) return; // 没数据 = 保持空壳，不猜
-	shells.forEach((shell) => {
-		const pos = cards.indexOf(shell);
-		if (pos < 0 || pos >= visible.length) return;
-		const item = visible[pos] as unknown as Record<string, unknown> | undefined;
-		if (!item) return;
-		if (shell.querySelector('.community-item-name')) return; // 竞态防护
+	const visible = inst?.itemsVisible as unknown as Record<string, unknown>[] | undefined;
+	if (!Array.isArray(visible) || !visible.length) return 0; // 没数据 = 保持空壳，不猜
+	let filled = 0;
+	// 用 cards 的原始下标对号，不再在循环里 cards.indexOf(shell)——1 万张卡时
+	// 后者是 O(n²)，会把整页拖死。
+	for (let pos = 0; pos < cards.length; pos++) {
+		const shell = cards[pos];
+		if (shell.querySelector('.community-item-name')?.textContent?.trim()) continue;
+		const item = visible[pos];
+		if (!item) continue;
+		if (shell.querySelector('.community-item-name')) continue; // 竞态防护
 		const name = typeof item.name === 'string' ? item.name : '';
-		if (!name) return;
+		if (!name) continue;
 		const author = typeof item.author === 'string' ? item.author : '';
 		const description = typeof item.description === 'string' ? item.description : '';
 		const downloads = typeof item.downloads === 'number' ? item.downloads : undefined;
@@ -366,7 +370,9 @@ function fillShellCards(modal: HTMLElement, ctx: EnhanceCtx): void {
 			put(el);
 		}
 		shell.dataset.lgpMktFilled = '1';
-	});
+		filled++;
+	}
+	return filled;
 }
 
 // ---------------------------------------------------------------------------
@@ -426,6 +432,11 @@ function enhanceControls(modal: HTMLElement, ctx: EnhanceCtx): void {
 	}
 	const tags = ctx.store.allTags();
 	const active = ctx.store.data.activeTag;
+	// 签名不变就不重建。否则 empty()+重建本身会触发 MutationObserver，再进
+	// enhanceDoc，形成每 120ms 一次、每次扫 1 万张卡的死循环（主库实测）。
+	const sig = `${tags.join('\u001f')}\u001e${active ?? ''}`;
+	if (block.dataset['lgpCtrlSig'] === sig) return;
+	block.dataset['lgpCtrlSig'] = sig;
 	block.empty();
 	const label = block.createDiv({ cls: 'lgp-mkt-row' });
 	label.createSpan({ cls: 'lgp-mkt-label', text: '我的标签' });
@@ -617,16 +628,26 @@ function applyFilter(modal: HTMLElement, ctx: EnhanceCtx): void {
 	const doc = modal.ownerDocument;
 	if (!doc) return;
 	const tag = ctx.store.data.activeTag;
+	const hasReviews = Object.keys(ctx.store.data.reviews).length > 0;
+	const hasBadge = !!modal.querySelector('.lgp-mkt-badge');
+	// 没标签、没评价、也没旧徽标时直接跳过——全量浏览有 1 万多张卡，这一轮
+	// 每卡两次 querySelector 的代价没必要付。
+	if (!tag && !hasReviews && !hasBadge) return;
 	for (const card of modal.querySelectorAll<HTMLElement>('.community-item.tappable')) {
 		const match = cardMatches(card, tag, ctx);
-		card.style.display = match ? '' : 'none';
+		const display = match ? '' : 'none';
+		if (card.style.display !== display) card.style.display = display;
 		const id = cardId(card, ctx);
 		const review = id ? ctx.store.reviewOf(id) : undefined;
-		// 徽标（有评价或标签才画；先清旧的防重复/防陈旧）
-		card.querySelector('.lgp-mkt-badge')?.remove();
+		const existing = card.querySelector<HTMLElement>('.lgp-mkt-badge');
 		if (review && (review.note || review.tags?.length)) {
+			// 徽标内容没变就不动 DOM；重复 remove+append 会再次触发观察器。
+			const sig = `${review.note ?? ''}\u001e${(review.tags ?? []).join('\u001f')}`;
+			if (existing?.dataset['lgpBadgeSig'] === sig) continue;
+			existing?.remove();
 			const badge = doc.createElement('div');
 			badge.className = 'lgp-mkt-badge';
+			badge.dataset['lgpBadgeSig'] = sig;
 			if (review.note) {
 				const n = doc.createElement('span');
 				n.className = 'lgp-mkt-badge-note';
@@ -639,6 +660,8 @@ function applyFilter(modal: HTMLElement, ctx: EnhanceCtx): void {
 				badge.appendChild(c);
 			}
 			card.appendChild(badge);
+		} else {
+			existing?.remove();
 		}
 	}
 }
