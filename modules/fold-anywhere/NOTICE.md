@@ -41,6 +41,8 @@ Changes relative to upstream
   imports and a dead `lineFoldEndMatch` read. Added explicit `this` types
   to the `monkey-around` wrappers required by the host tsconfig.
 - Removed the upstream `console.log(parsedFolds, file)` startup noise.
+- The custom `fold-horizontal` icon uses `stroke: currentColor` instead of
+  hard-coded black, so menu/command icons inherit the active theme.
 - Styles: `.button-container` is scoped under `.fold-anywhere-ask-modal`;
   the rest of `styles.css` is unchanged.
 - Module descriptor yields to the standalone `fold-anywhere` plugin when
