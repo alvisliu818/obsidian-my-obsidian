@@ -493,8 +493,35 @@ export default class MyObsidianPlugin extends Plugin {
 	private readonly live = new Map<string, SubPluginLike>();
 	/** 模块自己的设置页（addSettingTab 被截获），由宿主设置页内嵌渲染。 */
 	private readonly capturedTabs = new Map<string, unknown>();
+	/** 宿主设置页实例；收尾清扫 pluginTabs 时必须排除它。 */
+	private hostSettingTab?: MyObsidianSettingTab;
 	/** 新 tab 截获后的宿主页去抖重渲染（onload 垫片安装时赋值;见 intercept）。 */
 	private scheduleSettingTabRefresh?: () => void;
+
+	/**
+	 * 启动分包：onload 关键路径只等待一小段预算，剩余模块在后台按原 boot
+	 * 顺序继续。Obsidian 的 PluginManager 在 enablePlugin 后 3s 仍未看到
+	 * onload resolve 就会弹「插件加载时间过长」——本插件 60+ 模块串行启动
+	 * （主库 55k 文件、8MB 设置）会越过这条线。把重型模块移出关键路径，
+	 * 既让核心判定先结束，也让首屏先画出来。
+	 */
+	private bootStartedAt = 0;
+	private bootRemaining: ModuleDescriptor[] = [];
+	private bootDraining = false;
+	private bootFinished = false;
+	private bootGeneration = 0;
+	private layoutReady = false;
+	private placeholderRepairDone = false;
+	private unloading = false;
+	/** 正在 onload 的模块；设置页 enableModule 与后台队列不能重复启动同一模块。 */
+	private readonly booting = new Set<string>();
+	/**
+	 * onload 内等待模块启动的预算（ms）。Obsidian 核心的「加载时间过长」
+	 * 计时从 enablePlugin 开始，且包含 63MB main.js 的读取/执行，因此这里
+	 * 必须明显小于 3s。测试库全部 62 个模块约 538ms，预算内可全启完；
+	 * 主库超出预算的模块转后台。
+	 */
+	private static readonly BOOT_BUDGET_MS = 600;
 
 	readonly descriptors: ModuleDescriptor[] = [
 		{
@@ -1387,6 +1414,7 @@ export default class MyObsidianPlugin extends Plugin {
 	];
 
 	async onload(): Promise<void> {
+		const hostOnloadT0 = performance.now();
 		// FML/ERH 的账本后端开关:index-core 的 plugin-kv shim 检测此标记,
 		// true 时它们的 LocalDataStore 走本机 sqlite(Runtime/unified-index/
 		// plugin-kv.sqlite),否则回退原 IDB。桌面端恒开(shim 自检 node:sqlite)。
@@ -1400,6 +1428,7 @@ export default class MyObsidianPlugin extends Plugin {
 		// layoutReady + 60s（索引 daemon 收敛后）主动 expose-gc 一轮拉回水位。
 		this.app.workspace.onLayoutReady(() => {
 			window.setTimeout(() => {
+				if (this.unloading) return;
 				try {
 					// eslint-disable-next-line @typescript-eslint/no-require-imports
 					const v8 = require('v8') as { setFlagsFromString: (f: string) => void };
@@ -1489,6 +1518,7 @@ export default class MyObsidianPlugin extends Plugin {
 			reload: (id) => this.enableModule(id),
 			capturedTabs: this.capturedTabs,
 		});
+		this.hostSettingTab = hostTab;
 		this.addSettingTab(hostTab);
 		// 内层子插件实例（momentum 的 WorkLife、audio-player 的内嵌上游等）会
 		// 用自己创建的 Plugin 实例调 addSettingTab——它们不在 startModule 的
@@ -1559,7 +1589,146 @@ export default class MyObsidianPlugin extends Plugin {
 				};
 			}
 		}
-		for (const d of this.getBootDescriptors()) await this.bootModule(d);
+		// 占位叶修复要在 onload 里先登记：布局就绪可能早于后台模块启动完成，
+		// 真正换真视图的时机由 bootFinished + layoutReady 两个条件共同决定。
+		this.registerPlaceholderRepair();
+		// 顶栏右键窗口菜单(用户 2026-11-21 终版):开=接管 spacer 弹自定义简版
+		// 菜单;关(默认)=完全放手,主窗口 drag 区原生完整系统菜单/拖窗免费回归。
+		setupTitlebarWindowMenu(this, this.settings.suppressTitlebarMenu === true);
+		// 顶栏「关闭 Obsidian 和内核」：md-editor 持有内核客户端，走 exitAll op
+		// （广播 quitApp → 宿主退出 → 内核等断连后停机）。模块未启用时退化为只退宿主。
+		// 同时挂命令面板——原生 Windows 系统菜单无法从网页代码加项，设置里
+		// 「顶栏右键窗口菜单」关着时仍可从命令面板执行同一动作。
+		setExitAllHandler(() => this.closeHostAndKernel());
+		this.addCommand({
+			id: "close-obsidian-and-kernel",
+			name: "关闭 Obsidian 和内核",
+			callback: () => this.closeHostAndKernel(),
+		});
+		// 关键路径只等到预算线：首屏核心模块（文件树/编辑器/Office/生活面板）
+		// 先起来，其余模块转后台。onload 必须在核心的 3s 判定内 resolve。
+		await this.bootModulesWithBudget();
+		this.scheduleSettingTabRefresh?.();
+		(window as unknown as { __hostOnloadMs?: number }).__hostOnloadMs = Math.round(
+			performance.now() - hostOnloadT0,
+		);
+		// 后台启动完成时由 finishBoot() 调 onModulesBooted()；预算内全启完
+		// 则这里已经跑过，无需重复。
+	}
+
+	/**
+	 * 先按 boot 顺序启动模块，耗时到达 BOOT_BUDGET_MS 就停手并把剩余模块
+	 * 排进后台队列。这里刻意不按「关键模块名单」硬编码：getBootDescriptors()
+	 * 已经把 bootBefore/bootAfter 的扩展名归属顺序算好，前缀启动保持原顺序；
+	 * 主库前几个恰好是 Virtual Tree / md-editor / Office / life 这些首屏模块。
+	 */
+	private async bootModulesWithBudget(): Promise<void> {
+		const descriptors = this.getBootDescriptors();
+		this.bootStartedAt = performance.now();
+		let index = 0;
+		for (; index < descriptors.length; index++) {
+			if (this.unloading) return;
+			// 至少启动第一个模块，避免 loadSettings 偶发慢时首屏一个模块都没有；
+			// 之后到达预算线立即停手。
+			if (index > 0 && performance.now() - this.bootStartedAt >= MyObsidianPlugin.BOOT_BUDGET_MS) {
+				break;
+			}
+			await this.bootModule(descriptors[index]);
+		}
+		if (index >= descriptors.length) {
+			this.finishBoot();
+			return;
+		}
+		this.bootRemaining = descriptors.slice(index);
+		(window as unknown as { __bootDeferred?: string[] }).__bootDeferred =
+			this.bootRemaining.map((d) => d.id);
+		console.info(
+			`[my-obsidian] ${index}/${descriptors.length} modules booted in ` +
+				`${Math.round(performance.now() - this.bootStartedAt)}ms, ` +
+				`${this.bootRemaining.length} deferred to background`,
+		);
+		// 必须等 onload 先 resolve：直接 void drainBootQueue() 会同步执行到
+		// 第一个后台模块的 onload 同步段，把预算又吃回去。
+		const generation = this.bootGeneration;
+		window.setTimeout(() => {
+			void this.drainBootQueue(generation).catch((e) => {
+				console.error(`[my-obsidian] background module boot failed`, e);
+			});
+		}, 0);
+	}
+
+	/** 后台按原顺序启动剩余模块，每个之间让出一次事件循环，保证界面能绘制。 */
+	private async drainBootQueue(generation: number): Promise<void> {
+		if (this.bootDraining) return;
+		this.bootDraining = true;
+		try {
+			while (this.bootRemaining.length > 0) {
+				if (this.unloading || generation !== this.bootGeneration) return;
+				const d = this.bootRemaining[0];
+				await this.bootModule(d);
+				this.bootRemaining.shift();
+				await this.yieldBootTurn();
+			}
+			if (!this.unloading && generation === this.bootGeneration) this.finishBoot();
+		} finally {
+			this.bootDraining = false;
+		}
+	}
+
+	/**
+	 * 让出主线程一轮。用 setTimeout 而非 requestAnimationFrame：后台实例/隐藏
+	 * 桌面里的 rAF 可能被节流，会让启动队列卡住；0ms 定时器在 Obsidian 的
+	 * renderer 里足以让浏览器插入一次绘制。
+	 */
+	private yieldBootTurn(): Promise<void> {
+		return new Promise<void>((resolve) => {
+			window.setTimeout(resolve, 0);
+		});
+	}
+
+	/** 全部模块启动完成（无论预算内还是后台）只跑一次收尾。 */
+	private finishBoot(): void {
+		if (this.bootFinished) return;
+		this.bootFinished = true;
+		this.bootRemaining = [];
+		(window as unknown as { __bootFinishedMs?: number }).__bootFinishedMs = Math.round(
+			performance.now() - this.bootStartedAt,
+		);
+		console.info(
+			`[my-obsidian] module boot complete in ${Math.round(
+				performance.now() - this.bootStartedAt,
+			)}ms`,
+		);
+		if (this.unloading) return;
+		this.onModulesBooted();
+	}
+
+	/**
+	 * 占位叶修复的登记与触发。Obsidian 恢复 workspace 与插件注册视图是竞态：
+	 * 视图晚注册时 Obsidian 会先建一个占位叶。这里必须等到「布局就绪 + 全部
+	 * 模块已启动」两个条件都满足后再扫描，否则会把仍在后台队列里的视图
+	 * 误判成永久占位。
+	 */
+	private registerPlaceholderRepair(): void {
+		this.app.workspace.onLayoutReady(() => {
+			this.layoutReady = true;
+			this.maybeRepairPlaceholders();
+		});
+	}
+
+	private maybeRepairPlaceholders(): void {
+		if (this.placeholderRepairDone || !this.layoutReady || !this.bootFinished) return;
+		if (this.unloading) return;
+		this.placeholderRepairDone = true;
+		this.repairPlaceholderLeaves();
+	}
+
+	/**
+	 * 模块全部启动后的宿主收尾。延迟模块在后台完成时从 finishBoot() 进来；
+	 * 预算内全启完时仍在 onload 内，行为与旧版一致。
+	 */
+	private onModulesBooted(): void {
+		if (this.unloading) return;
 		// 菜单 / Ribbon 跟随鼠标滚动（2026-12-03 宿主级设置）：Menu 补丁放在
 		// 所有模块的 Menu patch 之后安装，卸载时只还原自己这一层；Ribbon 真正
 		// 的滚动容器是 .side-dock-actions/.side-dock-settings，原生 mousemove
@@ -1569,11 +1738,6 @@ export default class MyObsidianPlugin extends Plugin {
 		this.registerEvent(this.app.workspace.on("layout-change", () => refreshRibbonScrollFollow()));
 		this.app.workspace.onLayoutReady(() => refreshRibbonScrollFollow());
 		this.register(stopRibbonScrollFollow);
-		// 占位叶换真:布局恢复与插件加载竞态,恢复时未注册的 viewType 会被
-		// Obsidian 建成通用占位视图(空白标签,点击无反应)——布局就绪后统一
-		// 换回真视图(见 repairPlaceholderLeaves 注释)。onLayoutReady 在布局
-		// 已就绪时会立即回调,两种时序都覆盖。
-		this.app.workspace.onLayoutReady(() => this.repairPlaceholderLeaves());
 		// 兜底清扫：内层实例若经 addTab 之外的路径把「宿主 id」标签塞进
 		// pluginTabs（构造期注册等），这里统一摘除收编——否则与宿主标签撞 id，
 		// openTabById 可能命中空壳导致设置页显示为空。hostTab 自己也是宿主
@@ -1589,7 +1753,7 @@ export default class MyObsidianPlugin extends Plugin {
 			if (Array.isArray(tabs)) {
 				for (let i = tabs.length - 1; i >= 0; i--) {
 					const t = tabs[i] as { id?: string };
-					if (t?.id === this.manifest.id && t !== hostTab) {
+					if (t?.id === this.manifest.id && t !== this.hostSettingTab) {
 						this.capturedTabs.set(
 							`inner:${this.capturedTabs.size}:${t.id ?? "unknown"}`,
 							t,
@@ -1611,21 +1775,9 @@ export default class MyObsidianPlugin extends Plugin {
 		// 库内代码块运行（原生编辑器 + 阅读模式）：执行层要 spawn 子进程，桌面端专属
 		if (Platform.isDesktopApp) registerNativeCodeBlockRun(this);
 		registerAtLinkSuggest(this);
-		// 顶栏右键窗口菜单(用户 2026-11-21 终版):开=接管 spacer 弹自定义简版
-		// 菜单;关(默认)=完全放手,主窗口 drag 区原生完整系统菜单/拖窗免费回归。
-		setupTitlebarWindowMenu(this, this.settings.suppressTitlebarMenu === true);
-		// 顶栏「关闭 Obsidian 和内核」：md-editor 持有内核客户端，走 exitAll op
-		// （广播 quitApp → 宿主退出 → 内核等断连后停机）。模块未启用时退化为只退宿主。
-		// 同时挂命令面板——原生 Windows 系统菜单无法从网页代码加项，设置里
-		// 「顶栏右键窗口菜单」关着时仍可从命令面板执行同一动作。
-		setExitAllHandler(() => this.closeHostAndKernel());
-		this.addCommand({
-			id: "close-obsidian-and-kernel",
-			name: "关闭 Obsidian 和内核",
-			callback: () => this.closeHostAndKernel(),
-		});
 		// BRAT/市场裸装(只装三件套)时自动下载运行附属(Terminal 先例模式)
 		registerRuntimeBootstrap(this);
+		this.maybeRepairPlaceholders();
 	}
 
 	// ------------------------------------------------------------------
@@ -1758,6 +1910,11 @@ export default class MyObsidianPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		// 后台启动队列必须立刻失效：正在 onload 的模块无法中断，但之后不能再
+		// 把新实例挂进 live（startModule 会在 onload 返回后检查此标记）。
+		this.unloading = true;
+		this.bootGeneration++;
+		this.bootRemaining = [];
 		// dataview 收编（2026-11-23）：摘原型垫片与 plugins 表别名。
 		if (this.live.has("dataview")) {
 			uninstallDataviewIndexBridge();
@@ -2058,16 +2215,23 @@ export default class MyObsidianPlugin extends Plugin {
 			bootlog.push(`${d.id}: desktop-only on mobile`);
 			return;
 		}
-		if (this.live.has(d.id)) return;
+		if (this.live.has(d.id) || this.booting.has(d.id)) return;
+		this.booting.add(d.id);
 		try {
 			console.debug(`[my-obsidian] booting ${d.id}...`);
 			bootlog.push(`${d.id}: booting`);
-			await this.startModule(d, state);
+			const inst = await this.startModule(d, state);
+			if (!inst) {
+				bootlog.push(`${d.id}: aborted (host unloaded)`);
+				return;
+			}
 			console.debug(`[my-obsidian] booted ${d.id}`);
 			bootlog.push(`${d.id}: booted`);
 		} catch (e) {
 			console.error(`[my-obsidian] ${d.id} failed to load`, e);
 			new Notice(`「${d.name}」载入失败，其余功能不受影响（详情见控制台）`);
+		} finally {
+			this.booting.delete(d.id);
 		}
 	}
 
@@ -2145,7 +2309,7 @@ export default class MyObsidianPlugin extends Plugin {
 	/** 逐模块 onload 耗时（启动性能观测，2026-11-06）。 */
 	readonly moduleInitMs: Record<string, number> = {};
 
-	private async startModule(d: ModuleDescriptor, state: ModuleState): Promise<void> {
+	private async startModule(d: ModuleDescriptor, state: ModuleState): Promise<SubPluginLike | null> {
 		const manifest = { ...this.manifest, ...d.manifest, name: d.name } as PluginManifest;
 		const inst = new d.cls(this.app as App, manifest);
 		const host = this;
@@ -2186,6 +2350,16 @@ export default class MyObsidianPlugin extends Plugin {
 		(window as unknown as { __moduleInitMs?: Record<string, number> }).__moduleInitMs =
 			this.moduleInitMs;
 		if (modMs >= 150) console.info(`[my-obsidian] ${d.id} onload ${modMs}ms`);
+		// 后台启动期间插件被停用：onload 可能刚返回（无法中断），不要再把实例
+		// 挂进 live / 注册兼容别名，否则 onunload 已经扫过的实例会重新泄漏。
+		if (this.unloading) {
+			try {
+				inst.onunload?.();
+			} catch (e) {
+				console.error(`[my-obsidian] ${d.id} unload after abort failed`, e);
+			}
+			return null;
+		}
 		// 1.15：Component.addChild 改为「父 _loaded 时才立即 load 子，否则挂
 		// 起」。宿主绕过 Plugin.load() 直接 onload（模块数据片遮蔽发生在
 		// onload 前），实例 _loaded 恒为 false → 构造期经 Promise.then 再
@@ -2254,6 +2428,7 @@ export default class MyObsidianPlugin extends Plugin {
 		// capturedTabs 的 <id> 键(设置行 subPages 齿轮直达);实例进 live——
 		// moduleInstance('<id>') 跨模块查询与内层 tab 垫片判定都靠它。
 		if (d.companion) await this.startCompanion(d, state);
+		return inst;
 	}
 
 	/** 启动一个伴生子插件(见 startModule 尾注)。 */
@@ -2285,6 +2460,14 @@ export default class MyObsidianPlugin extends Plugin {
 			return;
 		}
 		this.moduleInitMs[c.id] = Math.round(performance.now() - t0);
+		if (this.unloading) {
+			try {
+				inst.onunload?.();
+			} catch (e) {
+				console.error(`[my-obsidian] companion ${c.id} unload after abort failed`, e);
+			}
+			return;
+		}
 		this.live.set(c.id, inst);
 	}
 
