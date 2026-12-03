@@ -139,6 +139,8 @@ export default class RibbonOrganizerPlugin extends Plugin {
   };
   private menuIcons: { name: string; el: HTMLElement }[] = [];
   private ribbonObserver: MutationObserver | null = null;
+  private ribbonDragTimer: number | null = null; // deferred re-apply while a native ribbon drag is in flight
+  private ribbonDisplay = new WeakMap<HTMLElement, string>(); // last inline display written by us, to spot native hide
   private groupingDisabled = false;
   // Conflict standdown state: true while grouping has cleaned up and yielded the ribbon to a
   // known arranger plugin (see ribbonArrangerConflict). Unlike groupingDisabled this is not a
@@ -187,6 +189,10 @@ export default class RibbonOrganizerPlugin extends Plugin {
   onunload(): void {
     this.ribbonObserver?.disconnect();
     this.ribbonObserver = null;
+    if (this.ribbonDragTimer !== null) {
+      window.clearTimeout(this.ribbonDragTimer);
+      this.ribbonDragTimer = null;
+    }
     this.menuObserver?.disconnect();
     this.menuObserver = null;
     this.statusBarObserver?.disconnect();
@@ -734,6 +740,7 @@ export default class RibbonOrganizerPlugin extends Plugin {
       // element itself can't be pierced that way. Tucked icons leave the ribbon the same way.
       item.buttonEl.toggleClass("ribbon-organizer-cmdr-hidden", cmdrHidden.has(item.title));
       item.buttonEl.toggleClass("ribbon-organizer-tucked", tucked.has(item.id));
+      this.ribbonDisplay.set(item.buttonEl, item.buttonEl.style.display);
     }
     for (const el of Array.from(internals.ribbonItemsEl.querySelectorAll(":scope > .ribbon-organizer-divider, :scope > .ribbon-organizer-more"))) el.remove();
     for (const dividerOrder of layout.dividerOrders) {
@@ -913,13 +920,32 @@ export default class RibbonOrganizerPlugin extends Plugin {
   }
 
   // Re-applies when icons are added/removed (late-loading plugins, plugins rebuilding their own
-  // buttons) or native hide/unhide toggles a class. Synchronous on purpose: observer callbacks
-  // run at the microtask checkpoint, BEFORE the browser paints, so the restore is invisible —
-  // a debounce here was the flicker users saw. applyGrouping disconnects this observer while it
-  // writes, so our own edits never loop. Reconnected after every apply; disconnected on unload.
+  // buttons) or native hide/unhide flips a button's display. Synchronous on purpose: observer
+  // callbacks run at the microtask checkpoint, BEFORE the browser paints, so the restore is
+  // invisible — a debounce here was the flicker users saw. applyGrouping disconnects this observer
+  // while it writes, so our own edits never loop. Reconnected after every apply; disconnected on
+  // unload.
+  //
+  // Child list plus inline display only: watching every class change counted cosmetic churn from
+  // unrelated plugins (sync spinners, status badges) as "ribbon rearranging" and could trip the
+  // burst breaker without any real fight.
   private observeRibbon(ribbonItemsEl: HTMLElement): void {
     if (this.ribbonObserver === null) {
-      this.ribbonObserver = new MutationObserver(() => {
+      this.ribbonObserver = new MutationObserver((records) => {
+        if (!this.meaningfulRibbonMutation(records)) return;
+        // A native ribbon drag moves the dragged button between slots on every pointer move. Re-
+        // applying grouping mid-drag would yank it back and turn the user's reorder into a fight;
+        // wait until the drag ends, then apply once. The pending flag also keeps the drag's moves
+        // out of the burst count.
+        if (this.ribbonDragActive(ribbonItemsEl)) {
+          this.reapplySamples = [];
+          this.applyGroupingAfterDrag(ribbonItemsEl);
+          return;
+        }
+        if (this.ribbonDragTimer !== null) {
+          window.clearTimeout(this.ribbonDragTimer);
+          this.ribbonDragTimer = null;
+        }
         // Burst breaker: an unknown plugin rearranging the ribbon in reaction to our passes
         // makes this callback fire hundreds of times per second — synchronously, before any
         // paint — which freezes the app. Counting only observer triggers (our own writes run
@@ -938,7 +964,42 @@ export default class RibbonOrganizerPlugin extends Plugin {
         this.applyGrouping();
       });
     }
-    this.ribbonObserver.observe(ribbonItemsEl, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    this.ribbonObserver.observe(ribbonItemsEl, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
+  }
+
+  // Child-list changes mean icons appeared, disappeared or moved. Inline style changes matter only
+  // when they flip a ribbon button's `display` (Obsidian's native hide/unhide); color/opacity
+  // tweaks from other plugins are cosmetic and must not count as ribbon churn.
+  private meaningfulRibbonMutation(records: MutationRecord[]): boolean {
+    for (const record of records) {
+      if (record.type === "childList") return true;
+      if (record.type === "attributes" && record.attributeName === "style" && record.target.instanceOf(HTMLElement)) {
+        const el = record.target;
+        const last = this.ribbonDisplay.get(el);
+        if (last !== undefined && last !== el.style.display) return true;
+      }
+    }
+    return false;
+  }
+
+  // Obsidian's sortable drag marks the dragged icon .is-held and the document body .is-grabbing
+  // while the pointer is down (see its ribbon drag implementation in app.js).
+  private ribbonDragActive(ribbonItemsEl: HTMLElement): boolean {
+    return document.body.classList.contains("is-grabbing") || ribbonItemsEl.querySelector(".is-held") !== null;
+  }
+
+  // Applies grouping once the drag has settled. A cancelled drag may never rebuild the ribbon,
+  // so this timer is the only signal that the pointer is up.
+  private applyGroupingAfterDrag(ribbonItemsEl: HTMLElement): void {
+    if (this.ribbonDragTimer !== null) return;
+    this.ribbonDragTimer = window.setTimeout(() => {
+      this.ribbonDragTimer = null;
+      if (this.ribbonDragActive(ribbonItemsEl)) {
+        this.applyGroupingAfterDrag(ribbonItemsEl);
+        return;
+      }
+      this.applyGrouping();
+    }, 250);
   }
 
   // The last-resort fuse behind the known-arranger standdown: grouping latches off for the
