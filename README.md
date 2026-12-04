@@ -35,6 +35,7 @@
 | OnlyOffice | obsidian-onlyoffice | 用本机 Docker 中的 OnlyOffice Document Server 编辑 DOCX/XLSX/PPTX/PDF；多文档、自动保存回调、新建模板、JWT 鉴权；支持按文件夹及黑白名单正则设置只读；Docker 启动步骤见 `modules/onlyoffice/SERVER_SETUP.md`（第三方，预构建产物接入） |
 | EasySync | easy-sync | 双向 OneDrive 同步：冲突保护、移动端支持、设置/插件同步；同步排除扩展了黑名单/白名单/正则模式（第三方，源码快照收编） |
 | Sync Engine | sync-engine | S3（含 R2/MinIO 等兼容存储）/ WebDAV / GDrive / Dropbox 同步，端到端加密、智能合并、实时/定时同步与冲突处理；后端模块在设置页按需启用（第三方，预构建产物接入） |
+| Obsidian 消息 | 自研 | 记录 Obsidian 内的 Notice 弹窗（插件提示、错误、同步状态、任务提醒等），提供按日期查看、未读标记、全部已读、单条删除与清空的消息中心。 |
 
 > 2026-10-30 起，各模块自己的插件 id 统一加 `my-` 前缀（如 `md-editor`），
 > 不再与来源插件的上游 id 重名；下表「来源插件」列保持写上游原 id。

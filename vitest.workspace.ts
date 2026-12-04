@@ -35,4 +35,5 @@ export default defineWorkspace([
   'modules/virtual-tree/vitest.config.ts',
   'modules/find-unlinked-files/vitest.config.ts',
   'modules/life/vitest.config.ts',
+  'modules/obsidian-messages/vitest.config.ts',
 ]);

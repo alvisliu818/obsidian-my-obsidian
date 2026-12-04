@@ -107,6 +107,7 @@ import VaultLogPlugin from "../modules/vault-log/src/main";
 import TriagePlugin from "../modules/triage/src/main";
 import TrashPlugin from "../modules/trash/src/main";
 import MaintenancePlugin from "../modules/maintenance/src/main";
+import ObsidianMessagesPlugin from "../modules/obsidian-messages/src/main";
 // plugin-community（自研，2026-11-23 自 plugin-market 抽出更名）：社区插件页
 // 增强——详情顶部区可选中复制（核心 user-select:none 传导）、备注/标签评价、
 // 按标签筛选、GitHub 链接旁一键克隆插件源码（克隆后按模板复制插件目录）。
@@ -623,6 +624,16 @@ export default class MyObsidianPlugin extends Plugin {
 	private deferredRepairTimer = 0;
 
 	readonly descriptors: ModuleDescriptor[] = [
+		{
+			// 自研(2026-12-04)：记录 Obsidian 的 Notice 弹窗。放最前是为了在
+			// 其他模块启动时尽早挂上 DOM 观察器；它只读 DOM、不改其他模块。
+			id: "obsidian-messages",
+			name: "Obsidian 消息",
+			summary:
+				"记录 Obsidian 内的 Notice 弹窗（插件提示、错误、同步状态、任务提醒等），提供消息中心：按日期查看、未读标记、全部已读、单条删除与清空。",
+			desktopOnly: false,
+			cls: ObsidianMessagesPlugin as unknown as ModuleDescriptor["cls"],
+		},
 		{
 			// 自研(2026-10-27 自 logseq 模块拆出,拆分前是该模块的挂载面):
 			// 挂载面板/库外文件系统(extFs)/库外文件打开路由/图片·视频·Office
