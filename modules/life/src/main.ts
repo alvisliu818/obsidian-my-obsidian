@@ -127,6 +127,11 @@ export default class LifePlugin extends Plugin {
 	this.register(() => {
 		if (this.taskReminderTimer !== null) window.clearInterval(this.taskReminderTimer);
 	});
+	// 启动后补一次提醒检查：应用若在提醒时刻之后才打开，不必等满 30s 才提示。
+	this.app.workspace.onLayoutReady(() => {
+		const t = window.setTimeout(() => this.taskReminderTick(), 1500);
+		this.register(() => window.clearTimeout(t));
+	});
 
 	// 今日番茄计数跨天清零：挂一个低频检查（每次 file-open 顺手看）
 		this.registerEvent(
@@ -315,10 +320,19 @@ export default class LifePlugin extends Plugin {
 		for (const t of this.store.settings.tasks) {
 			if (t.inbox) continue;
 			if (!reminderDue(t, now)) continue;
-			markReminderFired(t, taskReminderKey(t, now));
-			changed = true;
+			const key = taskReminderKey(t, now);
+			if (!key) continue;
+			const at = t.reminder?.time ?? '';
 			const tags = t.tags?.length ? ` #${t.tags.join(' #')}` : '';
-			new Notice(`⏰ 任务提醒：${t.title}${tags}`);
+			try {
+				// 20s：默认 Notice 只有约 5s，切到别的标签页很容易完全错过。
+				new Notice(`⏰ 任务提醒${at ? `（${at}）` : ''}：${t.title}${tags}`, 20000);
+				markReminderFired(t, key);
+				changed = true;
+			} catch (e) {
+				// Notice 创建失败时不落 firedFor，下个 tick 还能重试。
+				console.warn('[life] task reminder failed', e);
+			}
 		}
 		if (changed) this.store.scheduleSave();
 	}

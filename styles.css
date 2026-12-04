@@ -64451,7 +64451,15 @@ body.is-mobile
 .life-home-cal-dot { position: absolute; top: 1px; right: 3px; font-size: 9.5px; line-height: 13px; padding: 0 4px; border-radius: 6px; font-variant-numeric: tabular-nums; }
 .life-home-cal-dot.is-task { background: var(--text-error); color: #fff; }
 .life-home-cal-dot.is-plan { background: var(--interactive-accent); color: var(--text-on-accent); }
-.life-home-cal-cell.is-today .life-home-cal-dot { visibility: hidden; }
+.life-home-cal-cell.is-today .life-home-cal-dot {
+  /* 今日格是实心 accent 底：保留 dot，但加一圈对比边框，避免被底色吞掉。 */
+  visibility: visible;
+  box-shadow: 0 0 0 1px var(--text-on-accent);
+}
+.life-home-cal-cell.is-today .life-home-cal-dot.is-plan {
+  background: var(--text-on-accent);
+  color: var(--interactive-accent);
+}
 .life-home-cal-detail { margin-top: 8px; padding: 8px 10px; background: var(--background-secondary); border-radius: 10px; display: flex; flex-direction: column; gap: 2px; }
 .life-home-cal-item { font-size: 12.5px; padding: 2px 4px; }
 .life-home-cal-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
