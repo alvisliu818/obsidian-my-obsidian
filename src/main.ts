@@ -474,6 +474,7 @@ import { registerFreeExtensions } from "./extensionRegistry";
 // 原生 markdown 编辑器（实时预览/源码模式）+ 阅读模式的代码块「▶ 运行」。
 // 执行层与库内代码文件共用 exec/runner（真子进程 + 临时文件，stdin 可用）。
 import { registerNativeCodeBlockRun } from "../modules/code-editor/src/exec/nativeCodeBlockRun";
+import { registerNativeCodeBlockFold } from "./codeBlockFold";
 import { setExitAllHandler, setupTitlebarWindowMenu } from "./windowFrame";
 import { registerRuntimeBootstrap } from "./remoteBootstrap";
 import { langFromExt } from "../modules/code-editor/src/exec/runner";
@@ -2165,6 +2166,8 @@ export default class MyObsidianPlugin extends Plugin {
 		registerScriptMenu(this);
 		// 库内代码块运行（原生编辑器 + 阅读模式）：执行层要 spawn 子进程，桌面端专属
 		if (Platform.isDesktopApp) registerNativeCodeBlockRun(this);
+		// 原生 Live Preview 的围栏代码块折叠（foldService 只给范围，UI 走 Obsidian 核心）
+		registerNativeCodeBlockFold(this);
 		registerAtLinkSuggest(this);
 		// BRAT/市场裸装(只装三件套)时自动下载运行附属(Terminal 先例模式)
 		registerRuntimeBootstrap(this);

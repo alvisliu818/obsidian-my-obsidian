@@ -5244,6 +5244,32 @@ span.lgp-hdr-ctx-open {
 .markdown-source-view.mod-cm6 .cm-line.HyperMD-codeblock-begin.cm-active .code-block-flair {
   display: none;
 }
+/* 折叠指示器与左上语言徽标错开：徽标 left:8px 会盖住指示器的点击区，
+   点折叠时实际点到徽标（触发复制）。把指示器左移，保留徽标居左。
+   列表内的语言徽标仍在行首，指示器要再往左让开列表缩进。 */
+.markdown-source-view.mod-cm6:not(:has(.cm-gutters)) .cm-line.HyperMD-codeblock-begin > .cm-fold-indicator > .collapse-indicator {
+  left: -28px;
+  right: auto;
+  width: 15px;
+}
+.markdown-source-view.mod-cm6:not(:has(.cm-gutters)) .cm-line.HyperMD-list-line.HyperMD-codeblock-begin > .cm-fold-indicator > .collapse-indicator {
+  left: -40px;
+}
+/* 开行号/折叠栏时内容整体右移，指示器保持原生位置；语言徽标再右移 16px 让开点击区。 */
+.markdown-source-view.mod-cm6:has(.cm-gutters) .cm-line.HyperMD-codeblock-begin .code-block-flair {
+  left: 24px;
+}
+/* 折叠后占位符 `...` 原本被绝对定位的语言徽标盖住；让徽标回到行内，
+   依次显示「语言 …」，运行按钮仍固定在右侧。 */
+.markdown-source-view.mod-cm6 .cm-line.HyperMD-codeblock-begin:not(.cm-active):has(.cm-foldPlaceholder) .code-block-flair {
+  position: static;
+  left: auto;
+  right: auto;
+  top: auto;
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 2px;
+}
 /* 阅读模式：按钮行插在 pre 之前，面板插在 pre 之后；语言居左、运行按钮居右 */
 .lgp-md-run-bar {
   display: flex;
