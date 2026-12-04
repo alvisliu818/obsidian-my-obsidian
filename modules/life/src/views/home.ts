@@ -19,7 +19,7 @@ import { VIEW_LIFE_HOME } from './homeTypes';
 import { SnapshotPreviewModal } from './snapshotPreview';
 import { monthGrid, todayKey, formatDuration, dateKey, parseDateKey, daysInMonth, localClockFromIso } from '../util';
 import { normalizeHomeSectionOrder } from '../homeSections';
-import { taskOccursOn } from '../taskModel';
+import { openTasksDueOn, taskOccursOn } from '../taskModel';
 import { habitCount, habitDueOn, habitIsDone, habitIsSkipped, habitTarget, habitWeekMet } from '../habitModel';
 import { VIEW_LIFE_TASKS } from './tasks';
 import { changeSummary, filterVaultLogRecordsByDate, sortVaultLogRecordsDesc } from '../../../vault-log/src/vaultLog';
@@ -1011,7 +1011,9 @@ export class LifeHomeView extends ItemView {
 			for (const line of lines.slice(0, 5)) card.createDiv({ cls: 'life-home-card-line', text: line });
 			card.addEventListener('click', onClick ?? (() => void this.plugin.activatePanel(panel)));
 		};
-		const dueToday = s.tasks.filter((t) => !t.inbox && t.due === today && !t.done);
+		// 无 due 的重复任务由 taskOccursOn 按规则展开，不能只看 t.due===today；
+		// 收件箱/已完成由 openTasksDueOn 统一排除。
+		const dueToday = openTasksDueOn(s.tasks, today);
 		const prio = s.tasks.filter((t) => !t.inbox && !t.done && t.priority === 2).slice(0, 3);
 		mkCard(
 			'任务',

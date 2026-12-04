@@ -12,6 +12,7 @@ import {
 	nextOccurrence,
 	nextTaskDate,
 	normalizeTask,
+	openTasksDueOn,
 	parseHHmm,
 	parseTags,
 	reminderDue,
@@ -266,6 +267,24 @@ describe('taskDatesInRange 重复任务日历展开', () => {
 		expect(taskDatesInRange(t, '2026-11-01', '2026-12-31')).toEqual([
 			'2026-11-30', '2026-12-31',
 		]);
+	});
+});
+
+describe('openTasksDueOn 今日任务', () => {
+	it('无 due 的每周五任务在周五命中', () => {
+		const friday = mk({
+			id: 'fri',
+			createdAt: new Date(2026, 10, 29, 12, 0).getTime(),
+			recurrence: { freq: 'weekly', interval: 1, weekdays: [4] },
+		});
+		expect(openTasksDueOn([friday], '2026-12-04').map((t) => t.id)).toEqual(['fri']);
+		expect(openTasksDueOn([friday], '2026-12-05')).toEqual([]);
+	});
+	it('排除收件箱与已完成，保留 due 当天任务', () => {
+		const inbox = mk({ id: 'inbox', inbox: true, due: '2026-12-04' });
+		const done = mk({ id: 'done', done: true, due: '2026-12-04' });
+		const due = mk({ id: 'due', due: '2026-12-04' });
+		expect(openTasksDueOn([inbox, done, due], '2026-12-04').map((t) => t.id)).toEqual(['due']);
 	});
 });
 

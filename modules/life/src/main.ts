@@ -25,7 +25,7 @@ import { VIEW_LIFE_TASKS, LifeTasksView } from './views/tasks';
 import { VIEW_LIFE_TIMER, LifeTimerView } from './views/timer';
 import { VIEW_LIFE_TODO, LifeLegacyRedirectView } from './views/legacyRedirect';
 import { todayKey } from './util';
-import { markReminderFired, reminderDue, taskReminderKey } from './taskModel';
+import { markReminderFired, openTasksDueOn, reminderDue, taskReminderKey } from './taskModel';
 import { habitDueOn, habitIsDone, habitIsSkipped, habitWeekMet } from './habitModel';
 
 /** 合并后的可见入口：任务含收件箱，日历含议程，时间含时钟/计时。 */
@@ -359,7 +359,7 @@ export default class LifePlugin extends Plugin {
 		if (now.getHours() * 60 + now.getMinutes() < target) return;
 		vl.markReminded(today);
 		const s = this.store.settings;
-		const due = s.tasks.filter((t) => !t.inbox && t.due === today && !t.done).length;
+		const due = openTasksDueOn(s.tasks, today).length;
 		const inbox = s.tasks.filter((t) => t.inbox && !t.done).length;
 		const habitsLeft = s.habits.filter(
 			(h) =>

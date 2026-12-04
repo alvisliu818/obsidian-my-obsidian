@@ -397,6 +397,14 @@ export function taskOccursOn(t: TaskItem, key: string): boolean {
 }
 
 /**
+ * 某天应在 HOME/提醒里展示的任务：排除收件箱与已完成，按重复规则展开。
+ * 注意不能只看 t.due === key——无 due 的重复任务本来就没有 due 字段。
+ */
+export function openTasksDueOn(tasks: TaskItem[], key: string): TaskItem[] {
+	return tasks.filter((t) => !t.inbox && !t.done && taskOccursOn(t, key));
+}
+
+/**
  * 无 due 的重复任务的下一个周期点（yyyy-mm-dd），供分组/任务行显示用。
  * 有 due 的任务一律返回 due 本身——保持既有分组语义，不因重复规则改动归类。
  */
