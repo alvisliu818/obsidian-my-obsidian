@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+	buildMergeHunks,
 	detectConflictCopies,
 	diffLines,
+	mergeHunks,
 	parseGitLogLine,
 	relativeTime,
 	sortTimeline,
@@ -77,5 +79,27 @@ describe('版本与冲突中心', () => {
 			subject: 'fix: 标题',
 		});
 		expect(parseGitLogLine('坏行')).toBeNull();
+	});
+
+	it('合并块：相同行合并成一块，改动按当前/副本成对', () => {
+		const hunks = buildMergeHunks('a\nb\nc', 'a\nB\nc');
+		expect(hunks.map((h) => h.type)).toEqual(['same', 'change', 'same']);
+		expect(hunks[1].left).toEqual(['b']);
+		expect(hunks[1].right).toEqual(['B']);
+	});
+
+	it('mergeHunks：选当前保留原行，选副本取副本行，未给选择时保守取当前', () => {
+		const hunks = buildMergeHunks('a\nb\nc', 'a\nB\nc\nd');
+		expect(hunks.map((h) => h.type)).toEqual(['same', 'change', 'same', 'change']);
+		expect(mergeHunks(hunks, [])).toBe('a\nb\nc');
+		// 每处变化都选副本，结果应与副本完全一致
+		const allRight = hunks.map((h) => (h.type === 'same' ? 'left' : 'right'));
+		expect(mergeHunks(hunks, allRight)).toBe('a\nB\nc\nd');
+	});
+
+	it('两边完全一致时只有 same 块', () => {
+		const hunks = buildMergeHunks('x\ny', 'x\ny');
+		expect(hunks.every((h) => h.type === 'same')).toBe(true);
+		expect(mergeHunks(hunks, [])).toBe('x\ny');
 	});
 });

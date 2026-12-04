@@ -200,6 +200,59 @@ export function summarizeDiff(ops: DiffOp[]): { added: number; removed: number; 
 	return { added, removed, changed: added > 0 || removed > 0 };
 }
 
+// ---------------------------------------------------------------- 冲突合并
+
+export type MergeChoice = "left" | "right";
+
+/** 一个可独立选择的合并块：same 原样保留；change 由用户选「当前」还是「副本」。 */
+export interface MergeHunk {
+	type: "same" | "change";
+	/** 当前文件里的行（change 时是删掉的那段） */
+	left: string[];
+	/** 冲突副本里的行（change 时是加上的那段） */
+	right: string[];
+}
+
+/**
+ * 把「当前文件」与「冲突副本」拆成合并块。
+ * left = 当前内容，right = 副本内容；same 块两边相同。
+ */
+export function buildMergeHunks(current: string, copy: string): MergeHunk[] {
+	const ops = diffLines(current, copy);
+	const out: MergeHunk[] = [];
+	let i = 0;
+	while (i < ops.length) {
+		if (ops[i].type === "same") {
+			const lines: string[] = [];
+			while (i < ops.length && ops[i].type === "same") lines.push(ops[i++].text);
+			const last = out[out.length - 1];
+			if (last && last.type === "same") last.left.push(...lines), last.right.push(...lines);
+			else out.push({ type: "same", left: lines, right: [...lines] });
+			continue;
+		}
+		const left: string[] = [];
+		const right: string[] = [];
+		while (i < ops.length && ops[i].type !== "same") {
+			const op = ops[i++];
+			if (op.type === "del") left.push(op.text);
+			else right.push(op.text);
+		}
+		out.push({ type: "change", left, right });
+	}
+	return out;
+}
+
+/** 按每块的选择拼出合并结果；choices 长度不足时补 "left"（保守：保留当前）。 */
+export function mergeHunks(hunks: MergeHunk[], choices: MergeChoice[]): string {
+	const lines: string[] = [];
+	hunks.forEach((h, idx) => {
+		const pick = h.type === "same" ? "left" : (choices[idx] ?? "left");
+		lines.push(...(pick === "right" ? h.right : h.left));
+	});
+	return lines.join("\n");
+}
+
+
 // ---------------------------------------------------------------- 时间线
 
 /** 排序：时间倒序；同时间快照优先于 git（本地改动更可信）。 */

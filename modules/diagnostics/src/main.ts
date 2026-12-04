@@ -30,8 +30,14 @@ interface DiagnosticsHost {
 	previewModuleData(id: string, text: string): DataPreview;
 	setModuleData(id: string, data: unknown, reload?: boolean): Promise<boolean>;
 	reloadModule(id: string): Promise<void>;
+	/** 停用并从内存卸载该模块（下次启动不再加载）。 */
+	disableModule?(id: string): Promise<boolean>;
 	loadedModuleIds(): string[];
 }
+
+/** 启动预算：单模块 onload 超过 150ms、宿主 onload 超过 3000ms 视为异常。 */
+const MODULE_BUDGET_MS = 150;
+const HOST_BUDGET_MS = 3000;
 
 const STATE_LABELS: Record<ModuleDiagnosticRow["state"], string> = {
 	live: "运行中",
@@ -233,6 +239,9 @@ class DiagnosticsView extends ItemView {
 		add("导出全部", "", () => void this.plugin.exportAll());
 		add("生成报告", "", () => void this.plugin.writeReport());
 
+		// ---- 启动瀑布 ----
+		this.renderBootWaterfall(contentEl, snap, host);
+
 		// ---- 冲突 ----
 		if (snap.conflicts.length) {
 			const box = contentEl.createDiv({ cls: "myobs-diagnostics__conflicts" });
@@ -328,6 +337,58 @@ class DiagnosticsView extends ItemView {
 				this.render();
 			});
 			if (this.detailId === r.id) this.renderDetail(table, r, host);
+		}
+	}
+
+	/**
+	 * 启动瀑布：宿主 onload 一根总条，下面列出耗时最高的模块。
+	 * 超过预算标红，并给一个「停用」按钮（写 enabled=false 后立即卸载）。
+	 */
+	private renderBootWaterfall(hostEl: HTMLElement, snap: DiagnosticsSnapshot, host: DiagnosticsHost): void {
+		const withMs = snap.rows
+			.filter((r) => typeof r.initMs === "number" && (r.initMs ?? 0) > 0)
+			.sort((a, b) => (b.initMs ?? 0) - (a.initMs ?? 0))
+			.slice(0, 12);
+		const hostMs = snap.hostOnloadMs ?? 0;
+		const box = hostEl.createDiv({ cls: "myobs-diagnostics__boot" });
+		const head = box.createDiv({ cls: "myobs-diagnostics__boot-head" });
+		head.createEl("h3", { text: "启动耗时" });
+		head.createSpan({
+			cls: "myobs-diagnostics__hint",
+			text: `预算：单模块 < ${MODULE_BUDGET_MS} ms · 宿主 < ${HOST_BUDGET_MS} ms`,
+		});
+		const scale = Math.max(hostMs, ...withMs.map((r) => r.initMs ?? 0), MODULE_BUDGET_MS);
+
+		const bar = (label: string, ms: number, bad: boolean, extra?: HTMLElement) => {
+			const row = box.createDiv({ cls: "myobs-diagnostics__boot-row" + (bad ? " is-over" : "") });
+			row.createSpan({ cls: "myobs-diagnostics__boot-name", text: label });
+			const track = row.createDiv({ cls: "myobs-diagnostics__boot-track" });
+			const fill = track.createDiv({ cls: "myobs-diagnostics__boot-fill" });
+			fill.style.width = `${Math.min(100, Math.round((ms / scale) * 100))}%`;
+			row.createSpan({ cls: "myobs-diagnostics__boot-ms", text: `${Math.round(ms)} ms` });
+			if (extra) row.appendChild(extra);
+			return row;
+		};
+		bar("宿主 onload", hostMs, hostMs >= HOST_BUDGET_MS);
+		for (const r of withMs) {
+			const over = (r.initMs ?? 0) >= MODULE_BUDGET_MS;
+			const btn = document.createElement("button");
+			btn.type = "button";
+			btn.textContent = "停用";
+			btn.className = "myobs-diagnostics__boot-disable";
+			btn.title = "写入 enabled=false 并立即卸载；下次启动不再加载";
+			btn.addEventListener("click", () => {
+				if (!host.disableModule) {
+					new Notice("宿主未提供停用接口（需要重启后生效）");
+					return;
+				}
+				if (typeof window.confirm === "function" && !window.confirm(`停用「${r.name}」？模块会立即卸载，重启后也不再加载。`)) return;
+				void host.disableModule(r.id).then((ok) => {
+					new Notice(ok ? `已停用 ${r.name}` : `停用 ${r.name} 失败`);
+					this.render();
+				});
+			});
+			bar(r.name, r.initMs ?? 0, over, btn);
 		}
 	}
 

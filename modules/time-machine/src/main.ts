@@ -19,14 +19,18 @@ import {
 } from "obsidian";
 import { listSnapshotsForFile, saveSnapshotContent } from "../../save-control/src/storage";
 import {
+	buildMergeHunks,
 	detectConflictCopies,
 	diffLines,
 	localStamp,
+	mergeHunks,
 	parseGitLogLine,
 	relativeTime,
 	sortTimeline,
 	summarizeDiff,
 	type DiffOp,
+	type MergeChoice,
+	type MergeHunk,
 	type VersionCandidate,
 } from "./timeMachine";
 
@@ -233,13 +237,50 @@ export default class TimeMachinePlugin extends Plugin {
 	// -------------------------------------------------------------- 冲突
 
 	scanConflicts(): Array<{ path: string; originalPath: string; vendor: string; hint: string }> {
-		const paths = this.app.vault.getFiles().map((f) => f.path);
+		const paths = this.app.vault
+			.getFiles()
+			.map((f) => f.path)
+			// 归档进 _trash 的副本不该再算冲突，否则每合并一次就多一条
+			.filter((p) => !p.startsWith("_trash/") && !p.startsWith(".trash/"));
 		return detectConflictCopies(paths).filter((c) => !this.settings.ignoredConflicts.includes(c.path));
 	}
 
 	ignoreConflict(path: string): void {
 		this.settings.ignoredConflicts = [...new Set([...this.settings.ignoredConflicts, path])];
 		void this.saveSettings();
+	}
+
+	private async mkdirp(path: string): Promise<void> {
+		const adapter = this.app.vault.adapter;
+		let cur = "";
+		for (const part of path.split("/").filter(Boolean)) {
+			cur = cur ? `${cur}/${part}` : part;
+			if (!(await adapter.exists(cur))) {
+				try {
+					await adapter.mkdir(cur);
+				} catch {
+					/* 已存在 */
+				}
+			}
+		}
+	}
+
+	/**
+	 * 把合并结果写回正本，并把冲突副本移进回收目录（`_trash/time-machine/`）。
+	 * 写回前不再另存快照——save-control 的日常快照仍在，回收目录也可手取回。
+	 */
+	async applyMerge(originalPath: string, merged: string, copyPath: string): Promise<void> {
+		const f = this.app.vault.getAbstractFileByPath(originalPath);
+		if (f instanceof TFile) await this.app.vault.modify(f, merged);
+		else await this.app.vault.create(originalPath, merged);
+
+		const dir = `_trash/time-machine/${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23)}`;
+		await this.mkdirp(dir);
+		const copy = this.app.vault.getAbstractFileByPath(copyPath);
+		if (copy instanceof TFile) {
+			const name = copyPath.split("/").pop() ?? copy.name;
+			await this.app.vault.adapter.rename(copyPath, `${dir}/${name}`);
+		}
 	}
 }
 
@@ -485,6 +526,11 @@ class TimeMachineView extends ItemView {
 				this.tab = "timeline";
 				void this.loadConflictCompare(c.path, origFile);
 			});
+			const merge = actions.createEl("button", { text: "合并…", cls: "mod-cta" });
+			merge.type = "button";
+			merge.addEventListener("click", () => {
+				void this.openMerge(c.path, c.originalPath);
+			});
 			const ignore = actions.createEl("button", { text: "忽略" });
 			ignore.type = "button";
 			ignore.addEventListener("click", () => {
@@ -493,6 +539,34 @@ class TimeMachineView extends ItemView {
 				this.render();
 			});
 		}
+	}
+
+	/** 打开逐块合并弹窗（正本当前内容 vs 冲突副本）。 */
+	private async openMerge(copyPath: string, originalPath: string): Promise<void> {
+		const copy = this.app.vault.getAbstractFileByPath(copyPath);
+		if (!(copy instanceof TFile)) {
+			new Notice("副本不存在");
+			return;
+		}
+		const copyText = await this.app.vault.cachedRead(copy);
+		const orig = this.app.vault.getAbstractFileByPath(originalPath);
+		const currentText = orig instanceof TFile ? await this.app.vault.cachedRead(orig) : "";
+		const hunks = buildMergeHunks(currentText, copyText);
+		new ConflictMergeModal(
+			this.app,
+			{
+				copyPath,
+				originalPath,
+				originalExists: orig instanceof TFile,
+				hunks,
+			},
+			async (merged) => {
+				await this.plugin.applyMerge(originalPath, merged, copyPath);
+				this.conflicts = this.plugin.scanConflicts();
+				new Notice(`已合并到 ${originalPath}，副本已移到 _trash/time-machine`);
+				this.render();
+			},
+		).open();
 	}
 
 	/** 把冲突副本当成「另一个版本」塞进时间线，和正本当前内容做 diff。 */
@@ -552,6 +626,107 @@ class TimeMachineView extends ItemView {
 			this.diffs = diffLines(v.content, current);
 		}
 		this.render();
+	}
+}
+
+// ---------------------------------------------------------------- 合并弹窗
+
+class ConflictMergeModal extends Modal {
+	private choices: MergeChoice[];
+	private scrollTop = 0;
+
+	constructor(
+		app: App,
+		private data: {
+			copyPath: string;
+			originalPath: string;
+			originalExists: boolean;
+			hunks: MergeHunk[];
+		},
+		private onApply: (merged: string) => Promise<void>,
+	) {
+		super(app);
+		this.choices = data.hunks.map(() => "left");
+	}
+
+	onOpen(): void {
+		this.renderBody();
+	}
+
+	private renderBody(): void {
+		const { contentEl } = this;
+		contentEl.empty();
+		contentEl.addClass("myobs-tm__merge");
+		contentEl.createEl("h2", { text: "合并冲突副本" });
+		contentEl.createEl("p", {
+			cls: "myobs-tm__hint",
+			text: `正本：${this.data.originalPath}${this.data.originalExists ? "" : "（不存在，保存时会新建）"}　副本：${this.data.copyPath}`,
+		});
+		const changes = this.data.hunks.filter((h) => h.type === "change").length;
+		contentEl.createEl("p", {
+			cls: "myobs-tm__hint",
+			text: changes
+				? `共 ${changes} 处不同：逐块选「当前」或「副本」，下方预览就是最终写回的内容。`
+				: "两份内容一致，直接保存即可。",
+		});
+
+		const list = contentEl.createDiv({ cls: "myobs-tm__merge-list" });
+		list.scrollTop = this.scrollTop;
+		let changeIndex = 0;
+		this.data.hunks.forEach((h, idx) => {
+			if (h.type === "same") {
+				if (h.left.length > 6) {
+					list.createDiv({ cls: "myobs-tm__fold", text: `… ${h.left.length} 行相同` });
+				} else if (h.left.length) {
+					list.createDiv({ cls: "myobs-tm__merge-same", text: h.left.join("\n") });
+				}
+				return;
+			}
+			changeIndex++;
+			const box = list.createDiv({ cls: "myobs-tm__merge-hunk" });
+			const head = box.createDiv({ cls: "myobs-tm__merge-head" });
+			head.createSpan({ text: `差异 ${changeIndex}` });
+			const opts = head.createDiv({ cls: "myobs-tm__merge-opts" });
+			const choose = (value: MergeChoice, label: string) => {
+				const b = opts.createEl("button", {
+					text: label,
+					cls: "myobs-tm__merge-opt" + (this.choices[idx] === value ? " is-active" : ""),
+				});
+				b.type = "button";
+				b.addEventListener("click", () => {
+					this.scrollTop = list.scrollTop;
+					this.choices[idx] = value;
+					this.renderBody();
+				});
+			};
+			choose("left", "当前");
+			choose("right", "副本");
+			const panes = box.createDiv({ cls: "myobs-tm__merge-panes" });
+			const pane = (lines: string[], cls: string) => {
+				const el = panes.createDiv({ cls: `myobs-tm__merge-pane ${cls}` });
+				el.setText(lines.length ? lines.join("\n") : "（空）");
+			};
+			pane(h.left, "is-left");
+			pane(h.right, "is-right");
+		});
+
+		contentEl.createEl("pre", { cls: "myobs-tm__merge-preview", text: mergeHunks(this.data.hunks, this.choices) });
+
+		const bar = contentEl.createDiv({ cls: "myobs-tm__modal-bar" });
+		const save = bar.createEl("button", { text: "写回正本并归档副本", cls: "mod-cta" });
+		save.type = "button";
+		save.addEventListener("click", () => {
+			if (
+				typeof window.confirm === "function" &&
+				!window.confirm(`用合并结果覆盖 ${this.data.originalPath}？冲突副本会移到 _trash/time-machine。`)
+			)
+				return;
+			this.close();
+			void this.onApply(mergeHunks(this.data.hunks, this.choices));
+		});
+		const cancel = bar.createEl("button", { text: "取消" });
+		cancel.type = "button";
+		cancel.addEventListener("click", () => this.close());
 	}
 }
 

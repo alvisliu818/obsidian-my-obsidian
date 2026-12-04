@@ -104,6 +104,7 @@ import DiagnosticsPlugin from "../modules/diagnostics/src/main";
 import VaultLintPlugin from "../modules/vault-lint/src/main";
 import TimeMachinePlugin from "../modules/time-machine/src/main";
 import VaultLogPlugin from "../modules/vault-log/src/main";
+import TriagePlugin from "../modules/triage/src/main";
 // plugin-community（自研，2026-11-23 自 plugin-market 抽出更名）：社区插件页
 // 增强——详情顶部区可选中复制（核心 user-select:none 传导）、备注/标签评价、
 // 按标签筛选、GitHub 链接旁一键克隆插件源码（克隆后按模板复制插件目录）。
@@ -1518,6 +1519,16 @@ export default class MyObsidianPlugin extends Plugin {
 			desktopOnly: false,
 			cls: VaultLogPlugin as unknown as ModuleDescriptor["cls"],
 		},
+		{
+			// 待处理中心（2026-12-04 自建）：把各模块产出的「需要人看一眼」聚合起来。
+			id: "triage",
+			name: "Triage Inbox",
+			manifest: { version: "0.1.0" },
+			summary:
+				"待处理中心：汇总启动失败/加载慢的模块、同步冲突副本、库巡检的规则级问题；每条可跳到对应面板或文件处理，也可按 7/30 天忽略。只聚合，不复制各模块的能力。",
+			desktopOnly: false,
+			cls: TriagePlugin as unknown as ModuleDescriptor["cls"],
+		},
 	];
 
 	async onload(): Promise<void> {
@@ -2174,7 +2185,9 @@ export default class MyObsidianPlugin extends Plugin {
 			version: this.manifest.version,
 			hostOnloadMs:
 				(window as unknown as { __hostOnloadMs?: number }).__hostOnloadMs ?? null,
-			live: this.live.size,
+			// 只数描述符对应的实例；companion（如 life 的 momentum）不是独立模块，
+			// 否则会出现「运行 67 · 共 66」。
+			live: this.descriptors.filter((d) => this.live.has(d.id)).length,
 			enabled: enabledCount,
 			total: this.descriptors.length,
 			dataBytes: totalBytes,
@@ -2269,6 +2282,27 @@ export default class MyObsidianPlugin extends Plugin {
 			this.moduleBootErrors.delete(id);
 		}
 		await this.bootModule(d);
+	}
+
+	/** 体检面板用：停用一个模块（落盘 + 立即卸载；下次启动不再加载）。 */
+	async disableModule(id: string): Promise<boolean> {
+		const state = this.settings.modules[id];
+		if (!state) return false;
+		state.enabled = false;
+		await this.saveSettings();
+		const inst = this.live.get(id);
+		if (inst) {
+			try {
+				await inst.onunload?.();
+			} catch (e) {
+				console.error(`[my-obsidian] ${id} failed to unload while disabling`, e);
+			}
+			this.live.delete(id);
+			this.capturedTabs.delete(id);
+			this.moduleBootErrors.delete(id);
+		}
+		this.scheduleSettingTabRefresh?.();
+		return true;
 	}
 
 	/** 关闭 Obsidian 和内核（顶栏菜单项 + 命令面板共用）。 */

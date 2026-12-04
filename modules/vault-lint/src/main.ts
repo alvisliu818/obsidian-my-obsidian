@@ -7,7 +7,7 @@
  * 全库扫描是显式动作（按钮/命令），不在启动时做：55k 文件的库读一遍正文要几秒，
  * 不该占用启动预算。
  */
-import { ItemView, Notice, Plugin, TFile, WorkspaceLeaf } from "obsidian";
+import { ItemView, Modal, Notice, Plugin, TFile, WorkspaceLeaf } from "obsidian";
 import {
 	DEFAULT_LINT_OPTIONS,
 	RULE_LABELS,
@@ -35,11 +35,24 @@ const DEFAULT_SETTINGS: LintSettings = {
 };
 
 function stamp(): string {
-	return new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+	return new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23);
 }
+
+/** 可自动修的三类问题；其余（重名/陈旧/缺字段/标签）保留人工判断。 */
+type FixKind = "broken-link" | "empty-note" | "orphan-attachment";
+
+interface UndoManifest {
+	at: string;
+	moves: Array<{ from: string; to: string }>;
+	created: string[];
+}
+
+const TRASH_ROOT = "_trash/vault-lint";
 
 export default class VaultLintPlugin extends Plugin {
 	settings: LintSettings = { ...DEFAULT_SETTINGS };
+	/** 最近一次扫描结果（待处理中心直接读，不再重新扫一遍）。 */
+	lastResult: LintResult | null = null;
 
 	async onload(): Promise<void> {
 		const raw = (await this.loadData()) as Partial<LintSettings> | null;
@@ -77,7 +90,8 @@ export default class VaultLintPlugin extends Plugin {
 
 	/** 读全库 → 跑规则。面板与命令共用，返回 null 表示被取消。 */
 	async scan(): Promise<LintResult | null> {
-		const mdFiles = this.app.vault.getMarkdownFiles();
+		const inTrash = (path: string) => path.startsWith("_trash/") || path.startsWith(".trash/");
+		const mdFiles = this.app.vault.getMarkdownFiles().filter((f) => !inTrash(f.path));
 		const limited = mdFiles.slice(0, this.settings.maxNotes);
 		if (mdFiles.length > limited.length) {
 			new Notice(`笔记超过 ${this.settings.maxNotes} 个，本次只扫前 ${this.settings.maxNotes} 个（可在面板设置里调大）`);
@@ -100,14 +114,16 @@ export default class VaultLintPlugin extends Plugin {
 		}
 		const attachments: FileInfo[] = this.app.vault
 			.getFiles()
-			.filter((f) => f.extension !== "md")
+			.filter((f) => f.extension !== "md" && !inTrash(f.path))
 			.map((f) => ({ path: f.path, name: f.name, basename: f.basename, extension: f.extension }));
 		const options: LintOptions = {
 			staleDays: this.settings.staleDays,
 			requiredKeys: this.settings.requiredKeys,
 			emptyThreshold: DEFAULT_LINT_OPTIONS.emptyThreshold,
 		};
-		return runLint(notes, attachments, options);
+		const result = runLint(notes, attachments, options);
+		this.lastResult = result;
+		return result;
 	}
 
 	async writeReport(): Promise<void> {
@@ -136,9 +152,214 @@ export default class VaultLintPlugin extends Plugin {
 			new Notice(`写报告失败：${(e as Error).message}`);
 		}
 	}
+
+	// ------------------------------------------------------------ 修复 / 撤销
+
+	private async mkdirp(path: string): Promise<void> {
+		const adapter = this.app.vault.adapter;
+		const parts = path.split("/").filter(Boolean);
+		let cur = "";
+		for (const part of parts) {
+			cur = cur ? `${cur}/${part}` : part;
+			if (!(await adapter.exists(cur))) {
+				try {
+					await adapter.mkdir(cur);
+				} catch {
+					/* 并发/已存在：忽略 */
+				}
+			}
+		}
+	}
+
+	/** 修复三类安全项：补建断链目标、空笔记移入回收目录、孤立附件移入回收目录。 */
+	async applyFixes(kinds: FixKind[], result: LintResult): Promise<number> {
+		const dir = `${TRASH_ROOT}/${stamp()}`;
+		await this.mkdirp(`${dir}/files`);
+		const manifest: UndoManifest = { at: new Date().toISOString(), moves: [], created: [] };
+		let done = 0;
+
+		const moveToTrash = async (path: string) => {
+			const target = `${dir}/files/${path}`;
+			await this.mkdirp(target.slice(0, target.lastIndexOf("/")));
+			try {
+				await this.app.vault.adapter.rename(path, target);
+				manifest.moves.push({ from: path, to: target });
+				done++;
+			} catch (e) {
+				console.warn("[vault-lint] 移动失败", path, e);
+			}
+		};
+
+		if (kinds.includes("empty-note")) {
+			for (const issue of result.issues.filter((i) => i.rule === "empty-note")) {
+				await moveToTrash(issue.path);
+			}
+		}
+		if (kinds.includes("orphan-attachment")) {
+			for (const issue of result.issues.filter((i) => i.rule === "orphan-attachment")) {
+				await moveToTrash(issue.path);
+			}
+		}
+		if (kinds.includes("broken-link")) {
+			const seen = new Set<string>();
+			for (const issue of result.issues.filter((i) => i.rule === "broken-link")) {
+				const target = issue.related?.[0]?.trim();
+				if (!target || seen.has(target)) continue;
+				// 带扩展名的多半是图片/PDF，不自动补建
+				if (/\.[a-z0-9]{1,6}$/i.test(target)) continue;
+				const slash = issue.path.lastIndexOf("/");
+				const folder = slash >= 0 ? issue.path.slice(0, slash) : "";
+				const clean = target.replace(/^\/+/, "");
+				const path = `${folder ? `${folder}/` : ""}${clean}${clean.endsWith(".md") ? "" : ".md"}`;
+				if (this.app.vault.getAbstractFileByPath(path)) continue;
+				seen.add(target);
+				try {
+					await this.app.vault.create(path, `# ${clean.split("/").pop() ?? clean}\n\n`);
+					manifest.created.push(path);
+					done++;
+				} catch (e) {
+					console.warn("[vault-lint] 补建失败", path, e);
+				}
+			}
+		}
+
+		if (done > 0) {
+			await this.app.vault.adapter.write(`${dir}/undo.json`, JSON.stringify(manifest, null, 2));
+		}
+		return done;
+	}
+
+	/** 撤销最近一次修复：把移走的文件放回、删掉补建的笔记。 */
+	async undoLastFix(): Promise<{ restored: number; removed: number } | null> {
+		const adapter = this.app.vault.adapter;
+		if (!(await adapter.exists(TRASH_ROOT))) return null;
+		const folders = (await adapter.list(TRASH_ROOT)).folders ?? [];
+		const candidates = folders
+			.map((f) => f.split("/").pop() ?? "")
+			.filter(Boolean)
+			.sort()
+			.reverse();
+		for (const name of candidates) {
+			const manifestPath = `${TRASH_ROOT}/${name}/undo.json`;
+			if (!(await adapter.exists(manifestPath))) continue;
+			const raw = JSON.parse(await adapter.read(manifestPath)) as UndoManifest;
+			let restored = 0;
+			let removed = 0;
+			for (const move of raw.moves ?? []) {
+				if (!(await adapter.exists(move.to))) continue;
+				await this.mkdirp(move.from.slice(0, move.from.lastIndexOf("/")));
+				try {
+					await adapter.rename(move.to, move.from);
+					restored++;
+				} catch (e) {
+					console.warn("[vault-lint] 还原失败", move.from, e);
+				}
+			}
+			for (const path of raw.created ?? []) {
+				const f = this.app.vault.getAbstractFileByPath(path);
+				if (f instanceof TFile) {
+					await this.app.vault.delete(f, true);
+					removed++;
+				}
+			}
+			// 标记已撤销，避免重复点
+			await adapter.rename(manifestPath, `${TRASH_ROOT}/${name}/undo.done.json`).catch(() => {});
+			return { restored, removed };
+		}
+		return null;
+	}
 }
 
-// ---------------------------------------------------------------- 视图
+// ---------------------------------------------------------------- 修复弹窗
+
+interface FixOption {
+	kind: FixKind;
+	label: string;
+	count: number;
+	hint: string;
+}
+
+class FixModal extends Modal {
+	private chosen = new Set<FixKind>(["empty-note", "orphan-attachment"]);
+
+	constructor(
+		app: import("obsidian").App,
+		private plugin: VaultLintPlugin,
+		private result: LintResult,
+		private onDone: () => void,
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		const { contentEl } = this;
+		contentEl.addClass("myobs-lint__fix");
+		contentEl.createEl("h2", { text: "修复库问题" });
+		contentEl.createEl("p", {
+			cls: "myobs-lint__hint",
+			text: "只处理能安全自动修的三类；重名、陈旧、缺字段、标签写法仍需人工判断。执行前不会有弹窗二次确认，但所有改动都能用「撤销上次修复」还原。",
+		});
+		const count = (k: FixKind) => this.result.issues.filter((i) => i.rule === k).length;
+		const options: FixOption[] = [
+			{
+				kind: "empty-note",
+				label: "空笔记移入回收目录",
+				count: count("empty-note"),
+				hint: `移动到 ${TRASH_ROOT}/<时间>/files/，可撤销`,
+			},
+			{
+				kind: "orphan-attachment",
+				label: "孤立附件移入回收目录",
+				count: count("orphan-attachment"),
+				hint: "没有任何笔记引用的附件；先确认不需要再执行",
+			},
+			{
+				kind: "broken-link",
+				label: "补建断链目标",
+				count: count("broken-link"),
+				hint: "在来源笔记同目录创建同名空笔记；带扩展名的链接跳过",
+			},
+		];
+		for (const opt of options) {
+			const row = contentEl.createDiv({ cls: "myobs-lint__fix-row" });
+			const cb = row.createEl("input", { type: "checkbox" });
+			cb.checked = this.chosen.has(opt.kind);
+			cb.disabled = opt.count === 0;
+			cb.addEventListener("change", () => {
+				if (cb.checked) this.chosen.add(opt.kind);
+				else this.chosen.delete(opt.kind);
+			});
+			row.createSpan({ cls: "myobs-lint__fix-label", text: `${opt.label}（${opt.count}）` });
+			row.createSpan({ cls: "myobs-lint__hint", text: opt.hint });
+		}
+		const bar = contentEl.createDiv({ cls: "myobs-lint__fix-bar" });
+		const apply = bar.createEl("button", { text: "执行修复", cls: "mod-cta" });
+		apply.type = "button";
+		apply.addEventListener("click", () => void this.apply());
+		const cancel = bar.createEl("button", { text: "取消" });
+		cancel.type = "button";
+		cancel.addEventListener("click", () => this.close());
+	}
+
+	private async apply(): Promise<void> {
+		const kinds = [...this.chosen];
+		if (!kinds.length) {
+			new Notice("没有选中任何修复项");
+			return;
+		}
+		const total = kinds.reduce(
+			(n, k) => n + this.result.issues.filter((i) => i.rule === k).length,
+			0,
+		);
+		if (total === 0) return;
+		this.close();
+		new Notice("正在修复…");
+		const done = await this.plugin.applyFixes(kinds, this.result);
+		new Notice(`修复完成：处理 ${done} 项（可「撤销上次修复」还原）`);
+		this.onDone();
+	}
+}
+
 
 class VaultLintView extends ItemView {
 	private result: LintResult | null = null;
@@ -179,6 +400,24 @@ class VaultLintView extends ItemView {
 		const rep = actions.createEl("button", { text: "导出报告" });
 		rep.type = "button";
 		rep.addEventListener("click", () => void this.plugin.writeReport());
+		const fix = actions.createEl("button", { text: "修复…" });
+		fix.type = "button";
+		fix.disabled = !this.result;
+		fix.addEventListener("click", () => {
+			if (this.result) new FixModal(this.app, this.plugin, this.result, () => void this.scan()).open();
+		});
+		const undo = actions.createEl("button", { text: "撤销上次修复" });
+		undo.type = "button";
+		undo.addEventListener("click", () => {
+			void this.plugin.undoLastFix().then((r) => {
+				if (!r) {
+					new Notice("没有可撤销的修复记录");
+					return;
+				}
+				new Notice(`已撤销：放回 ${r.restored} 个文件，删除 ${r.removed} 个补建笔记`);
+				void this.scan();
+			});
+		});
 		const set = actions.createEl("button", { text: "设置" });
 		set.type = "button";
 		set.addEventListener("click", () => this.renderSettings(contentEl));
