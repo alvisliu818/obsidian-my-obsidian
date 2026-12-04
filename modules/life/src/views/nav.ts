@@ -2,12 +2,14 @@
  * Life 侧边导航面板（2026-11-24 用户）：习惯 / 代办 / 计划 / 计时等面板
  * 收进一个侧栏列表，点一项就在主区标签页打开对应面板。
  *
- * 为什么单独做 ItemView 而不是继续用 ribbon 菜单：菜单是一次性的、关掉
- * 就找不到；侧栏常驻，能一眼看到全部入口并标出当前打开的面板。
- * 清单里的 viewType 全部复用 life 已有面板，不新建功能视图。
+ * 2026-12-04 完善：给代办/任务/习惯/计划加数量徽标（未完成 / 今日到期 /
+ * 今日待打卡 / 今日未完成），每分钟刷新一次，切换标签时也刷新。
  */
 import { ItemView, setIcon, type WorkspaceLeaf } from 'obsidian';
 import type LifePlugin from '../main';
+import { todayKey } from '../util';
+import { habitDueOn, habitIsDone, habitIsSkipped, habitWeekMet } from '../habitModel';
+import { taskOccursOn, taskStatus } from '../taskModel';
 import { VIEW_LIFE_HOME } from './home';
 import { VIEW_LIFE_VAULTLOG } from './vaultlog';
 import { VIEW_LIFE_CLOCK } from './clock';
@@ -72,7 +74,14 @@ export class LifeNavView extends ItemView {
     this.containerEl.addClass('life-nav-view');
     this.render();
     // 当前高亮跟随标签页切换；生命周期由 ItemView 的 Component 托管。
-    this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.refreshActive()));
+    this.registerEvent(
+      this.app.workspace.on('active-leaf-change', () => {
+        this.refreshActive();
+        this.refreshCounts();
+      }),
+    );
+    this.registerEvent(this.app.workspace.on('layout-change', () => this.refreshCounts()));
+    this.registerInterval(window.setInterval(() => this.refreshCounts(), 60_000));
   }
 
   /** 重画列表（视图数量固定，开销可忽略）。 */
@@ -82,6 +91,7 @@ export class LifeNavView extends ItemView {
     this.addGroup(root, '常用', PRIMARY);
     this.addGroup(root, '更多面板', MORE);
     this.refreshActive();
+    this.refreshCounts();
   }
 
   private addGroup(root: HTMLElement, label: string, items: NavItem[]): void {
@@ -94,6 +104,7 @@ export class LifeNavView extends ItemView {
       const icon = row.createSpan({ cls: 'life-nav-icon' });
       setIcon(icon, item.icon);
       row.createSpan({ cls: 'life-nav-label', text: item.name });
+      row.createSpan({ cls: 'life-nav-badge' });
       const open = (): void => void this.plugin.openPanelInTab(item.type);
       row.addEventListener('click', open);
       row.addEventListener('keydown', (ev) => {
@@ -102,6 +113,39 @@ export class LifeNavView extends ItemView {
           open();
         }
       });
+    }
+  }
+
+  /** 每个入口的待办数量：0 = 不显示徽标。 */
+  private countFor(type: string): number {
+    const s = this.plugin.store.settings;
+    const today = todayKey();
+    if (type === VIEW_LIFE_TODO) return s.todos.filter((t) => !t.done).length;
+    if (type === VIEW_LIFE_TASKS) {
+      return s.tasks.filter((t) => taskStatus(t) !== 'done' && taskOccursOn(t, today)).length;
+    }
+    if (type === VIEW_LIFE_HABITS) {
+      return s.habits.filter(
+        (h) =>
+          !h.archived &&
+          h.start <= today &&
+          habitDueOn(h, today) &&
+          !habitIsSkipped(h, today) &&
+          !habitIsDone(h, today) &&
+          !habitWeekMet(h, today),
+      ).length;
+    }
+    if (type === VIEW_LIFE_PLANS) return s.plans.filter((p) => p.date === today && !p.done).length;
+    return 0;
+  }
+
+  private refreshCounts(): void {
+    for (const el of this.contentEl.querySelectorAll<HTMLElement>('.life-nav-item')) {
+      const badge = el.querySelector<HTMLElement>('.life-nav-badge');
+      if (!badge) continue;
+      const n = this.countFor(el.dataset.viewType ?? '');
+      badge.setText(n ? String(n) : '');
+      badge.toggleClass('is-zero', n === 0);
     }
   }
 

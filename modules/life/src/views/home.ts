@@ -20,6 +20,7 @@ import { SnapshotPreviewModal } from './snapshotPreview';
 import { monthGrid, todayKey, formatDuration, dateKey, parseDateKey, daysInMonth, localClockFromIso } from '../util';
 import { normalizeHomeSectionOrder } from '../homeSections';
 import { taskOccursOn } from '../taskModel';
+import { habitCount, habitDueOn, habitIsDone, habitIsSkipped, habitTarget, habitWeekMet } from '../habitModel';
 import { changeSummary, filterSigTable, officeLockIgnorer, filterVaultLogRecordsByDate, sortVaultLogRecordsDesc, scanVaultSig, diffWithRenames } from '../vaultLog';
 import type { VaultLogRecord } from '../types';
 import {
@@ -1022,7 +1023,28 @@ export class LifeHomeView extends ItemView {
 			'✅',
 		);
 		mkCard('代办', s.todos.filter((t) => !t.done).slice(0, 5).map((t) => t.title), 'life-todo', '☑');
-		mkCard('习惯', s.habits.map((h) => `${h.logs[today] ? '✓' : '○'} ${h.name}`), 'life-habits', '🔥');
+		const activeHabits = s.habits.filter((h) => !h.archived);
+		const dueHabits = activeHabits.filter(
+			(h) =>
+				h.start <= today &&
+				habitDueOn(h, today) &&
+				!habitIsSkipped(h, today) &&
+				(!habitWeekMet(h, today) || habitIsDone(h, today)),
+		);
+		const doneHabits = dueHabits.filter((h) => habitIsDone(h, today)).length;
+		const habitLines = dueHabits.slice(0, 5).map((h) => {
+			const count = habitCount(h, today);
+			const mark = habitIsDone(h, today) ? '✓' : count > 0 ? `${count}/${habitTarget(h)}` : '○';
+			return `${mark} ${h.emoji ? h.emoji + ' ' : ''}${h.name}`;
+		});
+		if (activeHabits.length === 0) habitLines.push('(空)');
+		else if (dueHabits.length === 0) habitLines.push('今天没有安排');
+		mkCard(
+			dueHabits.length > 0 ? `习惯 ${doneHabits}/${dueHabits.length}` : '习惯',
+			habitLines,
+			'life-habits',
+			'🔥',
+		);
 		const run = s.timerRun;
 		if (run && !run.paused) {
 			const remain = run.kind === 'stopwatch' ? Date.now() - run.startedAt : Math.max(0, run.baseMs - (Date.now() - run.startedAt));

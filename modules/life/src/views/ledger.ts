@@ -1,11 +1,11 @@
 /**
- * 记账面板：收入/支出流水。顶部月份汇总（收入/支出/结余）+ 分类横条，
- * 流水按日期倒序；快加（金额+收支+分类+备注）；月切换。
+ * 记账面板（2026-12-04 完善）：收入/支出流水。
+ * 月份汇总 + 支出分类条 + 按日流水；支持编辑、删除确认、分类下拉与两位小数。
  */
 import { ItemView, Menu, type WorkspaceLeaf } from 'obsidian';
 import type LifePlugin from '../main';
-import { dateKey, genId, parseAmount, sumLedgerMonth } from '../util';
-import { LifePromptModal, renderBar, renderEmpty } from './common';
+import { dateKey, formatMoney, genId, parseAmount, sumLedgerMonth } from '../util';
+import { LifeConfirmModal, LifePromptModal, renderBar, renderEmpty } from './common';
 
 export const VIEW_LIFE_LEDGER = 'life-ledger';
 
@@ -31,7 +31,6 @@ export class LifeLedgerView extends ItemView {
 	}
 
 	async onOpen(): Promise<void> {
-		this.contentEl.empty();
 		this.contentEl.addClass('life-ledger');
 		this.render();
 	}
@@ -39,41 +38,53 @@ export class LifeLedgerView extends ItemView {
 	private render(): void {
 		const { contentEl } = this;
 		contentEl.empty();
-		const bar = renderBar(contentEl, `记账 · ${this.month}`);
-		const prev = bar.createEl('button', { text: '‹' });
-		prev.addEventListener('click', () => this.shiftMonth(-1));
-		const next = bar.createEl('button', { text: '›' });
-		next.addEventListener('click', () => this.shiftMonth(1));
-		const add = bar.createEl('button', { text: '记一笔', cls: 'mod-cta' });
-		add.addEventListener('click', () => this.promptAdd());
-
 		const entries = this.plugin.store.settings.ledger;
-		const sum = sumLedgerMonth(entries, this.month);
-
-		// 汇总卡
-		const cards = contentEl.createDiv({ cls: 'life-ledger__cards' });
-		cards.createDiv({ cls: 'life-ledger__card life-ledger__card--in' }).setText(`收入 ${sum.income}`);
-		cards.createDiv({ cls: 'life-ledger__card life-ledger__card--out' }).setText(`支出 ${sum.expense}`);
-		cards.createDiv({ cls: 'life-ledger__card life-ledger__card--net' }).setText(`结余 ${Math.round((sum.income - sum.expense) * 100) / 100}`);
-
-		// 分类横条（支出优先,不足 8px 隐藏为纯文字行）
-		const cats = Object.entries(sum.byCategory).sort((a, b) => b[1] - a[1]);
-		if (cats.length) {
-			const catWrap = contentEl.createDiv({ cls: 'life-ledger__cats' });
-			const max = cats[0][1] || 1;
-			for (const [cat, amt] of cats.slice(0, 8)) {
-				const line = catWrap.createDiv({ cls: 'life-ledger__cat' });
-				line.createSpan({ cls: 'life-ledger__cat-name', text: cat });
-				const barEl = line.createDiv({ cls: 'life-ledger__cat-bar' });
-				barEl.style.width = `${Math.max(4, Math.round((amt / max) * 100))}%`;
-				line.createSpan({ cls: 'life-ledger__cat-amt', text: String(amt) });
-			}
-		}
-
-		// 流水（本月,日期倒序）
 		const monthEntries = entries
 			.filter((e) => e.date.startsWith(this.month))
 			.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+
+		const bar = renderBar(contentEl, `记账 · ${this.month}`);
+		const actions = bar.createDiv({ cls: 'life-ledger__bar-actions' });
+		if (monthEntries.length) actions.createSpan({ cls: 'life-ledger__count', text: `${monthEntries.length} 笔` });
+		const prev = actions.createEl('button', { text: '‹' });
+		prev.type = 'button';
+		prev.addEventListener('click', () => this.shiftMonth(-1));
+		const current = actions.createEl('button', { text: '本月' });
+		current.type = 'button';
+		current.addEventListener('click', () => {
+			this.month = dateKey(new Date()).slice(0, 7);
+			this.render();
+		});
+		const next = actions.createEl('button', { text: '›' });
+		next.type = 'button';
+		next.addEventListener('click', () => this.shiftMonth(1));
+		const add = actions.createEl('button', { text: '记一笔', cls: 'mod-cta' });
+		add.type = 'button';
+		add.addEventListener('click', () => this.openEntryForm());
+
+		const sum = sumLedgerMonth(entries, this.month);
+		const cards = contentEl.createDiv({ cls: 'life-ledger__cards' });
+		cards.createDiv({ cls: 'life-ledger__card life-ledger__card--in' }).setText(`收入 ${formatMoney(sum.income)}`);
+		cards.createDiv({ cls: 'life-ledger__card life-ledger__card--out' }).setText(`支出 ${formatMoney(sum.expense)}`);
+		cards.createDiv({ cls: 'life-ledger__card life-ledger__card--net' }).setText(`结余 ${formatMoney(sum.income - sum.expense)}`);
+
+		// 分类横条只统计支出：之前混入收入，分类金额与占比都不对。
+		const outSum = sumLedgerMonth(entries, this.month, 'out');
+		const cats = Object.entries(outSum.byCategory).sort((a, b) => b[1] - a[1]);
+		if (cats.length) {
+			contentEl.createDiv({ cls: 'life-ledger__cats-title', text: '支出分类' });
+			const catWrap = contentEl.createDiv({ cls: 'life-ledger__cats' });
+			const max = cats[0][1] || 1;
+			for (const [cat, amt] of cats.slice(0, 8)) {
+				const line = catWrap.createDiv({ cls: 'life-ledger__cat-line' });
+				line.createSpan({ cls: 'life-ledger__cat-name', text: cat });
+				const track = line.createDiv({ cls: 'life-ledger__cat-track' });
+				const fill = track.createDiv({ cls: 'life-ledger__cat-fill' });
+				fill.style.width = `${Math.max(4, Math.round((amt / max) * 100))}%`;
+				line.createSpan({ cls: 'life-ledger__cat-amt', text: formatMoney(amt) });
+			}
+		}
+
 		if (!monthEntries.length) {
 			renderEmpty(contentEl, '本月还没有账目。右上「记一笔」。');
 			return;
@@ -90,22 +101,42 @@ export class LifeLedgerView extends ItemView {
 			row.createSpan({ cls: 'life-ledger__note', text: e.note ?? '' });
 			row.createSpan({
 				cls: 'life-ledger__amount',
-				text: `${e.kind === 'in' ? '+' : '-'}${e.amount}`,
+				text: `${e.kind === 'in' ? '+' : '-'}${formatMoney(e.amount)}`,
 			});
+			row.addEventListener('click', () => this.openEntryForm(e.id));
 			row.addEventListener('contextmenu', (ev) => {
 				ev.preventDefault();
-				const menu = new Menu();
-				menu.addItem((item) =>
-					item.setTitle('删除').setIcon('trash').onClick(() => {
-						const s = this.plugin.store.settings;
-						s.ledger = s.ledger.filter((x) => x.id !== e.id);
-						this.plugin.store.scheduleSave();
-						this.render();
-					}),
-				);
-				menu.showAtMouseEvent(ev);
+				this.showRowMenu(ev, e.id);
 			});
 		}
+	}
+
+	private showRowMenu(ev: MouseEvent, id: string): void {
+		const e = this.plugin.store.settings.ledger.find((x) => x.id === id);
+		if (!e) return;
+		const menu = new Menu();
+		menu.addItem((item) => item.setTitle('编辑').setIcon('pencil').onClick(() => this.openEntryForm(id)));
+		menu.addSeparator();
+		menu.addItem((item) =>
+			item
+				.setTitle('删除')
+				.setIcon('trash')
+				.onClick(() => {
+					new LifeConfirmModal(
+						this.app,
+						'删除账目',
+						`确定删除 ${e.date} 的「${e.category} ${formatMoney(e.amount)}」？`,
+						'删除',
+						() => {
+							const s = this.plugin.store.settings;
+							s.ledger = s.ledger.filter((x) => x.id !== id);
+							this.plugin.store.scheduleSave();
+							this.render();
+						},
+					).open();
+				}),
+		);
+		menu.showAtMouseEvent(ev);
 	}
 
 	private shiftMonth(delta: number): void {
@@ -115,43 +146,86 @@ export class LifeLedgerView extends ItemView {
 		this.render();
 	}
 
-	private promptAdd(): void {
+	private categoryOptions(kind: 'in' | 'out', current?: string): { value: string; label: string }[] {
 		const s = this.plugin.store.settings;
+		const base = kind === 'out' ? s.ledgerExpenseCategories : s.ledgerIncomeCategories;
+		const names = [...new Set([...base, current, '其他'].filter((x): x is string => !!x && !!x.trim()))];
+		return names.map((name) => ({ value: name, label: name }));
+	}
+
+	private openEntryForm(id?: string): void {
+		const s = this.plugin.store.settings;
+		const entry = id ? s.ledger.find((x) => x.id === id) : undefined;
+		if (id && !entry) return;
+		const kind = entry?.kind ?? 'out';
+		const defaultDate = this.month === dateKey(new Date()).slice(0, 7) ? dateKey(new Date()) : `${this.month}-01`;
 		new LifePromptModal(
 			this.app,
-			`记一笔 · ${this.month}`,
+			entry ? '编辑账目' : `记一笔 · ${this.month}`,
 			[
-				{ key: 'amount', label: '金额', placeholder: '25 或 25.5', validate: (v) => (parseAmount(v) !== null ? null : '请填正数金额') },
+				{
+					key: 'amount',
+					label: '金额',
+					value: entry ? String(entry.amount) : '',
+					placeholder: '25 或 25.5',
+					validate: (v) => (parseAmount(v) !== null ? null : '请填正数金额'),
+				},
 				{
 					key: 'kind',
 					label: '收支',
 					type: 'select',
-					value: 'out',
+					value: kind,
 					options: [
 						{ value: 'out', label: '支出' },
 						{ value: 'in', label: '收入' },
 					],
 				},
 				{
-					key: 'category',
-					label: '分类（留空=其他）',
-					value: '其他',
+					key: 'categoryOut',
+					label: '支出分类',
+					type: 'select',
+					value: entry?.kind === 'out' ? entry.category : '其他',
+					options: this.categoryOptions('out', entry?.kind === 'out' ? entry.category : undefined),
+					showWhen: [{ key: 'kind', equals: 'out' }],
 				},
-				{ key: 'note', label: '备注（可选）' },
-				{ key: 'date', label: '日期', type: 'date', value: dateKey(new Date()) },
+				{
+					key: 'categoryIn',
+					label: '收入分类',
+					type: 'select',
+					value: entry?.kind === 'in' ? entry.category : '其他',
+					options: this.categoryOptions('in', entry?.kind === 'in' ? entry.category : undefined),
+					showWhen: [{ key: 'kind', equals: 'in' }],
+				},
+				{
+					key: 'date',
+					label: '日期',
+					type: 'date',
+					value: entry?.date ?? defaultDate,
+					validate: (v) => (v ? null : '请选日期'),
+				},
+				{ key: 'note', label: '备注（可选）', value: entry?.note ?? '' },
 			],
 			(values) => {
-				const kind = values.kind === 'in' ? 'in' : 'out';
-				const category = values.category || '其他';
-				void s;
-				s.ledger.push({
-					id: genId(),
-					date: values.date || dateKey(new Date()),
-					kind,
-					amount: parseAmount(values.amount) ?? 0,
-					category,
-					note: values.note || undefined,
-				});
+				const nextKind = values.kind === 'in' ? 'in' : 'out';
+				const category = (nextKind === 'out' ? values.categoryOut : values.categoryIn) || '其他';
+				const amount = parseAmount(values.amount) ?? 0;
+				if (entry) {
+					entry.date = values.date;
+					entry.kind = nextKind;
+					entry.amount = amount;
+					entry.category = category;
+					entry.note = values.note || undefined;
+				} else {
+					s.ledger.push({
+						id: genId(),
+						date: values.date,
+						kind: nextKind,
+						amount,
+						category,
+						note: values.note || undefined,
+					});
+				}
+				this.month = values.date.slice(0, 7);
 				this.plugin.store.scheduleSave();
 				this.render();
 			},

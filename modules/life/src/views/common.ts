@@ -153,3 +153,40 @@ export function renderBar(host: HTMLElement, title: string): HTMLElement {
 	bar.createSpan({ cls: 'life-bar__title', text: title });
 	return bar;
 }
+
+/** 通用二次确认弹窗（删除习惯等不可逆操作）。 */
+export class LifeConfirmModal extends Modal {
+	constructor(
+		app: App,
+		private title: string,
+		private message: string,
+		private confirmText: string,
+		private onConfirm: () => void,
+		private danger = true,
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		const { contentEl, modalEl } = this;
+		modalEl.addClass('life-confirm-modal');
+		contentEl.createEl('h3', { text: this.title });
+		contentEl.createEl('p', { cls: 'life-confirm__text', text: this.message });
+		const btns = contentEl.createDiv({ cls: 'life-prompt-btns' });
+		const cancel = btns.createEl('button', { text: '取消' });
+		cancel.addEventListener('click', () => this.close());
+		const ok = btns.createEl('button', {
+			text: this.confirmText,
+			cls: this.danger ? 'mod-warning' : 'mod-cta',
+		});
+		ok.addEventListener('click', () => {
+			this.close();
+			this.onConfirm();
+		});
+		cancel.focus();
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}

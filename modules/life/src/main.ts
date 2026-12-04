@@ -28,6 +28,7 @@ import { VIEW_LIFE_TIMER, LifeTimerView } from './views/timer';
 import { VIEW_LIFE_TODO, LifeTodoView } from './views/todo';
 import { todayKey, genId } from './util';
 import { markReminderFired, reminderDue, taskReminderKey } from './taskModel';
+import { habitDueOn, habitIsDone, habitIsSkipped, habitWeekMet } from './habitModel';
 
 /** 面板注册表：viewType / 命令名 / 图标 / 中文显示（命令+ribbon+菜单共用）。 */
 export const LIFE_PANELS = [
@@ -356,7 +357,15 @@ export default class LifePlugin extends Plugin {
 					await this.store.flush();
 					const due = this.store.settings.tasks.filter((t) => t.due === today && !t.done).length;
 					const todo = this.store.settings.todos.filter((t) => !t.done).length;
-					const habitsLeft = this.store.settings.habits.filter((h) => !h.logs[today]).length;
+					const habitsLeft = this.store.settings.habits.filter(
+						(h) =>
+							!h.archived &&
+							h.start <= today &&
+							habitDueOn(h, today) &&
+							!habitIsSkipped(h, today) &&
+							!habitIsDone(h, today) &&
+							!habitWeekMet(h, today),
+					).length;
 					new Notice(
 						'📅 每日提醒:今日到期任务 ' + due + ' · 待办 ' + todo + ' · 习惯待打卡 ' + habitsLeft,
 					);

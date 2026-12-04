@@ -7,6 +7,7 @@ import {
 	localClockFromIso,
 	monthGrid,
 	parseAmount,
+	formatMoney,
 	parseDurationInput,
 	recentDayKeys,
 	streakOf,
@@ -135,5 +136,14 @@ describe('parseAmount', () => {
 		expect(parseAmount('0')).toBeNull();
 		expect(parseAmount('-3')).toBeNull();
 		expect(parseAmount('x')).toBeNull();
+	});
+});
+
+describe('formatMoney', () => {
+	it('恒两位小数', () => {
+		expect(formatMoney(25)).toBe('25.00');
+		expect(formatMoney(25.5)).toBe('25.50');
+		expect(formatMoney(25.567)).toBe('25.57');
+		expect(formatMoney(-0)).toBe('0.00');
 	});
 });

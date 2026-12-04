@@ -9,6 +9,9 @@ import type { LifeSettings } from './types';
 import { DEFAULT_LIFE_SETTINGS, DEFAULT_VAULT_LOG_SETTINGS } from './types';
 import { normalizeHomeSectionOrder } from './homeSections';
 import { normalizeTask } from './taskModel';
+import { normalizeHabit } from './habitModel';
+import { normalizeDDay } from './ddayModel';
+import { normalizeClockCities } from './clockModel';
 
 export interface LifeStoreHost {
 	loadData(): Promise<unknown>;
@@ -27,10 +30,11 @@ export function lifeSettingsFrom(raw: unknown): LifeSettings {
 		todos: Array.isArray(o.todos) ? o.todos : [],
 		// 逐字段清洗：旧数据无新字段也能加载，新字段非法值回落默认
 		tasks: Array.isArray(o.tasks) ? o.tasks.map(normalizeTask) : [],
-		habits: Array.isArray(o.habits) ? o.habits : [],
-		ddays: Array.isArray(o.ddays) ? o.ddays : [],
+		habits: Array.isArray(o.habits) ? o.habits.map(normalizeHabit) : [],
+		ddays: Array.isArray(o.ddays) ? o.ddays.map(normalizeDDay) : [],
 		plans: Array.isArray(o.plans) ? o.plans : [],
 		ledger: Array.isArray(o.ledger) ? o.ledger : [],
+		clockCities: normalizeClockCities(o.clockCities),
 		ledgerExpenseCategories: Array.isArray(o.ledgerExpenseCategories) && o.ledgerExpenseCategories.length
 			? o.ledgerExpenseCategories
 			: DEFAULT_LIFE_SETTINGS.ledgerExpenseCategories,

@@ -59,7 +59,7 @@ export class LifeCalendarView extends ItemView {
 		return {
 			tasks: s.tasks.filter((t) => !t.done && taskOccursOn(t, key)).length,
 			plans: s.plans.filter((p) => p.date === key).length,
-			habits: s.habits.filter((h) => h.logs[key]).length,
+			habits: s.habits.filter((h) => !h.archived && h.logs[key]).length,
 			dday: s.ddays.some((d) => d.date === key),
 			ledger: sumLedgerMonth(
 				s.ledger.filter((e) => e.date === key),

@@ -180,4 +180,10 @@ export function parseAmount(raw: string): number | null {
 	return Math.round(n * 100) / 100;
 }
 
+/** 金额展示：恒两位小数（1234.5 → 1234.50；-0 → 0.00）。 */
+export function formatMoney(n: number): string {
+	const v = Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
+	return (Object.is(v, -0) ? 0 : v).toFixed(2);
+}
+
 export const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日'];

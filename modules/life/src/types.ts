@@ -78,23 +78,62 @@ export type TasksViewMode = 'list' | 'kanban';
 /** 列表/看板的分组依据：date = 今天/明天/本周/稍后；tag = 按标签；status = 看板列 */
 export type TasksGroupBy = 'date' | 'tag' | 'status';
 
+/** 习惯重复方式（2026-12-04）：daily = 每天（默认）；weekdays = 指定星期；
+ *  weekly = 每周 perWeek 次，任意一天完成都算。 */
+export type HabitScheduleKind = 'daily' | 'weekdays' | 'weekly';
+
+export interface HabitSchedule {
+	kind: HabitScheduleKind;
+	/** kind=weekdays：0=周一 … 6=周日（与 WEEKDAY_LABELS 对齐） */
+	weekdays?: number[];
+	/** kind=weekly：每周目标次数 1–7 */
+	perWeek?: number;
+}
+
 export interface HabitItem {
 	id: string;
 	name: string;
 	/** chip 颜色（打卡点与 streak 徽章同色） */
 	color?: string;
+	/** 图标（emoji，可选） */
+	emoji?: string;
 	/** 建立日 yyyy-mm-dd（统计起点） */
 	start: string;
-	/** dateKey → 打卡标记（true=当日已打卡） */
+	/** dateKey → 是否达标（true=当日完成；与 counts[dateKey] >= target 等价） */
 	logs: Record<string, boolean>;
+	/** 每日目标次数（缺省 1；>1 时 counts 记实际次数，达标才置 logs=true） */
+	target?: number;
+	/** dateKey → 当日实际次数（target>1 的习惯用；旧数据只有 logs） */
+	counts?: Record<string, number>;
+	/** dateKey → 跳过（休假/生病）：不算断签，也不进完成率分母 */
+	skips?: Record<string, boolean>;
+	schedule?: HabitSchedule;
+	/** 说明 / 动机（可选） */
+	note?: string;
+	/** 归档：默认列表隐藏，历史保留 */
+	archived?: boolean;
+	archivedAt?: string;
 }
 
 export interface DDayItem {
 	id: string;
 	title: string;
-	/** 目标日 yyyy-mm-dd（过去 = 累计日,未来 = 倒数日） */
+	/** 目标日 yyyy-mm-dd（过去 = 累计日,未来 = 倒数日；每年重复时作为月日模板） */
 	date: string;
 	emoji?: string;
+	/** 说明（可选） */
+	note?: string;
+	/** 每年重复：按 date 的月日取下一次（生日/纪念日） */
+	repeatYearly?: boolean;
+	/** 置顶：排序时优先 */
+	pinned?: boolean;
+}
+
+/** 世界时钟城市（2026-12-04）；tz 为 IANA 时区名，如 Asia/Tokyo。 */
+export interface ClockCity {
+	id: string;
+	name: string;
+	tz: string;
 }
 
 export interface PlanItem {
@@ -157,6 +196,8 @@ export interface LifeSettings {
 	ddays: DDayItem[];
 	plans: PlanItem[];
 	ledger: LedgerEntry[];
+	/** 世界时钟城市（顺序即展示顺序；空 = 不显示世界时钟区） */
+	clockCities: ClockCity[];
 	ledgerExpenseCategories: string[];
 	ledgerIncomeCategories: string[];
 	/** 库记录(HOME 页消费):记录序列(新在前,上限 200) */
@@ -274,6 +315,7 @@ export const DEFAULT_LIFE_SETTINGS: LifeSettings = {
 	ddays: [],
 	plans: [],
 	ledger: [],
+	clockCities: [],
 	ledgerExpenseCategories: ['餐饮', '交通', '购物', '日用', '娱乐', '医疗', '居住', '其他'],
 	ledgerIncomeCategories: ['工资', '奖金', '理财', '红包', '其他'],
 	vaultLogRecords: [],
