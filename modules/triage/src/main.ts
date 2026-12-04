@@ -176,6 +176,19 @@ export default class TriagePlugin extends Plugin {
 			}
 		}
 
+		// 4) 保养计划失败：不静默，进待处理
+		const maint = this.moduleApi<{ data?: { planLastResult?: string; planLastAt?: number } }>("maintenance");
+		const planResult = maint?.data?.planLastResult ?? "";
+		if (planResult.includes("失败")) {
+			items.push({
+				key: "maintenance:plan",
+				kind: "maintenance",
+				title: "定期保养失败",
+				detail: `${planResult}${maint?.data?.planLastAt ? ` · ${new Date(maint.data.planLastAt).toLocaleString()}` : ""}`,
+				module: "maintenance",
+			});
+		}
+
 		return items;
 	}
 

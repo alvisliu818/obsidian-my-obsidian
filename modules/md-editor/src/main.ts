@@ -67,6 +67,8 @@ import { BackupManager } from './core/backup';
 import { registerNativeImgFix } from './features/nativeImgFix';
 import { registerEmojiShortcodes } from './features/emojiShortcodes';
 import { quoteListEditorExtension, quoteListFoldService } from './features/quoteListRender';
+import { quoteBlockFoldService, quoteTableExtension } from './features/quoteBlockRender';
+import { quoteHeadingEditorExtension } from './features/quoteHeadingRender';
 import { applyMarkedTabIcons, markLeafTabIcon } from '../../virtual-tree/src/features/tabIcon';
 import { ExtensionMarketModal } from './extensions/marketModal';
 import { restoreAllExtensions, registerExtensionConsumer, search as extSearch, installExtension, uninstallExtension, toggleExtension, reinstallExtension, getInstalledExtensions } from './extensions/extensionManager';
@@ -346,7 +348,16 @@ export default class LogseqEditorPlugin extends Plugin {
     // 静态渲染本就正常，只有 Live Preview 缺这一层，见 features/quoteListRender。
     // 同文件另给引述列表项提供 foldService，直接复用 Obsidian 的折叠指示器/
     // 折叠态/`…` 占位，点击折叠行为与普通列表一致。
-    this.registerEditorExtension([quoteListEditorExtension, quoteListFoldService]);
+    // 引述块本身也提供折叠（首行指示器），并在光标离开时把引述内 pipe table
+    // 渲染成阅读视图同款表格，见 features/quoteBlockRender。引述内的 `> # 标题`
+    // 同样在 Live Preview 缺标题语义，这里补行/字符装饰（features/quoteHeadingRender）。
+    this.registerEditorExtension([
+      quoteListEditorExtension,
+      quoteListFoldService,
+      quoteTableExtension(this),
+      quoteBlockFoldService,
+      quoteHeadingEditorExtension,
+    ]);
     // `\(…\)` / `\[…\]` 公式渲染**不在这里注册**：正主是 latex-delimiter-renderer
     // 模块（宿主里单独一个开关），它自己注册实时预览与阅读模式两条路。本模块
     // 只负责那些「自己掌握源但没有 section 信息」的渲染面 —— 静态块、内嵌、

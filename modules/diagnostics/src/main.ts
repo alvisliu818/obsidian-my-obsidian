@@ -19,6 +19,7 @@ import type {
 	DataPreview,
 	DiagnosticsSnapshot,
 	ModuleDiagnosticRow,
+	SettingsSnapshotInfo,
 } from "../../../src/diagnosticsTypes";
 
 export const VIEW_DIAGNOSTICS = "myobsidian-diagnostics";
@@ -33,6 +34,15 @@ interface DiagnosticsHost {
 	/** 停用并从内存卸载该模块（下次启动不再加载）。 */
 	disableModule?(id: string): Promise<boolean>;
 	loadedModuleIds(): string[];
+	// 2026-12-04 运维三件套
+	createSettingsSnapshot?(reason?: string): Promise<string | null>;
+	listSettingsSnapshots?(): Promise<SettingsSnapshotInfo[]>;
+	restoreSettingsSnapshot?(name: string): Promise<boolean>;
+	exportOrphanSlice?(id: string): string | null;
+	purgeOrphanSlice?(id: string): Promise<boolean>;
+	setSafeMode?(enabled: boolean): Promise<void>;
+	/** 安全模式横幅：回滚维护中心的最近一份社区插件/配置基线。 */
+	rollbackLatestMaintenanceBackup?(): Promise<string | null>;
 }
 
 /** 启动预算：单模块 onload 超过 150ms、宿主 onload 超过 3000ms 视为异常。 */
@@ -46,6 +56,7 @@ const STATE_LABELS: Record<ModuleDiagnosticRow["state"], string> = {
 	standalone: "让位独立版",
 	failed: "启动失败",
 	disabled: "已关闭",
+	"safe-skip": "安全模式跳过",
 	"mobile-skip": "移动端跳过",
 };
 
@@ -130,6 +141,14 @@ export default class DiagnosticsPlugin extends Plugin {
 			`- 模块：${snap.live}/${snap.enabled}/${snap.total} 已启动 · 数据片 ${formatBytes(snap.dataBytes)} · 宿主 onload ${snap.hostOnloadMs ?? "?"} ms`,
 			"",
 		);
+		if (snap.safeMode) {
+			lines.push(`- 安全模式：${snap.safeModeReason ?? "手动"}，跳过 ${snap.safeModeSkipped} 个模块`, "");
+		}
+		if (snap.orphanSlices.length) {
+			lines.push(`## 孤儿数据片`, "");
+			for (const o of snap.orphanSlices) lines.push(`- ${o.id}：${formatBytes(o.bytes)} · ${o.keys} 键`);
+			lines.push("");
+		}
 		if (snap.conflicts.length) {
 			lines.push(`## 注册冲突`, "");
 			for (const c of snap.conflicts) {
@@ -242,6 +261,48 @@ class DiagnosticsView extends ItemView {
 		// ---- 启动瀑布 ----
 		this.renderBootWaterfall(contentEl, snap, host);
 
+		// ---- 安全模式横幅 ----
+		if (snap.safeMode) {
+			const safe = contentEl.createDiv({ cls: "myobs-diagnostics__safe" });
+			const text = safe.createDiv({ cls: "myobs-diagnostics__safe-text" });
+			text.createEl("strong", { text: "安全模式" });
+			text.createSpan({
+				text: `本次只加载核心模块，已跳过 ${snap.safeModeSkipped} 个（${snap.safeModeReason ?? "手动"}）。`,
+			});
+			const btn = safe.createEl("button", { text: "退出安全模式并重载", cls: "mod-cta" });
+			btn.type = "button";
+			btn.addEventListener("click", () => {
+				if (typeof window.confirm === "function" && !window.confirm("退出安全模式并重载？未保存的编辑会丢失。")) return;
+				void host.setSafeMode?.(false);
+			});
+			if (typeof host.rollbackLatestMaintenanceBackup === "function") {
+				const rollback = safe.createEl("button", { text: "回滚上次更新" });
+				rollback.type = "button";
+				rollback.addEventListener("click", () => {
+					if (
+						typeof window.confirm === "function" &&
+						!window.confirm("回滚维护中心的最近一份插件/配置基线？当前状态会先自动备份，回滚后需重启 Obsidian。")
+					)
+						return;
+					void (async () => {
+						try {
+							const name = await host.rollbackLatestMaintenanceBackup?.();
+							new Notice(
+								name
+									? `已回滚到 ${name}，请重启 Obsidian（或退出安全模式并重载）`
+									: "没有可回滚的维护快照",
+							);
+						} catch (err) {
+							new Notice(`回滚失败：${(err as Error).message}`);
+						}
+					})();
+				});
+			}
+		}
+
+		// ---- 数据治理 / 设置快照 ----
+		void this.renderMaintenance(contentEl, snap, host);
+
 		// ---- 冲突 ----
 		if (snap.conflicts.length) {
 			const box = contentEl.createDiv({ cls: "myobs-diagnostics__conflicts" });
@@ -337,6 +398,136 @@ class DiagnosticsView extends ItemView {
 				this.render();
 			});
 			if (this.detailId === r.id) this.renderDetail(table, r, host);
+		}
+	}
+
+	/**
+	 * 数据治理 / 设置快照（2026-12-04）。
+	 * 数据片 Top 5 定位膨胀；孤儿数据片可导出/清理；设置快照可手动创建、一键恢复。
+	 * 快照恢复会整份覆盖 data.json，所以必须二次确认并 reload。
+	 */
+	private async renderMaintenance(
+		hostEl: HTMLElement,
+		snap: DiagnosticsSnapshot,
+		host: DiagnosticsHost,
+	): Promise<void> {
+		const box = hostEl.createDiv({ cls: "myobs-diagnostics__maint" });
+		const head = box.createDiv({ cls: "myobs-diagnostics__maint-head" });
+		head.createEl("h3", { text: "数据治理" });
+		head.createSpan({ cls: "myobs-diagnostics__hint", text: "数据片审计 · 孤儿数据 · 设置快照" });
+
+		// 数据片 Top 5
+		const top = snap.rows
+			.filter((r) => r.dataBytes > 0)
+			.sort((a, b) => b.dataBytes - a.dataBytes)
+			.slice(0, 5);
+		if (top.length) {
+			const topBox = box.createDiv({ cls: "myobs-diagnostics__top" });
+			topBox.createDiv({ cls: "myobs-diagnostics__subhead", text: "数据片 Top 5" });
+			for (const r of top) {
+				const line = topBox.createDiv({ cls: "myobs-diagnostics__topline" });
+				line.createSpan({ cls: "myobs-diagnostics__topname", text: r.name });
+				line.createSpan({ cls: "myobs-diagnostics__topmeta", text: `${formatBytes(r.dataBytes)} · ${r.dataKeys} 键` });
+			}
+		}
+
+		// 孤儿数据片
+		if (snap.orphanSlices.length) {
+			const orphanBox = box.createDiv({ cls: "myobs-diagnostics__orphans" });
+			orphanBox.createDiv({
+				cls: "myobs-diagnostics__subhead",
+				text: `孤儿数据片 ${snap.orphanSlices.length}（已归档到 _trash/plugin-data）`,
+			});
+			orphanBox.createDiv({
+				cls: "myobs-diagnostics__hint",
+				text: "这些模块已不在 descriptors 里；导出是最后一份完整数据，清理只移除 data.json 里的残片。",
+			});
+			for (const o of snap.orphanSlices) {
+				const row = orphanBox.createDiv({ cls: "myobs-diagnostics__orphan" });
+				row.createSpan({ cls: "myobs-diagnostics__orphan-name", text: o.id });
+				row.createSpan({ cls: "myobs-diagnostics__orphan-meta", text: `${formatBytes(o.bytes)} · ${o.keys} 键` });
+				const ops = row.createDiv({ cls: "myobs-diagnostics__ops" });
+				const exportBtn = ops.createEl("button", { text: "导出" });
+				exportBtn.type = "button";
+				exportBtn.addEventListener("click", () => {
+					const text = host.exportOrphanSlice?.(o.id);
+					if (!text) {
+						new Notice("导出失败：宿主没有这份数据");
+						return;
+					}
+					void this.plugin
+						.writeVaultFile(`孤儿数据-${o.id}-${stamp()}.json`, text)
+						.then((path) => new Notice(path ? `已导出：${path}` : "导出失败，详情见控制台"));
+				});
+				const purgeBtn = ops.createEl("button", { text: "清理", cls: "mod-warning" });
+				purgeBtn.type = "button";
+				purgeBtn.addEventListener("click", () => {
+					if (typeof window.confirm === "function" && !window.confirm(`清理孤儿数据片「${o.id}」？归档文件仍在 _trash，data.json 里的残片会删除。`)) return;
+					void host.purgeOrphanSlice?.(o.id).then((ok) => {
+						new Notice(ok ? "已清理" : "清理失败（可能已不存在）");
+						this.render();
+					});
+				});
+			}
+		}
+
+		// 设置快照
+		const snapBox = box.createDiv({ cls: "myobs-diagnostics__snaps" });
+		const snapHead = snapBox.createDiv({ cls: "myobs-diagnostics__snaphead" });
+		snapHead.createDiv({ cls: "myobs-diagnostics__subhead", text: "设置快照" });
+		const snapActions = snapHead.createDiv({ cls: "myobs-diagnostics__snapactions" });
+		const createBtn = snapActions.createEl("button", { text: "立即快照" });
+		createBtn.type = "button";
+		createBtn.disabled = !host.createSettingsSnapshot;
+		createBtn.addEventListener("click", () => {
+			void host.createSettingsSnapshot?.("manual").then((name) => {
+				new Notice(name ? `已创建设置快照：${name}` : "快照失败，详情见控制台");
+				this.render();
+			});
+		});
+		const listEl = snapBox.createDiv({ cls: "myobs-diagnostics__snaplist" });
+		listEl.createDiv({ cls: "myobs-diagnostics__hint", text: "正在读取快照…" });
+		if (!host.listSettingsSnapshots) {
+			listEl.empty();
+			listEl.createDiv({ cls: "myobs-diagnostics__hint", text: "当前宿主未提供设置快照接口。" });
+			return;
+		}
+		let list: SettingsSnapshotInfo[] = [];
+		try {
+			list = await host.listSettingsSnapshots();
+		} catch {
+			list = [];
+		}
+		// 面板可能已经重渲染/销毁；只往仍挂在文档里的节点写。
+		if (!listEl.isConnected) return;
+		listEl.empty();
+		if (!list.length) {
+			listEl.createDiv({ cls: "myobs-diagnostics__hint", text: "还没有快照。可点「立即快照」，或等每日自动快照。" });
+		} else {
+			for (const s of list) {
+				const row = listEl.createDiv({ cls: "myobs-diagnostics__snap" });
+				const label = row.createDiv({ cls: "myobs-diagnostics__snapname" });
+				label.createSpan({ text: s.name });
+				label.createSpan({ cls: "myobs-diagnostics__snapmeta", text: `${formatBytes(s.bytes)} · ${new Date(s.mtime).toLocaleString()}` });
+				const restore = row.createEl("button", { text: "恢复" });
+				restore.type = "button";
+				restore.disabled = !host.restoreSettingsSnapshot;
+				restore.addEventListener("click", () => {
+					if (
+						typeof window.confirm === "function" &&
+						!window.confirm(`恢复快照「${s.name}」？当前设置会被整份覆盖，随后 Obsidian 重载。`)
+					)
+						return;
+					void host.restoreSettingsSnapshot?.(s.name).then((ok) => {
+						if (!ok) {
+							new Notice("恢复失败：快照损坏或写入失败，详情见控制台");
+							return;
+						}
+						new Notice("设置已恢复，正在重载…");
+						window.setTimeout(() => window.location.reload(), 300);
+					});
+				});
+			}
 		}
 	}
 

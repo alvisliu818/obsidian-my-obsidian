@@ -510,6 +510,21 @@ export class VirtualTreeSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName('始终高亮当前文档')
+      .setDesc(
+        '当前打开的文档在虚拟文档树里保持高亮，切换文档时高亮跟随；' +
+          '文件出现在多个挂载里时，优先高亮已展开/已加载的那一份。' +
+          '关闭后只保留点击选中与「定位当前文件」的短暂高亮。',
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.mountHighlightActiveFile !== false).onChange(async (v) => {
+          this.plugin.settings.mountHighlightActiveFile = v;
+          await this.plugin.saveSettings();
+          this.plugin.refreshMounts();
+        }),
+      );
+
+    new Setting(containerEl)
       .setName('显示隐藏项（.obsidian 等）')
       .setDesc(
         '库内挂载里列出 Obsidian 索引外的隐藏目录/文件（.obsidian、.git、.trash 等点开头路径）。' +

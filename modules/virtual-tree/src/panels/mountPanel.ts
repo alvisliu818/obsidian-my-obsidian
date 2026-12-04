@@ -116,6 +116,7 @@ import {
   linkVaultPath,
 } from '../features/extFs';
 import { ConfirmModal, NamePromptModal, NewFileModal, withSequence } from './promptModals';
+import { pickAttachmentName } from '../features/attachmentName';
 import { MountEditorModal, MountTargetPickerModal, VaultMountPickModal } from './mountModals';
 import { GitRepoMountModal } from './gitRepoModal';
 import { BaiduPanMountModal } from './baiduPanModal';
@@ -231,6 +232,8 @@ export class MountPanelView extends ItemView {
   private revealGlow: { mountId: string; rel: string; until: number } | null = null;
   /** 选中行（左键点击或右键菜单的行）：虚拟重绘时按它重新上高亮。 */
   private selectedRow: { mountId: string; rel: string } | null = null;
+  /** 当前打开文档在树里的身份（设置开启时），画笔/重绘据此恢复常驻高亮。 */
+  private activeFileRow: { mountId: string; rel: string } | null = null;
   /** The ancestor that actually scrolls the panel (usually `.view-content`). */
   private scrollEl: HTMLElement | null = null;
   /** 工具栏配置(注册表 + 设置,见 features/panelToolbar.ts;渲染时懒读设置) */
@@ -1111,35 +1114,24 @@ export class MountPanelView extends ItemView {
   }
 
   /**
-   * 定位当前文件：把正在编辑的文件在树里展开到可见——逐级 loadLayer + 展开
-   * 祖先目录（只改面板显示状态，文件系统不动），渲染后滚动到该行并短暂高亮。
-   * 虚拟滚动下行可能不在视口带内：按固定行高直接算出滚动位置。
+   * 当前文件可能落进哪些挂载（库内相对域 + 库外绝对域）。同一文件可能同时
+   * 出现在多个挂载里，返回候选供「定位」和常驻高亮共用。
    */
-  private revealActiveFile(): void {
-    const abs = this.activeAbsPath();
-    if (!abs) {
-      new Notice('当前没有打开的文件');
-      return;
-    }
-    // 挂载清单与 render() 同源：内置库根挂载未物化时不在 externalMounts 里
-    // （合成态），漏掉它库内文件的定位永远匹配不上任何挂载。
+  private activeFileCandidates(
+    abs: string,
+  ): Array<{ mount: ExternalMount; mountId: string; rel: string; kind: 'vault' | 'external' }> {
     const all = [
       this.effectiveVaultRootMount(),
       ...(this.plugin.settings.externalMounts ?? []).filter((m) => m.id !== VAULT_ROOT_MOUNT_ID),
     ].filter((m) => m.enabled !== false);
-    // 候选 = 所有能匹配到该文件的挂载（库内相对域 + 库外绝对域）。同一文件
-    // 可能同时落在多个挂载里（主库 260817/.../STEP1.md 同时在库根和库外
-    // 挂载 260817 下）：不再「先命中库内就 return」，而是交给
-    // pickRevealTarget 优先挑**已展开/已加载该文件路径**的那一份（用户
-    // 2026-11-24 要求），否则按更具体的挂载根兜底。
-    const candidates: Array<{ mount: ExternalMount; mountId: string; rel: string; kind: 'vault' | 'external' }> = [];
-    // 当前是外部 abs 视图（图片/视频/库外代码块）时，getActiveFile() 可能
-    // 残留上一个库内 TFile；库内相对路径必须从 abs 反查（2026-11-24
-    // duck.jpg 实测：旧逻辑定位跑到 vt-file-root.md 而不是图片）。
+    const candidates: Array<{
+      mount: ExternalMount;
+      mountId: string;
+      rel: string;
+      kind: 'vault' | 'external';
+    }> = [];
     const vaultRel = this.activeAbsView() ? this.vaultRelFromAbs(abs) : this.activeVaultRelativePath();
     if (vaultRel) {
-      // 库根挂载（path 为 '' 的合成态）匹配所有库内文件——startsWith('/')
-      // 对空路径恒 false,库内文件的定位因此全灭（2026-11-07 用户报）
       for (const vm of all
         .filter(isVaultMount)
         .slice()
@@ -1156,8 +1148,6 @@ export class MountPanelView extends ItemView {
       .filter((x) => !isVaultMount(x))
       .slice()
       .sort((a, b) => b.path.length - a.path.length)) {
-      // 合并挂载的物理根有多个；任一来源命中都要生成候选，否则从第二来源
-      // 打开的文件点「定位」会提示“不在任何挂载目录内”。
       const roots = isMergedMount(m) ? mergedSourcePaths(m) : [m.path];
       for (const rootRaw of roots) {
         const root = norm(rootRaw);
@@ -1168,17 +1158,75 @@ export class MountPanelView extends ItemView {
           ? absSlash.slice(rootSlash.length).replace(/^\/+/, '')
           : '';
         candidates.push({ mount: m, mountId: m.id, rel, kind: 'external' });
-        break; // 一个挂载只产生一个候选（最长/第一个命中的来源）
+        break;
       }
     }
+    return candidates;
+  }
+
+  /**
+   * 当前打开文档在树里的目标身份。设置关闭或文件不在任何挂载内时返回 null。
+   * 不触发扫描：只读现有 state 的 loaded/open 给 pickRevealTarget 打分。
+   */
+  private resolveActiveFileRow(): { mountId: string; rel: string } | null {
+    if (this.plugin.settings.mountHighlightActiveFile === false) return null;
+    const abs = this.activeAbsPath();
+    if (!abs) return null;
+    const candidates = this.activeFileCandidates(abs);
+    if (!candidates.length) return null;
+    const target = pickRevealTarget(
+      candidates,
+      (mountId) => this.states.get(mountId),
+      this.plugin.settings.revealPrefer ?? 'expanded',
+    );
+    return target ? { mountId: target.mountId, rel: target.rel } : null;
+  }
+
+  /** 活动文件切换时只更新高亮类，不重绘整棵树（保留滚动位置/展开态）。 */
+  refreshActiveFileHighlight(): void {
+    this.activeFileRow = this.resolveActiveFileRow();
+    for (const el of Array.from(
+      this.contentEl.querySelectorAll<HTMLElement>(
+        '.logseq-mount-row.is-current, .logseq-mount-head.is-current',
+      ),
+    )) {
+      el.classList.remove('is-current');
+    }
+    const active = this.activeFileRow;
+    if (!active) return;
+    const sel =
+      `:is(.logseq-mount-row, .logseq-mount-head)` +
+      `[data-mount="${CSS.escape(active.mountId)}"][data-rel="${CSS.escape(active.rel)}"]`;
+    for (const el of Array.from(this.contentEl.querySelectorAll<HTMLElement>(sel))) {
+      el.classList.add('is-current');
+    }
+  }
+
+  /**
+   * 定位当前文件：把正在编辑的文件在树里展开到可见——逐级 loadLayer + 展开
+   * 祖先目录（只改面板显示状态，文件系统不动），渲染后滚动到该行并短暂高亮。
+   * 虚拟滚动下行可能不在视口带内：按固定行高直接算出滚动位置。
+   */
+  private revealActiveFile(): void {
+    const abs = this.activeAbsPath();
+    if (!abs) {
+      new Notice('当前没有打开的文件');
+      return;
+    }
+    // 候选 = 所有能匹配到该文件的挂载（库内相对域 + 库外绝对域）。同一文件
+    // 可能同时落在多个挂载里（主库 260817/.../STEP1.md 同时在库根和库外
+    // 挂载 260817 下）：不再「先命中库内就 return」，而是交给
+    // pickRevealTarget 优先挑**已展开/已加载该文件路径**的那一份（用户
+    // 2026-11-24 要求），否则按更具体的挂载根兜底。
+    const candidates = this.activeFileCandidates(abs);
     if (!candidates.length) {
       new Notice('当前文件不在任何挂载目录内');
       return;
     }
     // 候选挂载的展开状态取当前面板扫描缓存（scan 只读缓存,不重扫盘）。
     const target1 = pickRevealTarget(candidates, (mountId) => {
-      const st = this.scan(all.find((m) => m.id === mountId)!);
-      return { loaded: st.loaded, open: st.open };
+      const candidate = candidates.find((c) => c.mountId === mountId);
+      return candidate ? this.scan(candidate.mount) : undefined;
     }, this.plugin.settings.revealPrefer ?? 'expanded');
     if (!target1) return;
     this.revealInMount(target1.mount, target1.rel);
@@ -1373,6 +1421,8 @@ export class MountPanelView extends ItemView {
     contentEl.addClass('logseq-mount-panel');
     // 横向滚动条标记（styles.css 据此放行 overflow-x 并让行随内容变宽）。
     contentEl.addClass('logseq-mount-leaf');
+    // 当前文档高亮身份在每次重绘前重算（文件可能在别处打开/重命名/换挂载）。
+    this.activeFileRow = this.resolveActiveFileRow();
 
     // Viewport painters are rebuilt with the DOM; the scroll listener lives
     // on the panel's scrollable ancestor, which survives re-renders.
@@ -1907,6 +1957,7 @@ export class MountPanelView extends ItemView {
     head.dataset.mount = mount.id;
     head.dataset.rel = '';
     this.applySelected(head, mount.id, '');
+    this.applyActiveFile(head, mount.id, '');
     const glow = this.revealGlow;
     if (glow && mount.id === glow.mountId && glow.rel === '' && Date.now() < glow.until) {
       head.addClass('is-reveal-row');
@@ -2104,6 +2155,7 @@ export class MountPanelView extends ItemView {
     row.dataset.mount = mount.id;
     row.dataset.rel = '';
     this.applySelected(row, mount.id, '');
+    this.applyActiveFile(row, mount.id, '');
     // 定位高亮（画笔时点,同 renderNode）：定位到挂载根时头行也要带光。
     const glow = this.revealGlow;
     if (glow && mount.id === glow.mountId && glow.rel === '' && Date.now() < glow.until) {
@@ -2415,6 +2467,7 @@ export class MountPanelView extends ItemView {
     row.dataset.mount = mount.id;
     row.dataset.rel = node.rel;
     this.applySelected(row, mount.id, node.rel);
+    this.applyActiveFile(row, mount.id, node.rel);
     // 定位高亮（画笔时点）：定位目标行被虚拟画笔反复重建,当场加的类随旧
     // 元素丢弃——paint 时按 revealGlow 时间戳重上,窗口内每次重建都带高亮。
     const glow = this.revealGlow;
@@ -3165,6 +3218,7 @@ export class MountPanelView extends ItemView {
     menu.addItem((item) =>
       item.setTitle('新建笔记…').setIcon('pencil' as never).onClick(() => this.promptNewNote(mount, node)),
     );
+    this.addAttachmentFileMenuItem(menu, mount, node);
     this.addFocusMenuItem(menu, mount, node);
     this.addFilePropsMenuItem(menu, mount, node);
     // 添加标签…（2026-11-24 用户需求）：标签**就是**一条属性——键固定 `tags`、
@@ -3179,6 +3233,58 @@ export class MountPanelView extends ItemView {
       menu.addItem((item) =>
         item.setTitle('删除…').setIcon('trash-2' as never).onClick(() => this.promptDelete(mount, node)),
       );
+    }
+  }
+
+  /**
+   * 「添加附加文件」（2026-12-04 用户需求）：在源文件同级建一个 Markdown。
+   * 源文件名里的 `.` 换成 `_`，再追加 `_附加`：`报告.pdf` →
+   * `报告_pdf_附加.md`；已存在则 `报告_pdf_附加_1.md`、
+   * `报告_pdf_附加_2.md`……只对库内与本地库外文件显示；远端/只读源没有稳定
+   * 的本地目录，直接隐藏，避免给出一个点了就失败的入口。
+   */
+  private addAttachmentFileMenuItem(menu: Menu, mount: ExternalMount, node: MountNode | null): void {
+    if (!node || node.isDir) return;
+    if (!isVaultMount(mount) && (isRemoteMount(mount) || isRemotePath(node.abs))) return;
+    menu.addItem((item) =>
+      item
+        .setTitle('添加附加文件')
+        .setIcon('paperclip' as never)
+        .onClick(() => void this.createAttachmentFile(mount, node)),
+    );
+  }
+
+  private async createAttachmentFile(mount: ExternalMount, node: MountNode): Promise<void> {
+    try {
+      if (isVaultMount(mount)) {
+        const dirRel = parentRelOf(node.rel);
+        const name = pickAttachmentName(node.name, (candidate) => {
+          const rel = dirRel ? `${dirRel}/${candidate}` : candidate;
+          return !!this.app.vault.getAbstractFileByPath(vaultJoinPath(mount, rel));
+        });
+        const rel = dirRel ? `${dirRel}/${name}` : name;
+        const target = vaultJoinPath(mount, rel);
+        await this.app.vault.create(target, '');
+        new Notice(`已创建附加文件 ${name}`);
+        this.rescan(mount, dirRel);
+        this.openCreatedFile(mount, name, rel, vaultAbsOf(this.app, target));
+        return;
+      }
+
+      const dirAbs = dirOf(node.abs);
+      const dirRel = parentRelOf(node.rel);
+      const name = pickAttachmentName(node.name, (candidate) => exists(joinAbs(dirAbs, candidate)));
+      const target = joinAbs(dirAbs, name);
+      const result = createEmptyFile(target);
+      if (!result.ok) {
+        new Notice(`创建附加文件失败：${result.error ?? '未知错误'}`);
+        return;
+      }
+      new Notice(`已创建附加文件 ${name}`);
+      this.rescan(mount, dirRel);
+      this.openCreatedFile(mount, name, dirRel ? `${dirRel}/${name}` : name, target);
+    } catch (err) {
+      new Notice(`创建附加文件失败：${(err as Error)?.message ?? '未知错误'}`);
     }
   }
 
@@ -3344,6 +3450,12 @@ export class MountPanelView extends ItemView {
   private applySelected(row: HTMLElement, mountId: string, rel: string): void {
     const sel = this.selectedRow;
     if (sel && sel.mountId === mountId && sel.rel === rel) row.classList.add('is-selected');
+  }
+
+  /** 画笔时点：当前打开文档所在行带常驻高亮（设置关闭时 activeFileRow 为 null）。 */
+  private applyActiveFile(row: HTMLElement, mountId: string, rel: string): void {
+    const active = this.activeFileRow;
+    if (active && active.mountId === mountId && active.rel === rel) row.classList.add('is-current');
   }
 
   /**
@@ -4234,6 +4346,7 @@ export class MountPanelView extends ItemView {
         .setIcon('pencil' as never)
         .onClick(() => this.promptNewNote(mount, node)),
     );
+    this.addAttachmentFileMenuItem(menu, mount, node);
     if (node) {
       menu.addItem((item) =>
         item

@@ -27,16 +27,16 @@ import {
 } from "./settings";
 import {
 	installMenuScrollController,
-	refreshRibbonScrollFollow,
 	setMenuFollowMouseScroll,
-	setRibbonFollowMouseScroll,
-	stopRibbonScrollFollow,
+	setSidebarClickKeepScroll,
+	stopSidebarClickGuard,
 } from "./menuScroll";
 import type {
 	DataPreview,
 	DiagnosticsConflict,
 	DiagnosticsSnapshot,
 	ModuleDiagnosticRow,
+	SettingsSnapshotInfo,
 } from "./diagnosticsTypes";
 
 import VirtualTreePlugin from "../modules/virtual-tree/src/main";
@@ -105,6 +105,8 @@ import VaultLintPlugin from "../modules/vault-lint/src/main";
 import TimeMachinePlugin from "../modules/time-machine/src/main";
 import VaultLogPlugin from "../modules/vault-log/src/main";
 import TriagePlugin from "../modules/triage/src/main";
+import TrashPlugin from "../modules/trash/src/main";
+import MaintenancePlugin from "../modules/maintenance/src/main";
 // plugin-community（自研，2026-11-23 自 plugin-market 抽出更名）：社区插件页
 // 增强——详情顶部区可选中复制（核心 user-select:none 传导）、备注/标签评价、
 // 按标签筛选、GitHub 链接旁一键克隆插件源码（克隆后按模板复制插件目录）。
@@ -547,6 +549,26 @@ const COMMAND_ID_REMAP: Record<string, Record<string, string>> = {
 	},
 };
 
+/**
+ * 安全模式下仍加载的模块（2026-12-04）。
+ *
+ * 只保留「打开库、读笔记、看体检、修回收站」的最小面；主题/同步/编辑器增强
+ * 全跳过，避免坏模块把启动再次拖死。诊断、待处理、回收站必须留下，否则安全
+ * 模式里没有出口。
+ */
+const SAFE_MODE_MODULES = new Set([
+	"virtual-tree",
+	"code-editor",
+	"md-editor",
+	"breadcrumb",
+	"file-props",
+	"current-view",
+	"diagnostics",
+	"triage",
+	"trash",
+	"maintenance",
+]);
+
 export default class MyObsidianPlugin extends Plugin {
 	settings: MyObsidianSettings = DEFAULT_SETTINGS;
 
@@ -571,6 +593,18 @@ export default class MyObsidianPlugin extends Plugin {
 	private bootDraining = false;
 	private bootFinished = false;
 	private bootGeneration = 0;
+	/** 安全模式：本次启动只加载核心模块。 */
+	private safeMode = false;
+	private safeModeReason = "";
+	/** 安全模式本次实际跳过的模块（体检面板逐行标注）。 */
+	private readonly safeModeSkipped = new Set<string>();
+	/** 按库隔离的 localStorage 键：主库/测试库互不影响。 */
+	private bootAttemptKey = "";
+	private safeModeKey = "";
+	/** loadSettings 重建 modules 前抓到的、没有 descriptor 的旧数据片。 */
+	private orphanData: Record<string, unknown> = {};
+	/** 孤儿数据片是否已全部落盘；失败时保留在 data.json，避免清理即丢。 */
+	private orphanArchiveOk = true;
 	private layoutReady = false;
 	private placeholderRepairDone = false;
 	private unloading = false;
@@ -1529,10 +1563,33 @@ export default class MyObsidianPlugin extends Plugin {
 			desktopOnly: false,
 			cls: TriagePlugin as unknown as ModuleDescriptor["cls"],
 		},
+		{
+			// 回收站（2026-12-04 自建）：巡检修复/冲突合并的归档都落在 _trash。
+			id: "trash",
+			name: "Trash",
+			manifest: { version: "0.1.0" },
+			summary:
+				"回收站：列出 _trash 下的巡检修复与冲突合并归档，显示占用；支持预览原文件、按 undo.json 还原到原路径、删除，以及按保留天数清理过期归档。",
+			desktopOnly: false,
+			cls: TrashPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// 维护中心（2026-12-04 自建）：更新保险、同步体检、空间、计划、设备与看门狗。
+			// 安全模式必须加载：插件更新把 Obsidian 拖垮时，回滚入口就在这里。
+			id: "maintenance",
+			name: "维护中心",
+			manifest: { version: "0.1.0" },
+			summary:
+				"维护中心：更新前配置/插件快照、校验与恢复演练、回滚；虚拟树挂载与 Git/Sync Engine 同步体检；库空间与重复附件扫描；每周/每月保养计划；配置包导出与挂载路径迁移；长任务、报错与内存看门狗。",
+			desktopOnly: true,
+			cls: MaintenancePlugin as unknown as ModuleDescriptor["cls"],
+		},
 	];
 
 	async onload(): Promise<void> {
 		const hostOnloadT0 = performance.now();
+		// 熔断标记要尽早写：loadSettings 本身也可能卡住/崩，不能等它读完才登记。
+		this.initBootGuard();
 		(window as unknown as { __hostOnloadStartMs?: number }).__hostOnloadStartMs =
 			Math.round(hostOnloadT0);
 		// FML/ERH 的账本后端开关:index-core 的 plugin-kv shim 检测此标记,
@@ -1742,6 +1799,120 @@ export default class MyObsidianPlugin extends Plugin {
 	 * setTimeout(0) 等宿主 onload 先 resolve；否则 async 函数会同步执行到
 	 * 第一个模块 onload 的同步段，又吃回核心的 3s 预算。
 	 */
+	/**
+	 * 启动熔断（2026-12-04）。
+	 *
+	 * `boot-attempt` 在启动开始时写入、`finishBoot()` 收尾时删除。下次启动若还
+	 * 能看到它，说明上次没走完（崩溃/卡死/强杀），本次自动进安全模式，只加载
+	 * `SAFE_MODE_MODULES`。键按库 basePath 隔离，测试库的熔断不会污染主库。
+	 *
+	 * 安全模式本身也持久化在 localStorage（不写 data.json）：用户点「退出安全
+	 * 模式」后重载即恢复；否则即使重启仍保持安全模式。
+	 */
+	private initBootGuard(): void {
+		const adapter = this.app.vault.adapter as unknown as { getBasePath?: () => string };
+		const scope = adapter.getBasePath?.() ?? this.app.vault.getName();
+		this.bootAttemptKey = `myobs:boot-attempt:${scope}`;
+		this.safeModeKey = `myobs:safe-mode:${scope}`;
+		let attempt: { at?: number; clean?: boolean } | null = null;
+		let manualKey: string | null = null;
+		try {
+			attempt = JSON.parse(window.localStorage.getItem(this.bootAttemptKey) ?? "null") as {
+				at?: number;
+				clean?: boolean;
+			} | null;
+			manualKey = window.localStorage.getItem(this.safeModeKey);
+		} catch {
+			/* 隐私模式/存储禁用：不熔断 */
+		}
+		if (manualKey) {
+			this.safeMode = true;
+			this.safeModeReason = manualKey === "1" ? "已手动开启" : manualKey;
+		} else if (attempt && typeof attempt.at === "number" && !attempt.clean) {
+			this.safeMode = true;
+			this.safeModeReason = "上次启动未完成";
+			try {
+				window.localStorage.setItem(this.safeModeKey, this.safeModeReason);
+			} catch {
+				/* ignore */
+			}
+		}
+		try {
+			window.localStorage.setItem(
+				this.bootAttemptKey,
+				JSON.stringify({ at: Date.now(), version: this.manifest.version }),
+			);
+		} catch {
+			/* ignore */
+		}
+		this.addCommand({
+			id: "enter-safe-mode",
+			name: "以安全模式重启",
+			callback: () => void this.setSafeMode(true),
+		});
+		this.addCommand({
+			id: "exit-safe-mode",
+			name: "退出安全模式并重载",
+			callback: () => void this.setSafeMode(false),
+		});
+		if (this.safeMode) {
+			this.app.workspace.onLayoutReady(() => {
+				const notice = new Notice(
+					`安全模式：仅加载核心模块（${this.safeModeReason || "手动"}）。` +
+						"可以退出并重载，或回滚到最近一次配置快照。",
+					0,
+				);
+				const bar = notice.noticeEl.createDiv({ cls: "myobs-safe-actions" });
+				const rollback = bar.createEl("button", { text: "回滚最近快照" });
+				rollback.addEventListener("click", () => {
+					void (async () => {
+						rollback.disabled = true;
+						try {
+							const name = await this.rollbackLatestMaintenanceBackup();
+							new Notice(name ? `已回滚到 ${name}；请重启 Obsidian` : "维护中心还没有可用快照");
+						} catch (e) {
+							new Notice(`回滚失败：${(e as Error).message}`);
+						} finally {
+							rollback.disabled = false;
+						}
+					})();
+				});
+				const open = bar.createEl("button", { text: "打开维护中心" });
+				open.addEventListener("click", () => {
+					this.app.commands.executeCommandById("obsidian-my-obsidian:open-maintenance");
+					notice.hide();
+				});
+				const exit = bar.createEl("button", { text: "退出安全模式" });
+				exit.addEventListener("click", () => void this.setSafeMode(false));
+			});
+		}
+	}
+
+	/** 正常卸载标记：onunload 在重载/退出时都会跑，崩溃不会。 */
+	private markCleanExit(): void {
+		if (!this.bootAttemptKey) return;
+		try {
+			const raw = window.localStorage.getItem(this.bootAttemptKey);
+			const obj = raw ? (JSON.parse(raw) as Record<string, unknown>) : { at: Date.now() };
+			obj.clean = true;
+			window.localStorage.setItem(this.bootAttemptKey, JSON.stringify(obj));
+		} catch {
+			/* ignore */
+		}
+	}
+
+	/** 体检面板/命令面板共用：写开关后重载，让新状态在干净启动里生效。 */
+	async setSafeMode(enabled: boolean): Promise<void> {
+		try {
+			if (enabled) window.localStorage.setItem(this.safeModeKey, "已手动开启");
+			else window.localStorage.removeItem(this.safeModeKey);
+		} catch (e) {
+			new Notice(`无法写入安全模式开关：${(e as Error).message}`);
+			return;
+		}
+		window.setTimeout(() => window.location.reload(), 300);
+	}
+
 	private bootModulesWithBudget(): void {
 		const descriptors = this.getBootDescriptors();
 		this.bootStartedAt = performance.now();
@@ -1798,6 +1969,11 @@ export default class MyObsidianPlugin extends Plugin {
 		if (this.bootFinished) return;
 		this.bootFinished = true;
 		this.bootRemaining = [];
+		try {
+			if (this.bootAttemptKey) window.localStorage.removeItem(this.bootAttemptKey);
+		} catch {
+			/* ignore */
+		}
 		(window as unknown as { __bootFinishedMs?: number }).__bootFinishedMs = Math.round(
 			performance.now() - this.bootStartedAt,
 		);
@@ -1945,17 +2121,14 @@ export default class MyObsidianPlugin extends Plugin {
 	 */
 	private onModulesBooted(): void {
 		if (this.unloading) return;
-		// 菜单 / Ribbon 跟随鼠标滚动（2026-12-03 宿主级设置）：Menu 补丁放在
-		// 所有模块的 Menu patch 之后安装，卸载时只还原自己这一层；Ribbon 真正
-		// 的滚动容器是 .side-dock-actions/.side-dock-settings，原生 mousemove
-		// 挂在外层 .workspace-ribbon 上，故这里补一层。两个开关独立：菜单只管
-		// 右键菜单，Ribbon 默认关闭，点击侧栏图标不会被光标带着自动滚动。
+		// 菜单跟随鼠标滚动 + 侧栏图标点击保位（2026-12-04 用户澄清：不要
+		// Ribbon 跟随光标，点击图标时列表不要自己滚到最前）。Menu 补丁放在
+		// 所有模块的 Menu patch 之后安装，卸载时只还原自己这一层；侧栏点击
+		// 保护覆盖左右标签栏与 Ribbon 图标列表，默认开启，滚轮不受影响。
 		this.register(installMenuScrollController());
 		setMenuFollowMouseScroll(this.settings.menuFollowMouseScroll === true);
-		setRibbonFollowMouseScroll(this.settings.ribbonFollowMouseScroll === true);
-		this.registerEvent(this.app.workspace.on("layout-change", () => refreshRibbonScrollFollow()));
-		this.app.workspace.onLayoutReady(() => refreshRibbonScrollFollow());
-		this.register(stopRibbonScrollFollow);
+		setSidebarClickKeepScroll(this.settings.sidebarClickKeepScroll !== false);
+		this.register(stopSidebarClickGuard);
 		// 兜底清扫：内层实例若经 addTab 之外的路径把「宿主 id」标签塞进
 		// pluginTabs（构造期注册等），这里统一摘除收编——否则与宿主标签撞 id，
 		// openTabById 可能命中空壳导致设置页显示为空。hostTab 自己也是宿主
@@ -2123,6 +2296,7 @@ export default class MyObsidianPlugin extends Plugin {
 
 	private moduleRuntimeState(d: ModuleDescriptor, enabled: boolean): ModuleDiagnosticRow["state"] {
 		if (!enabled) return "disabled";
+		if (this.safeMode && !SAFE_MODE_MODULES.has(d.id)) return "safe-skip";
 		if (this.moduleBootErrors.has(d.id)) return "failed";
 		if (this.live.has(d.id)) return "live";
 		if (this.booting.has(d.id)) return "booting";
@@ -2194,7 +2368,43 @@ export default class MyObsidianPlugin extends Plugin {
 			rows,
 			conflicts,
 			bootFinished: this.bootFinished,
-		};
+			safeMode: this.safeMode,
+			safeModeReason: this.safeModeReason || undefined,
+			safeModeSkipped: this.safeModeSkipped.size,
+			orphanSlices: Object.entries(this.orphanData).map(([id, data]) => ({
+				id,
+				bytes: MyObsidianPlugin.dataBytesOf(data),
+				keys: MyObsidianPlugin.dataKeyCount(data),
+			})),		};
+	}
+
+	/** 孤儿数据片：没有 descriptor，但 data.json 里还有整块数据。 */
+	orphanSlices(): Array<{ id: string; data: unknown; bytes: number; keys: number }> {
+		return Object.entries(this.orphanData).map(([id, data]) => ({
+			id,
+			data,
+			bytes: MyObsidianPlugin.dataBytesOf(data),
+			keys: MyObsidianPlugin.dataKeyCount(data),
+		}));
+	}
+
+	exportOrphanSlice(id: string): string | null {
+		if (!(id in this.orphanData)) return null;
+		try {
+			return JSON.stringify(this.orphanData[id], null, 2);
+		} catch {
+			return null;
+		}
+	}
+
+	/** 删除内存里的孤儿数据；下次 saveSettings 后 data.json 也不会再保留。 */
+	async purgeOrphanSlice(id: string): Promise<boolean> {
+		if (!(id in this.orphanData)) return false;
+		delete this.orphanData[id];
+		// 归档失败时孤儿被临时塞回 settings.modules，清理时要一并摘掉。
+		delete this.settings.modules[id];
+		await this.saveSettings();
+		return true;
 	}
 
 	/** 读某模块的数据片（体检面板导出用）。 */
@@ -2335,6 +2545,9 @@ export default class MyObsidianPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		// 正常退出/重载：给启动标记补 clean。崩溃/强杀不会走到这里，下次启动
+		// 的 boot-attempt 仍是无 clean 的脏标记，initBootGuard 据此熔断。
+		this.markCleanExit();
 		// 后台启动队列必须立刻失效：正在 onload 的模块无法中断，但之后不能再
 		// 把新实例挂进 live（startModule 会在 onload 返回后检查此标记）。
 		this.unloading = true;
@@ -2378,6 +2591,7 @@ export default class MyObsidianPlugin extends Plugin {
 
 	async loadSettings(): Promise<void> {
 		const raw = (await this.loadData()) as Partial<MyObsidianSettings> | null;
+		await this.maybeDailySettingsSnapshot(raw);
 		// 一次性键名迁移(2026-11-03 模块更名):旧键 doc-tree 数据片改键 virtual-tree。
 		// 这里必须保留字面的旧键——老 data.json 里可能还有它,改名不等于删兼容。
 		// 老键只要存在且新键空就整个搬过去;两键都在时以新键为准(不覆盖)。
@@ -2455,6 +2669,29 @@ export default class MyObsidianPlugin extends Plugin {
 				}
 			}
 		}
+		// 数据片治理（2026-12-04）：settings.modules 只按 descriptors 重建，旧模块
+		// 改名/删除后留在 data.json 里的整片数据会在下一次 saveSettings 静默消失。
+		// 重建前先抓出来，并落到 _trash/plugin-data/（巡检/冲突归档同一层），
+		// 体检面板还能导出/确认清理。
+		this.orphanData = {};
+		if (rawModules) {
+			const known = new Set(this.descriptors.map((d) => d.id));
+			for (const [id, state] of Object.entries(rawModules)) {
+				if (known.has(id)) continue;
+				const data =
+					state && typeof state === "object" && "data" in (state as object)
+						? (state as { data?: unknown }).data
+						: state;
+				if (!data || typeof data !== "object") continue;
+				if (Object.keys(data as object).length === 0) continue;
+				this.orphanData[id] = data;
+			}
+		}
+		if (Object.keys(this.orphanData).length > 0) {
+			this.orphanArchiveOk = await this.archiveOrphanData();
+		} else {
+			this.orphanArchiveOk = true;
+		}
 		// 顶层键(codeFileExtensions/suppressTitlebarMenu 等)必须从 raw 恢复——
 		// 曾经只重建 modules,顶层键重启即丢:开关/扩展名清单改完重启就回默认
 		// (2026-11-21 用户报「开关关了」实测 data.json 里连键都没有,即被此吞)。
@@ -2466,9 +2703,174 @@ export default class MyObsidianPlugin extends Plugin {
 				raw?.modules?.[d.id],
 			);
 		}
+		// 归档失败时把孤儿数据片原样塞回 modules：它们没有 descriptor，不会被
+		// 启动，但后续任何一次 saveSettings 都不会把数据写丢；下次启动重试归档。
+		if (!this.orphanArchiveOk) {
+			for (const [id, data] of Object.entries(this.orphanData)) {
+				this.settings.modules[id] = Object.assign(defaultModuleState(false), { data });
+			}
+		}
 		await this.migrateVirtualTreeSettings();
 		await this.migrateMenuFollowMouseScroll(raw);
 		await this.migrateStandaloneSettings();
+		// 孤儿已经落到 _trash；这次落盘把 data.json 里的死数据片清掉，避免每次
+		// 启动重复归档。归档失败时保留，等下次重试。
+		if (this.orphanArchiveOk && Object.keys(this.orphanData).length > 0) await this.saveSettings();
+	}
+
+	// ------------------------------------------------------------ 设置快照 / 孤儿数据
+
+	private settingsBackupDir(): string {
+		const dir = this.manifest.dir ?? `.obsidian/plugins/${this.manifest.id}`;
+		return `${dir}/backups`;
+	}
+
+	private static stamp(): string {
+		return new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23);
+	}
+
+	private async ensureFolder(dir: string): Promise<void> {
+		const adapter = this.app.vault.adapter;
+		const parts = dir.split("/").filter(Boolean);
+		let cur = "";
+		for (const part of parts) {
+			cur = cur ? `${cur}/${part}` : part;
+			if (!(await adapter.exists(cur))) {
+				try {
+					await adapter.mkdir(cur);
+				} catch {
+					/* 并发/已存在 */
+				}
+			}
+		}
+	}
+
+	/**
+	 * 没有 descriptor 的旧数据片先落盘再清理。路径与巡检/合并归档同层：
+	 * `_trash/plugin-data/<stamp>/<id>.json`，回收站管理器能一起列出。
+	 */
+	private async archiveOrphanData(): Promise<boolean> {
+		const ids = Object.keys(this.orphanData);
+		if (!ids.length) return true;
+		const dir = `_trash/plugin-data/${MyObsidianPlugin.stamp()}`;
+		let ok = true;
+		try {
+			await this.ensureFolder(dir);
+			for (const id of ids) {
+				const safe = id.replace(/[^\w.-]+/g, "_");
+				try {
+					await this.app.vault.adapter.write(
+						`${dir}/${safe}.json`,
+						JSON.stringify(this.orphanData[id], null, 2),
+					);
+				} catch (e) {
+					ok = false;
+					console.warn(`[my-obsidian] 归档孤儿数据片失败：${id}`, e);
+				}
+			}
+		} catch (e) {
+			ok = false;
+			console.warn("[my-obsidian] 归档孤儿数据片失败", e);
+		}
+		return ok;
+	}
+
+	/** 每日一次自动快照；手动快照也可以从体检面板触发。 */
+	private async maybeDailySettingsSnapshot(raw: unknown): Promise<void> {
+		if (!raw || typeof raw !== "object") return;
+		try {
+			const list = await this.listSettingsSnapshots();
+			if (list.length && Date.now() - list[0].mtime < 24 * 60 * 60 * 1000) return;
+			await this.createSettingsSnapshot("boot");
+		} catch (e) {
+			console.warn("[my-obsidian] 自动设置快照失败", e);
+		}
+	}
+
+	async createSettingsSnapshot(reason = "manual"): Promise<string | null> {
+		try {
+			const raw = await this.loadData();
+			if (!raw || typeof raw !== "object") return null;
+			const dir = this.settingsBackupDir();
+			await this.ensureFolder(dir);
+			const name = `data-${MyObsidianPlugin.stamp()}-${reason.replace(/[^\w-]+/g, "_")}.json`;
+			await this.app.vault.adapter.write(`${dir}/${name}`, JSON.stringify(raw, null, 2));
+			await this.pruneSettingsSnapshots(10);
+			return name;
+		} catch (e) {
+			console.warn("[my-obsidian] 创建设置快照失败", e);
+			return null;
+		}
+	}
+
+	async listSettingsSnapshots(): Promise<SettingsSnapshotInfo[]> {
+		const dir = this.settingsBackupDir();
+		const adapter = this.app.vault.adapter;
+		if (!(await adapter.exists(dir))) return [];
+		let files: string[] = [];
+		try {
+			files = (await adapter.list(dir)).files ?? [];
+		} catch {
+			return [];
+		}
+		const out: SettingsSnapshotInfo[] = [];
+		for (const path of files) {
+			const name = path.split("/").pop() ?? path;
+			if (!name.endsWith(".json")) continue;
+			try {
+				const st = await adapter.stat(path);
+				out.push({ name, bytes: st?.size ?? 0, mtime: st?.mtime ?? 0 });
+			} catch {
+				/* ignore */
+			}
+		}
+		return out.sort((a, b) => b.mtime - a.mtime);
+	}
+
+	private async pruneSettingsSnapshots(keep: number): Promise<void> {
+		const list = await this.listSettingsSnapshots();
+		for (const old of list.slice(Math.max(1, keep))) {
+			await this.app.vault.adapter.remove(`${this.settingsBackupDir()}/${old.name}`).catch(() => {});
+		}
+	}
+
+	/**
+	 * 恢复快照：先校验 JSON，再交给 saveData 覆盖 data.json；调用方负责 reload。
+	 * 只接受 backups 目录里的单层文件名，防路径穿越。
+	 */
+	async restoreSettingsSnapshot(name: string): Promise<boolean> {
+		if (!name || name.includes("/") || name.includes("\\") || !name.endsWith(".json")) return false;
+		const path = `${this.settingsBackupDir()}/${name}`;
+		try {
+			const text = await this.app.vault.adapter.read(path);
+			const parsed = JSON.parse(text) as unknown;
+			if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+			// 覆盖前先留一份当前状态，恢复错了还有退路。
+			await this.createSettingsSnapshot("before-restore").catch(() => {});
+			await this.saveData(parsed);
+			return true;
+		} catch (e) {
+			console.warn("[my-obsidian] 恢复设置快照失败", e);
+			return false;
+		}
+	}
+
+	/**
+	 * 安全模式横幅的「回滚上次更新」入口。真正的备份/恢复在 maintenance 模块；
+	 * 宿主只做转发，避免安全模式里还需要用户自己找面板。
+	 */
+	async rollbackLatestMaintenanceBackup(): Promise<string | null> {
+		const inst = this.live.get("maintenance") as
+			| {
+					rollbackBeforeUpdate?: () => Promise<{ name?: string } | null>;
+					rollbackLatest?: () => Promise<{ name?: string } | null>;
+			  }
+			| undefined;
+		if (!inst) return null;
+		const snap = inst.rollbackBeforeUpdate
+			? await inst.rollbackBeforeUpdate()
+			: await inst.rollbackLatest?.();
+		return snap?.name ?? null;
 	}
 
 	/**
@@ -2655,6 +3057,12 @@ export default class MyObsidianPlugin extends Plugin {
 		if (!state?.enabled) {
 			console.debug(`[my-obsidian] ${d.id}: disabled, skip`);
 			bootlog.push(`${d.id}: disabled`);
+			return;
+		}
+		if (this.safeMode && !SAFE_MODE_MODULES.has(d.id)) {
+			this.safeModeSkipped.add(d.id);
+			console.info(`[my-obsidian] ${d.id}: safe mode, skip`);
+			bootlog.push(`${d.id}: safe-mode skip`);
 			return;
 		}
 		// 独立版让位（2026-12-02 templater 并入）：合并版与独立版同时 onload

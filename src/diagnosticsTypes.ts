@@ -17,6 +17,8 @@ export type ModuleRuntimeState =
 	| 'failed'
 	/** 开关关着 */
 	| 'disabled'
+	/** 安全模式主动跳过 */
+	| 'safe-skip'
 	/** 桌面专用模块在移动端被跳过 */
 	| 'mobile-skip';
 
@@ -57,6 +59,21 @@ export interface DiagnosticsConflict {
 	modules: string[];
 }
 
+/** 设置快照文件（data.json 的整份备份）。 */
+export interface SettingsSnapshotInfo {
+	name: string;
+	bytes: number;
+	/** 文件 mtime（ms） */
+	mtime: number;
+}
+
+/** 已从 descriptors 消失、但 data.json 里仍有数据片的模块。 */
+export interface OrphanSliceInfo {
+	id: string;
+	bytes: number;
+	keys: number;
+}
+
 export interface DiagnosticsSnapshot {
 	/** 宿主插件 id */
 	pluginId: string;
@@ -74,6 +91,14 @@ export interface DiagnosticsSnapshot {
 	conflicts: DiagnosticsConflict[];
 	/** 当前 boot 是否已结束（layout-ready + 队列清空） */
 	bootFinished: boolean;
+	/** 本次是否处于安全模式 */
+	safeMode: boolean;
+	/** 自动熔断原因 / 手动 */
+	safeModeReason?: string;
+	/** 安全模式跳过的模块数 */
+	safeModeSkipped: number;
+	/** 没有 descriptor 的数据片（已归档到 _trash/plugin-data 的仍会显示，直到重启） */
+	orphanSlices: OrphanSliceInfo[];
 }
 
 /** 导入前的「预演」结果：不写盘，只报差异。 */

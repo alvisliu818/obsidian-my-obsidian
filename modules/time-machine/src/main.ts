@@ -279,7 +279,17 @@ export default class TimeMachinePlugin extends Plugin {
 		const copy = this.app.vault.getAbstractFileByPath(copyPath);
 		if (copy instanceof TFile) {
 			const name = copyPath.split("/").pop() ?? copy.name;
-			await this.app.vault.adapter.rename(copyPath, `${dir}/${name}`);
+			const archived = `${dir}/${name}`;
+			await this.app.vault.adapter.rename(copyPath, archived);
+			// 回收站管理器靠这张清单把副本还原回原路径；旧归档没有清单只能预览/删除。
+			const manifest = {
+				at: new Date().toISOString(),
+				moves: [{ from: copyPath, to: archived }],
+				created: [],
+			};
+			await this.app.vault.adapter
+				.write(`${dir}/undo.json`, JSON.stringify(manifest, null, 2))
+				.catch((e) => console.warn("[time-machine] 写入归档清单失败", e));
 		}
 	}
 }

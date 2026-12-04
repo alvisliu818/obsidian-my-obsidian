@@ -640,6 +640,12 @@ export interface VirtualTreeSettings {
    */
   mountShowMtime: boolean;
   /**
+   * 始终高亮当前文档（用户 2026-12-04 需求）：虚拟文档树里当前打开的
+   * 文件/文件挂载头保持 `is-current` 高亮，切换文档时跟随；关闭后只有
+   * 点击/定位的短暂高亮。默认开。
+   */
+  mountHighlightActiveFile: boolean;
+  /**
    * 库内挂载是否列出 Obsidian 索引外的隐藏项（`.obsidian` / `.git` / `.trash`
    * 等以 `.` 开头的路径段）。Obsidian 的文件索引会剔除这些路径，`TFolder`
    * 的 children 里根本看不到它们；开启后库内层额外做一次磁盘 readdir 把
@@ -878,6 +884,8 @@ export const DEFAULT_VIRTUAL_TREE_SETTINGS: VirtualTreeSettings = {
   mountShowPinnedBadge: false,
   mountShowPath: true,
   mountShowMtime: true,
+  // 当前文档高亮默认常驻（2026-12-04 用户需求）；关掉后只保留点击/定位高亮。
+  mountHighlightActiveFile: true,
   // 隐藏项默认列出（2026-11-27 用户要求）：Obsidian 索引剔除 .obsidian 等
   // 点开头路径，库内层不补磁盘 readdir 就永远看不到它们。
   mountShowHidden: true,
@@ -1043,6 +1051,7 @@ export function virtualTreeSettingsFrom(raw: unknown): VirtualTreeSettings {
   s.mountShowPinnedBadge = o.mountShowPinnedBadge === true;
   s.mountShowPath = o.mountShowPath !== false;
   s.mountShowMtime = o.mountShowMtime !== false;
+  s.mountHighlightActiveFile = o.mountHighlightActiveFile !== false;
   // 隐藏项：缺席按开（默认值即用户 2026-11-27 的要求），显式 false 才关。
   s.mountShowHidden = o.mountShowHidden !== false;
   // 聚焦方式：显式 'subtree' 才隐藏父级/兄弟；缺席或其他值落默认 'context'。

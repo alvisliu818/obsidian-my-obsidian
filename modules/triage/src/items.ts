@@ -6,7 +6,7 @@
  *   - 按来源分组、固定顺序输出。
  */
 
-export type TriageKind = "module" | "slow" | "conflict" | "lint";
+export type TriageKind = "module" | "slow" | "conflict" | "lint" | "maintenance";
 
 export interface TriageItem {
 	/** 稳定 key：忽略状态按它存 */
@@ -29,9 +29,10 @@ export const TRIAGE_KIND_LABELS: Record<TriageKind, string> = {
 	slow: "加载慢",
 	conflict: "同步冲突",
 	lint: "库问题",
+	maintenance: "保养失败",
 };
 
-export const TRIAGE_KIND_ORDER: TriageKind[] = ["module", "slow", "conflict", "lint"];
+export const TRIAGE_KIND_ORDER: TriageKind[] = ["module", "slow", "conflict", "lint", "maintenance"];
 
 /** 去掉已过期与仍有效的忽略项。 */
 export function pruneIgnored(ignored: IgnoreMap, now = Date.now()): IgnoreMap {

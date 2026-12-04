@@ -12,7 +12,10 @@ import type { App, PluginManifest } from "obsidian";
 import { Notice, PluginSettingTab, Setting as SettingCtor, setIcon } from "obsidian";
 import { DEFAULT_CODE_EXTENSIONS } from "./codeFileView";
 import { setTitlebarMenuSuppressed } from "./windowFrame";
-import { setMenuFollowMouseScroll, setRibbonFollowMouseScroll } from "./menuScroll";
+import {
+	setMenuFollowMouseScroll,
+	setSidebarClickKeepScroll,
+} from "./menuScroll";
 
 export interface ModuleState {
 	/** Master switch. Off = the module is never loaded at all. */
@@ -41,9 +44,10 @@ export interface MyObsidianSettings {
 	/** 长右键菜单是否跟随光标自动滚动（2026-12-03 从 Virtual Tree 提升为
 	 *  宿主级设置）。true = 跟随；false/缺省 = 只走滚轮，菜单滚动条隐藏。 */
 	menuFollowMouseScroll?: boolean;
-	/** 左右两侧 Ribbon 图标列表是否跟随光标自动滚动（2026-12-03 从菜单开关
-	 *  拆出）。false/缺省 = 列表保持不动，点击图标不会自动滚动；true = 跟随。 */
-	ribbonFollowMouseScroll?: boolean;
+	/** 点击左右侧栏顶部标签或 Ribbon 图标后是否保持滚动位置（2026-12-04
+	 *  用户澄清：不要 Ribbon 跟随光标，点击图标不要自己滚到最前）。
+	 *  true/缺省 = 点击不滚动；false = Obsidian 原生会把点中的元素滚进可视区。 */
+	sidebarClickKeepScroll?: boolean;
 }
 
 /** Catalogue of what can be switched on. Order = the order shown in settings. */
@@ -146,7 +150,7 @@ export interface HostServices {
 	getMenuFollowMouseScroll(): boolean;
 }
 
-export const DEFAULT_SETTINGS: MyObsidianSettings = { modules: {}, codeFileExtensions: [], scriptMenuFolder: DEFAULT_SCRIPT_MENU_FOLDER, suppressTitlebarMenu: false, proxy: "", menuFollowMouseScroll: false, ribbonFollowMouseScroll: false };
+export const DEFAULT_SETTINGS: MyObsidianSettings = { modules: {}, codeFileExtensions: [], scriptMenuFolder: DEFAULT_SCRIPT_MENU_FOLDER, suppressTitlebarMenu: false, proxy: "", menuFollowMouseScroll: false, sidebarClickKeepScroll: true };
 
 export function defaultModuleState(desktopOnly: boolean): ModuleState {
 	return { enabled: !desktopOnly || isDesktopApp(), data: {} };
@@ -536,28 +540,28 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 			});
 		}
 
-		const ribbonHost = createDiv();
-		new SettingCtor(ribbonHost)
-			.setName("侧栏图标跟随鼠标滚动")
+		const clickHost = createDiv();
+		new SettingCtor(clickHost)
+			.setName("点击侧栏图标不自动滚动")
 			.setDesc(
-				"开启后，左右两侧 Ribbon 图标列表会跟随光标位置自动滚动；" +
-					"关闭后列表保持当前位置，点击图标时不会自己滚动，只用滚轮滚动。移动端不适用。",
+				"开启后，点击左右侧栏顶部的标签或 Ribbon 图标时保持滚动位置，" +
+					"不会把点中的图标滚到最前/滚进可视区；关闭后恢复 Obsidian 原生行为。滚轮始终可用。移动端不适用。",
 			)
 			.addToggle((toggle) =>
-				toggle.setValue(this.host.settings.ribbonFollowMouseScroll === true).onChange(async (value) => {
-					this.host.settings.ribbonFollowMouseScroll = value;
-					setRibbonFollowMouseScroll(value);
+				toggle.setValue(this.host.settings.sidebarClickKeepScroll !== false).onChange(async (value) => {
+					this.host.settings.sidebarClickKeepScroll = value;
+					setSidebarClickKeepScroll(value);
 					await this.host.save();
 				}),
 			);
-		const ribbonNode = ribbonHost.querySelector<HTMLElement>(".setting-item");
-		if (ribbonNode) {
+		const clickNode = clickHost.querySelector<HTMLElement>(".setting-item");
+		if (clickNode) {
 			entries.push({
 				moduleId: "__host__",
 				moduleLabel: "My Obsidian",
-				name: "侧栏图标跟随鼠标滚动",
-				desc: "开启后左右 Ribbon 图标列表跟随光标自动滚动；关闭后点击图标不会自动滚动",
-				node: ribbonNode,
+				name: "点击侧栏图标不自动滚动",
+				desc: "点击侧栏标签或 Ribbon 图标后保持滚动位置；滚轮不受影响",
+				node: clickNode,
 			});
 		}
 
@@ -840,9 +844,8 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 		}
 
 		listEl.createEl("h3", { text: "全局" });
-		// 菜单 / Ribbon 跟随鼠标滚动（2026-12-03 用户要求从 Virtual Tree 子设置
-		// 提升为宿主级）。两个开关独立：菜单开关只管右键菜单，Ribbon 开关只管
-		// 左右侧栏图标列表；Ribbon 默认关闭，点击图标不会再被光标带着滚动。
+		// 菜单跟随鼠标滚动 + 侧栏图标点击保位（2026-12-04 用户澄清：不要
+		// Ribbon 跟随光标，点击图标时列表不要自己滚到最前）。
 		new SettingCtor(listEl)
 			.setName("菜单跟随鼠标滚动")
 			.setDesc(
@@ -857,15 +860,15 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 				}),
 			);
 		new SettingCtor(listEl)
-			.setName("侧栏图标跟随鼠标滚动")
+			.setName("点击侧栏图标不自动滚动")
 			.setDesc(
-				"开启后，左右两侧 Ribbon 图标列表会跟随光标位置自动滚动；" +
-					"关闭后列表保持当前位置，点击图标时不会自己滚动，只用滚轮滚动。移动端不适用。",
+				"开启后，点击左右侧栏顶部的标签或 Ribbon 图标时保持滚动位置，" +
+					"不会把点中的图标滚到最前/滚进可视区；关闭后恢复 Obsidian 原生行为。滚轮始终可用。移动端不适用。",
 			)
 			.addToggle((toggle) =>
-				toggle.setValue(this.host.settings.ribbonFollowMouseScroll === true).onChange(async (value) => {
-					this.host.settings.ribbonFollowMouseScroll = value;
-					setRibbonFollowMouseScroll(value);
+				toggle.setValue(this.host.settings.sidebarClickKeepScroll !== false).onChange(async (value) => {
+					this.host.settings.sidebarClickKeepScroll = value;
+					setSidebarClickKeepScroll(value);
 					await this.host.save();
 				}),
 			);

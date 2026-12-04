@@ -1,23 +1,20 @@
 /**
- * 菜单 / Ribbon 跟随鼠标滚动（宿主级，2026-12-03 用户要求把 Virtual Tree 的
- * 「菜单跟随鼠标滚动」提升为主插件设置）。
+ * 菜单跟随鼠标滚动 + 侧栏图标点击保位（宿主级）。
  *
  * 两套原生行为各自独立：
  *  - 右键菜单：Obsidian 在 `Menu.showAtPosition` 里给 `.menu-scroll` 注册
  *    mousemove（光标 Y → scrollTop），并在选中菜单项时 scrollIntoView。
- *  - Ribbon：Obsidian 在 `.workspace-ribbon` 外层注册同一个 mousemove 助手，
- *    但真正滚动的是内层 `.side-dock-actions` / `.side-dock-settings`；外层
- *    scrollHeight 等于 clientHeight，所以原生跟随对 Ribbon 图标列表无效。
+ *    `menuFollowMouseScroll` 控制是否保留这套跟随。
+ *  - 侧栏：点击左右侧栏顶部的标签或 Ribbon 图标时，Obsidian 可能把点中的
+ *    元素滚进可视区；Ribbon 图标列表的滚动位置会被带到顶部。这里在
+ *    pointerdown/keydown 时快照标签栏与 Ribbon 图标列表的滚动位置，并在原生
+ *    处理后的几帧内恢复。`sidebarClickKeepScroll` 默认开，滚轮始终可用。
  *
- * 本文件负责：
- *  - 统一 patch `Menu.prototype.showAtPosition`，按开关关闭/恢复菜单跟随；
- *  - 给 Ribbon 的真实滚动容器补一个同款 mousemove 跟随；
- *  - 开关切换即时生效，无需重启 Obsidian。
+ * 2026-12-04 用户澄清：不要「Ribbon 跟随光标自动滚动」这个开关，要的是
+ * 点击图标时列表不要自己滚到最前面；因此 Ribbon 的 mousemove 跟随已移除，
+ * 只保留点击保位。菜单跟随仍由独立开关控制。
  *
- * 2026-12-03 用户要求「侧栏图标点击不要自动滚动」：Ribbon 跟随从菜单开关里
- * 拆出来，由 `ribbonFollowMouseScroll` 独立控制；默认关闭，菜单仍可单独跟随。
- *
- * 移动端菜单是底部抽屉、没有 hover，保持原生不动。
+ * 移动端菜单是底部抽屉、没有 hover；侧栏也是抽屉，保持原生不动。
  */
 import { Menu } from "obsidian";
 
@@ -30,8 +27,19 @@ type MenuInternals = {
 
 const SCROLLBAR_STYLE_ID = "lgp-menu-scrollbar-hide";
 const SCROLLBAR_CLASS = "lgp-menu-wheel-scroll";
-const RIBBON_SCROLL_SELECTOR = ".side-dock-actions, .side-dock-settings";
-const RIBBON_FOLLOW_ATTR = "data-myobsidian-ribbon-follow";
+const RIBBON_INNER_SCROLL_SELECTOR = ".side-dock-actions, .side-dock-settings";
+const SIDEBAR_TAB_SCROLL_SELECTOR =
+	".workspace-split.mod-left-split .workspace-tab-header-container-inner, " +
+	".workspace-split.mod-right-split .workspace-tab-header-container-inner";
+const SIDEBAR_TAB_FALLBACK_SELECTOR =
+	".workspace-split.mod-left-split .workspace-tab-header-container, " +
+	".workspace-split.mod-right-split .workspace-tab-header-container";
+// 左右侧栏顶部的标签图标 + 左右 Ribbon 图标；点击时都保持各自的滚动位置。
+const SIDEBAR_CLICK_TARGET_SELECTOR = [
+	".workspace-split.mod-left-split .workspace-tab-header",
+	".workspace-split.mod-right-split .workspace-tab-header",
+	".workspace-ribbon .side-dock-ribbon-action",
+].join(", ");
 
 interface MenuStyleSnapshot {
 	overflowY: string;
@@ -47,8 +55,17 @@ interface MenuScrollState {
 	disabled: boolean;
 }
 
+interface SidebarScrollPosition {
+	el: HTMLElement;
+	index: number;
+	top: number;
+	left: number;
+}
+
 let menuFollowMouseScroll = false;
-let ribbonFollowMouseScroll = false;
+let sidebarClickKeepScroll = true;
+let sidebarClickGuardInstalled = false;
+let sidebarClickToken = 0;
 let menuControllerInstalled = false;
 let menuControllerProto:
 	| {
@@ -64,8 +81,6 @@ let menuControllerWrapper:
 
 const menuStates = new WeakMap<Menu, MenuScrollState>();
 const itemOriginalScrollIntoView = new WeakMap<HTMLElement, HTMLElement["scrollIntoView"]>();
-const attachedRibbonScrollers = new Set<HTMLElement>();
-const ribbonFollowHandlers = new WeakMap<HTMLElement, EventListener>();
 
 function isMobile(): boolean {
 	return typeof document !== "undefined" && document.body?.classList.contains("is-mobile");
@@ -192,76 +207,153 @@ export function enableMenuHoverAutoScroll(menu: Menu): void {
 	restoreItemScrollIntoView(menu);
 }
 
-function ribbonFollowHandler(ev: MouseEvent): void {
-	if (!ribbonFollowMouseScroll || isMobile()) return;
-	const el = ev.currentTarget as HTMLElement | null;
-	if (!el || !el.isConnected) return;
-	const clientHeight = el.clientHeight;
-	const scrollHeight = el.scrollHeight;
-	if (scrollHeight <= clientHeight || clientHeight <= 60) return;
-	const rect = el.getBoundingClientRect();
-	const proportion = (ev.clientY - rect.top - 30) / (clientHeight - 60);
-	const clamped = Math.max(0, Math.min(1, proportion));
-	el.scrollTop = (scrollHeight - clientHeight) * clamped;
+/** 左右侧栏标签栏的滚动容器（不含 Ribbon 图标列表）。 */
+function sidebarScrollers(): HTMLElement[] {
+	const result: HTMLElement[] = [];
+	const seen = new Set<HTMLElement>();
+	const add = (el: HTMLElement | null): void => {
+		if (el && !seen.has(el)) {
+			seen.add(el);
+			result.push(el);
+		}
+	};
+	for (const el of Array.from(document.querySelectorAll<HTMLElement>(SIDEBAR_TAB_SCROLL_SELECTOR))) add(el);
+	// 个别主题会省掉 inner 层；退回到标签栏外框，至少保住它的横向位置。
+	for (const container of Array.from(document.querySelectorAll<HTMLElement>(SIDEBAR_TAB_FALLBACK_SELECTOR))) {
+		if (!container.querySelector(".workspace-tab-header-container-inner")) add(container);
+	}
+	return result;
 }
 
-function attachRibbonScroller(el: HTMLElement): void {
-	if (attachedRibbonScrollers.has(el)) return;
-	const handler = ribbonFollowHandler as EventListener;
-	el.addEventListener("mousemove", handler, { passive: true });
-	el.setAttribute(RIBBON_FOLLOW_ATTR, "1");
-	attachedRibbonScrollers.add(el);
-	ribbonFollowHandlers.set(el, handler);
+/** Ribbon 图标列表的真实滚动容器（左右两侧；主题省掉内层时退回 Ribbon 本身）。 */
+function ribbonScrollers(): HTMLElement[] {
+	const result: HTMLElement[] = [];
+	const seen = new Set<HTMLElement>();
+	const add = (el: HTMLElement | null): void => {
+		if (el && !seen.has(el)) {
+			seen.add(el);
+			result.push(el);
+		}
+	};
+	for (const ribbon of Array.from(document.querySelectorAll<HTMLElement>(".workspace-ribbon"))) {
+		const inner = Array.from(ribbon.querySelectorAll<HTMLElement>(RIBBON_INNER_SCROLL_SELECTOR));
+		if (inner.length > 0) {
+			for (const el of inner) add(el);
+		} else {
+			add(ribbon);
+		}
+	}
+	return result;
 }
 
-function detachRibbonScroller(el: HTMLElement): void {
-	const handler = ribbonFollowHandlers.get(el);
-	if (handler) el.removeEventListener("mousemove", handler);
-	el.removeAttribute(RIBBON_FOLLOW_ATTR);
-	ribbonFollowHandlers.delete(el);
-	attachedRibbonScrollers.delete(el);
+/** 点击保位要覆盖的全部滚动容器：标签栏 + Ribbon 图标列表。 */
+function clickKeepScrollers(): HTMLElement[] {
+	const result = sidebarScrollers();
+	const seen = new Set(result);
+	for (const el of ribbonScrollers()) {
+		if (!seen.has(el)) {
+			seen.add(el);
+			result.push(el);
+		}
+	}
+	return result;
+}
+
+function isSidebarClickTarget(target: EventTarget | null): boolean {
+	if (!(target instanceof Element)) return false;
+	// 关闭标签 / 新建标签不是「点图标切换」，让原生行为照旧。
+	if (target.closest(".workspace-tab-header-inner-close-button, .workspace-tab-header-close-button, .workspace-tab-header-new-tab")) {
+		return false;
+	}
+	return target.closest(SIDEBAR_CLICK_TARGET_SELECTOR) !== null;
+}
+
+function snapshotSidebarScroll(): SidebarScrollPosition[] {
+	return clickKeepScrollers().map((el, index) => ({
+		el,
+		index,
+		top: el.scrollTop,
+		left: el.scrollLeft,
+	}));
+}
+
+function restoreSidebarScroll(snapshot: SidebarScrollPosition[]): void {
+	if (!sidebarClickKeepScroll || isMobile()) return;
+	const current = clickKeepScrollers();
+	for (const pos of snapshot) {
+		// 图标列表可能在点击后重建：旧节点断连时按同一序位找回新容器。
+		const el = pos.el.isConnected ? pos.el : current[pos.index];
+		if (!el) continue;
+		if (el.scrollTop !== pos.top) el.scrollTop = pos.top;
+		if (el.scrollLeft !== pos.left) el.scrollLeft = pos.left;
+	}
 }
 
 /**
- * 重新扫描两侧 Ribbon 的真实滚动容器并挂/摘 mousemove。
- * 布局变化（侧栏重建、折叠展开）后调用；幂等。
+ * 点击侧栏标签/Ribbon 图标时记录滚动位置，并在 Obsidian 原生 focus /
+ * scrollIntoView 生效后恢复。滚轮/触控板不受影响。
  */
-export function refreshRibbonScrollFollow(): void {
-	if (typeof document === "undefined") return;
-	const shouldFollow = ribbonFollowMouseScroll && !isMobile();
-	const scrollers: HTMLElement[] = [];
-	for (const ribbon of Array.from(document.querySelectorAll<HTMLElement>(".workspace-ribbon"))) {
-		const inner = Array.from(ribbon.querySelectorAll<HTMLElement>(RIBBON_SCROLL_SELECTOR));
-		if (inner.length > 0) scrollers.push(...inner);
-		else scrollers.push(ribbon);
-	}
-	if (shouldFollow) {
-		for (const el of scrollers) attachRibbonScroller(el);
-	} else {
-		for (const el of Array.from(attachedRibbonScrollers)) detachRibbonScroller(el);
-	}
-	// 已从 DOM 移除的容器：摘掉监听，避免 Set 持有游离节点。
-	for (const el of Array.from(attachedRibbonScrollers)) {
-		if (!el.isConnected) detachRibbonScroller(el);
-	}
+function onSidebarClickStart(ev: Event): void {
+	if (!sidebarClickKeepScroll || isMobile()) return;
+	if (ev instanceof PointerEvent && (ev.button !== 0 || ev.isPrimary === false)) return;
+	if (!isSidebarClickTarget(ev.target)) return;
+	const snapshot = snapshotSidebarScroll();
+	const token = ++sidebarClickToken;
+	const restore = (): void => {
+		if (token !== sidebarClickToken) return;
+		restoreSidebarScroll(snapshot);
+	};
+	// 同步 focus 滚动通常在 pointerdown 之后、下一帧之前完成；再补几次
+	// 延迟恢复，覆盖 Obsidian 在 click handler 里异步排版/重建列表的情况。
+	window.requestAnimationFrame(() => {
+		restore();
+		window.requestAnimationFrame(restore);
+	});
+	window.setTimeout(restore, 60);
+	window.setTimeout(restore, 180);
+	window.setTimeout(restore, 360);
+}
+
+function installSidebarClickGuard(): void {
+	if (sidebarClickGuardInstalled || typeof document === "undefined") return;
+	document.addEventListener("pointerdown", onSidebarClickStart, true);
+	document.addEventListener("keydown", onSidebarClickStart, true);
+	// 用户一旦开始滚轮滚动，就放弃本次点击的延迟恢复，避免和人为滚动抢位置。
+	document.addEventListener("wheel", cancelSidebarClickRestore, { capture: true, passive: true });
+	sidebarClickGuardInstalled = true;
+}
+
+function cancelSidebarClickRestore(): void {
+	sidebarClickToken += 1;
+}
+
+function uninstallSidebarClickGuard(): void {
+	if (!sidebarClickGuardInstalled || typeof document === "undefined") return;
+	document.removeEventListener("pointerdown", onSidebarClickStart, true);
+	document.removeEventListener("keydown", onSidebarClickStart, true);
+	document.removeEventListener("wheel", cancelSidebarClickRestore, true);
+	sidebarClickGuardInstalled = false;
+	sidebarClickToken += 1;
+}
+
+/**
+ * 点击侧栏标签/Ribbon 图标后保持滚动位置（2026-12-04 用户要求）。开启时拦截
+ * pointerdown/keydown 并恢复标签栏与 Ribbon 图标列表的滚动位置；关闭时恢复
+ * Obsidian 原生行为。滚轮始终可用。
+ */
+export function setSidebarClickKeepScroll(enabled: boolean): void {
+	sidebarClickKeepScroll = enabled;
+	if (enabled) installSidebarClickGuard();
+	else uninstallSidebarClickGuard();
+}
+
+export function getSidebarClickKeepScroll(): boolean {
+	return sidebarClickKeepScroll;
 }
 
 /** 菜单开关（宿主设置页 onChange 调用）；菜单在下一次弹出时应用。 */
 export function setMenuFollowMouseScroll(enabled: boolean): void {
 	menuFollowMouseScroll = enabled;
-}
-
-/**
- * 侧栏 Ribbon 图标列表开关（宿主设置页 onChange 调用）：立即挂/摘
- * `mousemove` 跟随。关闭后点击图标时列表不会被光标位置带着滚动。
- */
-export function setRibbonFollowMouseScroll(enabled: boolean): void {
-	ribbonFollowMouseScroll = enabled;
-	refreshRibbonScrollFollow();
-}
-
-export function getRibbonFollowMouseScroll(): boolean {
-	return ribbonFollowMouseScroll;
 }
 
 export function getMenuFollowMouseScroll(): boolean {
@@ -298,7 +390,7 @@ export function installMenuScrollController(): () => void {
 	};
 }
 
-/** 宿主卸载时摘掉所有 Ribbon 监听。 */
-export function stopRibbonScrollFollow(): void {
-	for (const el of Array.from(attachedRibbonScrollers)) detachRibbonScroller(el);
+/** 宿主卸载时摘掉侧栏点击保护。 */
+export function stopSidebarClickGuard(): void {
+	uninstallSidebarClickGuard();
 }

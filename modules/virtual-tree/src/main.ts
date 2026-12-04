@@ -326,6 +326,10 @@ export default class VirtualTreePlugin extends Plugin {
         }, 400);
       }),
     );
+    // 当前文档切换：树里的常驻高亮跟随。只改行类，不重绘（保滚动与展开态）。
+    const onActiveFileChanged = (): void => this.refreshMountActiveHighlight();
+    this.registerEvent(this.app.workspace.on("file-open", onActiveFileChanged));
+    this.registerEvent(this.app.workspace.on("active-leaf-change", onActiveFileChanged));
     // 标签页主题图标执法(2026-11-21 用户:标签页文件图标应显示 material
     // 图标):tabHeader 会被 Obsidian 重建/setIcon 重设,layout-change 后
     // 全量自动标记+重应用(幂等,400ms 去抖)。
@@ -1254,6 +1258,13 @@ menu.addItem((item) =>
         (leaf.view as unknown as { render?: () => void }).render?.();
       }
     });
+  }
+
+  /** 当前文档切换：只刷新树里的常驻高亮，不重绘整棵树。 */
+  refreshMountActiveHighlight(): void {
+    for (const leaf of this.mountPanelLeaves()) {
+      (leaf.view as MountPanelView | null)?.refreshActiveFileHighlight();
+    }
   }
 
   /** Reveal a sidebar panel, creating its leaf on first use. */
