@@ -330,6 +330,21 @@ export default class VirtualTreePlugin extends Plugin {
     const onActiveFileChanged = (): void => this.refreshMountActiveHighlight();
     this.registerEvent(this.app.workspace.on("file-open", onActiveFileChanged));
     this.registerEvent(this.app.workspace.on("active-leaf-change", onActiveFileChanged));
+    // 关闭标签页/拆分合并通常只发 layout-change，不一定有 file-open 或
+    // active-leaf-change；布局落定后补一次高亮重算，避免文件关掉后 is-current 残留。
+    let activeHighlightTimer = 0;
+    this.registerEvent(
+      this.app.workspace.on("layout-change", () => {
+        if (activeHighlightTimer) window.clearTimeout(activeHighlightTimer);
+        activeHighlightTimer = window.setTimeout(() => {
+          activeHighlightTimer = 0;
+          this.refreshMountActiveHighlight();
+        }, 80);
+      }),
+    );
+    this.register(() => {
+      if (activeHighlightTimer) window.clearTimeout(activeHighlightTimer);
+    });
     // 标签页主题图标执法(2026-11-21 用户:标签页文件图标应显示 material
     // 图标):tabHeader 会被 Obsidian 重建/setIcon 重设,layout-change 后
     // 全量自动标记+重应用(幂等,400ms 去抖)。

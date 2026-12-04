@@ -1048,9 +1048,22 @@ export class MountPanelView extends ItemView {
     return ((leaf?.view as unknown as { file?: TAbstractFile } | undefined)?.file ?? null);
   }
 
+  /** 活动叶子是否在侧栏。侧栏抢焦点时 activeLeaf 不是文件、getActiveFile()
+   *  为 null，但用户仍希望树里保留当前文档高亮；主区切到 HOME/新标签页时
+   *  则不能回退到“最近打开的文件”，否则文件关闭后高亮会残留。 */
+  private activeLeafIsSidebar(): boolean {
+    const root = (this.app.workspace.activeLeaf as unknown as {
+      getRoot?: () => { containerEl?: HTMLElement };
+    } | null)?.getRoot?.();
+    return !!root?.containerEl?.classList.contains('mod-sidedock');
+  }
+
   /** 当前活跃的外部 abs 视图（图片/视频/库外代码块等），没有则 null。 */
   private activeAbsView(): WorkspaceLeaf | null {
-    const leaves = [this.app.workspace.getMostRecentLeaf(), this.lastFileLeaf()];
+    const leaves: Array<WorkspaceLeaf | null> = [this.app.workspace.getMostRecentLeaf()];
+    // 只有侧栏抢焦点时才回退最近文件；主区非文件视图（HOME/新标签页）
+    // 代表“当前没有打开文档”，不能把旧文件继续高亮。
+    if (this.activeLeafIsSidebar()) leaves.push(this.lastFileLeaf());
     return (
       leaves.find((leaf) => {
         const view = leaf?.view as { getViewType?: () => string; abs?: string } | undefined;
@@ -1083,7 +1096,9 @@ export class MountPanelView extends ItemView {
     // 库内文件的 TFile —— 那会让定位静默走“不在任何挂载内”分支。
     const absView = this.activeAbsView();
     if (absView) return (absView.view as unknown as { abs: string }).abs;
-    const f = this.app.workspace.getActiveFile() ?? this.fileOfLeaf(this.lastFileLeaf());
+    const f =
+      this.app.workspace.getActiveFile() ??
+      (this.activeLeafIsSidebar() ? this.fileOfLeaf(this.lastFileLeaf()) : null);
     if (f) {
       // 恢复的库外文件标签页（Obsidian 1.14+ TExternalFile）的 path 是
       // `file:E:/...` 伪路径，不能再拼到库根后面（会得到
@@ -1106,7 +1121,9 @@ export class MountPanelView extends ItemView {
 
   /** 活动文件是否是真正的库内文件（相对路径）；库外伪路径返回 null。 */
   private activeVaultRelativePath(): string | null {
-    const f = this.app.workspace.getActiveFile() ?? this.fileOfLeaf(this.lastFileLeaf());
+    const f =
+      this.app.workspace.getActiveFile() ??
+      (this.activeLeafIsSidebar() ? this.fileOfLeaf(this.lastFileLeaf()) : null);
     if (!f) return null;
     const raw = f.path.replace(/\\/g, '/');
     if (raw.startsWith('file:') || /^[A-Za-z]:\//.test(raw)) return null;
