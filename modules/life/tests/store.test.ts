@@ -51,4 +51,15 @@ describe('life 旧代办迁移', () => {
 	it('默认设置不含 todos 字段', () => {
 		expect('todos' in DEFAULT_LIFE_SETTINGS).toBe(false);
 	});
+
+	it('任务提醒渠道缺省开启，关闭状态可持久化', () => {
+		const defaults = lifeSettingsFrom({});
+		expect(defaults.taskReminderNotice).toBe(true);
+		expect(defaults.taskReminderSystem).toBe(true);
+		const off = lifeSettingsFrom({ taskReminderNotice: false, taskReminderSystem: false });
+		expect(off.taskReminderNotice).toBe(false);
+		expect(off.taskReminderSystem).toBe(false);
+		// 旧数据没有字段时不能误关
+		expect(lifeSettingsFrom({ tasks: [] }).taskReminderNotice).toBe(true);
+	});
 });

@@ -311,7 +311,7 @@ export default class LifePlugin extends Plugin {
 		}
 	}
 
-	/** 单任务提醒 tick(30s):到期日 HH:mm 过点,未完成且该日未提醒过 → Notice。
+	/** 单任务提醒 tick(30s):到期日 HH:mm 过点,未完成且该日未提醒过 → 按设置发提醒。
 	 * 无 due 的重复任务按 taskReminderKey 判定今天是否为周期点；firedFor 落盘,
 	 * 同日/重启都不重弹；重复任务生成的下一实例 firedFor 为空会重新提醒。 */
 	private taskReminderTick(): void {
@@ -323,18 +323,62 @@ export default class LifePlugin extends Plugin {
 			const key = taskReminderKey(t, now);
 			if (!key) continue;
 			const at = t.reminder?.time ?? '';
-			const tags = t.tags?.length ? ` #${t.tags.join(' #')}` : '';
-			try {
-				// 20s：默认 Notice 只有约 5s，切到别的标签页很容易完全错过。
-				new Notice(`⏰ 任务提醒${at ? `（${at}）` : ''}：${t.title}${tags}`, 20000);
-				markReminderFired(t, key);
-				changed = true;
-			} catch (e) {
-				// Notice 创建失败时不落 firedFor，下个 tick 还能重试。
-				console.warn('[life] task reminder failed', e);
-			}
+			if (!this.showTaskReminder(t, at, key)) continue;
+			markReminderFired(t, key);
+			changed = true;
 		}
 		if (changed) this.store.scheduleSave();
+	}
+
+	/** 提醒渠道：两个开关互相独立，都开时两条都发；系统通知失败时应用内仍会兜底。
+	 * 两个开关都关时不标记 firedFor，重新开启后当天仍可补提醒。 */
+	private showTaskReminder(
+		t: { id: string; title: string; tags?: string[] },
+		at: string,
+		key: string,
+	): boolean {
+		const s = this.store.settings;
+		const noticeOn = s.taskReminderNotice !== false;
+		const systemOn = s.taskReminderSystem !== false;
+		if (!noticeOn && !systemOn) return false;
+		const timeLabel = at ? `（${at}）` : '';
+		const tags = t.tags?.length ? ` #${t.tags.join(' #')}` : '';
+		let shown = false;
+
+		const showNotice = (): void => {
+			try {
+				// 20s：默认 Notice 只有约 5s，切到别的标签页很容易完全错过。
+				new Notice(`⏰ 任务提醒${timeLabel}：${t.title}${tags}`, 20000);
+				shown = true;
+			} catch (e) {
+				console.warn('[life] Obsidian 提醒失败', e);
+			}
+		};
+
+		const showSystem = (): boolean => {
+			if (!systemOn || typeof Notification === 'undefined') return false;
+			if (Notification.permission !== 'granted') return false;
+			try {
+				const notification = new Notification(`⏰ ${t.title}`, {
+					body: `任务提醒${timeLabel}${tags}`,
+					tag: `life-task-${t.id}-${key}`,
+				});
+				notification.onclick = () => {
+					window.focus();
+					notification.close();
+				};
+				window.setTimeout(() => notification.close(), 20000);
+				shown = true;
+				return true;
+			} catch (e) {
+				console.warn('[life] 系统提醒失败', e);
+				return false;
+			}
+		};
+
+		if (noticeOn) showNotice();
+		if (systemOn) showSystem();
+		return shown;
 	}
 
 	async onunload(): Promise<void> {

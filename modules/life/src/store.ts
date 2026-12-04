@@ -60,6 +60,9 @@ export function lifeSettingsFrom(raw: unknown): LifeSettings {
 		// HOME 大日历文件变化开关(缺省都显示)
 		homeCalendarShowAdded: o.homeCalendarShowAdded !== false,
 		homeCalendarShowModified: o.homeCalendarShowModified !== false,
+		// 任务提醒渠道（缺省都开；两个开关互相独立）
+		taskReminderNotice: o.taskReminderNotice !== false,
+		taskReminderSystem: o.taskReminderSystem !== false,
 		// 任务面板视图/分组（2026-11-29 用户，缺省 list/date）
 		tasksViewMode: o.tasksViewMode === 'kanban' ? 'kanban' : 'list',
 		tasksGroupBy:

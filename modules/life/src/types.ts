@@ -33,7 +33,7 @@ export interface TaskRecurrence {
 	yearDates?: Array<{ month: number; day: number }>;
 }
 
-/** 单任务提醒（2026-11-29 用户）：在 due 当天 HH:mm 弹 Notice。
+/** 单任务提醒（2026-11-29 用户）：在 due 当天 HH:mm 按设置发送提醒。
  * firedFor = 已提醒过的 due 键（防同日/同实例重复提醒；改时间或改 due 会清空）。 */
 export interface TaskReminder {
 	time: string; // HH:mm
@@ -202,6 +202,10 @@ export interface LifeSettings {
 	homeCalendarShowAdded: boolean;
 	/** HOME 大日历当日明细:是否显示当天修改的文件 */
 	homeCalendarShowModified: boolean;
+	/** 任务提醒：Obsidian 应用内 Notice */
+	taskReminderNotice: boolean;
+	/** 任务提醒：系统通知（Windows 通知中心） */
+	taskReminderSystem: boolean;
 	/** 任务面板视图模式（缺省 list） */
 	tasksViewMode: TasksViewMode;
 	/** 任务分组依据（缺省 date） */
@@ -225,6 +229,8 @@ export const DEFAULT_LIFE_SETTINGS: LifeSettings = {
 	homeSectionOrder: DEFAULT_HOME_SECTION_ORDER,
 	homeCalendarShowAdded: true,
 	homeCalendarShowModified: true,
+	taskReminderNotice: true,
+	taskReminderSystem: true,
 	tasksViewMode: 'list',
 	tasksGroupBy: 'date',
 };
