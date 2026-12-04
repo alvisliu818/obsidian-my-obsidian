@@ -152,6 +152,67 @@ export function quoteTableEnd(lineAt: (index: number) => string | null, startInd
 	return last;
 }
 
+/** 引述内 fenced code block 的开栅栏信息。 */
+export interface QuoteFence {
+	char: '`' | '~';
+	length: number;
+	/** 引述层数；0 表示顶格围栏。 */
+	depth: number;
+}
+
+/**
+ * 识别一行是否开启 fenced code block。引述前缀后的缩进最多 3 个空格；
+ * 返回的 depth 为引述层数，顶格围栏为 0。这里只认栅栏，不校验 info string。
+ */
+export function scanQuoteFenceOpen(text: string): QuoteFence | null {
+	const quote = splitQuotePrefix(text);
+	const content = quote ? quote.content : text;
+	const m = /^[ \t]{0,3}(`{3,}|~{3,})/.exec(content);
+	if (!m) return null;
+	return {
+		char: m[1][0] as '`' | '~',
+		length: m[1].length,
+		depth: quote?.depth ?? 0,
+	};
+}
+
+/**
+ * 一行是否关闭给定围栏：字符相同、长度不短于开栅栏、其后只有空白。
+ * 引述内的围栏要求引述层数一致；顶格围栏不接受引述前缀。
+ */
+export function isQuoteFenceClose(text: string, fence: QuoteFence): boolean {
+	if (fence.depth === 0) {
+		const top = /^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(text);
+		return !!top && top[1][0] === fence.char && top[1].length >= fence.length;
+	}
+	const quote = splitQuotePrefix(text);
+	if (!quote || quote.depth !== fence.depth) return false;
+	const m = /^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(quote.content);
+	return !!m && m[1][0] === fence.char && m[1].length >= fence.length;
+}
+
+/**
+ * 从 startIndex（0 基）的引述围栏开始，返回闭栅栏所在行索引；不是引述围栏、
+ * 未闭合、或引述在闭合前结束都返回 -1。只处理 depth>0 的围栏，顶格代码块
+ * 由原生编辑器负责。
+ */
+export function quoteCodeBlockEnd(
+	lineAt: (index: number) => string | null,
+	startIndex: number,
+): number {
+	const first = lineAt(startIndex);
+	const open = first == null ? null : scanQuoteFenceOpen(first);
+	if (!open || open.depth === 0) return -1;
+	for (let i = startIndex + 1; ; i++) {
+		const text = lineAt(i);
+		if (text == null) return -1;
+		const quote = splitQuotePrefix(text);
+		// 引述结束或降层：没有显式闭栅栏，不把半截代码块渲染成完整块。
+		if (!quote || quote.depth < open.depth) return -1;
+		if (isQuoteFenceClose(text, open)) return i;
+	}
+}
+
 /**
  * 从 startIndex 的引述行开始，返回连续引述块的最后一行索引；单行或非引述
  * 返回 -1。空引述行 `>` 也算块内。

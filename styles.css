@@ -1479,6 +1479,15 @@ body.is-mobile .block-editor-mobile-bar {
 .vt-quote-table-widget > blockquote > :last-child { margin-bottom: 0; }
 .vt-quote-table-widget table { margin: 0; }
 
+/* 原生编辑器：引述块内的 fenced code block（features/quoteBlockRender）。
+   同样交给 MarkdownRenderer 产出 blockquote > pre，这里只收紧 widget 与
+   代码块的外边距，避免跨行替换后行间出现大块空白。 */
+.vt-quote-code-widget { display: block; margin: 0.15em 0; }
+.vt-quote-code-widget > blockquote { margin: 0; }
+.vt-quote-code-widget > blockquote > :first-child { margin-top: 0; }
+.vt-quote-code-widget > blockquote > :last-child { margin-bottom: 0; }
+.vt-quote-code-widget pre { margin: 0; }
+
 /* 原生编辑器：引述块内的 ATX 标题（features/quoteHeadingRender）。
    行/正文直接复用 Obsidian 的 HyperMD-header / cm-header 类；非活动行把
    `#` 标记字号压到 0（与原生标题隐藏源码一致），光标进入该行后恢复。 */

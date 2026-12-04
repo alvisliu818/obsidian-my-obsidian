@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	isQuoteBlockStart,
 	quoteBlockEnd,
+	quoteCodeBlockEnd,
 	quoteTableEnd,
 	scanQuoteHeadingLine,
 	splitQuotePrefix,
@@ -111,5 +112,30 @@ describe('quote block model', () => {
 		expect(isQuoteBlockStart(lineAt, 1)).toBe(true);
 		expect(isQuoteBlockStart(lineAt, 2)).toBe(false);
 		expect(isQuoteBlockStart(lineAt, 6)).toBe(true);
+	});
+
+	it('finds a quoted fenced code block', () => {
+		const text = '前文\n> ```ts\n> const a = 1;\n> ```\n后文';
+		expect(quoteCodeBlockEnd(lines(text), 1)).toBe(3);
+		expect(quoteCodeBlockEnd(lines('> ~~~python\n> print(1)\n> ~~~'), 0)).toBe(2);
+		expect(quoteCodeBlockEnd(lines('>   ```css\n>   a {}\n>   ```'), 0)).toBe(2);
+	});
+
+	it('supports nested quote fences and longer closing fences', () => {
+		expect(quoteCodeBlockEnd(lines('>> ```js\n>> let a = 1;\n>> ````'), 0)).toBe(2);
+		// 闭栅栏必须与开栅栏同层。
+		expect(quoteCodeBlockEnd(lines('>> ```js\n>> let a = 1;\n> ```'), 0)).toBe(-1);
+		// 闭栅栏不能短于开栅栏。
+		expect(quoteCodeBlockEnd(lines('> ````js\n> x\n> ```'), 0)).toBe(-1);
+		// 字符不同不闭合。
+		expect(quoteCodeBlockEnd(lines('> ```js\n> x\n> ~~~'), 0)).toBe(-1);
+	});
+
+	it('rejects top-level, unclosed and quote-ended fences', () => {
+		expect(quoteCodeBlockEnd(lines('```js\nlet a = 1;\n```'), 0)).toBe(-1);
+		expect(quoteCodeBlockEnd(lines('> ```js\n> let a = 1;'), 0)).toBe(-1);
+		expect(quoteCodeBlockEnd(lines('> ```js\n普通段落\n> ```'), 0)).toBe(-1);
+		// 闭合行不能带 info string。
+		expect(quoteCodeBlockEnd(lines('> ```js\n> x\n> ```js'), 0)).toBe(-1);
 	});
 });

@@ -67,7 +67,11 @@ import { BackupManager } from './core/backup';
 import { registerNativeImgFix } from './features/nativeImgFix';
 import { registerEmojiShortcodes } from './features/emojiShortcodes';
 import { quoteListEditorExtension, quoteListFoldService } from './features/quoteListRender';
-import { quoteBlockFoldService, quoteTableExtension } from './features/quoteBlockRender';
+import {
+	quoteBlockFoldService,
+	quoteCodeBlockExtension,
+	quoteTableExtension,
+} from './features/quoteBlockRender';
 import { quoteHeadingEditorExtension } from './features/quoteHeadingRender';
 import { applyMarkedTabIcons, markLeafTabIcon } from '../../virtual-tree/src/features/tabIcon';
 import { ExtensionMarketModal } from './extensions/marketModal';
@@ -355,6 +359,7 @@ export default class LogseqEditorPlugin extends Plugin {
       quoteListEditorExtension,
       quoteListFoldService,
       quoteTableExtension(this),
+      quoteCodeBlockExtension(this),
       quoteBlockFoldService,
       quoteHeadingEditorExtension,
     ]);
