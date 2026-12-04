@@ -3,11 +3,10 @@
  * HOME 的 10 条)+ 明细展开(总体/按文件夹)+ 库记录设置(折叠)。
  *
  * 状态自持(展开集/明细视图/设置展开),变更后整体重绘;记录/设置变更由
- * LifePlugin.refreshHomeViews 触发重绘(该方法同时刷新 HOME 与本面板)。
+ * VaultLogPlugin.refreshHomeViews 触发重绘(该方法同时刷新 HOME 与本面板)。
  */
 import { ItemView, type WorkspaceLeaf } from 'obsidian';
-import type LifePlugin from '../main';
-import { VIEW_LIFE_VAULTLOG } from './homeTypes';
+import type VaultLogPlugin from '../main';
 import {
 	renderRecordListInto,
 	renderVaultLogSettingsInto,
@@ -15,9 +14,10 @@ import {
 } from './vaultLogRender';
 import { filterVaultLogRecordsByDate, sortVaultLogRecordsDesc } from '../vaultLog';
 
-export { VIEW_LIFE_VAULTLOG };
+/** 视图类型串保持原样：旧 workspace 布局里存的叶子照样能还原。 */
+export const VIEW_LIFE_VAULTLOG = 'life-vaultlog';
 
-export class LifeVaultLogView extends ItemView {
+export class VaultLogPanelView extends ItemView {
 	private expandedIds = new Set<string>();
 	private detailMode: 'overall' | 'folder' = 'overall';
 	private collapsedDirs = new Set<string>();
@@ -25,7 +25,7 @@ export class LifeVaultLogView extends ItemView {
 	/** 日期筛选选择(yyyy-mm-dd,''=全部);只存视图 UI state,不落盘 */
 	private filterDate = '';
 
-	constructor(leaf: WorkspaceLeaf, private plugin: LifePlugin) {
+	constructor(leaf: WorkspaceLeaf, private plugin: VaultLogPlugin) {
 		super(leaf);
 		this.plugin = plugin;
 	}
@@ -54,7 +54,7 @@ export class LifeVaultLogView extends ItemView {
 		const { contentEl } = this;
 		contentEl.empty();
 		contentEl.addClass('life-vaultlog');
-		const s = this.plugin.store.settings;
+		const s = this.plugin.data;
 		const now = new Date();
 
 		// ---- 头部:日期 + 日期筛选 + 立即记录 + 设置齿轮 ----
@@ -82,7 +82,7 @@ export class LifeVaultLogView extends ItemView {
 			this.render();
 		});
 		const recBtn = headBtns.createEl('button', { cls: 'life-home-rec-btn', text: '记录库变化' });
-		recBtn.addEventListener('click', () => void this.plugin.recordVaultChanges('manual'));
+		recBtn.addEventListener('click', () => void this.plugin.record('manual'));
 		const gear = headBtns.createEl('button', { cls: 'life-home-gear', attr: { 'aria-label': '库记录设置' } });
 		gear.setText('⚙');
 		gear.addEventListener('click', () => {
@@ -96,18 +96,18 @@ export class LifeVaultLogView extends ItemView {
 			sec.createDiv({ cls: 'life-home-sec-title', text: '库记录设置' });
 			renderVaultLogSettingsInto(
 				sec,
-				s.vaultLog,
+				s.settings,
 				() => {
-					this.plugin.store.scheduleSave();
+					this.plugin.scheduleSave();
 					void this.plugin.refreshEditorDiffs();
-					void this.plugin.recordVaultChanges('manual').catch(() => {});
+					void this.plugin.record('manual').catch(() => {});
 				},
 			);
 		}
 
 		// ---- 全部记录(渲染侧倒序 + 日期筛选;存储序不动) ----
 		const listSec = contentEl.createDiv({ cls: 'life-home-section' });
-		const shown = filterVaultLogRecordsByDate(sortVaultLogRecordsDesc(s.vaultLogRecords), this.filterDate);
+		const shown = filterVaultLogRecordsByDate(sortVaultLogRecordsDesc(s.records), this.filterDate);
 		listSec.createDiv({ cls: 'life-home-sec-title', text: `库记录(${shown.length} 条)` });
 		const ui: VaultLogUiState = {
 			expandedIds: this.expandedIds,
@@ -133,7 +133,7 @@ export class LifeVaultLogView extends ItemView {
 						this.detailMode = mode;
 						this.render();
 					},
-					onManualRecord: () => void this.plugin.recordVaultChanges('manual'),
+					onManualRecord: () => void this.plugin.record('manual'),
 					onOpenFile: (path) => void this.plugin.app.workspace.openLinkText(path, ''),
 				onOpenModified: (path) => void this.plugin.openModifiedFileWithDiff(path),
 				onCompareFile: (path) => void this.plugin.openRecordDiffView(path),

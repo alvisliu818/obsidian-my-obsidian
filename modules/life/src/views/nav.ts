@@ -114,8 +114,8 @@ export class LifeNavView extends ItemView {
     const today = todayKey();
     if (type === VIEW_LIFE_TASKS) {
       return (
-        s.todos.filter((t) => !t.done).length +
-        s.tasks.filter((t) => taskStatus(t) !== 'done' && taskOccursOn(t, today)).length
+        s.tasks.filter((t) => t.inbox && !t.done).length +
+        s.tasks.filter((t) => !t.inbox && taskStatus(t) !== 'done' && taskOccursOn(t, today)).length
       );
     }
     if (type === VIEW_LIFE_HABITS) {

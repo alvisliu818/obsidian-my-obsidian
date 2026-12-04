@@ -32,6 +32,12 @@ import {
 	setRibbonFollowMouseScroll,
 	stopRibbonScrollFollow,
 } from "./menuScroll";
+import type {
+	DataPreview,
+	DiagnosticsConflict,
+	DiagnosticsSnapshot,
+	ModuleDiagnosticRow,
+} from "./diagnosticsTypes";
 
 import VirtualTreePlugin from "../modules/virtual-tree/src/main";
 import CodeEditorPlugin from "../modules/code-editor/src/main";
@@ -93,6 +99,12 @@ import CodeLinkPlugin from "../modules/code-link/src/main";
 //（5 个 TS 文件、零第三方运行依赖、零 CSS，宿主严格配置零错误）；上游
 // README/manifest 原样随模块收录，适配与溯源见 modules/find-unlinked-files/NOTICE。
 import FindOrphanedFilesPlugin from "../modules/find-unlinked-files/src/main";
+// 2026-12-04 自建模块（源码在 modules/<id>，与宿主一起打成单个 main.js）
+import DiagnosticsPlugin from "../modules/diagnostics/src/main";
+import VaultLintPlugin from "../modules/vault-lint/src/main";
+import TimeMachinePlugin from "../modules/time-machine/src/main";
+import MeetingPlugin from "../modules/meeting/src/main";
+import VaultLogPlugin from "../modules/vault-log/src/main";
 // plugin-community（自研，2026-11-23 自 plugin-market 抽出更名）：社区插件页
 // 增强——详情顶部区可选中复制（核心 user-select:none 传导）、备注/标签评价、
 // 按标签筛选、GitHub 链接旁一键克隆插件源码（克隆后按模板复制插件目录）。
@@ -487,6 +499,54 @@ const { allowReentrantLibraryInit } = require("./libraryInitPatch") as {
 // （懒包构建的 alias 目标）读取。
 (globalThis as { __lgpObsidianApi?: unknown }).__lgpObsidianApi = require('obsidian');
 
+/**
+ * 命令 id 去重表(2026-12-04):所有模块共用宿主插件 id,Obsidian 的命令表
+ * 以 id 为键——同名命令后者覆盖前者,命令面板只剩一条、快捷键也落在错的那个
+ * 上(体检面板把这类撞车列为冲突)。这里按模块列出要改名的那一份:表里没列的
+ * 模块继续用原 id(通常是用户更常绑快捷键的一方),所以已有绑定不受影响。
+ *
+ * 改动这里之前先跑一次体检:新增的撞车会以「模块 A / 模块 B」形式报出来,
+ * 决定「谁保留原名」后把另一方的 id 写成 `<模块简称>-<原 id>`。
+ */
+const COMMAND_ID_REMAP: Record<string, Record<string, string>> = {
+	// 查找:md-editor 的编辑器内查找保留原名,browser 的网页查找改名
+	browser: { "find-in-page": "browser-find-in-page" },
+	// 插入链接:md-editor 保留,Excalidraw 的改名
+	excalidraw: { "insert-link": "excalidraw-insert-link" },
+	// 开始同步:EasySync 面向用户、保留原名;sync-engine 的内核命令改名
+	"sync-engine": { "start-sync": "sync-engine-start-sync" },
+	// 删除空文件夹:ARDH 的保留,Find Unlinked Files 的改名
+	"find-unlinked-files": { "delete-empty-folders": "find-unlinked-delete-empty-folders" },
+	// 打开面板:vault-explorer 保留;SQL 视图与 momentum 的通用 "open" 改名
+	"super-useful-sql": { open: "super-useful-sql-open" },
+	momentum: { open: "momentum-open" },
+	// 模板类命令(解锁笔记/示例库/报 bug):几个插件各带一份同样的样板命令,
+	// 谁都没有资格独占原名,全部加模块前缀。
+	"advanced-rename-and-delete-handler": {
+		"unlock-active-note": "ardh-unlock-active-note",
+		"open-demo-vault": "ardh-open-demo-vault",
+	},
+	"frontmatter-markdown-links": {
+		"unlock-active-note": "fml-unlock-active-note",
+		"open-demo-vault": "fml-open-demo-vault",
+		"report-bug": "fml-report-bug",
+	},
+	"external-rename-handler": {
+		"unlock-active-note": "erh-unlock-active-note",
+		"open-demo-vault": "erh-open-demo-vault",
+		"report-bug": "erh-report-bug",
+	},
+	"better-markdown-links": {
+		"unlock-active-note": "bml-unlock-active-note",
+		"open-demo-vault": "bml-open-demo-vault",
+		"report-bug": "bml-report-bug",
+	},
+	"custom-attachment-location": {
+		"unlock-active-note": "cal-unlock-active-note",
+		"open-demo-vault": "cal-open-demo-vault",
+	},
+};
+
 export default class MyObsidianPlugin extends Plugin {
 	settings: MyObsidianSettings = DEFAULT_SETTINGS;
 
@@ -518,6 +578,12 @@ export default class MyObsidianPlugin extends Plugin {
 	private readonly booting = new Set<string>();
 	/** 收编模块注册过的视图类型（用于启动后修延迟叶的 ghost 头部）。 */
 	private readonly moduleViewTypes = new Set<string>();
+	/** 视图类型 → 注册它的模块（体检面板查重复注册；同一类型被两个模块注册必冲突）。 */
+	private readonly moduleViewTypesById = new Map<string, string[]>();
+	/** 命令 id → 注册它的模块（单插件 id 下命令同命名空间，重复即静默覆盖）。 */
+	private readonly moduleCommandsById = new Map<string, string[]>();
+	/** 模块启动失败的错误摘要（体检面板显示，不必翻控制台）。 */
+	private readonly moduleBootErrors = new Map<string, string>();
 	/** 延迟叶修复的合并计时器（视图晚注册时补扫一次）。 */
 	private deferredRepairTimer = 0;
 
@@ -575,7 +641,7 @@ export default class MyObsidianPlugin extends Plugin {
 			cls: BreadcrumbNavPlugin as unknown as ModuleDescriptor["cls"],
 		},
 		{
-			// 自研(2026-11-19)：生活面板——倒计时/正计时/时钟/任务/习惯/代办/大日历/倒数日/计划/计时/记账。
+			// 自研(2026-11-19)：生活面板——倒计时/正计时/时钟/任务（含收件箱）/习惯/大日历/倒数日/计划/记账。
 			// 全部落模块数据片；计时运行态墙钟法跨重启,模块内 1s 哨兵到点提醒。
 			// 2026-11-21 momentum 并入本模块(companion 伴生启停,数据片嵌在
 			// data.momentum,设置页走 subPages 齿轮)——上游 jnagase + atinss(均 MIT,
@@ -583,7 +649,7 @@ export default class MyObsidianPlugin extends Plugin {
 			id: "life",
 			name: "Life",
 			summary:
-				"生活面板：时钟、计时（倒计时/正计时/番茄钟）、倒数日、代办、任务、习惯打卡、大日历、计划、记账；并入 Momentum（习惯/任务/健身/营养看板、Google Tasks 与 Drive 同步、日历/日程/财务/hello 代码块）。",
+				"生活面板：时钟、计时（倒计时/正计时/番茄钟）、倒数日、任务收件箱、习惯打卡、大日历/议程、记账；并入 Momentum（习惯/任务/健身/营养看板、Google Tasks 与 Drive 同步、日历/日程/财务/hello 代码块）。",
 			desktopOnly: false,
 			cls: LifePlugin as unknown as ModuleDescriptor["cls"],
 			companion: {
@@ -1409,6 +1475,60 @@ export default class MyObsidianPlugin extends Plugin {
 			desktopOnly: false,
 			cls: FindOrphanedFilesPlugin as unknown as ModuleDescriptor["cls"],
 		},
+		{
+			// 模块体检与数据中心（2026-12-04 自建）：把宿主的模块表、启动错误、
+			// 视图/命令注册冲突和数据片暴露成一个面板，并提供逐模块的导出/导入/
+			// 预演/重置/重载。宿主侧取数 API 见类里的 diagnosticsSnapshot 等。
+			id: "diagnostics",
+			name: "Module Diagnostics",
+			manifest: { version: "0.1.0" },
+			summary:
+				"模块体检与数据中心：一屏看全部模块的启动状态、耗时、视图/命令注册冲突与数据体积；支持按模块导出/导入 JSON（带键级预演）、重置数据、单独重载模块，并能生成体检报告写进库。",
+			desktopOnly: false,
+			cls: DiagnosticsPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// 库巡检（2026-12-04 自建）：七条规则的纯函数实现 + 面板。
+			id: "vault-lint",
+			name: "Vault Lint",
+			manifest: { version: "0.1.0" },
+			summary:
+				"库巡检：按断链、重名笔记、空笔记、陈旧笔记、缺 frontmatter 字段、标签大小写不一致、孤立附件七条规则扫全库，按规则分组列出并一键导出 Markdown 报告；阈值与必需字段可配。",
+			desktopOnly: false,
+			cls: VaultLintPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// 版本与冲突中心（2026-12-04 自建）：合并 save-control 快照、git 历史
+			// 和同步工具留下的冲突副本。
+			id: "time-machine",
+			name: "Time Machine",
+			manifest: { version: "0.1.0" },
+			summary:
+				"版本与冲突中心：把 save-control 的自动快照和 git 提交历史排成同一张时间线，选中即与当前内容做行级 diff 并可恢复（恢复前自动留快照）；另识别 Dropbox/Syncthing/iCloud/手动的冲突副本。",
+			desktopOnly: true,
+			cls: TimeMachinePlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// 会议记录流水线（2026-12-04 自建）：录音→转写→纪要→行动项→收件箱。
+			id: "meeting",
+			name: "Meeting Notes",
+			manifest: { version: "0.1.0" },
+			summary:
+				"会议记录流水线：新建会议笔记时联动 audio-recorder 开录，把转写文本整理成带说话人/时间戳的纪要，自动抽取行动项并写入 life 收件箱（带来源笔记链接）；侧栏面板列最近会议。",
+			desktopOnly: false,
+			cls: MeetingPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// 库记录（2026-12-04 从 life 拆出）：原 LifePlugin 里的签名快照、打点
+			// 调度、库记录面板、修改对比/撤回整体搬来，视图类型与 sidecar 路径不变。
+			id: "vault-log",
+			name: "Vault Log",
+			manifest: { version: "0.1.0" },
+			summary:
+				"库记录：全库文件签名快照与增删改（含重命名识别）记录，支持 0 点/每日时间点/固定周期/退出时自动打点；库记录面板可逐条展开明细，修改的文件能在编辑器里看行级对比并撤回（git HEAD 或上次记录时点做基线）。",
+			desktopOnly: false,
+			cls: VaultLogPlugin as unknown as ModuleDescriptor["cls"],
+		},
 	];
 
 	async onload(): Promise<void> {
@@ -1978,6 +2098,190 @@ export default class MyObsidianPlugin extends Plugin {
 		return this.live.get(id);
 	}
 
+	// ---------------------------------------------------------------- 模块体检
+	// 2026-12-04：53 个模块共用一套 Obsidian 内部方法，出问题时只能翻控制台。
+	// 这三个方法把「谁在跑、跑了多久、注册了什么、数据多大、有没有撞车」做成
+	// 一张表交给 modules/diagnostics 渲染；同样的数据探针也能直接读。
+
+	/** 数据片 JSON 的 UTF-8 字节数（data.json 增量的近似值）。 */
+	private static readonly byteEncoder = new TextEncoder();
+
+	private static dataBytesOf(data: unknown): number {
+		if (data === undefined) return 0;
+		try {
+			return MyObsidianPlugin.byteEncoder.encode(JSON.stringify(data) ?? "").length;
+		} catch {
+			return 0;
+		}
+	}
+
+	private static dataKeyCount(data: unknown): number {
+		return data && typeof data === "object" && !Array.isArray(data)
+			? Object.keys(data as object).length
+			: 0;
+	}
+
+	private moduleRuntimeState(d: ModuleDescriptor, enabled: boolean): ModuleDiagnosticRow["state"] {
+		if (!enabled) return "disabled";
+		if (this.moduleBootErrors.has(d.id)) return "failed";
+		if (this.live.has(d.id)) return "live";
+		if (this.booting.has(d.id)) return "booting";
+		if (d.desktopOnly && Platform.isMobileApp) return "mobile-skip";
+		if (d.skipWhenPluginEnabled && this.isPluginEnabledInVault(d.skipWhenPluginEnabled))
+			return "standalone";
+		return "pending";
+	}
+
+	/** 体检快照：渲染面板/探针断言共用。 */
+	diagnosticsSnapshot(): DiagnosticsSnapshot {
+		const rows: ModuleDiagnosticRow[] = [];
+		let totalBytes = 0;
+		let enabledCount = 0;
+		this.descriptors.forEach((d, index) => {
+			const state = this.settings.modules[d.id];
+			const enabled = state?.enabled === true;
+		 if (enabled) enabledCount++;
+			const bytes = MyObsidianPlugin.dataBytesOf(state?.data);
+			totalBytes += bytes;
+			rows.push({
+				id: d.id,
+				name: d.name,
+				enabled,
+				state: this.moduleRuntimeState(d, enabled),
+				initMs: this.moduleInitMs[d.id] ?? null,
+				dataBytes: bytes,
+				dataKeys: MyObsidianPlugin.dataKeyCount(state?.data),
+				viewTypes: [...(this.moduleViewTypesById.get(d.id) ?? [])],
+				commands: [...(this.moduleCommandsById.get(d.id) ?? [])],
+				hasSettingsTab: this.capturedTabs.has(d.id),
+				subPages: (d.subPages ?? []).map((s) => s.name),
+				order: index,
+				desktopOnly: d.desktopOnly,
+				error: this.moduleBootErrors.get(d.id),
+				standaloneId: d.skipWhenPluginEnabled,
+			});
+		});
+		// 撞车检测：同一视图类型/命令 id 被两个模块注册（单插件 id 下后者覆盖前者）。
+		const conflicts: DiagnosticsConflict[] = [];
+		const ownersOf = (map: Map<string, string[]>): Map<string, string[]> => {
+			const owners = new Map<string, string[]>();
+			for (const [moduleId, keys] of map) {
+				for (const key of keys) {
+					const list = owners.get(key) ?? [];
+					list.push(moduleId);
+					owners.set(key, list);
+				}
+			}
+			return owners;
+		};
+		for (const [type, modules] of ownersOf(this.moduleViewTypesById)) {
+			if (modules.length > 1) conflicts.push({ kind: "view", key: type, modules });
+		}
+		for (const [command, modules] of ownersOf(this.moduleCommandsById)) {
+			if (modules.length > 1) conflicts.push({ kind: "command", key: command, modules });
+		}
+		return {
+			pluginId: this.manifest.id,
+			version: this.manifest.version,
+			hostOnloadMs:
+				(window as unknown as { __hostOnloadMs?: number }).__hostOnloadMs ?? null,
+			live: this.live.size,
+			enabled: enabledCount,
+			total: this.descriptors.length,
+			dataBytes: totalBytes,
+			rows,
+			conflicts,
+			bootFinished: this.bootFinished,
+		};
+	}
+
+	/** 读某模块的数据片（体检面板导出用）。 */
+	moduleDataSlice(id: string): unknown {
+		return this.settings.modules[id]?.data ?? {};
+	}
+
+	/** 写某模块的数据片并落盘；reload 为 true 时卸载再启动一次。 */
+	async setModuleData(id: string, data: unknown, reload = false): Promise<boolean> {
+		const state = this.settings.modules[id];
+		if (!state) return false;
+		state.data = data;
+		await this.saveSettings();
+		if (reload) await this.reloadModule(id);
+		return true;
+	}
+
+	/**
+	 * 导入前的预演：只解析与比对，不写盘。
+	 * 比较的是顶层键——模块数据片是一层 JSON 对象，键级差异足够判断影响面。
+	 */
+	previewModuleData(id: string, text: string): DataPreview {
+		const before = this.settings.modules[id]?.data ?? {};
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(text);
+		} catch (e) {
+			return {
+				ok: false,
+				error: `JSON 解析失败：${(e as Error).message}`,
+				addedKeys: [],
+				removedKeys: [],
+				typeChangedKeys: [],
+				oldBytes: MyObsidianPlugin.dataBytesOf(before),
+				newBytes: 0,
+			};
+		}
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+			return {
+				ok: false,
+				error: "顶层必须是 JSON 对象",
+				addedKeys: [],
+				removedKeys: [],
+				typeChangedKeys: [],
+				oldBytes: MyObsidianPlugin.dataBytesOf(before),
+				newBytes: 0,
+			};
+		}
+		const a = (before && typeof before === "object" ? before : {}) as Record<string, unknown>;
+		const b = parsed as Record<string, unknown>;
+		const addedKeys = Object.keys(b).filter((k) => !(k in a));
+		const removedKeys = Object.keys(a).filter((k) => !(k in b));
+		const typeChangedKeys = Object.keys(b).filter(
+			(k) => k in a && (Array.isArray(a[k]) !== Array.isArray(b[k]) || typeof a[k] !== typeof b[k]),
+		);
+		return {
+			ok: true,
+			addedKeys,
+			removedKeys,
+			typeChangedKeys,
+			oldBytes: MyObsidianPlugin.dataBytesOf(before),
+			newBytes: MyObsidianPlugin.dataBytesOf(b),
+		};
+	}
+
+	/**
+	 * 真正卸载一个模块再启动它。
+	 *
+	 * 只给「数据被替换/重置」用：模块自己的注册（视图/命令/事件）在卸载时由
+	 * Obsidian 的 Component 回收，重新 onload 会再注册一遍；视图若还开着，
+	 * 会变成没有视图实例的叶（面板里提示用户重开）。
+	 */
+	async reloadModule(id: string): Promise<void> {
+		const d = this.descriptors.find((x) => x.id === id);
+		if (!d) return;
+		const inst = this.live.get(id);
+		if (inst) {
+			try {
+				inst.onunload?.();
+			} catch (e) {
+				console.error(`[my-obsidian] ${id} failed to unload before reload`, e);
+			}
+			this.live.delete(id);
+			this.capturedTabs.delete(id);
+			this.moduleBootErrors.delete(id);
+		}
+		await this.bootModule(d);
+	}
+
 	/** 关闭 Obsidian 和内核（顶栏菜单项 + 命令面板共用）。 */
 	private closeHostAndKernel(): void {
 		const md = this.moduleInstance("md-editor") as
@@ -2091,6 +2395,42 @@ export default class MyObsidianPlugin extends Plugin {
 			lifeState.data = lifeData;
 			rawModules["life"] = lifeState;
 			delete rawModules["momentum"];
+		}
+		// 一次性拆分迁移(2026-12-04 库记录从 life 拆成 vault-log 模块):记录序列
+		// 与那组设置原本在 life.data 里(vaultLogRecords / vaultLog / vaultLogLast*),
+		// 现在归 vault-log 自己的数据片。life 的 sanitize 已经不再认这些键,不搬
+		// 就等于整段丢掉——所以搬完必须从 life 片里删掉(否则 life 下次 flush 又
+		// 原样写回,vault-log 里会一直是一份旧副本)。vault-log 片里已有 records
+		// 则以新为准(只跑一次)。
+		if (rawModules && rawModules["life"]) {
+			const lifeState = rawModules["life"] as { data?: Record<string, unknown> };
+			const lifeData = lifeState?.data;
+			if (lifeData && typeof lifeData === "object" && "vaultLogRecords" in lifeData) {
+				const vlState = (rawModules["vault-log"] ?? {}) as { data?: Record<string, unknown> };
+				const vlData = (vlState.data && typeof vlState.data === "object"
+					? vlState.data
+					: {}) as Record<string, unknown>;
+				if (!Array.isArray(vlData.records)) {
+					vlData.records = Array.isArray(lifeData.vaultLogRecords) ? lifeData.vaultLogRecords : [];
+					vlData.settings = lifeData.vaultLog ?? {};
+					vlData.lastDailyDate = lifeData.vaultLogLastDailyDate ?? "";
+					vlData.lastMidnightDate = lifeData.vaultLogLastMidnightDate ?? "";
+					vlData.lastPeriodAt = lifeData.vaultLogLastPeriodAt ?? 0;
+					vlData.lastRemindDate = lifeData.vaultLogLastRemindDate ?? "";
+					vlState.data = vlData;
+					rawModules["vault-log"] = vlState;
+				}
+				for (const k of [
+					"vaultLogRecords",
+					"vaultLog",
+					"vaultLogLastDailyDate",
+					"vaultLogLastMidnightDate",
+					"vaultLogLastPeriodAt",
+					"vaultLogLastRemindDate",
+				]) {
+					delete lifeData[k];
+				}
+			}
 		}
 		// 顶层键(codeFileExtensions/suppressTitlebarMenu 等)必须从 raw 恢复——
 		// 曾经只重建 modules,顶层键重启即丢:开关/扩展名清单改完重启就回默认
@@ -2331,6 +2671,7 @@ export default class MyObsidianPlugin extends Plugin {
 			bootlog.push(`${d.id}: booted`);
 		} catch (e) {
 			console.error(`[my-obsidian] ${d.id} failed to load`, e);
+			this.moduleBootErrors.set(d.id, String((e as Error)?.message ?? e));
 			new Notice(`「${d.name}」载入失败，其余功能不受影响（详情见控制台）`);
 		} finally {
 			this.booting.delete(d.id);
@@ -2426,7 +2767,28 @@ export default class MyObsidianPlugin extends Plugin {
 				creator: unknown,
 			) => {
 				host.moduleViewTypes.add(type);
+				const byModule = host.moduleViewTypesById.get(d.id) ?? [];
+				if (!byModule.includes(type)) byModule.push(type);
+				host.moduleViewTypesById.set(d.id, byModule);
 				registerViewOfModule.call(inst, type, creator);
+			};
+		}
+		// 命令注册同理：所有模块共用一个插件 id，`addCommand` 的 id 撞车会被
+		// Obsidian 静默覆盖（后者胜），体检面板据此报冲突。
+		const registerCommandOfModule = (
+			inst as unknown as { addCommand?: (command: { id: string }) => unknown }
+		).addCommand;
+		if (typeof registerCommandOfModule === "function") {
+			(inst as unknown as { addCommand: (command: { id: string }) => unknown }).addCommand = (
+				command: { id: string },
+			) => {
+				const renamed = command?.id ? COMMAND_ID_REMAP[d.id]?.[command.id] : undefined;
+				const finalCommand = renamed ? { ...command, id: renamed } : command;
+				const finalId = finalCommand?.id;
+				const byModule = host.moduleCommandsById.get(d.id) ?? [];
+				if (finalId && !byModule.includes(finalId)) byModule.push(finalId);
+				host.moduleCommandsById.set(d.id, byModule);
+				return registerCommandOfModule.call(inst, finalCommand);
 			};
 		}
 		inst.loadData = async (): Promise<unknown> => state.data ?? {};

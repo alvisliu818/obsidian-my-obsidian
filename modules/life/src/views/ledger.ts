@@ -2,10 +2,12 @@
  * 记账面板（2026-12-04 完善）：收入/支出流水。
  * 月份汇总 + 支出分类条 + 按日流水；支持编辑、删除确认、分类下拉与两位小数。
  */
-import { ItemView, Menu, type WorkspaceLeaf } from 'obsidian';
+import { ItemView, Menu, Notice, TFile, TFolder, type WorkspaceLeaf } from 'obsidian';
 import type LifePlugin from '../main';
 import { dateKey, formatMoney, genId, parseAmount, sumLedgerMonth } from '../util';
 import { LifeConfirmModal, LifePromptModal, renderBar, renderEmpty } from './common';
+import { entriesToCsv, parseLedgerCsv } from '../ledgerCsv';
+import { pickVaultFile } from './filePick';
 
 export const VIEW_LIFE_LEDGER = 'life-ledger';
 
@@ -58,6 +60,12 @@ export class LifeLedgerView extends ItemView {
 		const next = actions.createEl('button', { text: '›' });
 		next.type = 'button';
 		next.addEventListener('click', () => this.shiftMonth(1));
+		const exp = actions.createEl('button', { text: '导出 CSV' });
+		exp.type = 'button';
+		exp.addEventListener('click', () => void this.exportCsv());
+		const imp = actions.createEl('button', { text: '导入 CSV' });
+		imp.type = 'button';
+		imp.addEventListener('click', () => this.importCsv());
 		const add = actions.createEl('button', { text: '记一笔', cls: 'mod-cta' });
 		add.type = 'button';
 		add.addEventListener('click', () => this.openEntryForm());
@@ -67,6 +75,8 @@ export class LifeLedgerView extends ItemView {
 		cards.createDiv({ cls: 'life-ledger__card life-ledger__card--in' }).setText(`收入 ${formatMoney(sum.income)}`);
 		cards.createDiv({ cls: 'life-ledger__card life-ledger__card--out' }).setText(`支出 ${formatMoney(sum.expense)}`);
 		cards.createDiv({ cls: 'life-ledger__card life-ledger__card--net' }).setText(`结余 ${formatMoney(sum.income - sum.expense)}`);
+
+		this.renderBudget(contentEl, sum.expense);
 
 		// 分类横条只统计支出：之前混入收入，分类金额与占比都不对。
 		const outSum = sumLedgerMonth(entries, this.month, 'out');
@@ -109,6 +119,117 @@ export class LifeLedgerView extends ItemView {
 				this.showRowMenu(ev, e.id);
 			});
 		}
+	}
+
+	/** 月度预算条：只在设置了预算时显示进度，随时可改。 */
+	private renderBudget(host: HTMLElement, expense: number): void {
+		const s = this.plugin.store.settings;
+		const budget = s.ledgerBudget ?? 0;
+		const row = host.createDiv({ cls: 'life-ledger__budget' });
+		const setBtn = row.createEl('button', { text: budget > 0 ? '改预算' : '设月度预算' });
+		setBtn.type = 'button';
+		setBtn.addEventListener('click', () => {
+			new LifePromptModal(
+				this.app,
+				'月度预算',
+				[
+					{
+						key: 'budget',
+						label: '每月支出上限（0 = 关闭）',
+						value: budget > 0 ? String(budget) : '',
+						placeholder: '例如 5000',
+						validate: (v) => {
+							const n = Number(v.replace(/,/g, '').trim());
+							return Number.isFinite(n) && n >= 0 ? null : '请填 0 或正数';
+						},
+					},
+				],
+				(values) => {
+					s.ledgerBudget = Math.max(0, Number(values.budget.replace(/,/g, '').trim()) || 0);
+					this.plugin.store.scheduleSave();
+					this.render();
+				},
+			).open();
+		});
+		if (budget <= 0) {
+			row.createSpan({ cls: 'life-ledger__budget-text', text: '没有设置月度预算，设一个就能看到剩余额度。' });
+			return;
+		}
+		const left = budget - expense;
+		const ratio = Math.min(100, Math.max(0, Math.round((expense / budget) * 100)));
+		const text = row.createSpan({
+			cls: 'life-ledger__budget-text' + (left < 0 ? ' is-over' : ''),
+			text: left >= 0 ? `预算 ${formatMoney(budget)} · 剩余 ${formatMoney(left)}` : `预算 ${formatMoney(budget)} · 超出 ${formatMoney(-left)}`,
+		});
+		text.dataset.ratio = String(ratio);
+		const track = row.createDiv({ cls: 'life-ledger__budget-track' + (left < 0 ? ' is-over' : '') });
+		track.createDiv({ cls: 'life-ledger__budget-fill' }).style.width = `${Math.max(2, ratio)}%`;
+	}
+
+	// ------------------------------------------------------------ CSV
+
+	/** 导出全部账目（不只是当前月），当作可迁移的备份。 */
+	private async exportCsv(): Promise<void> {
+		const entries = this.plugin.store.settings.ledger;
+		if (!entries.length) {
+			new Notice('还没有账目可导出');
+			return;
+		}
+		try {
+			const folder = 'Life/导出';
+			const existing = this.app.vault.getAbstractFileByPath(folder);
+			if (!existing) await this.app.vault.createFolder(folder);
+			else if (!(existing instanceof TFolder)) throw new Error('同名文件已存在，无法建文件夹');
+			let path = `${folder}/记账-${dateKey(new Date())}.csv`;
+			let n = 2;
+			while (await this.app.vault.adapter.exists(path)) {
+				path = `${folder}/记账-${dateKey(new Date())}-${n}.csv`;
+				n++;
+			}
+			await this.app.vault.create(path, entriesToCsv(entries));
+			new Notice(`已导出 ${entries.length} 笔账目：${path}`);
+		} catch (e) {
+			new Notice(`导出失败：${(e as Error).message}`);
+		}
+	}
+
+	private importCsv(): void {
+		pickVaultFile(this.app, ['csv'], '选择要导入的 .csv', (file) => void this.doImportCsv(file));
+	}
+
+	private async doImportCsv(file: TFile): Promise<void> {
+		let text = '';
+		try {
+			text = await this.app.vault.cachedRead(file);
+		} catch (e) {
+			new Notice(`读取失败：${(e as Error).message}`);
+			return;
+		}
+		const result = parseLedgerCsv(text);
+		const s = this.plugin.store.settings;
+		const existing = new Set(
+			s.ledger.map((e) => `${e.date}|${e.kind}|${e.amount}|${e.category}|${e.note ?? ''}`),
+		);
+		let added = 0;
+		let dup = 0;
+		for (const e of result.entries) {
+			const key = `${e.date}|${e.kind}|${e.amount}|${e.category}|${e.note ?? ''}`;
+			if (existing.has(key)) {
+				dup++;
+				continue;
+			}
+			existing.add(key);
+			s.ledger.push({ ...e, id: genId() });
+			added++;
+		}
+		if (added) {
+			this.plugin.store.scheduleSave();
+			this.plugin.refreshHomeViews();
+			this.render();
+		}
+		new Notice(
+			`导入 ${added} 笔${dup ? `，跳过重复 ${dup}` : ''}${result.skipped.length ? `，跳过异常行 ${result.skipped.length}` : ''}`,
+		);
 	}
 
 	private showRowMenu(ev: MouseEvent, id: string): void {

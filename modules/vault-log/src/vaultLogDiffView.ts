@@ -10,10 +10,10 @@
  * 视图固定两栏对照(全文,含未改动的上下文),跳转单位 = 连续非上下文行。
  * 行内容按文件类型渲染:.md 默认行内 Markdown(顶部按钮可切 Monaco 源码着色),
  * 代码文件用 Monaco colorize 着色。
- * 数据源 = LifePlugin.getRecordDiff(基线 git HEAD / 上次库记录时点)。
+ * 数据源 = VaultLogPlugin.getRecordDiff(基线 git HEAD / 上次库记录时点)。
  */
 import { ItemView, Notice, setIcon, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
-import type LifePlugin from './main';
+import type VaultLogPlugin from './main';
 import type { LineDiff } from './vaultLog';
 import { renderFileLines } from './lineRender';
 import { colorizeCode, getLanguageByPath, setupMonaco } from '../../code-editor/src/editor/monaco';
@@ -97,7 +97,7 @@ export class VaultLogDiffView extends ItemView {
 
 	constructor(
 		leaf: WorkspaceLeaf,
-		private plugin: LifePlugin,
+		private plugin: VaultLogPlugin,
 	) {
 		super(leaf);
 	}
@@ -153,7 +153,7 @@ export class VaultLogDiffView extends ItemView {
 	}
 
 	private isRecordBaseline(): boolean {
-		return this.plugin.store.settings.vaultLog?.diffBaseline === 'record';
+		return this.plugin.data.settings.diffBaseline === 'record';
 	}
 
 	/** 徽标 / 标签页标题用的短基线名。 */
@@ -168,7 +168,7 @@ export class VaultLogDiffView extends ItemView {
 
 	/** Markdown 文件的渲染方式(2026-11-22 用户):editor = 行内渲染;monaco = Monaco 源码着色。 */
 	private mdMode(): 'editor' | 'monaco' {
-		return this.plugin.store.settings.vaultLog?.mdDiffRender === 'monaco' ? 'monaco' : 'editor';
+		return this.plugin.data.settings.mdDiffRender === 'monaco' ? 'monaco' : 'editor';
 	}
 
 	private isMarkdownFile(): boolean {
@@ -251,12 +251,8 @@ export class VaultLogDiffView extends ItemView {
 
 	/** 切换 Markdown 渲染方式并重绘(设置持久化,下次打开沿用)。 */
 	private setMdMode(mode: 'editor' | 'monaco'): void {
-		const settings = this.plugin.store.settings;
-		if (!settings.vaultLog) {
-			settings.vaultLog = { enabled: true, dailyTime: '21:00', periodMin: 0, remind: true, remindTime: '' };
-		}
-		settings.vaultLog.mdDiffRender = mode;
-		this.plugin.store.scheduleSave();
+		this.plugin.data.settings.mdDiffRender = mode;
+		this.plugin.scheduleSave();
 		void this.render();
 	}
 

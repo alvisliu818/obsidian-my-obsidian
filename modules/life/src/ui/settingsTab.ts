@@ -10,7 +10,6 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
 import type LifePlugin from '../main';
 import { HOME_SECTIONS, normalizeHomeSectionOrder, type HomeSectionId } from '../homeSections';
-import { renderVaultLogSettingsInto } from '../views/vaultLogRender';
 
 export class LifeSettingTab extends PluginSettingTab {
 	plugin: LifePlugin;
@@ -69,11 +68,11 @@ export class LifeSettingTab extends PluginSettingTab {
 		});
 		const orderHost = containerEl.createDiv();
 		this.renderOrderRows(orderHost);
-
-		containerEl.createEl('h3', { text: '库记录' });
-		renderVaultLogSettingsInto(containerEl, s.vaultLog, () => {
-			this.plugin.store.scheduleSave();
-			void this.plugin.refreshEditorDiffs();
+		// 库记录设置随模块迁去 vault-log 自己的设置页（设置页里独立的齿轮），
+		// 这里只留一句指路，避免同一组开关在两处维护。
+		containerEl.createEl('p', {
+			cls: 'setting-item-description',
+			text: '库记录（记录时间、对比基线、忽略锁文件等）的设置已移到「Vault Log」模块的设置页。',
 		});
 	}
 

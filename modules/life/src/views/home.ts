@@ -4,7 +4,7 @@
  * 任务/收件箱/习惯/计时摘要(点击跳对应面板)、日记显示(今日/最近,
  * 阶段 D2)、库记录设置(折叠)。
  *
- * 数据源全部来自本模块 store(todos/tasks/habits/plans/timer + vaultLog
+ * 数据源全部来自本模块 store(tasks 含收件箱/habits/plans/timer + vaultLog
  * 记录序列);打开即全量渲染,操作后局部重绘(store 薄层惯例)。
  * 库记录引擎见 ../vaultLog(纯逻辑);调度与手动打点在 main.ts。
  * 日记数据源 = md-editor 的 journal 体系(journalPathFor + openJournalFor,
@@ -21,16 +21,16 @@ import { monthGrid, todayKey, formatDuration, dateKey, parseDateKey, daysInMonth
 import { normalizeHomeSectionOrder } from '../homeSections';
 import { taskOccursOn } from '../taskModel';
 import { habitCount, habitDueOn, habitIsDone, habitIsSkipped, habitTarget, habitWeekMet } from '../habitModel';
-import { LifeTasksView, VIEW_LIFE_TASKS } from './tasks';
-import { changeSummary, filterSigTable, officeLockIgnorer, filterVaultLogRecordsByDate, sortVaultLogRecordsDesc, scanVaultSig, diffWithRenames } from '../vaultLog';
-import type { VaultLogRecord } from '../types';
+import { VIEW_LIFE_TASKS } from './tasks';
+import { changeSummary, filterVaultLogRecordsByDate, sortVaultLogRecordsDesc } from '../../../vault-log/src/vaultLog';
+import type { VaultLogRecord } from '../../../vault-log/src/types';
 import {
 	renderDiffListsInto,
 	renderRecordListInto,
 	renderRecordSummaryRow,
-	renderVaultLogSettingsInto,
 	type VaultLogUiState,
-} from './vaultLogRender';
+} from '../../../vault-log/src/views/vaultLogRender';
+import { vaultLogApi } from '../vaultLogBridge';
 
 export { VIEW_LIFE_HOME };
 
@@ -489,6 +489,7 @@ export class LifeHomeView extends ItemView {
 		contentEl.empty();
 		contentEl.addClass('life-home');
 		const s = this.plugin.store.settings;
+		const vl = vaultLogApi(this.app);
 		const now = new Date();
 
 		// ---- 头部:日期 + 立即记录按钮 ----
@@ -496,21 +497,23 @@ export class LifeHomeView extends ItemView {
 		head.createDiv({ cls: 'life-home-date', text: `${now.getFullYear()} 年 ${now.getMonth() + 1} 月 ${now.getDate()} 日` });
 		const headBtns = head.createDiv({ cls: 'life-home-head-btns' });
 		const recBtn = headBtns.createEl('button', { cls: 'life-home-rec-btn', text: '记录库变化' });
-		recBtn.addEventListener('click', () => void this.plugin.recordVaultChanges('manual'));
+		recBtn.disabled = !vl;
+		recBtn.addEventListener('click', () => void vl?.record('manual'));
 		const gear = headBtns.createEl('button', { cls: 'life-home-gear', attr: { 'aria-label': '库记录设置' } });
 		gear.setText('⚙');
+		gear.disabled = !vl;
 		gear.addEventListener('click', () => {
 			this.settingsOpen = !this.settingsOpen;
 			this.render();
 		});
 
-		// ---- 库记录设置(折叠;共享渲染层) ----
-		if (this.settingsOpen) {
+		// ---- 库记录设置(折叠;渲染层由 vault-log 模块提供) ----
+		if (this.settingsOpen && vl) {
 			const sec = contentEl.createDiv({ cls: 'life-home-section is-settings' });
 			sec.createDiv({ cls: 'life-home-sec-title', text: '库记录设置' });
-			renderVaultLogSettingsInto(sec, s.vaultLog, () => {
-				this.plugin.store.scheduleSave();
-				void this.plugin.refreshEditorDiffs();
+			vl.renderSettingsInto(sec, () => {
+				vl.scheduleSave();
+				void vl.refreshEditorDiffs();
 			});
 		}
 
@@ -557,11 +560,15 @@ export class LifeHomeView extends ItemView {
 		const refresh = btns.createEl('button', { cls: 'life-home-mode-btn', text: '刷新' });
 		refresh.addEventListener('click', () => this.render());
 
-		const base = this.plugin.dayBaseline;
+		const vl = vaultLogApi(this.app);
+		if (!vl) {
+			sec.createDiv({ cls: 'life-home-muted', text: '(库记录模块未启用,今日库变化不可用)' });
+			return;
+		}
+		const base = vl.dayBaseline;
 		if (!base) {
 			// 没有今日基线(升级后首日/快照缺失):回落显示最近一条记录
-			const s = this.plugin.store.settings;
-			const latest = s.vaultLogRecords[0] ?? null;
+			const latest = vl.records[0] ?? null;
 			if (latest) {
 				renderRecordSummaryRow(sec, latest);
 				sec.createDiv({
@@ -574,11 +581,10 @@ export class LifeHomeView extends ItemView {
 			return;
 		}
 
-		const s = this.plugin.store.settings;
-		const ignorePath = officeLockIgnorer(s.vaultLog?.ignoreOfficeLocks !== false);
-		const cur = scanVaultSig(this.app.vault, ignorePath);
-		const diff = diffWithRenames(filterSigTable(base.sig, ignorePath), cur);
-		const total = diff.added.length + diff.modified.length + diff.deleted.length + diff.renames.length;
+		const live = vl.todayChanges();
+		if (!live) return;
+		const diff = { added: live.added, modified: live.modified, deleted: live.deleted, renames: live.renames };
+		const total = live.added.length + live.modified.length + live.deleted.length + live.renames.length;
 		const today = todayKey();
 		const baseLabel = !base.date
 			? '上次打点'
@@ -586,7 +592,7 @@ export class LifeHomeView extends ItemView {
 				? `今天 ${base.at ? localClockFromIso(base.at) : ''} 首次打点`
 				: `${base.date.slice(5)}${base.at ? ' ' + localClockFromIso(base.at) : ''} 最后打点`;
 		const row = sec.createDiv({ cls: 'life-home-rec-summary is-live' });
-		row.createSpan({ cls: 'life-home-rec-counts', text: changeSummary(diff, diff.renames.length) });
+		row.createSpan({ cls: 'life-home-rec-counts', text: changeSummary(diff, live.renames.length) });
 		row.createSpan({ cls: 'life-home-rec-meta', text: `此刻 vs ${baseLabel}` });
 		row.setAttr('title', '现在的库 与 今天之前最后一次打点时的库 对比(点击展开明细)');
 		row.addEventListener('click', () => {
@@ -621,7 +627,7 @@ export class LifeHomeView extends ItemView {
 			modified: diff.modified,
 			deleted: diff.deleted,
 			renames: diff.renames,
-			totalFiles: Object.keys(cur).length,
+			totalFiles: live.totalFiles,
 		};
 		const detail = sec.createDiv({ cls: 'life-home-rec-detail' });
 		renderDiffListsInto(
@@ -640,18 +646,22 @@ export class LifeHomeView extends ItemView {
 					this.detailMode = mode;
 					this.render();
 				},
-				onManualRecord: () => void this.plugin.recordVaultChanges('manual'),
+				onManualRecord: () => void vl?.record('manual'),
 				onOpenFile: (path) => void this.plugin.app.workspace.openLinkText(path, ''),
-				onOpenModified: (path) => void this.plugin.openModifiedFileWithDiff(path),
-				onCompareFile: (path) => void this.plugin.openRecordDiffView(path),
+				onOpenModified: (path) => void vl?.openModifiedFileWithDiff(path),
+				onCompareFile: (path) => void vl?.openRecordDiffView(path),
 			},
 		);
 	}
 
 	/** 库记录列表(倒序;日期筛选,与独立库记录面板同款)。 */
 	private renderVaultLogSection(sec: HTMLElement): void {
-		const s = this.plugin.store.settings;
+		const vl = vaultLogApi(this.app);
 		sec.createDiv({ cls: 'life-home-sec-title', text: '库记录' });
+		if (!vl) {
+			sec.createDiv({ cls: 'life-home-muted', text: '(库记录模块未启用)' });
+			return;
+		}
 		// 日期筛选:选日期只看该天,「全部」清空恢复;状态不落盘
 		const filterRow = sec.createDiv({ cls: 'life-home-head-btns' });
 		const dateInput = filterRow.createEl('input', {
@@ -673,7 +683,7 @@ export class LifeHomeView extends ItemView {
 			this.filterDate = '';
 			this.render();
 		});
-		const shown = filterVaultLogRecordsByDate(sortVaultLogRecordsDesc(s.vaultLogRecords), this.filterDate);
+		const shown = filterVaultLogRecordsByDate(sortVaultLogRecordsDesc(vl.records), this.filterDate);
 		if (this.filterDate !== '' && shown.length === 0) {
 			sec.createDiv({ cls: 'life-home-muted', text: `${this.filterDate} 当天没有记录。点「全部」清除筛选。` });
 		} else if (shown.length === 0) {
@@ -694,10 +704,10 @@ export class LifeHomeView extends ItemView {
 					this.detailMode = mode;
 					this.render();
 				},
-				onManualRecord: () => void this.plugin.recordVaultChanges('manual'),
+				onManualRecord: () => void vl?.record('manual'),
 				onOpenFile: (path) => void this.plugin.app.workspace.openLinkText(path, ''),
-				onOpenModified: (path) => void this.plugin.openModifiedFileWithDiff(path),
-				onCompareFile: (path) => void this.plugin.openRecordDiffView(path),
+				onOpenModified: (path) => void vl?.openModifiedFileWithDiff(path),
+				onCompareFile: (path) => void vl?.openRecordDiffView(path),
 			});
 		}
 	}
@@ -874,11 +884,12 @@ export class LifeHomeView extends ItemView {
 		const showModified = s.homeCalendarShowModified !== false;
 		if (!showAdded && !showModified) return;
 
+		const vl = vaultLogApi(this.app);
 		const files = this.collectCalendarFiles(key);
 		const added = showAdded ? files.added : [];
 		const modified = showModified ? files.modified : [];
 		if (!added.length && !modified.length) {
-			const hasData = key === todayKey() || s.vaultLogRecords.some((r) => r.date === key);
+			const hasData = key === todayKey() || !!vl?.records.some((r) => r.date === key);
 			detail.createDiv({
 				cls: 'life-home-muted',
 				text: hasData ? '当天没有新增/修改的文件。' : '当天没有库记录,无法显示文件变化。',
@@ -906,34 +917,19 @@ export class LifeHomeView extends ItemView {
 			{
 				onToggleRecord: () => undefined,
 				onModeChange: () => undefined,
-				onManualRecord: () => void this.plugin.recordVaultChanges('manual'),
+				onManualRecord: () => void vl?.record('manual'),
 				onOpenFile: (path) => void this.app.workspace.openLinkText(path, ''),
-				onOpenModified: (path) => void this.plugin.openModifiedFileWithDiff(path),
-				onCompareFile: (path) => void this.plugin.openRecordDiffView(path),
+				onOpenModified: (path) => void vl?.openModifiedFileWithDiff(path),
+				onCompareFile: (path) => void vl?.openRecordDiffView(path),
 			},
 		);
 	}
 
-	/** 某日新增/修改文件:今天实时 diff,历史日聚合当日库记录(新增优先)。 */
+	/** 某日新增/修改文件:今天实时 diff,历史日聚合当日库记录(新增优先)。
+	 *  数据与聚合都在 vault-log 模块里(它的记录它自己最清楚),这里只读结果。 */
 	private collectCalendarFiles(key: string): { added: string[]; modified: string[] } {
-		const s = this.plugin.store.settings;
-		if (key === todayKey() && this.plugin.dayBaseline) {
-			const ignorePath = officeLockIgnorer(s.vaultLog?.ignoreOfficeLocks !== false);
-			const cur = scanVaultSig(this.app.vault, ignorePath);
-			const diff = diffWithRenames(filterSigTable(this.plugin.dayBaseline.sig, ignorePath), cur);
-			return { added: diff.added, modified: diff.modified };
-		}
-		const added = new Set<string>();
-		const modified = new Set<string>();
-		for (const r of s.vaultLogRecords) {
-			if (r.date !== key || r.first) continue;
-			for (const p of r.added) added.add(p);
-			for (const p of r.modified) modified.add(p);
-		}
-		// 同一天里先新增后又修改的,只按「新增」展示
-		for (const p of added) modified.delete(p);
-		const byPath = (a: string, b: string): number => a.localeCompare(b);
-		return { added: [...added].sort(byPath), modified: [...modified].sort(byPath) };
+		const files = vaultLogApi(this.app)?.filesOnDate(key);
+		return files ?? { added: [], modified: [] };
 	}
 
 	/**
@@ -1003,7 +999,7 @@ export class LifeHomeView extends ItemView {
 		})();
 	}
 
-	/** 今日概览:任务/代办/习惯/计时四卡,点击跳对应面板。 */
+	/** 今日概览:任务/收件箱/习惯/计时四卡,点击跳对应面板。 */
 	private renderLifeSummaries(container: HTMLElement): void {
 		const s = this.plugin.store.settings;
 		const today = todayKey();
@@ -1015,8 +1011,8 @@ export class LifeHomeView extends ItemView {
 			for (const line of lines.slice(0, 5)) card.createDiv({ cls: 'life-home-card-line', text: line });
 			card.addEventListener('click', onClick ?? (() => void this.plugin.activatePanel(panel)));
 		};
-		const dueToday = s.tasks.filter((t) => t.due === today && !t.done);
-		const prio = s.tasks.filter((t) => !t.done && t.priority === 2).slice(0, 3);
+		const dueToday = s.tasks.filter((t) => !t.inbox && t.due === today && !t.done);
+		const prio = s.tasks.filter((t) => !t.inbox && !t.done && t.priority === 2).slice(0, 3);
 		mkCard(
 			'任务',
 			[...dueToday.slice(0, 3).map((t) => `[今日] ${t.title}`), ...prio.map((t) => `[高优] ${t.title}`)],
@@ -1025,15 +1021,11 @@ export class LifeHomeView extends ItemView {
 		);
 		mkCard(
 			'收件箱',
-			s.todos.filter((t) => !t.done).slice(0, 5).map((t) => t.title),
+			s.tasks.filter((t) => t.inbox && !t.done).slice(0, 5).map((t) => t.title),
 			VIEW_LIFE_TASKS,
 			'📥',
 			() => {
-				void (async () => {
-					await this.plugin.activatePanel(VIEW_LIFE_TASKS);
-					const leaf = this.app.workspace.getLeavesOfType(VIEW_LIFE_TASKS)[0];
-					if (leaf?.view instanceof LifeTasksView) leaf.view.showInbox();
-				})();
+				void this.plugin.openTasksInbox();
 			},
 		);
 		const activeHabits = s.habits.filter((h) => !h.archived);

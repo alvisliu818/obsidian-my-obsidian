@@ -12,8 +12,7 @@ import { ItemView, Menu, Notice, type WorkspaceLeaf } from 'obsidian';
 import type LifePlugin from '../main';
 import type { PromptField } from './common';
 import { daysBetween, genId, todayKey } from '../util';
-import { LifePromptModal, renderBar, renderEmpty } from './common';
-import { LifeTodoView } from './todo';
+import { LifeConfirmModal, LifePromptModal, renderBar, renderEmpty } from './common';
 import type {
 	TaskItem,
 	TaskPriority,
@@ -39,6 +38,7 @@ import {
 	parseWeekdaysInput,
 	parseYearDatesInput,
 	rootTasks,
+	setTaskDone,
 	setTaskStatus,
 	subtasksOf,
 	taskStatus,
@@ -75,9 +75,11 @@ export class LifeTasksView extends ItemView {
 	private collapsed = new Set<string>();
 	private expandedNotes = new Set<string>();
 	private dragId: string | null = null;
-	/** 任务 / 收件箱：收件箱复用独立代办视图，数据仍是 settings.todos。 */
+	/** 任务 / 收件箱：收件箱与任务同源，直接渲染 settings.tasks 中 inbox=true 的条目。 */
 	private tab: 'tasks' | 'inbox' = 'tasks';
-	private todoView: LifeTodoView | null = null;
+	private inboxFilter: 'all' | 'open' = 'all';
+	private inboxDraft = '';
+	private inboxInputEl: HTMLInputElement | null = null;
 
 	constructor(leaf: WorkspaceLeaf, private plugin: LifePlugin) {
 		super(leaf);
@@ -102,17 +104,26 @@ export class LifeTasksView extends ItemView {
 		this.render();
 	}
 
+	getState(): Record<string, unknown> {
+		return { tab: this.tab };
+	}
+
+	async setState(state: Record<string, unknown> | null): Promise<void> {
+		const tab = state?.tab;
+		if (tab === 'tasks' || tab === 'inbox') this.tab = tab;
+		if (this.contentEl.querySelector('.life-panel-tabs')) this.render();
+	}
+
 	/** 整块重建（面板小、状态全在 settings + 上面的瞬态字段）。 */
 	private render(): void {
 		const { contentEl } = this;
-		this.closeInbox();
 		contentEl.empty();
 		const s = this.plugin.store.settings;
 		const mode: TasksViewMode = s.tasksViewMode ?? 'list';
 		const groupBy: TasksGroupBy = s.tasksGroupBy ?? 'date';
 
 		// ---- 面板切换：任务 / 收件箱 ----
-		const tabs = contentEl.createDiv({ cls: 'life-panel-tabs' });
+		const tabs = contentEl.createDiv({ cls: 'life-panel-tabs', attr: { role: 'tablist', 'aria-label': '任务视图' } });
 		for (const [value, label] of [
 			['tasks', '任务'],
 			['inbox', '收件箱'],
@@ -120,16 +131,19 @@ export class LifeTasksView extends ItemView {
 			const b = tabs.createEl('button', {
 				text: label,
 				cls: 'life-panel-tab' + (this.tab === value ? ' is-active' : ''),
+				attr: { role: 'tab', 'aria-selected': String(this.tab === value) },
 			});
 			b.type = 'button';
+			b.tabIndex = this.tab === value ? 0 : -1;
 			b.addEventListener('click', () => {
 				if (this.tab === value) return;
 				this.tab = value;
 				this.render();
 			});
 		}
+		installTabKeys(tabs, '.life-tasks .life-panel-tabs');
 		if (this.tab === 'inbox') {
-			this.mountInbox(contentEl);
+			this.renderInbox(contentEl);
 			return;
 		}
 
@@ -165,7 +179,8 @@ export class LifeTasksView extends ItemView {
 		add.addEventListener('click', () => this.promptAdd());
 
 		// ---- 标签筛选 chips ----
-		const allTags = collectTags(s.tasks);
+		const taskItems = s.tasks.filter((t) => !t.inbox);
+		const allTags = collectTags(taskItems);
 		if (allTags.length) {
 			const filters = contentEl.createDiv({ cls: 'life-tasks__filters' });
 			const chip = (label: string, value: string, active: boolean) => {
@@ -183,11 +198,11 @@ export class LifeTasksView extends ItemView {
 		}
 
 		// ---- 主体 ----
-		if (!s.tasks.length) {
+		if (!taskItems.length) {
 			renderEmpty(contentEl, '还没有任务。点右上「新建任务」。');
 			return;
 		}
-		const visible = s.tasks.filter((t) => matchTagFilter(t, this.tagFilter));
+		const visible = taskItems.filter((t) => matchTagFilter(t, this.tagFilter));
 		if (!visible.length) {
 			renderEmpty(contentEl, `「${this.tagFilter}」下没有任务。`);
 			return;
@@ -212,7 +227,7 @@ export class LifeTasksView extends ItemView {
 		const row = host.createDiv({
 			cls: 'life-tasks__row' + (t.done ? ' is-done' : '') + (depth > 0 ? ' is-sub' : ''),
 		});
-		const children = subtasksOf(this.plugin.store.settings.tasks, t.id);
+		const children = subtasksOf(this.plugin.store.settings.tasks, t.id).filter((x) => !x.inbox);
 		if (children.length) {
 			const fold = row.createSpan({ cls: 'life-tasks__fold', text: this.collapsed.has(t.id) ? '▸' : '▾' });
 			fold.addEventListener('click', (ev) => {
@@ -299,7 +314,7 @@ export class LifeTasksView extends ItemView {
 		const top = card.createDiv({ cls: 'life-tasks__card-top' });
 		this.renderBox(top, t);
 		top.createSpan({ cls: 'life-tasks__card-title', text: t.title });
-		const children = subtasksOf(this.plugin.store.settings.tasks, t.id);
+		const children = subtasksOf(this.plugin.store.settings.tasks, t.id).filter((x) => !x.inbox);
 		if (children.length) {
 			card.createDiv({
 				cls: 'life-tasks__card-sub',
@@ -546,10 +561,10 @@ export class LifeTasksView extends ItemView {
 		}).open();
 	}
 
-	private promptEdit(id: string): void {
+	private promptEdit(id: string, moveOut = false): void {
 		const t = this.plugin.store.settings.tasks.find((x) => x.id === id);
 		if (!t) return;
-		new LifePromptModal(this.app, '编辑任务', this.buildFields(t), (v) => {
+		new LifePromptModal(this.app, moveOut ? '编辑并转为任务' : '编辑任务', this.buildFields(t), (v) => {
 			t.title = v.title;
 			t.due = v.due ?? '';
 			const pri = Number(v.priority);
@@ -562,38 +577,185 @@ export class LifeTasksView extends ItemView {
 			else delete t.note;
 			if (v.parentId) t.parentId = v.parentId;
 			else delete t.parentId;
+			if (moveOut) delete t.inbox;
 			setTaskStatus(t, STATUS_ORDER.includes(v.status as TaskStatus) ? (v.status as TaskStatus) : 'todo');
 			this.plugin.store.scheduleSave();
 			this.render();
 		}).open();
 	}
 
-	/** 外部入口（HOME 收件箱卡）直接切到收件箱。 */
+	/** 外部入口（兼容旧调用）直接切到收件箱。 */
 	showInbox(): void {
 		if (this.tab === 'inbox') return;
 		this.tab = 'inbox';
 		this.render();
 	}
 
-	/** 收件箱复用独立代办视图，保留它自己的筛选、确认与右键菜单。 */
-	private mountInbox(host: HTMLElement): void {
-		const view = new LifeTodoView(this.leaf, this.plugin);
-		view.heading = '收件箱';
-		void view.onOpen();
-		view.contentEl.addClass('life-tasks__inbox-host');
-		host.appendChild(view.contentEl);
-		this.todoView = view;
+	// ---------------------------------------------------------------- 收件箱
+
+	private renderInbox(host: HTMLElement): void {
+		const s = this.plugin.store.settings;
+		const items = s.tasks.filter((t) => t.inbox);
+		const open = items.filter((t) => !t.done).length;
+		const done = items.length - open;
+
+		const bar = renderBar(host, items.length ? `收件箱 ${open}/${items.length}` : '收件箱');
+		const actions = bar.createDiv({ cls: 'life-todo__bar-actions' });
+		const seg = actions.createDiv({ cls: 'life-seg' });
+		for (const [value, label] of [
+			['all', `全部 ${items.length}`],
+			['open', `未完成 ${open}`],
+		] as const) {
+			const b = seg.createEl('button', {
+				text: label,
+				cls: 'life-seg__btn' + (this.inboxFilter === value ? ' is-active' : ''),
+			});
+			b.type = 'button';
+			b.addEventListener('click', () => {
+				this.inboxFilter = value;
+				this.render();
+			});
+		}
+		if (done > 0) {
+			const clear = actions.createEl('button', { text: `清空已完成 ${done}` });
+			clear.type = 'button';
+			clear.addEventListener('click', () => {
+				new LifeConfirmModal(
+					this.app,
+					'清空已完成收件箱',
+					`会删除 ${done} 条已完成的收件箱条目，此操作不可恢复。`,
+					'清空',
+					() => {
+						const settings = this.plugin.store.settings;
+						settings.tasks = settings.tasks.filter((t) => !(t.inbox && t.done));
+						this.plugin.store.scheduleSave();
+						this.render();
+					},
+				).open();
+			});
+		}
+
+		const quick = host.createDiv({ cls: 'life-quickadd' });
+		this.inboxInputEl = quick.createEl('input');
+		this.inboxInputEl.value = this.inboxDraft;
+		this.inboxInputEl.placeholder = '记一件收件箱条目，回车新建';
+		this.inboxInputEl.addEventListener('input', () => {
+			this.inboxDraft = this.inboxInputEl?.value ?? '';
+		});
+		this.inboxInputEl.addEventListener('keydown', (ev: KeyboardEvent) => {
+			if (ev.key === 'Enter' && this.inboxInputEl?.value.trim()) {
+				ev.preventDefault();
+				ev.stopPropagation();
+				this.addInbox();
+			}
+		});
+
+		const visible = this.inboxFilter === 'open' ? items.filter((t) => !t.done) : items;
+		if (!visible.length) {
+			renderEmpty(host, this.inboxFilter === 'open' ? '没有未完成的收件箱条目，全部清完了。' : '收件箱是空的。上面输入框随手记。');
+			return;
+		}
+		const sorted = [...visible].sort((a, b) => Number(a.done) - Number(b.done) || b.createdAt - a.createdAt);
+		const list = host.createDiv({ cls: 'life-todo__list' });
+		for (const it of sorted) {
+			const row = list.createDiv({ cls: 'life-todo__row' + (it.done ? ' is-done' : '') });
+			const box = row.createDiv({ cls: 'life-todo__box', text: it.done ? '☑' : '☐' });
+			row.createSpan({ cls: 'life-todo__title', text: it.title });
+			row.addEventListener('click', () => this.toggleInbox(it.id));
+			row.addEventListener('contextmenu', (ev) => {
+				ev.preventDefault();
+				this.showInboxMenu(ev, it.id);
+			});
+			box.addEventListener('click', (ev) => {
+				ev.stopPropagation();
+				this.toggleInbox(it.id);
+			});
+		}
 	}
 
-	private closeInbox(): void {
-		if (!this.todoView) return;
-		void this.todoView.onClose();
-		this.todoView.contentEl.remove();
-		this.todoView = null;
+	private addInbox(): void {
+		const title = this.inboxInputEl?.value.trim() ?? this.inboxDraft.trim();
+		if (!title) return;
+		const s = this.plugin.store.settings;
+		s.tasks.push({
+			id: genId(),
+			title,
+			due: '',
+			inbox: true,
+			priority: 1,
+			done: false,
+			status: 'todo',
+			createdAt: Date.now(),
+		});
+		this.inboxDraft = '';
+		this.plugin.store.scheduleSave();
+		this.render();
+		this.focusInboxQuickAdd();
+	}
+
+	private toggleInbox(id: string): void {
+		const t = this.plugin.store.settings.tasks.find((x) => x.id === id);
+		if (!t) return;
+		setTaskDone(t, !t.done);
+		this.plugin.store.scheduleSave();
+		this.render();
+	}
+
+	/** 重绘会重建输入框；宿主可能把焦点抢回标签栏，重试几次抢回来。 */
+	private focusInboxQuickAdd(attempt = 0): void {
+		window.setTimeout(() => {
+			if (!this.inboxInputEl?.isConnected) return;
+			this.inboxInputEl.focus();
+			if (document.activeElement !== this.inboxInputEl && attempt < 5) this.focusInboxQuickAdd(attempt + 1);
+		}, 30);
+	}
+
+	private promptRenameInbox(id: string): void {
+		const it = this.plugin.store.settings.tasks.find((x) => x.id === id);
+		if (!it) return;
+		new LifePromptModal(
+			this.app,
+			'重命名收件箱条目',
+			[{ key: 'title', label: '名称', value: it.title, validate: (v) => (v ? null : '请填名称') }],
+			(values) => {
+				it.title = values.title;
+				this.plugin.store.scheduleSave();
+				this.render();
+			},
+		).open();
+	}
+
+	private showInboxMenu(ev: MouseEvent, id: string): void {
+		const it = this.plugin.store.settings.tasks.find((x) => x.id === id);
+		if (!it) return;
+		const menu = new Menu();
+		menu.addItem((item) => item.setTitle('编辑并转为任务').setIcon('arrow-up-right').onClick(() => this.promptEdit(id, true)));
+		menu.addItem((item) => item.setTitle('重命名').setIcon('pencil').onClick(() => this.promptRenameInbox(id)));
+		menu.addItem((item) =>
+			item
+				.setTitle(it.done ? '标记未完成' : '标记完成')
+				.setIcon(it.done ? 'circle' : 'check')
+				.onClick(() => this.toggleInbox(id)),
+		);
+		menu.addSeparator();
+		menu.addItem((item) =>
+			item
+				.setTitle('删除')
+				.setIcon('trash')
+				.onClick(() => {
+					new LifeConfirmModal(this.app, '删除收件箱条目', `确定删除「${it.title}」？`, '删除', () => {
+						const s = this.plugin.store.settings;
+						s.tasks = s.tasks.filter((x) => x.id !== id);
+						this.plugin.store.scheduleSave();
+						this.render();
+						new Notice('已删除收件箱条目');
+					}).open();
+				}),
+		);
+		menu.showAtMouseEvent(ev);
 	}
 
 	async onClose(): Promise<void> {
-		this.closeInbox();
 		await super.onClose();
 	}
 
@@ -635,4 +797,27 @@ export class LifeTasksView extends ItemView {
 			},
 		).open();
 	}
+}
+
+/** 一级标签的左右键支持；Home/End 跳到首尾。点击后由各视图自行重绘。 */
+export function installTabKeys(host: HTMLElement, activeSelector = '.life-panel-tabs'): void {
+	host.addEventListener('keydown', (ev: KeyboardEvent) => {
+		const target = ev.target;
+		if (!(target instanceof HTMLButtonElement) || target.getAttribute('role') !== 'tab') return;
+		const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+		const index = tabs.indexOf(target);
+		if (index < 0) return;
+		let next = -1;
+		if (ev.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+		else if (ev.key === 'ArrowRight') next = (index + 1) % tabs.length;
+		else if (ev.key === 'Home') next = 0;
+		else if (ev.key === 'End') next = tabs.length - 1;
+		if (next < 0) return;
+		ev.preventDefault();
+		tabs[next].focus();
+		tabs[next].click();
+		window.setTimeout(() => {
+			document.querySelector<HTMLButtonElement>(`${activeSelector} [role="tab"][aria-selected="true"]`)?.focus();
+		}, 0);
+	});
 }

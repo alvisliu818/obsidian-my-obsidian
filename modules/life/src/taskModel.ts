@@ -559,6 +559,7 @@ export function normalizeTask(raw: unknown): TaskItem {
 		createdAt: typeof o.createdAt === 'number' ? o.createdAt : Date.now(),
 	};
 	if (typeof o.doneAt === 'number') t.doneAt = o.doneAt;
+	if (o.inbox === true) t.inbox = true;
 	if (o.status === 'todo' || o.status === 'doing' || o.status === 'done') t.status = o.status;
 	else t.status = t.done ? 'done' : 'todo';
 	if (Array.isArray(o.tags)) t.tags = [...new Set(o.tags.filter((x): x is string => typeof x === 'string' && !!x.trim()))];

@@ -3,9 +3,9 @@
  * 左侧的绿(新增)/蓝(修改)行首竖条;2026-11-22 用户:点击竖条弹出 VSCode 式
  * 对比覆盖层(红删/绿增/双行号),头部可撤回/关闭)。
  *
- * 数据源 = LifePlugin 的编辑器对比登记表(库内相对路径 → { diff, open })。
+ * 数据源 = VaultLogPlugin 的编辑器对比登记表(库内相对路径 → { diff, open })。
  * 库记录点击修改文件时登记(open=true,覆盖层自动展开);点击竖条开/收;
- * 撤回走 LifePlugin.revertRecordFile(按基线设置)。文件路径经 editorInfoField
+ * 撤回走 VaultLogPlugin.revertRecordFile(按基线设置)。文件路径经 editorInfoField
  * 读取(块编辑器的 CM state 不带 file → 装点只在原生编辑器生效)。
  */
 import { Extension, StateEffect, StateField } from '@codemirror/state';

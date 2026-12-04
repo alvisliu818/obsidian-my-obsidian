@@ -319,7 +319,8 @@ export class ExternalCodeView extends FileView {
     window.setTimeout(() => applyMarkedTabIcons(this.app, [this.leaf]), 120);
   }
 
-  /** 库记录对比 API(鸭式取 LifePlugin,不静态 import 防模块环)。 */
+  /** 库记录对比 API(鸭式取 Vault Log 模块,不静态 import 防模块环)。
+   *  2026-12-04 库记录从 life 拆成独立模块,这里先取 vault-log,老 id 兜底。 */
   private lifeDiffApi(): {
     getEditorDiff?: (path: string) => {
       diff: {
@@ -333,8 +334,9 @@ export class ExternalCodeView extends FileView {
     const host = (this.app as unknown as {
       plugins?: { plugins?: Record<string, { moduleInstance?: (id: string) => unknown } | undefined> };
     }).plugins?.plugins?.['obsidian-my-obsidian'];
+    const api = host?.moduleInstance?.('vault-log') ?? host?.moduleInstance?.('life');
     return (
-      (host?.moduleInstance?.('life') as {
+      (api as {
         getEditorDiff?: (path: string) => { diff: { added: number[]; modified: number[] } } | null;
         openRecordDiffModal?: (path: string) => void;
       } | undefined) ?? null
