@@ -103,7 +103,6 @@ import FindOrphanedFilesPlugin from "../modules/find-unlinked-files/src/main";
 import DiagnosticsPlugin from "../modules/diagnostics/src/main";
 import VaultLintPlugin from "../modules/vault-lint/src/main";
 import TimeMachinePlugin from "../modules/time-machine/src/main";
-import MeetingPlugin from "../modules/meeting/src/main";
 import VaultLogPlugin from "../modules/vault-log/src/main";
 // plugin-community（自研，2026-11-23 自 plugin-market 抽出更名）：社区插件页
 // 增强——详情顶部区可选中复制（核心 user-select:none 传导）、备注/标签评价、
@@ -1507,16 +1506,6 @@ export default class MyObsidianPlugin extends Plugin {
 				"版本与冲突中心：把 save-control 的自动快照和 git 提交历史排成同一张时间线，选中即与当前内容做行级 diff 并可恢复（恢复前自动留快照）；另识别 Dropbox/Syncthing/iCloud/手动的冲突副本。",
 			desktopOnly: true,
 			cls: TimeMachinePlugin as unknown as ModuleDescriptor["cls"],
-		},
-		{
-			// 会议记录流水线（2026-12-04 自建）：录音→转写→纪要→行动项→收件箱。
-			id: "meeting",
-			name: "Meeting Notes",
-			manifest: { version: "0.1.0" },
-			summary:
-				"会议记录流水线：新建会议笔记时联动 audio-recorder 开录，把转写文本整理成带说话人/时间戳的纪要，自动抽取行动项并写入 life 收件箱（带来源笔记链接）；侧栏面板列最近会议。",
-			desktopOnly: false,
-			cls: MeetingPlugin as unknown as ModuleDescriptor["cls"],
 		},
 		{
 			// 库记录（2026-12-04 从 life 拆出）：原 LifePlugin 里的签名快照、打点
