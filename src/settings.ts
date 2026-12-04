@@ -545,7 +545,7 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 			.setName("点击侧栏图标不自动滚动")
 			.setDesc(
 				"开启后，点击左右侧栏顶部的标签或 Ribbon 图标时保持滚动位置，" +
-					"不会把点中的图标滚到最前/滚进可视区；关闭后恢复 Obsidian 原生行为。滚轮始终可用。移动端不适用。",
+					"不会把点中的图标滚到最前/滚进可视区，也不会先跳一下再弹回；关闭后恢复 Obsidian 原生行为。滚轮始终可用。移动端不适用。",
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.host.settings.sidebarClickKeepScroll !== false).onChange(async (value) => {
@@ -863,7 +863,7 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 			.setName("点击侧栏图标不自动滚动")
 			.setDesc(
 				"开启后，点击左右侧栏顶部的标签或 Ribbon 图标时保持滚动位置，" +
-					"不会把点中的图标滚到最前/滚进可视区；关闭后恢复 Obsidian 原生行为。滚轮始终可用。移动端不适用。",
+					"不会把点中的图标滚到最前/滚进可视区，也不会先跳一下再弹回；关闭后恢复 Obsidian 原生行为。滚轮始终可用。移动端不适用。",
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.host.settings.sidebarClickKeepScroll !== false).onChange(async (value) => {

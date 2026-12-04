@@ -7,8 +7,9 @@
  *    `menuFollowMouseScroll` 控制是否保留这套跟随。
  *  - 侧栏：点击左右侧栏顶部的标签或 Ribbon 图标时，Obsidian 可能把点中的
  *    元素滚进可视区；Ribbon 图标列表的滚动位置会被带到顶部。这里在
- *    pointerdown/keydown 时快照标签栏与 Ribbon 图标列表的滚动位置，并在原生
- *    处理后的几帧内恢复。`sidebarClickKeepScroll` 默认开，滚轮始终可用。
+ *    pointerdown/keydown 时记录标签栏与 Ribbon 图标列表的位置，并在点击后的
+ *    短窗口内监听 scroll 同步拉回，避免原生滚动造成「先跳后回」的抖动。
+ *    `sidebarClickKeepScroll` 默认开，滚轮始终可用。
  *
  * 2026-12-04 用户澄清：不要「Ribbon 跟随光标自动滚动」这个开关，要的是
  * 点击图标时列表不要自己滚到最前面；因此 Ribbon 的 mousemove 跟随已移除，
@@ -57,15 +58,23 @@ interface MenuScrollState {
 
 interface SidebarScrollPosition {
 	el: HTMLElement;
-	index: number;
+	key: string;
 	top: number;
 	left: number;
+	/** Ribbon 列表才冻结 scrollTop；标签栏保留原生拖拽/自动滚动能力。 */
+	freeze: boolean;
 }
 
 let menuFollowMouseScroll = false;
 let sidebarClickKeepScroll = true;
 let sidebarClickGuardInstalled = false;
 let sidebarClickToken = 0;
+interface SidebarClickGuard {
+	token: number;
+	snapshot: SidebarScrollPosition[];
+	cleanup: () => void;
+}
+let sidebarClickGuard: SidebarClickGuard | null = null;
 let menuControllerInstalled = false;
 let menuControllerProto:
 	| {
@@ -246,6 +255,24 @@ function ribbonScrollers(): HTMLElement[] {
 	return result;
 }
 
+/** 容器被重建时，用稳定 key 找回同一位置的滚动容器，避免按序号误写别的列表。 */
+function scrollerKey(el: HTMLElement): string {
+	const ribbon = el.closest(".workspace-ribbon");
+	if (ribbon) {
+		const side = ribbon.classList.contains("mod-secondary") ? "right" : "left";
+		const part = el.classList.contains("side-dock-settings")
+			? "settings"
+			: el.classList.contains("side-dock-actions")
+				? "actions"
+				: "outer";
+		return `ribbon:${side}:${part}`;
+	}
+	const split = el.closest(".workspace-split");
+	const side = split?.classList.contains("mod-right-split") ? "right" : "left";
+	const part = el.classList.contains("workspace-tab-header-container-inner") ? "inner" : "outer";
+	return `tab:${side}:${part}`;
+}
+
 /** 点击保位要覆盖的全部滚动容器：标签栏 + Ribbon 图标列表。 */
 function clickKeepScrollers(): HTMLElement[] {
 	const result = sidebarScrollers();
@@ -269,11 +296,13 @@ function isSidebarClickTarget(target: EventTarget | null): boolean {
 }
 
 function snapshotSidebarScroll(): SidebarScrollPosition[] {
-	return clickKeepScrollers().map((el, index) => ({
+	const ribbonSet = new Set(ribbonScrollers());
+	return clickKeepScrollers().map((el) => ({
 		el,
-		index,
+		key: scrollerKey(el),
 		top: el.scrollTop,
 		left: el.scrollLeft,
+		freeze: ribbonSet.has(el),
 	}));
 }
 
@@ -281,50 +310,129 @@ function restoreSidebarScroll(snapshot: SidebarScrollPosition[]): void {
 	if (!sidebarClickKeepScroll || isMobile()) return;
 	const current = clickKeepScrollers();
 	for (const pos of snapshot) {
-		// 图标列表可能在点击后重建：旧节点断连时按同一序位找回新容器。
-		const el = pos.el.isConnected ? pos.el : current[pos.index];
+		// 图标列表可能在点击后重建：旧节点断连时按稳定 key 找回新容器。
+		const el = pos.el.isConnected
+			? pos.el
+			: (current.find((candidate) => scrollerKey(candidate) === pos.key) ?? null);
 		if (!el) continue;
 		if (el.scrollTop !== pos.top) el.scrollTop = pos.top;
 		if (el.scrollLeft !== pos.left) el.scrollLeft = pos.left;
 	}
 }
 
+function endSidebarClickGuard(restore: boolean): void {
+	const guard = sidebarClickGuard;
+	if (!guard) return;
+	sidebarClickGuard = null;
+	guard.cleanup();
+	sidebarClickToken += 1;
+	if (restore) restoreSidebarScroll(guard.snapshot);
+}
+
 /**
- * 点击侧栏标签/Ribbon 图标时记录滚动位置，并在 Obsidian 原生 focus /
- * scrollIntoView 生效后恢复。滚轮/触控板不受影响。
+ * 点击侧栏标签/Ribbon 图标时先挂一个短命的 scroll 监听：原生 focus /
+ * scrollIntoView 一旦改动滚动位置，在浏览器绘制之前同步拉回，避免
+ * 「先滚到顶部、下一帧再弹回来」的抖动。滚轮/触控板事件会立即解除监听。
  */
 function onSidebarClickStart(ev: Event): void {
 	if (!sidebarClickKeepScroll || isMobile()) return;
 	if (ev instanceof PointerEvent && (ev.button !== 0 || ev.isPrimary === false)) return;
 	if (!isSidebarClickTarget(ev.target)) return;
+	endSidebarClickGuard(false);
 	const snapshot = snapshotSidebarScroll();
 	const token = ++sidebarClickToken;
-	const restore = (): void => {
+	const onScroll = (): void => {
+		if (token !== sidebarClickToken) return;
+		for (const pos of snapshot) {
+			if (!pos.el.isConnected) continue;
+			if (pos.el.scrollTop !== pos.top) pos.el.scrollTop = pos.top;
+			if (pos.el.scrollLeft !== pos.left) pos.el.scrollLeft = pos.left;
+		}
+	};
+	for (const pos of snapshot) pos.el.addEventListener("scroll", onScroll, { passive: true });
+
+	// 短命冻结 scrollTop/scrollLeft：原生代码若直接赋值，也不会先跳过去等
+	// scroll 事件再拉回。focus / scrollIntoView 造成的原生滚动仍由上面的
+	// scroll 监听兜底。
+	const pointerStart =
+		ev instanceof PointerEvent
+			? { id: ev.pointerId, x: ev.clientX, y: ev.clientY }
+			: null;
+	const onPointerMove = (move: PointerEvent): void => {
+		if (!pointerStart || move.pointerId !== pointerStart.id) return;
+		if (Math.hypot(move.clientX - pointerStart.x, move.clientY - pointerStart.y) > 6) {
+			// 拖拽排序/拖滚动条时立即解除，别冻结原生自动滚动。
+			endSidebarClickGuard(false);
+		}
+	};
+	if (pointerStart) document.addEventListener("pointermove", onPointerMove, true);
+	const originalDescriptors = snapshot.filter((pos) => pos.freeze).map((pos) => ({
+		el: pos.el,
+		top: Object.getOwnPropertyDescriptor(pos.el, "scrollTop"),
+		left: Object.getOwnPropertyDescriptor(pos.el, "scrollLeft"),
+	}));
+	const nativeTopSetter = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")?.set;
+	const nativeLeftSetter = Object.getOwnPropertyDescriptor(Element.prototype, "scrollLeft")?.set;
+	const nativeTopGetter = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")?.get;
+	const nativeLeftGetter = Object.getOwnPropertyDescriptor(Element.prototype, "scrollLeft")?.get;
+	for (const pos of snapshot) {
+		if (!pos.freeze) continue;
+		try {
+			Object.defineProperty(pos.el, "scrollTop", {
+				configurable: true,
+				get: () => nativeTopGetter?.call(pos.el) ?? pos.top,
+				set: () => nativeTopSetter?.call(pos.el, pos.top),
+			});
+			Object.defineProperty(pos.el, "scrollLeft", {
+				configurable: true,
+				get: () => nativeLeftGetter?.call(pos.el) ?? pos.left,
+				set: () => nativeLeftSetter?.call(pos.el, pos.left),
+			});
+		} catch {
+			// 主题把滚动容器换成不可配置属性时退回 scroll 事件兜底。
+		}
+	}
+
+	let timer = 0;
+	const cleanup = (): void => {
+		window.clearTimeout(timer);
+		if (pointerStart) document.removeEventListener("pointermove", onPointerMove, true);
+		for (const pos of snapshot) pos.el.removeEventListener("scroll", onScroll);
+		for (const { el, top, left } of originalDescriptors) {
+			try {
+				if (top) Object.defineProperty(el, "scrollTop", top);
+				else Reflect.deleteProperty(el, "scrollTop");
+				if (left) Object.defineProperty(el, "scrollLeft", left);
+				else Reflect.deleteProperty(el, "scrollLeft");
+			} catch {
+				// 节点已断连/属性不可恢复时不影响其余容器。
+			}
+		}
+	};
+	const guard: SidebarClickGuard = { token, snapshot, cleanup };
+	sidebarClickGuard = guard;
+	timer = window.setTimeout(() => {
+		if (sidebarClickGuard !== guard) return;
+		endSidebarClickGuard(true);
+	}, 500);
+	// 兜底：若原生默认动作发生在 scroll 事件派发之前，也在本轮任务末尾校正一次。
+	queueMicrotask(() => {
 		if (token !== sidebarClickToken) return;
 		restoreSidebarScroll(snapshot);
-	};
-	// 同步 focus 滚动通常在 pointerdown 之后、下一帧之前完成；再补几次
-	// 延迟恢复，覆盖 Obsidian 在 click handler 里异步排版/重建列表的情况。
-	window.requestAnimationFrame(() => {
-		restore();
-		window.requestAnimationFrame(restore);
 	});
-	window.setTimeout(restore, 60);
-	window.setTimeout(restore, 180);
-	window.setTimeout(restore, 360);
+}
+
+function cancelSidebarClickRestore(): void {
+	endSidebarClickGuard(false);
 }
 
 function installSidebarClickGuard(): void {
 	if (sidebarClickGuardInstalled || typeof document === "undefined") return;
 	document.addEventListener("pointerdown", onSidebarClickStart, true);
 	document.addEventListener("keydown", onSidebarClickStart, true);
-	// 用户一旦开始滚轮滚动，就放弃本次点击的延迟恢复，避免和人为滚动抢位置。
+	// 用户一旦开始滚轮滚动，就放弃本次点击的防滚保护，避免和人为滚动抢位置。
 	document.addEventListener("wheel", cancelSidebarClickRestore, { capture: true, passive: true });
 	sidebarClickGuardInstalled = true;
-}
-
-function cancelSidebarClickRestore(): void {
-	sidebarClickToken += 1;
 }
 
 function uninstallSidebarClickGuard(): void {
@@ -332,8 +440,8 @@ function uninstallSidebarClickGuard(): void {
 	document.removeEventListener("pointerdown", onSidebarClickStart, true);
 	document.removeEventListener("keydown", onSidebarClickStart, true);
 	document.removeEventListener("wheel", cancelSidebarClickRestore, true);
+	endSidebarClickGuard(false);
 	sidebarClickGuardInstalled = false;
-	sidebarClickToken += 1;
 }
 
 /**
