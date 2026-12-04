@@ -11,14 +11,18 @@ import { ItemView, Notice, type WorkspaceLeaf } from 'obsidian';
 import type LifePlugin from '../main';
 import { formatDuration, parseDurationInput, todayKey } from '../util';
 import { renderBar, renderEmpty } from './common';
+import { LifeClockView } from './clock';
 
 export const VIEW_LIFE_TIMER = 'life-timer';
 
-type Tab = 'countdown' | 'stopwatch' | 'pomodoro';
+type Tab = 'clock' | 'countdown' | 'stopwatch' | 'pomodoro';
 
 export class LifeTimerView extends ItemView {
 	private tab: Tab = 'countdown';
 	private ticker: number | null = null;
+	private barTitleEl: HTMLElement | null = null;
+	private clockHostEl: HTMLElement | null = null;
+	private clockView: LifeClockView | null = null;
 	private bigEl: HTMLElement | null = null;
 	/** 走针只改这两个节点——绝不能碰 stage/host,否则每 250ms 把预设按钮冲掉
 	 * （2026-11-29 用户报「切到计时面板时间选项闪一下就没了」根因）。 */
@@ -41,22 +45,24 @@ export class LifeTimerView extends ItemView {
 	}
 
 	getDisplayText(): string {
-		return '计时';
+		return '时间';
 	}
 
 	getIcon(): string {
-		return 'timer';
+		return 'clock';
 	}
 
 	async onOpen(): Promise<void> {
 		this.contentEl.empty();
 		this.contentEl.addClass('life-timer');
-		renderBar(this.contentEl, '计时');
+		const bar = renderBar(this.contentEl, '时间');
+		this.barTitleEl = bar.querySelector<HTMLElement>('.life-bar__title');
 		const tabs = this.contentEl.createDiv({ cls: 'life-timer__tabs' });
 		for (const t of [
 			['countdown', '倒计时'],
 			['stopwatch', '正计时'],
 			['pomodoro', '番茄钟'],
+			['clock', '时钟'],
 		] as [Tab, string][]) {
 			const b = tabs.createEl('button', { text: t[1] });
 			b.dataset.tab = t[0];
@@ -67,6 +73,7 @@ export class LifeTimerView extends ItemView {
 			});
 		}
 		this.renderTabs();
+		this.clockHostEl = this.contentEl.createDiv({ cls: 'life-timer__clock-host' });
 		this.bigEl = this.contentEl.createDiv({ cls: 'life-timer__big' });
 		this.digitsEl = this.bigEl.createDiv({ cls: 'life-timer__digits' });
 		this.stateEl = this.bigEl.createDiv({ cls: 'life-timer__state' });
@@ -77,7 +84,18 @@ export class LifeTimerView extends ItemView {
 		this.ticker = window.setInterval(() => this.onTick(), 250);
 	}
 
+	/** 时钟标签复用独立时钟视图（世界城市、表盘、本地时钟都保留）。 */
+	private mountClock(): void {
+		if (!this.clockHostEl || this.clockView) return;
+		const view = new LifeClockView(this.leaf, this.plugin);
+		void view.onOpen();
+		view.contentEl.addClass('life-timer__clock-view');
+		this.clockHostEl.appendChild(view.contentEl);
+		this.clockView = view;
+	}
+
 	private renderTabs(): void {
+		if (this.barTitleEl) this.barTitleEl.setText('时间');
 		for (const b of this.contentEl.querySelectorAll<HTMLButtonElement>('.life-timer__tabs button')) {
 			b.classList.toggle('is-active', b.dataset.tab === this.tab);
 		}
@@ -109,6 +127,15 @@ export class LifeTimerView extends ItemView {
 
 	private renderStage(): void {
 		if (!this.digitsEl || !this.stateEl || !this.subEl || !this.stageHostEl) return;
+		const isClock = this.tab === 'clock';
+		if (this.clockHostEl) this.clockHostEl.style.display = isClock ? '' : 'none';
+		for (const el of [this.bigEl, this.subEl, this.stageHostEl, this.lapListEl]) {
+			if (el) el.style.display = isClock ? 'none' : '';
+		}
+		if (isClock) {
+			this.mountClock();
+			return;
+		}
 		// 只清控件容器；digits/state 由 onTick 持续维护，sub 由 idle 分支写提示
 		this.subEl.empty();
 		this.stageHostEl.empty();
@@ -298,6 +325,7 @@ export class LifeTimerView extends ItemView {
 	// ---------- 走针 ----------
 
 	private onTick(): void {
+		if (this.tab === 'clock') return;
 		const r = this.run();
 		if (!this.digitsEl || !this.stateEl) return;
 		let big = '';
@@ -349,6 +377,13 @@ export class LifeTimerView extends ItemView {
 	async onClose(): Promise<void> {
 		if (this.ticker) window.clearInterval(this.ticker);
 		this.ticker = null;
+		if (this.clockView) {
+			void this.clockView.onClose();
+			this.clockView.contentEl.remove();
+			this.clockView = null;
+		}
+		this.clockHostEl = null;
+		this.barTitleEl = null;
 		this.contentEl.empty();
 	}
 }

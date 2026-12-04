@@ -20,10 +20,15 @@ interface DayDots {
 	ledger: number;
 }
 
+type CalendarMode = 'month' | 'agenda';
+
 export class LifeCalendarView extends ItemView {
 	private year: number;
 	private month0: number;
 	private detailDate: string | null = null;
+	/** 月视图 / 议程：议程复用独立计划视图，数据仍是 settings.plans。 */
+	private mode: CalendarMode = 'month';
+	private plansView: LifePlansView | null = null;
 
 	constructor(leaf: WorkspaceLeaf, private plugin: LifePlugin) {
 		super(leaf);
@@ -46,6 +51,7 @@ export class LifeCalendarView extends ItemView {
 	}
 
 	async onOpen(): Promise<void> {
+		this.contentEl.addClass('life-calendar');
 		this.render();
 	}
 
@@ -70,8 +76,31 @@ export class LifeCalendarView extends ItemView {
 
 	private render(): void {
 		const { contentEl } = this;
+		this.closeAgenda();
 		contentEl.empty();
 		const today = todayKey();
+
+		const tabs = contentEl.createDiv({ cls: 'life-panel-tabs' });
+		for (const [value, label] of [
+			['month', '月视图'],
+			['agenda', '议程'],
+		] as const) {
+			const b = tabs.createEl('button', {
+				text: label,
+				cls: 'life-panel-tab' + (this.mode === value ? ' is-active' : ''),
+			});
+			b.type = 'button';
+			b.addEventListener('click', () => {
+				if (this.mode === value) return;
+				this.mode = value;
+				this.render();
+			});
+		}
+		if (this.mode === 'agenda') {
+			this.mountAgenda(contentEl);
+			return;
+		}
+
 		const bar = contentEl.createDiv({ cls: 'life-cal__bar' });
 		const prev = bar.createEl('button', { text: '‹' });
 		prev.addEventListener('click', () => this.shift(-1));
@@ -168,6 +197,28 @@ export class LifeCalendarView extends ItemView {
 		addPlan.addEventListener('click', () =>
 			LifePlansView.quickAdd(this.plugin, this.app, key, () => this.render()),
 		);
+	}
+
+	/** 议程复用独立计划视图；切回月视图或关面板时销毁，避免双份定时器/监听。 */
+	private mountAgenda(host: HTMLElement): void {
+		const view = new LifePlansView(this.leaf, this.plugin);
+		view.heading = '议程';
+		void view.onOpen();
+		view.contentEl.addClass('life-cal__agenda-host');
+		host.appendChild(view.contentEl);
+		this.plansView = view;
+	}
+
+	private closeAgenda(): void {
+		if (!this.plansView) return;
+		void this.plansView.onClose();
+		this.plansView.contentEl.remove();
+		this.plansView = null;
+	}
+
+	async onClose(): Promise<void> {
+		this.closeAgenda();
+		await super.onClose();
 	}
 
 	private shift(delta: number): void {

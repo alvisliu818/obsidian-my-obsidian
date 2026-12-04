@@ -15,6 +15,8 @@ type TodoFilter = 'all' | 'open';
 export class LifeTodoView extends ItemView {
 	private inputEl: HTMLInputElement | null = null;
 	private filter: TodoFilter = 'all';
+	/** 标题可由宿主面板改写（任务 → 收件箱）。 */
+	heading = '代办';
 
 	constructor(leaf: WorkspaceLeaf, private plugin: LifePlugin) {
 		super(leaf);
@@ -45,7 +47,7 @@ export class LifeTodoView extends ItemView {
 		const open = items.filter((t) => !t.done).length;
 		const done = items.length - open;
 
-		const bar = renderBar(contentEl, items.length ? `代办 ${open}/${items.length}` : '代办');
+		const bar = renderBar(contentEl, items.length ? `${this.heading} ${open}/${items.length}` : this.heading);
 		const actions = bar.createDiv({ cls: 'life-todo__bar-actions' });
 		const seg = actions.createDiv({ cls: 'life-seg' });
 		for (const [value, label] of [

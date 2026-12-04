@@ -1,7 +1,7 @@
 /**
  * HOME 标签页(2026-11-19 阶段 D):一页聚合——今日库变化、库记录列表
  * (点击展开明细,总体/按文件夹双视图)、迷你月网格(任务/计划圆点)、
- * 任务/代办/习惯/计时摘要(点击跳对应面板)、日记显示(今日/最近,
+ * 任务/收件箱/习惯/计时摘要(点击跳对应面板)、日记显示(今日/最近,
  * 阶段 D2)、库记录设置(折叠)。
  *
  * 数据源全部来自本模块 store(todos/tasks/habits/plans/timer + vaultLog
@@ -21,6 +21,7 @@ import { monthGrid, todayKey, formatDuration, dateKey, parseDateKey, daysInMonth
 import { normalizeHomeSectionOrder } from '../homeSections';
 import { taskOccursOn } from '../taskModel';
 import { habitCount, habitDueOn, habitIsDone, habitIsSkipped, habitTarget, habitWeekMet } from '../habitModel';
+import { LifeTasksView, VIEW_LIFE_TASKS } from './tasks';
 import { changeSummary, filterSigTable, officeLockIgnorer, filterVaultLogRecordsByDate, sortVaultLogRecordsDesc, scanVaultSig, diffWithRenames } from '../vaultLog';
 import type { VaultLogRecord } from '../types';
 import {
@@ -1007,12 +1008,12 @@ export class LifeHomeView extends ItemView {
 		const s = this.plugin.store.settings;
 		const today = todayKey();
 		const cards = container.createDiv({ cls: 'life-home-cards' });
-		const mkCard = (title: string, lines: string[], panel: string, icon: string) => {
+		const mkCard = (title: string, lines: string[], panel: string, icon: string, onClick?: () => void) => {
 			const card = cards.createDiv({ cls: 'life-home-card is-clickable' });
 			card.createDiv({ cls: 'life-home-card-title', text: `${icon} ${title}` });
 			if (lines.length === 0) card.createDiv({ cls: 'life-home-muted', text: '(空)' });
 			for (const line of lines.slice(0, 5)) card.createDiv({ cls: 'life-home-card-line', text: line });
-			card.addEventListener('click', () => void this.plugin.activatePanel(panel));
+			card.addEventListener('click', onClick ?? (() => void this.plugin.activatePanel(panel)));
 		};
 		const dueToday = s.tasks.filter((t) => t.due === today && !t.done);
 		const prio = s.tasks.filter((t) => !t.done && t.priority === 2).slice(0, 3);
@@ -1022,7 +1023,19 @@ export class LifeHomeView extends ItemView {
 			'life-tasks',
 			'✅',
 		);
-		mkCard('代办', s.todos.filter((t) => !t.done).slice(0, 5).map((t) => t.title), 'life-todo', '☑');
+		mkCard(
+			'收件箱',
+			s.todos.filter((t) => !t.done).slice(0, 5).map((t) => t.title),
+			VIEW_LIFE_TASKS,
+			'📥',
+			() => {
+				void (async () => {
+					await this.plugin.activatePanel(VIEW_LIFE_TASKS);
+					const leaf = this.app.workspace.getLeavesOfType(VIEW_LIFE_TASKS)[0];
+					if (leaf?.view instanceof LifeTasksView) leaf.view.showInbox();
+				})();
+			},
+		);
 		const activeHabits = s.habits.filter((h) => !h.archived);
 		const dueHabits = activeHabits.filter(
 			(h) =>

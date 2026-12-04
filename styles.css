@@ -63703,6 +63703,62 @@ body.is-mobile
 .life-bar__title { font-weight: 600; margin-right: auto; }
 .life-empty { color: var(--text-faint); font-size: 12.5px; padding: 14px 4px; }
 
+/* 合并面板的一级标签（任务/收件箱、月视图/议程） */
+.life-panel-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  margin: 0 0 10px;
+}
+.life-panel-tab {
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 4px 10px;
+  height: auto;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.life-panel-tab.is-active {
+  color: var(--text-normal);
+  border-bottom-color: var(--interactive-accent);
+  font-weight: 600;
+}
+.view-content.life-tasks__inbox-host,
+.view-content.life-cal__agenda-host,
+.view-content.life-timer__clock-view {
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+  height: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.life-timer__clock-host { display: block; }
+.life-timer__clock-view .life-bar { padding: 0 0 8px; justify-content: flex-end; }
+.life-timer__clock-view .life-bar__title { display: none; }
+.life-cal__agenda-host .life-bar { flex-wrap: wrap; row-gap: 6px; }
+.life-cal__agenda-host .life-bar__title { white-space: nowrap; }
+
+/* 世界时钟在窄栏里把时区说明换到第二行，避免被省略号截断 */
+.life-clock { container-type: inline-size; }
+@container (max-width: 480px) {
+  .life-clock__world-row {
+    grid-template-columns: minmax(0, 1fr) auto 22px;
+    grid-template-areas:
+      'name time remove'
+      'meta meta meta';
+  }
+  .life-clock__world-name { grid-area: name; }
+  .life-clock__world-time { grid-area: time; }
+  .life-clock__world-meta { grid-area: meta; white-space: normal; overflow: visible; }
+  .life-clock__world-remove { grid-area: remove; }
+}
+
 /* 通用分段筛选（代办 / 计划，2026-12-04） */
 .life-seg { display: inline-flex; border: 1px solid var(--background-modifier-border); border-radius: 8px; overflow: hidden; flex: none; }
 .life-seg__btn {

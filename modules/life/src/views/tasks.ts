@@ -13,6 +13,7 @@ import type LifePlugin from '../main';
 import type { PromptField } from './common';
 import { daysBetween, genId, todayKey } from '../util';
 import { LifePromptModal, renderBar, renderEmpty } from './common';
+import { LifeTodoView } from './todo';
 import type {
 	TaskItem,
 	TaskPriority,
@@ -74,6 +75,9 @@ export class LifeTasksView extends ItemView {
 	private collapsed = new Set<string>();
 	private expandedNotes = new Set<string>();
 	private dragId: string | null = null;
+	/** 任务 / 收件箱：收件箱复用独立代办视图，数据仍是 settings.todos。 */
+	private tab: 'tasks' | 'inbox' = 'tasks';
+	private todoView: LifeTodoView | null = null;
 
 	constructor(leaf: WorkspaceLeaf, private plugin: LifePlugin) {
 		super(leaf);
@@ -101,10 +105,33 @@ export class LifeTasksView extends ItemView {
 	/** 整块重建（面板小、状态全在 settings + 上面的瞬态字段）。 */
 	private render(): void {
 		const { contentEl } = this;
+		this.closeInbox();
 		contentEl.empty();
 		const s = this.plugin.store.settings;
 		const mode: TasksViewMode = s.tasksViewMode ?? 'list';
 		const groupBy: TasksGroupBy = s.tasksGroupBy ?? 'date';
+
+		// ---- 面板切换：任务 / 收件箱 ----
+		const tabs = contentEl.createDiv({ cls: 'life-panel-tabs' });
+		for (const [value, label] of [
+			['tasks', '任务'],
+			['inbox', '收件箱'],
+		] as const) {
+			const b = tabs.createEl('button', {
+				text: label,
+				cls: 'life-panel-tab' + (this.tab === value ? ' is-active' : ''),
+			});
+			b.type = 'button';
+			b.addEventListener('click', () => {
+				if (this.tab === value) return;
+				this.tab = value;
+				this.render();
+			});
+		}
+		if (this.tab === 'inbox') {
+			this.mountInbox(contentEl);
+			return;
+		}
 
 		// ---- 顶栏：标题 / 视图切换 / 分组 / 新建 ----
 		const bar = renderBar(contentEl, '任务');
@@ -539,6 +566,35 @@ export class LifeTasksView extends ItemView {
 			this.plugin.store.scheduleSave();
 			this.render();
 		}).open();
+	}
+
+	/** 外部入口（HOME 收件箱卡）直接切到收件箱。 */
+	showInbox(): void {
+		if (this.tab === 'inbox') return;
+		this.tab = 'inbox';
+		this.render();
+	}
+
+	/** 收件箱复用独立代办视图，保留它自己的筛选、确认与右键菜单。 */
+	private mountInbox(host: HTMLElement): void {
+		const view = new LifeTodoView(this.leaf, this.plugin);
+		view.heading = '收件箱';
+		void view.onOpen();
+		view.contentEl.addClass('life-tasks__inbox-host');
+		host.appendChild(view.contentEl);
+		this.todoView = view;
+	}
+
+	private closeInbox(): void {
+		if (!this.todoView) return;
+		void this.todoView.onClose();
+		this.todoView.contentEl.remove();
+		this.todoView = null;
+	}
+
+	async onClose(): Promise<void> {
+		this.closeInbox();
+		await super.onClose();
 	}
 
 	/** 大日历快捷加任务入口（calendar.ts 复用）。 */

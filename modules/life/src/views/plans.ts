@@ -14,6 +14,8 @@ type PlanFilter = 'all' | 'today' | 'future' | 'past';
 
 export class LifePlansView extends ItemView {
 	private filter: PlanFilter = 'all';
+	/** 标题可由宿主面板改写（日历 → 议程）。 */
+	heading = '计划';
 
 	constructor(leaf: WorkspaceLeaf, private plugin: LifePlugin) {
 		super(leaf);
@@ -49,7 +51,7 @@ export class LifePlansView extends ItemView {
 			return all.length;
 		};
 
-		const bar = renderBar(contentEl, '计划');
+		const bar = renderBar(contentEl, `${this.heading} ${all.length}`);
 		const actions = bar.createDiv({ cls: 'life-plans__bar-actions' });
 		const seg = actions.createDiv({ cls: 'life-seg' });
 		for (const [value, label] of [

@@ -1,6 +1,6 @@
 /**
- * Life 模块：倒计时 / 正计时 / 时钟 / 任务 / 习惯 / 代办 / 大日历 / 倒数日 /
- * 计划 / 计时 / 记账 —— 十一个生活面板。
+ * Life 模块：任务（含收件箱）/ 习惯 / 日历（含议程）/ 时间（时钟+计时）/
+ * 倒数日 / 记账 / HOME，共 7 个可见生活入口；旧独立面板保留视图注册兼容旧布局。
  *
  * 存储：全部落模块数据片（宿主遮蔽的 loadData/saveData,见 store.ts）。
  * 计时：运行态墙钟法（settings.timerRun）,面板关闭也计时——本模块 onload
@@ -30,19 +30,23 @@ import { todayKey, genId } from './util';
 import { markReminderFired, reminderDue, taskReminderKey } from './taskModel';
 import { habitDueOn, habitIsDone, habitIsSkipped, habitWeekMet } from './habitModel';
 
-/** 面板注册表：viewType / 命令名 / 图标 / 中文显示（命令+ribbon+菜单共用）。 */
+/** 合并后的可见入口：任务含收件箱，日历含议程，时间含时钟/计时。 */
 export const LIFE_PANELS = [
 	{ type: VIEW_LIFE_HOME, name: 'HOME', icon: 'home' },
-	{ type: VIEW_LIFE_VAULTLOG, name: '库记录', icon: 'archive' },
-	{ type: VIEW_LIFE_CLOCK, name: '时钟', icon: 'clock' },
-	{ type: VIEW_LIFE_TIMER, name: '计时', icon: 'timer' },
-	{ type: VIEW_LIFE_DDAY, name: '倒数日', icon: 'calendar-clock' },
-	{ type: VIEW_LIFE_TODO, name: '代办', icon: 'list-checks' },
 	{ type: VIEW_LIFE_TASKS, name: '任务', icon: 'square-check-big' },
 	{ type: VIEW_LIFE_HABITS, name: '习惯', icon: 'flame' },
-	{ type: VIEW_LIFE_CALENDAR, name: '大日历', icon: 'calendar-days' },
-	{ type: VIEW_LIFE_PLANS, name: '计划', icon: 'calendar-range' },
+	{ type: VIEW_LIFE_CALENDAR, name: '日历', icon: 'calendar-days' },
+	{ type: VIEW_LIFE_TIMER, name: '时间', icon: 'clock' },
+	{ type: VIEW_LIFE_DDAY, name: '倒数日', icon: 'calendar-clock' },
 	{ type: VIEW_LIFE_LEDGER, name: '记账', icon: 'wallet' },
+] as const;
+
+/** 旧独立面板只注册视图类型，兼容已保存的 workspace 布局；不再进命令/菜单。 */
+const LEGACY_PANELS = [
+	{ type: VIEW_LIFE_VAULTLOG, name: '库记录', icon: 'archive' },
+	{ type: VIEW_LIFE_CLOCK, name: '时钟', icon: 'clock' },
+	{ type: VIEW_LIFE_TODO, name: '代办', icon: 'list-checks' },
+	{ type: VIEW_LIFE_PLANS, name: '计划', icon: 'calendar-range' },
 ] as const;
 
 export default class LifePlugin extends Plugin {
@@ -75,8 +79,10 @@ export default class LifePlugin extends Plugin {
 			}),
 		);
 
-		for (const p of LIFE_PANELS) {
+		for (const p of [...LIFE_PANELS, ...LEGACY_PANELS]) {
 			this.registerView(p.type, (leaf) => this.makeView(p.type, leaf));
+		}
+		for (const p of LIFE_PANELS) {
 			this.addCommand({
 				id: `open-${p.type}`,
 				name: `打开${p.name}面板`,

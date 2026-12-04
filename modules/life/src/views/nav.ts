@@ -1,9 +1,9 @@
 /**
- * Life 侧边导航面板（2026-11-24 用户）：习惯 / 代办 / 计划 / 计时等面板
+ * Life 侧边导航面板（2026-11-24 用户）：习惯 / 任务 / 日历 / 时间等面板
  * 收进一个侧栏列表，点一项就在主区标签页打开对应面板。
  *
- * 2026-12-04 完善：给代办/任务/习惯/计划加数量徽标（未完成 / 今日到期 /
- * 今日待打卡 / 今日未完成），每分钟刷新一次，切换标签时也刷新。
+ * 2026-12-04 合并：代办并入任务「收件箱」、计划并入日历「议程」、
+ * 时钟并入「时间」，导航只保留合并后的入口。
  */
 import { ItemView, setIcon, type WorkspaceLeaf } from 'obsidian';
 import type LifePlugin from '../main';
@@ -11,15 +11,11 @@ import { todayKey } from '../util';
 import { habitDueOn, habitIsDone, habitIsSkipped, habitWeekMet } from '../habitModel';
 import { taskOccursOn, taskStatus } from '../taskModel';
 import { VIEW_LIFE_HOME } from './home';
-import { VIEW_LIFE_VAULTLOG } from './vaultlog';
-import { VIEW_LIFE_CLOCK } from './clock';
 import { VIEW_LIFE_TIMER } from './timer';
 import { VIEW_LIFE_DDAY } from './dday';
-import { VIEW_LIFE_TODO } from './todo';
 import { VIEW_LIFE_TASKS } from './tasks';
 import { VIEW_LIFE_HABITS } from './habits';
 import { VIEW_LIFE_CALENDAR } from './calendar';
-import { VIEW_LIFE_PLANS } from './plans';
 import { VIEW_LIFE_LEDGER } from './ledger';
 
 export const VIEW_LIFE_NAV = 'life-nav';
@@ -30,23 +26,19 @@ interface NavItem {
   icon: string;
 }
 
-/** 用户点名的四项放最前；任务与代办同类，紧随其后。 */
+/** 合并后的生活入口：任务含收件箱，日历含议程，时间含时钟/计时。 */
 const PRIMARY: NavItem[] = [
   { type: VIEW_LIFE_HABITS, name: '习惯', icon: 'flame' },
-  { type: VIEW_LIFE_TODO, name: '代办', icon: 'list-checks' },
   { type: VIEW_LIFE_TASKS, name: '任务', icon: 'square-check-big' },
-  { type: VIEW_LIFE_PLANS, name: '计划', icon: 'calendar-range' },
-  { type: VIEW_LIFE_TIMER, name: '计时', icon: 'timer' },
+  { type: VIEW_LIFE_CALENDAR, name: '日历', icon: 'calendar-days' },
+  { type: VIEW_LIFE_TIMER, name: '时间', icon: 'clock' },
+  { type: VIEW_LIFE_DDAY, name: '倒数日', icon: 'calendar-clock' },
+  { type: VIEW_LIFE_LEDGER, name: '记账', icon: 'wallet' },
 ];
 
-/** 其余 life 面板也一并列出，免得侧栏和 ribbon 菜单两套入口内容不一致。 */
+/** 非日常面板仍列出，免得侧栏和 ribbon 菜单两套入口内容不一致。 */
 const MORE: NavItem[] = [
   { type: VIEW_LIFE_HOME, name: 'HOME', icon: 'home' },
-  { type: VIEW_LIFE_VAULTLOG, name: '库记录', icon: 'archive' },
-  { type: VIEW_LIFE_CLOCK, name: '时钟', icon: 'clock' },
-  { type: VIEW_LIFE_DDAY, name: '倒数日', icon: 'calendar-clock' },
-  { type: VIEW_LIFE_CALENDAR, name: '大日历', icon: 'calendar-days' },
-  { type: VIEW_LIFE_LEDGER, name: '记账', icon: 'wallet' },
 ];
 
 export class LifeNavView extends ItemView {
@@ -120,9 +112,11 @@ export class LifeNavView extends ItemView {
   private countFor(type: string): number {
     const s = this.plugin.store.settings;
     const today = todayKey();
-    if (type === VIEW_LIFE_TODO) return s.todos.filter((t) => !t.done).length;
     if (type === VIEW_LIFE_TASKS) {
-      return s.tasks.filter((t) => taskStatus(t) !== 'done' && taskOccursOn(t, today)).length;
+      return (
+        s.todos.filter((t) => !t.done).length +
+        s.tasks.filter((t) => taskStatus(t) !== 'done' && taskOccursOn(t, today)).length
+      );
     }
     if (type === VIEW_LIFE_HABITS) {
       return s.habits.filter(
@@ -135,7 +129,7 @@ export class LifeNavView extends ItemView {
           !habitWeekMet(h, today),
       ).length;
     }
-    if (type === VIEW_LIFE_PLANS) return s.plans.filter((p) => p.date === today && !p.done).length;
+    if (type === VIEW_LIFE_CALENDAR) return s.plans.filter((p) => p.date === today && !p.done).length;
     return 0;
   }
 
