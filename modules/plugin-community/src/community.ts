@@ -152,8 +152,13 @@ export function enhanceCommunityModal(modal: HTMLElement, ctx: EnhanceCtx): void
 	enhanceControls(modal, ctx);
 	enhanceDetail(modal, ctx);
 	enhanceClone(modal, ctx);
+	// 关键：补壳是异步竞态——本次 fill=0 不代表上一轮补过的壳后来没被核心
+	// 再填一遍。只要还有补丁卡，就每轮尝试收敛（cleanup 会清掉标记，不会无限扫）。
+	const hasPatch = !!modal.querySelector<HTMLElement>(
+		'.community-item[data-lgp-mkt-filled="1"]',
+	);
+	if (filled || hasPatch) cleanupShellFill(modal);
 	applyFilter(modal, ctx);
-	if (filled) cleanupShellFill(modal);
 }
 
 // ---------------------------------------------------------------------------
@@ -313,6 +318,13 @@ export function renderCloneRow(row: HTMLElement, repo: string, ctx: EnhanceCtx):
 function fillShellCards(modal: HTMLElement, ctx: EnhanceCtx): number {
 	const doc = modal.ownerDocument;
 	if (!doc) return 0;
+	// 搜索结果是核心自己正常渲染的小列表：不要补壳。否则搜索前已铺开的
+	// 一万张空壳会按旧 itemsVisible 顺序错填，核心随后再填真实结果，卡片
+	// 内就会出现两份名称/描述（详情页「描述出现两次」）。
+	const search = modal.querySelector<HTMLInputElement>(
+		'input[type="search"], .search-input-container input',
+	);
+	if (search?.value.trim()) return 0;
 	const cards = [...doc.querySelectorAll<HTMLElement>('.community-item.tappable')];
 	// 只数一遍空壳，低于阈值视为核心正常填充的小列表，不插手。
 	let shellCount = 0;
@@ -411,17 +423,32 @@ function fillShellCards(modal: HTMLElement, ctx: EnhanceCtx): number {
 //     只留核心真卡。核心自己的重复（无补丁卡参与）不动,不猜。
 // ---------------------------------------------------------------------------
 
-function cleanupShellFill(modal: HTMLElement): void {
-	for (const card of modal.querySelectorAll<HTMLElement>('.community-item.tappable')) {
-		if (card.dataset.lgpMktFilled !== '1') continue;
-		if (card.querySelectorAll('.community-item-name').length <= 1) continue;
-		for (const el of [...card.querySelectorAll<HTMLElement>('[data-lgp-mkt-shell-el="1"]')]) {
-			el.remove();
+export function cleanupShellFill(modal: HTMLElement): void {
+	// 只碰补丁过的卡，避免每轮扫一万张；核心可能在本轮 fill 之后才填内容，
+	// 所以不能再用「本次 filled>0」作为是否收敛的条件。
+	const marked = [...modal.querySelectorAll<HTMLElement>(
+		'.community-item[data-lgp-mkt-filled="1"]',
+	)];
+	if (!marked.length) return;
+
+	const resolved = new Set<HTMLElement>();
+	for (const card of marked) {
+		const patched = [...card.querySelectorAll<HTMLElement>('[data-lgp-mkt-shell-el="1"]')];
+		// 核心把壳整个替换掉了：补丁痕迹已不存在，清标记即可。
+		if (!patched.length) {
+			delete card.dataset.lgpMktFilled;
+			continue;
 		}
-		delete card.dataset.lgpMktFilled;
+		// 核心还没填：继续等下一轮，不提前拆补丁内容。
+		if (card.querySelectorAll('.community-item-name').length <= 1) continue;
+		for (const el of patched) el.remove();
+		resolved.add(card);
 	}
+	if (!resolved.size) return;
+
 	const byIdent = new Map<string, HTMLElement[]>();
 	for (const card of modal.querySelectorAll<HTMLElement>('.community-item.tappable')) {
+		if (card.dataset.lgpMktDup === '1') continue; // 已隐藏的重复卡不再参与分组
 		const name = card.querySelector('.community-item-name')?.textContent?.trim() ?? '';
 		if (!name) continue;
 		const author = (card.querySelector('.community-item-author')?.textContent?.trim() ?? '').replace(
@@ -435,10 +462,15 @@ function cleanupShellFill(modal: HTMLElement): void {
 	}
 	for (const arr of byIdent.values()) {
 		if (arr.length < 2) continue;
-		const shellCard = arr.find((c) => c.dataset.lgpMktFilled === '1');
-		if (!shellCard) continue;
-		shellCard.style.display = 'none';
+		// 有核心真卡就保留核心卡；没有核心卡时保第一张，其余补丁卡隐藏。
+		const keep = arr.find((c) => !resolved.has(c)) ?? arr[0];
+		for (const card of arr) {
+			if (card === keep || !resolved.has(card)) continue;
+			card.style.display = 'none';
+			card.dataset.lgpMktDup = '1';
+		}
 	}
+	for (const card of resolved) delete card.dataset.lgpMktFilled;
 }
 
 // ---------------------------------------------------------------------------
@@ -625,6 +657,7 @@ function countMatchingCards(modal: HTMLElement, ctx: EnhanceCtx): { matched: num
 	let matched = 0;
 	let total = 0;
 	for (const card of modal.querySelectorAll<HTMLElement>('.community-item.tappable')) {
+		if (card.dataset.lgpMktDup === '1') continue;
 		total++;
 		if (cardMatches(card, tag, ctx)) matched++;
 	}
@@ -659,6 +692,11 @@ function applyFilter(modal: HTMLElement, ctx: EnhanceCtx): void {
 	// 每卡两次 querySelector 的代价没必要付。
 	if (!tag && !hasReviews && !hasBadge) return;
 	for (const card of modal.querySelectorAll<HTMLElement>('.community-item.tappable')) {
+		// 补壳去重后隐藏的副本不参与筛选，也不允许筛选把它重新显示出来。
+		if (card.dataset.lgpMktDup === '1') {
+			if (card.style.display !== 'none') card.style.display = 'none';
+			continue;
+		}
 		const match = cardMatches(card, tag, ctx);
 		const display = match ? '' : 'none';
 		if (card.style.display !== display) card.style.display = display;
