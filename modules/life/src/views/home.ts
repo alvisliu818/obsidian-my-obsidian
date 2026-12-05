@@ -19,7 +19,7 @@ import { VIEW_LIFE_HOME } from './homeTypes';
 import { SnapshotPreviewModal } from './snapshotPreview';
 import { monthGrid, todayKey, formatDuration, dateKey, parseDateKey, daysInMonth, localClockFromIso } from '../util';
 import { normalizeHomeSectionOrder } from '../homeSections';
-import { openTasksDueOn, taskOccursOn } from '../taskModel';
+import { completeTask, openTasksDueOn, taskOccursOn } from '../taskModel';
 import { habitCount, habitDueOn, habitIsDone, habitIsSkipped, habitTarget, habitWeekMet } from '../habitModel';
 import { VIEW_LIFE_TASKS } from './tasks';
 import { changeSummary, filterVaultLogRecordsByDate, sortVaultLogRecordsDesc } from '../../../vault-log/src/vaultLog';
@@ -858,18 +858,62 @@ export class LifeHomeView extends ItemView {
 		if (!tasks.length && !plans.length) {
 			detail.createDiv({ cls: 'life-home-muted', text: '当天没有任务和计划。' });
 		} else {
-			for (const t of tasks.slice(0, 8)) {
-				detail.createDiv({
-					cls: 'life-home-cal-item' + (t.done ? ' is-done' : ''),
-					text: `[任务${t.done ? '✓' : ''}] ${t.title}`,
+			const bindToggle = (row: HTMLElement, toggle: () => void, checked: boolean): void => {
+				row.setAttr('role', 'checkbox');
+				row.setAttr('aria-checked', checked ? 'true' : 'false');
+				row.tabIndex = 0;
+				row.addEventListener('click', () => toggle());
+				row.addEventListener('keydown', (ev) => {
+					if (ev.key !== 'Enter' && ev.key !== ' ') return;
+					ev.preventDefault();
+					toggle();
 				});
+			};
+			for (const t of tasks.slice(0, 8)) {
+				const row = detail.createDiv({
+					cls: 'life-home-cal-item' + (t.done ? ' is-done' : ''),
+				});
+				row.createDiv({ cls: 'life-tasks__box', text: t.done ? '☑' : '☐' });
+				row.createSpan({ cls: 'life-home-cal-item-text', text: `[任务${t.done ? '✓' : ''}] ${t.title}` });
+				// 整行可点：HOME 明细没有独立的编辑态，点一下就是完成/撤销。
+				// 重复任务要把「当前明细的日期」作为下一实例锚点。
+				bindToggle(
+					row,
+					() => {
+						const s = this.plugin.store.settings;
+						completeTask(
+							s.tasks,
+							t.id,
+							(ids) => {
+								s.tasks = s.tasks.filter((x) => !ids.includes(x.id));
+							},
+							key,
+						);
+						this.plugin.store.scheduleSave();
+						this.render();
+					},
+					t.done,
+				);
 			}
 			if (tasks.length > 8) detail.createDiv({ cls: 'life-home-muted', text: `…还有 ${tasks.length - 8} 条任务` });
 			for (const p of plans.slice(0, 8)) {
-				detail.createDiv({
+				const row = detail.createDiv({
 					cls: 'life-home-cal-item' + (p.done ? ' is-done' : ''),
+				});
+				row.createDiv({ cls: 'life-tasks__box', text: p.done ? '☑' : '☐' });
+				row.createSpan({
+					cls: 'life-home-cal-item-text',
 					text: `[计划${p.done ? '✓' : ''}] ${p.time ? p.time + ' ' : ''}${p.title}`,
 				});
+				bindToggle(
+					row,
+					() => {
+						p.done = !p.done;
+						this.plugin.store.scheduleSave();
+						this.render();
+					},
+					p.done,
+				);
 			}
 			if (plans.length > 8) detail.createDiv({ cls: 'life-home-muted', text: `…还有 ${plans.length - 8} 条计划` });
 		}

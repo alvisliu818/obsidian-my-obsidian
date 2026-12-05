@@ -64461,7 +64461,11 @@ body.is-mobile
   color: var(--interactive-accent);
 }
 .life-home-cal-detail { margin-top: 8px; padding: 8px 10px; background: var(--background-secondary); border-radius: 10px; display: flex; flex-direction: column; gap: 2px; }
-.life-home-cal-item { font-size: 12.5px; padding: 2px 4px; }
+.life-home-cal-item { display: flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 2px 4px; border-radius: 4px; cursor: pointer; }
+.life-home-cal-item:hover { background: var(--background-modifier-hover); }
+.life-home-cal-item:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
+.life-home-cal-item .life-tasks__box { cursor: pointer; }
+.life-home-cal-item-text { flex: 1; min-width: 0; }
 .life-home-cal-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .life-home-cal-title { font-size: 12.5px; font-weight: 600; }
 .life-home-cal-cell.is-selected:not(.is-today) { border-color: var(--interactive-accent); background: var(--background-modifier-active-hover); font-weight: 700; }
