@@ -8,8 +8,8 @@
 
 ```text
 out/
+├─ 尚硅谷大模型技术之大GPU基础.md      # 文档型，放在 pages 外面
 ├─ pages/
-│  ├─ 尚硅谷大模型技术之大GPU基础.md
 │  └─ 尚硅谷大模型技术之大GPU基础（Tine 大纲）.md
 ├─ assets/
 │  └─ 尚硅谷大模型技术之GPU基础/
@@ -26,9 +26,9 @@ out/
 └─ manifest.json
 ```
 
-- 文档页：标题为 `# H1`，Word 的“一级标题/二级标题”顺延为 `##`/`###`；段落、表格、公式、代码块、图片按正常 Markdown 排版。
-- Tine 页：首行 `title:: 标题`，标题变成 bullet 层级，正文/图片/表格/代码成为当前标题下的子 bullet；可直接被 Tine / Logseq 读取。
-- 图片使用 `../assets/...` 相对链接，`pages/` 与 `assets/` 可以整体移动。
+- 文档页：放在输出根目录（`pages/` 外面），标题为 `# H1`，Word 的“一级标题/二级标题”顺延为 `##`/`###`；段落、表格、公式、代码块、图片按正常 Markdown 排版。
+- Tine 页：放在 `pages/` 下，首行 `title:: 标题`，标题变成 bullet 层级，正文/图片/表格/代码成为当前标题下的子 bullet；可直接被 Tine / Logseq 读取。
+- 文档页图片使用 `assets/...` 相对链接；Tine 页在 `pages/` 下，使用 `../assets/...`。两种页面共用同一份 assets，整体移动输出目录不会断链。
 - 同一内容按 SHA1 去重；同名不同内容自动加 `-2`。
 
 ## 支持的能力
@@ -118,7 +118,7 @@ curl.exe -X POST http://127.0.0.1:8765/convert `
       "title": "报告",
       "kind": "document",
       "embedded": false,
-      "document": "pages/报告.md",
+      "document": "报告.md",
       "outline": "pages/报告（Tine 大纲）.md"
     }
   ],
@@ -200,7 +200,7 @@ PPT 渲染测试需要 PowerPoint，默认跳过；设置 `WORD2MD_TEST_PPT=1` �
 - `docx.py`：段落、样式、编号、表格、图片、OLE、代码块。
 - `omml.py`：OMML → LaTeX。
 - `pptx.py`：幻灯片顺序、文本/表格/备注、PowerPoint 导出。
-- `assets.py`：`pages/` + `assets/` 布局、SHA1 去重、相对链接。
+- `assets.py`：输出根目录 + `pages/` + `assets/` 布局、SHA1 去重、相对链接。
 - `model.py`：统一 block 模型 + 文档型/Tine 型两套 renderer。
 - `converter.py`：编排、嵌入递归、页面命名、manifest。
 - `server.py` / `cli.py`：服务与命令行入口。

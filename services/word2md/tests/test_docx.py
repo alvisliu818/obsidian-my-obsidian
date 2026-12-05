@@ -92,6 +92,8 @@ class DocxTests(unittest.TestCase):
 			result = convert_bytes(self.data, "fixture.docx", tmp)
 			self.assertEqual(result.title, "测试文档")
 			self.assertEqual(len(result.pages), 1)
+			self.assertFalse(result.pages[0].document_path.startswith("pages/"))
+			self.assertTrue(result.pages[0].outline_path.startswith("pages/"))
 			doc_path = Path(tmp) / result.pages[0].document_path
 			outline_path = Path(tmp) / result.pages[0].outline_path
 			self.assertTrue(doc_path.is_file())

@@ -28,6 +28,8 @@ class RenderTests(unittest.TestCase):
 		self.assertIn("```python\nprint(1)\n```", text)
 		self.assertIn("| A | B |", text)
 		self.assertIn("| 1 | \\| |", text)
+		self.assertIn("![图](assets/x/image.png)", text)
+		self.assertNotIn("![图](../assets/x/image.png)", text)
 
 	def test_tine_nests_under_real_headings(self):
 		text = render_tine(sample())

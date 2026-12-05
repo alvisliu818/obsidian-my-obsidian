@@ -87,7 +87,10 @@ class _PageWriter:
 	def write(self, doc: ParsedDocument, *, kind: str, embedded: bool = False) -> PageOutput:
 		stem = self.unique_stem(doc.title, embedded=embedded)
 		self.used.add(stem)
-		doc_path = self.pages_dir / f"{stem}.md"
+		# Document pages live at the output root; only Tine outline pages live
+		# under pages/.  This keeps the normal Markdown easy to open/open in
+		# Obsidian while retaining a separate outliner page.
+		doc_path = self.root / f"{stem}.md"
 		outline_path = self.pages_dir / f"{stem}（Tine 大纲）.md"
 		doc_path.write_text(render_document(doc), encoding="utf-8")
 		outline_path.write_text(render_tine(doc), encoding="utf-8")

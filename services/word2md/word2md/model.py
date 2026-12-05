@@ -121,6 +121,17 @@ def _base_heading_level(doc: ParsedDocument) -> int:
 	return min(levels) if levels else 1
 
 
+def _document_link(path: str) -> str:
+	"""Asset links in document pages are relative to the output root.
+
+	Parsers store links relative to ``pages/`` (for Tine pages).  The document
+	page now lives at the output root, so strip the one ``../`` segment.
+	"""
+	if path.startswith("../assets/"):
+		return path[3:]
+	return path
+
+
 def render_document(
 	doc: ParsedDocument,
 	*,
@@ -180,7 +191,7 @@ def render_document(
 			prev_kind = block.kind
 			continue
 		if block.kind == "image" and block.image:
-			emit([f"![{block.image.alt}]({block.image.path})"])
+			emit([f"![{block.image.alt}]({_document_link(block.image.path)})"])
 			prev_kind = block.kind
 			continue
 		if block.kind == "math":
@@ -191,7 +202,7 @@ def render_document(
 		if block.kind == "slide":
 			lines: list[str] = []
 			if block.image:
-				lines.extend([f"![第 {block.slide_no} 页]({block.image.path})", ""])
+				lines.extend([f"![第 {block.slide_no} 页]({_document_link(block.image.path)})", ""])
 			else:
 				lines.extend([f"**第 {block.slide_no} 页**", ""])
 			lines.extend(_quote_lines(block.quote))
@@ -204,9 +215,9 @@ def render_document(
 			embed_title = (embed.document.title if embed.document is not None else "") or embed.title
 			lines = [_heading_prefix(level) + f" 嵌入文档：{embed_title}"]
 			if embed.original_path:
-				lines.append(f"> 原始文件：[{embed.original_name or embed.title}]({embed.original_path})")
+				lines.append(f"> 原始文件：[{embed.original_name or embed.title}]({_document_link(embed.original_path)})")
 			if embed.extracted_path:
-				lines.append(f"> 提取文件：[{embed.original_name or embed.title}]({embed.extracted_path})")
+				lines.append(f"> 提取文件：[{embed.original_name or embed.title}]({_document_link(embed.extracted_path)})")
 			if embed.warning:
 				lines.append(f"> 转换提示：{embed.warning}")
 			lines.append("")
