@@ -421,6 +421,9 @@ function fillShellCards(modal: HTMLElement, ctx: EnhanceCtx): number {
 //     （带搜索高亮/downloads/updated,后续归核心管理）;
 //   ② 列表同名同作者出现两张卡（残留壳被错填 + 核心真卡）——隐藏补丁卡,
 //     只留核心真卡。核心自己的重复（无补丁卡参与）不动,不猜。
+//
+// 本函数不看「本次 fill 是否成功」：核心接管可能在下一轮才发生，只要卡上
+// 还留着 lgpMktFilled 标记，每轮增强都要继续收敛。
 // ---------------------------------------------------------------------------
 
 export function cleanupShellFill(modal: HTMLElement): void {
