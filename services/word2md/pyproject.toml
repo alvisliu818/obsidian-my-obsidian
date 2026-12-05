@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "word2md"
+version = "0.1.0"
+description = "Word/PPT to Markdown service for Obsidian (documents + Tine outline)"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "obsidian-my-obsidian" }]
+dependencies = []
+
+[project.scripts]
+word2md = "word2md.cli:main"
+
+[tool.setuptools]
+packages = ["word2md"]
+include-package-data = true
+
+[tool.setuptools.package-data]
+word2md = ["render_pptx.ps1"]
