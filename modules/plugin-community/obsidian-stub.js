@@ -2,4 +2,13 @@
 export const requestUrl = () => {
   throw new Error("requestUrl should not be called in tests");
 };
-export default { requestUrl };
+
+export class Notice {
+  constructor(message) {
+    this.message = message;
+  }
+}
+
+export const Platform = { isDesktopApp: false };
+
+export default { requestUrl, Notice, Platform };

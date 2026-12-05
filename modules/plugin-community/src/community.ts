@@ -13,6 +13,9 @@
  *      「⚙ 克隆」按钮——git clone 到设置目录的 <目录>/<仓库名>；克隆完成按钮
  *      变为「已克隆」，旁边「复制」按钮变为可用——按设置里的模板复制内容
  *      （{dir}/{repo}/{name}/{id} 占位符，{dir}=插件目录）。
+ *   5. **已合并标记**（2026-12-05）：上游插件若已并入聚合插件，在克隆/复制
+ *      旁显示「✓ 已合并」，避免用户重复安装独立版；克隆/复制仍保留（可拉
+ *      源码参考）。
  *
  * id 反查通道（见 store.ts）：详情页用 GitHub 仓库链接（精确），列表卡片用
  * 名字+作者（目录匹配，冲突极少）。反查失败 = 无标签无筛选，优雅退化。
@@ -24,6 +27,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { CommunityStore } from './store';
 import { normRepo } from './store';
+import { isMergedPlugin } from './mergedPlugins';
 
 interface EnhanceCtx {
 	store: CommunityStore;
@@ -122,6 +126,14 @@ const STYLE_CSS = `
   border-color: var(--background-modifier-border);
 }
 .lgp-pc-hint { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.lgp-pc-merged {
+  display: inline-flex; align-items: center; flex: 0 0 auto;
+  padding: 1px 8px; border-radius: 999px;
+  border: 1px solid var(--background-modifier-success);
+  background: var(--background-modifier-success);
+  color: var(--text-success, var(--color-green));
+  font-size: var(--font-ui-smaller); font-weight: 600;
+}
 `;
 
 export function ensureMarketStyles(doc: Document): void {
@@ -165,7 +177,8 @@ function enhanceClone(modal: HTMLElement, ctx: EnhanceCtx): void {
 	const repo = normRepo(repoAnchor.href);
 	if (!repo) return;
 	let row = info.querySelector<HTMLElement>('.lgp-pc-actions');
-	if (row && row.dataset['lgpRepo'] === repo) return; // 已就位且是同一插件
+	const merged = isMergedPlugin(ctx.store.byRepoUrl(repo)?.id) ? '1' : '0';
+	if (row && row.dataset['lgpRepo'] === repo && row.dataset['lgpMerged'] === merged) return; // 已就位且是同一插件
 	if (row) row.remove();
 	row = info.ownerDocument!.createElement('div');
 	row.className = 'lgp-pc-actions';
@@ -180,16 +193,27 @@ function enhanceClone(modal: HTMLElement, ctx: EnhanceCtx): void {
 }
 
 /** 渲染克隆操作行（幂等：每次整体重画，按目录是否存在判定克隆态）。 */
-function renderCloneRow(row: HTMLElement, repo: string, ctx: EnhanceCtx): void {
+export function renderCloneRow(row: HTMLElement, repo: string, ctx: EnhanceCtx): void {
 	const doc = row.ownerDocument!;
 	row.empty();
 	const id = ctx.store.byRepoUrl(repo)?.id ?? null;
+	const merged = isMergedPlugin(id);
+	row.dataset['lgpMerged'] = merged ? '1' : '0';
 	const cloneDir = (ctx.store.data.cloneDir ?? '').trim();
 	const name = repo.split('/')[1] || repo;
 	const dir = cloneDir ? `${cloneDir.replace(/[\\/]+$/, '')}/${name}` : '';
 	const template = (ctx.store.data.template ?? '').trim() || '{dir}';
+	const appendMergedBadge = (): void => {
+		if (!merged) return;
+		const badge = doc.createElement('span');
+		badge.className = 'lgp-pc-merged';
+		badge.textContent = '✓ 已合并';
+		badge.title = '该插件已并入当前聚合插件；克隆/复制只用于查看或备份上游源码';
+		row.appendChild(badge);
+	};
 
 	if (!cloneDir) {
+		appendMergedBadge();
 		const hint = doc.createElement('span');
 		hint.className = 'lgp-pc-hint';
 		hint.textContent = '（未配置克隆位置——在「Plugin Community」设置里填写后重开本页）';
@@ -271,6 +295,7 @@ function renderCloneRow(row: HTMLElement, repo: string, ctx: EnhanceCtx): void {
 		});
 	}
 	row.appendChild(copyBtn);
+	appendMergedBadge();
 }
 
 // ---------------------------------------------------------------------------
