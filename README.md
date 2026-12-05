@@ -21,6 +21,7 @@
 | Git | obsidian-git | 库内 git 集成：自动备份、源管理视图、行作者标注（第三方，支持分离布局） |
 | Vault Explorer | obsidian-vault-explorer | frontmatter 可视化库浏览器：网格/列表/表格/动态四种版式、属性过滤与自定义过滤器（第三方） |
 | LaTeX Delimiters | latex-delimiter-renderer | 渲染 `\(…\)` / `\[…\]` 公式而不改源文件：原生编辑器（实时预览/阅读模式）、logseq 块编辑器、内嵌、闪卡、库外文件（第三方） |
+| MyST Reader | myst-reader | 原生 Markdown 阅读模式与实时预览渲染 MyST 指令：admonition/dropdown、math/label、figure/image、code、list-table/table、rubric、epigraph、sandboxed raw HTML；不改源文件，源码模式显示原文（第三方，源码直连） |
 | Fold Anywhere | fold-anywhere | 用成对标记（默认 `%% REGION %%` / `%% ENDREGION %%`）或按行标记折叠任意文本：选区折叠、右键菜单、命令、打开时自动折叠；原生编辑器显示可点击图标（第三方，源码直连） |
 | Code Link | obsidian-code-link | 笔记里链接代码文件：悬停/嵌入预览、按符号（类/函数/方法）链接、tree-sitter 标签搜索（第三方） |
 | Current View | current-view | 按文件夹/文件模式/标签/frontmatter 自动切换原生 Markdown 的阅读、实时预览、源码视图，右键锁定（第三方，源码直连） |
@@ -91,6 +92,7 @@ GPL-3 是强 copyleft——衍生作品必须整体以 GPL-3 分发，这不是�
 | Git | Vinzent03 | MIT | https://github.com/Vinzent03/obsidian-git |
 | Vault Explorer | DecafDev | MIT | https://github.com/decaf-dev/obsidian-vault-explorer |
 | LaTeX Delimiters | Andreas Burger | MIT | https://github.com/BurgerAndreas/latex-delimiter-renderer |
+| MyST Reader | yoav-palti | MIT | https://github.com/yoav-palti/myst-reader |
 | Fold Anywhere | Boninall (Quorafind) | MIT | https://github.com/Quorafind/Obsidian-Fold-Anywhere |
 | Code Link | observerw | MIT | https://github.com/observerw/obsidian-code-link |
 | Current View | Lucas Ostmann | MIT | https://github.com/luceast/obsidian-current-view |
@@ -119,6 +121,9 @@ GPL-3 是强 copyleft——衍生作品必须整体以 GPL-3 分发，这不是�
 - **Code Link** 的 tree-sitter 核心 wasm 同样构建期内嵌（独立版运行时从 CDN
   拉，内嵌后 glue/wasm 同版本且离线可用），语言级解析器仍按上游设计运行时
   下载；出处/版本/适配见 `modules/code-link/NOTICE.md`。
+- **MyST Reader** 以源码直连方式并入，只注册原生 Markdown 的编辑器扩展与阅读模式
+  postprocessor，不新增视图或命令；若独立插件 `myst-reader` 仍启用，合并模块会
+  主动让位，避免重复渲染。详见 `modules/myst-reader/NOTICE.md`。
 - **CSS Editor** 是做了功能性改动的第三方模块：删除上游的 CodeMirror
   编辑视图/扩展，CSS 片段改由宿主 `md-editor` 的 `ExternalCodeView`（Monaco）
   打开；详见 `modules/css-editor/NOTICE.md`。

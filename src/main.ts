@@ -84,6 +84,10 @@ import HearthPlugin from "../modules/hearth/src/main";
 // 宿主严格配置（strict + noUnusedLocals）下零错误 → 按收编判据走**源码直连**，
 // 不需要 require 桥。它是 `\(…\)` / `\[…\]` 公式渲染的正主，见模块内 NOTICE。
 import LatexDelimiterRendererPlugin from "../modules/latex-delimiter-renderer/src/main";
+// myst-reader v1.0.5（yoav-palti，MIT，2026-12-05 并入）：原生 Markdown 的
+// 阅读模式 + Live Preview 支持 MyST 指令；源码直连（只依赖 Obsidian 导出的
+// CM6，宿主构建已 external）。源码/样式/许可见 modules/myst-reader。
+import MySTReaderPlugin from "../modules/myst-reader/src/main";
 // Fold Anywhere v2.1.1（Boninall，MIT，2026-12-03 并入）：源码直连。上游
 // 只依赖 Obsidian 导出的 CM6（@codemirror/* 在宿主构建里全部 external），
 // 另有 monkey-around（仓内已有依赖）；适配见模块 NOTICE。
@@ -1351,6 +1355,20 @@ export default class MyObsidianPlugin extends Plugin {
 				"渲染标准 LaTeX 公式分隔符：行内 \\(…\\) 与独立 \\[...\\]，不改动笔记源文件。原生编辑器的实时预览与阅读模式、logseq 块编辑器（含库外文件）均可；公式里的下标不会把强调漏进正文。上游 Andreas Burger（MIT）。",
 			desktopOnly: false,
 			cls: LatexDelimiterRendererPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// Third-party (yoav-palti, MIT), kept whole — see
+			// modules/myst-reader/NOTICE.md and modules/myst-reader/LICENSE.
+			// 原生 Markdown 的阅读模式 + Live Preview；不新增视图/命令。
+			// 独立版仍启用时让位，避免两套 editor extension/postprocessor 叠加。
+			id: "myst-reader",
+			name: "MyST Reader",
+			manifest: { version: "1.0.5" },
+			summary:
+				"原生 Markdown 阅读模式与实时预览渲染 MyST：admonition/dropdown、math 与 label、figure/image、code、list-table/table、rubric、epigraph/pull-quote、sandboxed raw HTML；不改源文件，源码模式仍显示原文。上游 yoav-palti（MIT）。",
+			desktopOnly: false,
+			skipWhenPluginEnabled: "myst-reader",
+			cls: MySTReaderPlugin as unknown as ModuleDescriptor["cls"],
 		},
 		{
 			// Third-party (Boninall, MIT, 2026-12-03 并入): source-direct —
