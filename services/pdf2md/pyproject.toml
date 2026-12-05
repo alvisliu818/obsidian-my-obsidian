@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdf2md"
+version = "0.1.0"
+description = "Reusable PDF to Markdown converter and local service for Obsidian"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "obsidian-my-obsidian" }]
+license = { text = "GPL-3.0-only" }
+dependencies = [
+    "pymupdf>=1.24,<3",
+    "pymupdf4llm>=2.0,<3",
+]
+
+[project.scripts]
+pdf2md = "pdf2md.cli:main"
+
+[tool.setuptools]
+packages = ["pdf2md"]
+include-package-data = true
