@@ -150,6 +150,123 @@ export function sameSizeGroups<T extends SizedFile>(files: T[]): T[][] {
 	return [...map.values()].filter((g) => g.length > 1);
 }
 
+// ---------------------------------------------------------------- 重复文件
+
+export type DedupeScope = 'attachments' | 'all';
+
+export interface DedupeOptions {
+	/** 小于该体积的文件不参与内容比对；0 表示不设下限。 */
+	minBytes: number;
+	/** attachments 只比附件；all 连 Markdown 笔记一起比。 */
+	scope: DedupeScope;
+	/** 顺带列出同名文件（同名不代表内容相同）。 */
+	sameName: boolean;
+}
+
+export const DEFAULT_DEDUPE: DedupeOptions = {
+	minBytes: 1024,
+	scope: 'attachments',
+	sameName: false,
+};
+
+export function sanitizeDedupeOptions(raw: unknown): DedupeOptions {
+	const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<DedupeOptions>;
+	const min = Number(src.minBytes);
+	return {
+		minBytes: Number.isFinite(min) ? Math.max(0, Math.min(4 * 1024 * 1024 * 1024, Math.round(min))) : 1024,
+		scope: src.scope === 'all' ? 'all' : 'attachments',
+		sameName: src.sameName === true,
+	};
+}
+
+export interface DedupeEntry extends SizedFile {
+	mtime: number;
+	ext: string;
+}
+
+/** 已经进回收站的副本不用再提示清理。 */
+export function isTrashPath(path: string): boolean {
+	const lower = path.toLowerCase();
+	return lower.startsWith('_trash/') || lower.startsWith('.trash/');
+}
+
+/** 参与内容比对的候选：跳过空文件、回收站、按范围跳过笔记、按体积下限过滤。 */
+export function dedupeCandidates(files: DedupeEntry[], options: DedupeOptions): DedupeEntry[] {
+	return files.filter((file) => {
+		if (file.size <= 0) return false;
+		if (isTrashPath(file.path)) return false;
+		if (options.scope === 'attachments' && isMarkdownFile(file)) return false;
+		return file.size >= options.minBytes;
+	});
+}
+
+export function isMarkdownFile(file: { ext?: string; path: string }): boolean {
+	const ext = (file.ext ?? file.path.split('.').pop() ?? '').toLowerCase();
+	return ext === 'md' || ext === 'markdown';
+}
+
+/**
+ * 默认保留哪一份：最早修改的是原件。
+ * 时间相同再比目录层级、路径长度，保证每次扫描结论一致。
+ */
+export function pickKeeper(entries: Array<{ path: string; mtime: number }>): string {
+	if (!entries.length) return '';
+	const ranked = [...entries].sort((a, b) => {
+		if (a.mtime !== b.mtime) return a.mtime - b.mtime;
+		const depth = a.path.split('/').length - b.path.split('/').length;
+		if (depth !== 0) return depth;
+		if (a.path.length !== b.path.length) return a.path.length - b.path.length;
+		return a.path.localeCompare(b.path);
+	});
+	return ranked[0].path;
+}
+
+/** 各目录里天然该重名的脚手架文件，列出来只会是噪音。 */
+const SAME_NAME_NOISE = new Set([
+	'readme.md',
+	'license',
+	'license.md',
+	'notice',
+	'notice.md',
+	'index.md',
+	'package.json',
+	'.gitkeep',
+]);
+
+/** 同名文件分组；只负责列出，不代表内容相同。 */
+export function sameNameGroups<T extends SizedFile>(files: T[]): T[][] {
+	const map = new Map<string, T[]>();
+	for (const file of files) {
+		if (isTrashPath(file.path)) continue;
+		const name = file.path.split('/').pop() ?? file.path;
+		const key = name.toLowerCase();
+		if (!name || SAME_NAME_NOISE.has(key)) continue;
+		const row = map.get(key) ?? [];
+		row.push(file);
+		map.set(key, row);
+	}
+	return [...map.values()]
+		.filter((group) => group.length > 1)
+		.sort((a, b) => b.length - a.length || a[0].path.localeCompare(b[0].path));
+}
+
+export interface DedupeSummary {
+	groups: number;
+	files: number;
+	wasted: number;
+}
+
+/** 内容重复组的汇总：组数、涉及文件数、可释放字节。 */
+export function duplicateSummary(groups: Array<{ wasted: number; paths: string[] }>): DedupeSummary {
+	let files = 0;
+	let wasted = 0;
+	for (const group of groups) {
+		files += group.paths.length;
+		wasted += group.wasted;
+	}
+	return { groups: groups.length, files, wasted };
+}
+
 // ---------------------------------------------------------------- 保养计划
 
 export interface PlanTasks {

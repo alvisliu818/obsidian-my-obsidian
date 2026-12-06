@@ -20,19 +20,26 @@ import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import {
 	DEFAULT_PLAN,
+	dedupeCandidates,
 	diffPluginVersions,
+	duplicateSummary,
 	formatBytes,
+	isMarkdownFile,
 	mountState,
 	nextPlanRun,
+	pickKeeper,
 	planLabel,
 	remapPath,
+	sameNameGroups,
 	sameSizeGroups,
+	sanitizeDedupeOptions,
 	sanitizePlan,
 	setPathCaseInsensitive,
 	snapshotStamp,
 	snapshotsToPrune,
 	summarizeExtensions,
 	summarizeFolders,
+	type DedupeOptions,
 	type MaintenancePlan,
 	type MountState,
 	type PlanTasks,
@@ -61,6 +68,8 @@ interface MaintenanceData {
 	configFingerprint: string;
 	lastCheckAt?: number;
 	plan: MaintenancePlan;
+	/** 重复文件页上次使用的筛选条件。 */
+	dedupe: DedupeOptions;
 	planNextAt?: number;
 	planLastAt?: number;
 	planLastResult?: string;
@@ -106,6 +115,44 @@ interface SpaceReport {
 	zero: SpaceFile[];
 	orphans: SpaceFile[];
 	duplicates: DuplicateGroup[];
+}
+
+interface DedupeEntry {
+	path: string;
+	size: number;
+	/** 修改时间戳（毫秒）；0 表示拿不到。 */
+	mtime: number;
+	ext: string;
+}
+
+interface DedupeGroup {
+	hash: string;
+	size: number;
+	entries: DedupeEntry[];
+	/** 默认保留的路径（最早修改的一份）。 */
+	keeper: string;
+	wasted: number;
+}
+
+interface SameNameGroup {
+	name: string;
+	entries: DedupeEntry[];
+}
+
+interface DedupeReport {
+	scannedAt: number;
+	options: DedupeOptions;
+	/** 通过范围/体积过滤、进入比对的候选数。 */
+	candidates: number;
+	/** 实际做了哈希的文件数。 */
+	hashed: number;
+	/** 超过单文件上限而跳过的文件数。 */
+	skippedLarge: number;
+	/** 读取失败、无法哈希的文件数。 */
+	unreadable: number;
+	cancelled: boolean;
+	groups: DedupeGroup[];
+	sameName: SameNameGroup[];
 }
 
 interface DeviceCompare {
@@ -231,6 +278,7 @@ const DEFAULT_DATA: MaintenanceData = {
 	knownAppVersion: "",
 	configFingerprint: "",
 	plan: DEFAULT_PLAN,
+	dedupe: sanitizeDedupeOptions(null),
 };
 
 function clampKeep(n: unknown): number {
@@ -303,6 +351,7 @@ export default class MaintenancePlugin extends Plugin {
 			configFingerprint: typeof raw?.configFingerprint === "string" ? raw.configFingerprint : "",
 			lastCheckAt: typeof raw?.lastCheckAt === "number" ? raw.lastCheckAt : undefined,
 			plan: sanitizePlan(raw?.plan),
+			dedupe: sanitizeDedupeOptions(raw?.dedupe),
 			planNextAt: typeof raw?.planNextAt === "number" ? raw.planNextAt : undefined,
 			planLastAt: typeof raw?.planLastAt === "number" ? raw.planLastAt : undefined,
 			planLastResult: typeof raw?.planLastResult === "string" ? raw.planLastResult : undefined,
@@ -341,6 +390,11 @@ export default class MaintenancePlugin extends Plugin {
 			id: "maintenance-run-plan",
 			name: "维护中心：立即执行保养",
 			callback: () => void this.runPlan(true),
+		});
+		this.addCommand({
+			id: "maintenance-find-duplicates",
+			name: "维护中心：发现重复文件",
+			callback: () => void this.discoverDuplicates(),
 		});
 		this.addCommand({
 			id: "maintenance-rollback-latest",
@@ -499,12 +553,22 @@ export default class MaintenancePlugin extends Plugin {
 		}
 	}
 
-	async open(): Promise<void> {
+	async open(tab: Tab = "overview"): Promise<void> {
 		const leaf =
 			this.app.workspace.getLeavesOfType(VIEW_MAINTENANCE)[0] ??
 			this.app.workspace.getLeaf("tab");
 		await leaf.setViewState({ type: VIEW_MAINTENANCE, active: true });
+		if (leaf.view instanceof MaintenanceView) leaf.view.showTab(tab);
 		this.app.workspace.revealLeaf(leaf);
+	}
+
+	/** 命令入口：打开「重复」页并立即开扫。 */
+	async discoverDuplicates(): Promise<void> {
+		await this.open("dedupe");
+		const active = this.app.workspace.getActiveViewOfType(MaintenanceView);
+		const fallback = this.app.workspace.getLeavesOfType(VIEW_MAINTENANCE)[0]?.view;
+		const view = active ?? (fallback instanceof MaintenanceView ? fallback : null);
+		if (view) void view.runDedupeScan();
 	}
 
 	// ------------------------------------------------------------ 运行看门狗
@@ -1491,6 +1555,107 @@ export default class MaintenancePlugin extends Plugin {
 		return this.trashFiles(group.paths.slice(1));
 	}
 
+	// ------------------------------------------------------------ 重复文件
+
+	/** 单文件哈希上限：再大的文件扫描像卡死，直接跳过并在结果里说明。 */
+	private static readonly MAX_DEDUPE_BYTES = 2 * 1024 * 1024 * 1024;
+
+	private dedupeCancel = false;
+
+	cancelDedupe(): void {
+		this.dedupeCancel = true;
+	}
+
+	/**
+	 * 找内容相同的文件：先按体积分组排除绝大多数候选，再对同尺寸文件逐个
+	 * 流式 SHA-256。只读文件，不会移动或删除任何东西。
+	 */
+	async scanDuplicates(
+		options: DedupeOptions,
+		onProgress?: (done: number, total: number) => void,
+	): Promise<DedupeReport> {
+		this.dedupeCancel = false;
+		const files: DedupeEntry[] = this.app.vault.getFiles().map((file) => ({
+			path: file.path,
+			size: file.stat?.size ?? 0,
+			mtime: file.stat?.mtime ?? 0,
+			ext: file.extension ?? "",
+		}));
+		const candidates = dedupeCandidates(files, options);
+		const sized = sameSizeGroups(candidates);
+		const total = sized.reduce((n, group) => n + group.length, 0);
+
+		const groups: DedupeGroup[] = [];
+		let done = 0;
+		let skippedLarge = 0;
+		let unreadable = 0;
+
+		outer: for (const sizeGroup of sized) {
+			const byHash = new Map<string, DedupeEntry[]>();
+			for (const file of sizeGroup) {
+				if (this.dedupeCancel) break outer;
+				if (file.size > MaintenancePlugin.MAX_DEDUPE_BYTES) {
+					skippedLarge++;
+					done++;
+					onProgress?.(done, total);
+					continue;
+				}
+				try {
+					const hash = await hashFile(path.join(this.vaultBase(), file.path));
+					const row = byHash.get(hash) ?? [];
+					row.push(file);
+					byHash.set(hash, row);
+				} catch {
+					// 读不到的文件不参与比对，避免把不可读当成重复。
+					unreadable++;
+				}
+				done++;
+				onProgress?.(done, total);
+			}
+			for (const [hash, entries] of byHash) {
+				if (entries.length < 2) continue;
+				const keeper = pickKeeper(entries);
+				const ordered = [...entries].sort((a, b) =>
+					a.path === keeper ? -1 : b.path === keeper ? 1 : a.path.localeCompare(b.path),
+				);
+				groups.push({
+					hash,
+					size: entries[0].size,
+					entries: ordered,
+					keeper,
+					wasted: entries[0].size * (entries.length - 1),
+				});
+			}
+		}
+
+		groups.sort((a, b) => b.wasted - a.wasted || a.entries[0].path.localeCompare(b.entries[0].path));
+		const scopeFiles = files.filter((file) => options.scope === "all" || !isMarkdownFile(file));
+		const sameName: SameNameGroup[] = options.sameName
+			? sameNameGroups(scopeFiles).map((group) => ({
+					name: group[0].path.split("/").pop() ?? group[0].path,
+					entries: group,
+				}))
+			: [];
+		return {
+			scannedAt: Date.now(),
+			options: { ...options },
+			candidates: candidates.length,
+			hashed: done,
+			skippedLarge,
+			unreadable,
+			cancelled: this.dedupeCancel,
+			groups,
+			sameName,
+		};
+	}
+
+	/** 保留指定的一份，其余移入系统回收站。 */
+	async keepDuplicate(group: DedupeGroup, keepPath: string): Promise<{ done: number; skipped: number }> {
+		const others = group.entries.filter((entry) => entry.path !== keepPath).map((entry) => entry.path);
+		if (!others.length) return { done: 0, skipped: 0 };
+		return this.trashFiles(others);
+	}
+
 	// ------------------------------------------------------------ 同步 / 健康汇总
 
 	async scanHealth(): Promise<{ mounts: MountHealth[]; sync: SyncHealth[] }> {
@@ -1890,7 +2055,7 @@ export default class MaintenancePlugin extends Plugin {
 
 // ---------------------------------------------------------------- 视图
 
-type Tab = "overview" | "backup" | "space" | "health" | "plan" | "device";
+type Tab = "overview" | "backup" | "space" | "dedupe" | "health" | "plan" | "device";
 
 class MaintenanceView extends ItemView {
 	private tab: Tab = "overview";
@@ -1898,6 +2063,12 @@ class MaintenanceView extends ItemView {
 	private changes: PluginChange[] = [];
 	private health: { mounts: MountHealth[]; sync: SyncHealth[] } | null = null;
 	private space: SpaceReport | null = null;
+	private dedupe: DedupeReport | null = null;
+	private dedupeOptions: DedupeOptions;
+	private dedupeLoading = false;
+	private dedupeProgress = { done: 0, total: 0 };
+	private dedupeProgressEl: HTMLElement | null = null;
+	private dedupeLimit = 20;
 	private compare: DeviceCompare | null = null;
 	private pack: { path: string; data: ConfigPack; compare: PackCompare } | null = null;
 	private packPath = "";
@@ -1909,6 +2080,15 @@ class MaintenanceView extends ItemView {
 
 	constructor(leaf: WorkspaceLeaf, private plugin: MaintenancePlugin) {
 		super(leaf);
+		this.dedupeOptions = { ...plugin.data.dedupe };
+	}
+
+	/** 命令 / 快捷入口切页；调用方保证视图已挂载。 */
+	showTab(tab: Tab): void {
+		if (this.tab === tab) return;
+		this.tab = tab;
+		this.render();
+		if (tab === "health" && !this.health && !this.healthLoading) void this.refreshHealth();
 	}
 
 	getViewType(): string {
@@ -1972,6 +2152,39 @@ class MaintenanceView extends ItemView {
 		}
 	}
 
+	/** 开始（或重新开始）重复文件扫描；命令入口也走这里。 */
+	async runDedupeScan(): Promise<void> {
+		if (this.dedupeLoading) return;
+		this.dedupeLoading = true;
+		this.error = "";
+		this.dedupeProgress = { done: 0, total: 0 };
+		this.dedupeLimit = 20;
+		this.render();
+		const options = { ...this.dedupeOptions };
+		this.plugin.data.dedupe = options;
+		void this.plugin.save();
+		try {
+			this.dedupe = await this.plugin.scanDuplicates(options, (done, total) => {
+				this.dedupeProgress = { done, total };
+				this.paintDedupeProgress();
+			});
+		} catch (err) {
+			this.error = `重复文件扫描失败：${(err as Error).message}`;
+		} finally {
+			this.dedupeLoading = false;
+			this.dedupeProgressEl = null;
+			this.render();
+		}
+	}
+
+	private paintDedupeProgress(): void {
+		if (!this.dedupeProgressEl) return;
+		const { done, total } = this.dedupeProgress;
+		this.dedupeProgressEl.setText(
+			total ? `正在比对 ${done} / ${total} 个同尺寸文件…` : "正在整理候选文件…",
+		);
+	}
+
 	private render(): void {
 		const { contentEl } = this;
 		contentEl.empty();
@@ -1984,6 +2197,7 @@ class MaintenanceView extends ItemView {
 			["overview", "概览"],
 			["backup", "备份"],
 			["space", "空间"],
+			["dedupe", "重复"],
 			["health", "同步"],
 			["plan", "计划"],
 			["device", "设备与运行"],
@@ -2005,6 +2219,7 @@ class MaintenanceView extends ItemView {
 		if (this.tab === "overview") this.renderOverview(contentEl);
 		else if (this.tab === "backup") this.renderBackup(contentEl);
 		else if (this.tab === "space") this.renderSpace(contentEl);
+		else if (this.tab === "dedupe") this.renderDedupe(contentEl);
 		else if (this.tab === "health") this.renderHealth(contentEl);
 		else if (this.tab === "plan") this.renderPlan(contentEl);
 		else this.renderDevice(contentEl);
@@ -2082,6 +2297,11 @@ class MaintenanceView extends ItemView {
 			this.tab = "space";
 			this.render();
 			void this.refreshSpace();
+		});
+		this.action(actions, "查重复文件", () => {
+			this.tab = "dedupe";
+			this.render();
+			void this.runDedupeScan();
 		});
 		this.action(actions, "同步体检", () => {
 			this.tab = "health";
@@ -2239,6 +2459,11 @@ class MaintenanceView extends ItemView {
 		}
 
 		contentEl.createEl("h3", { text: "重复附件（按 SHA-256）" });
+		const dupBar = contentEl.createDiv({ cls: "myobs-maint__actions" });
+		this.action(dupBar, "去「重复」页逐个核对", () => {
+			this.tab = "dedupe";
+			this.render();
+		});
 		const dup = contentEl.createDiv({ cls: "myobs-maint__list" });
 		if (!space.duplicates.length) {
 			dup.createDiv({ cls: "myobs-maint__empty", text: "没有发现内容完全相同的附件。" });
@@ -2302,6 +2527,264 @@ class MaintenanceView extends ItemView {
 			const ops = row.createDiv({ cls: "myobs-maint__ops" });
 			this.action(ops, "打开", () => void this.openPath(f.path));
 		}
+	}
+
+	private renderDedupe(contentEl: HTMLElement): void {
+		const bar = contentEl.createDiv({ cls: "myobs-maint__actions" });
+		if (this.dedupeLoading) {
+			this.action(bar, "取消扫描", () => {
+				this.plugin.cancelDedupe();
+				new Notice("正在取消，等当前文件读完…");
+			});
+		} else {
+			this.action(
+				bar,
+				this.dedupe ? "重新扫描" : "扫描重复文件",
+				() => void this.runDedupeScan(),
+				true,
+			);
+		}
+
+		const form = contentEl.createDiv({ cls: "myobs-maint__form" });
+		const scopeRow = form.createDiv({ cls: "myobs-maint__form-row" });
+		scopeRow.createSpan({ text: "比对范围" });
+		const scope = scopeRow.createEl("select");
+		for (const [value, label] of [
+			["attachments", "仅附件（推荐）"],
+			["all", "全部文件（含笔记）"],
+		] as const) {
+			const opt = scope.createEl("option", { text: label });
+			opt.value = value;
+		}
+		scope.value = this.dedupeOptions.scope;
+		scope.addEventListener("change", () => {
+			this.dedupeOptions.scope = scope.value === "all" ? "all" : "attachments";
+		});
+
+		const sizeRow = form.createDiv({ cls: "myobs-maint__form-row" });
+		sizeRow.createSpan({ text: "体积下限" });
+		const size = sizeRow.createEl("select");
+		for (const [value, label] of [
+			[0, "不设下限"],
+			[1024, "≥ 1 KB"],
+			[10240, "≥ 10 KB"],
+			[102400, "≥ 100 KB"],
+			[1048576, "≥ 1 MB"],
+			[5 * 1048576, "≥ 5 MB"],
+		] as const) {
+			const opt = size.createEl("option", { text: label });
+			opt.value = String(value);
+		}
+		size.value = String(this.dedupeOptions.minBytes);
+		size.addEventListener("change", () => {
+			const next = Number(size.value);
+			this.dedupeOptions.minBytes = Number.isFinite(next) ? Math.max(0, next) : 1024;
+		});
+
+		const sameRow = form.createDiv({ cls: "myobs-maint__form-row" });
+		sameRow.createSpan({ text: "同时列出同名文件" });
+		const same = sameRow.createEl("input", { type: "checkbox" });
+		same.checked = this.dedupeOptions.sameName;
+		same.addEventListener("change", () => {
+			this.dedupeOptions.sameName = same.checked;
+		});
+
+		contentEl.createDiv({
+			cls: "myobs-maint__hint",
+			text: "先按体积分组排除大部分文件，再对同尺寸文件算 SHA-256；只读不写。清理动作统一移入系统回收站，可从回收站撤回。",
+		});
+
+		if (this.dedupeLoading) {
+			this.dedupeProgressEl = contentEl.createDiv({ cls: "myobs-maint__progress" });
+			this.paintDedupeProgress();
+		}
+
+		const report = this.dedupe;
+		if (!report) {
+			if (!this.dedupeLoading) {
+				contentEl.createDiv({
+					cls: "myobs-maint__empty",
+					text: "点「扫描重复文件」找内容完全相同的文件；默认只比附件，不碰笔记。",
+				});
+			}
+			return;
+		}
+
+		const meta = contentEl.createDiv({ cls: "myobs-maint__hint" });
+		meta.setText(
+			`上次扫描 ${formatTime(report.scannedAt)} · 候选 ${report.candidates} 个 · 已比对 ${report.hashed} 个` +
+				`${report.skippedLarge ? ` · 跳过超大 ${report.skippedLarge} 个` : ""}` +
+				`${report.unreadable ? ` · 读取失败 ${report.unreadable} 个` : ""}` +
+				`${report.cancelled ? " · 已取消（以下是部分结果）" : ""}`,
+		);
+
+		const summary = duplicateSummary(
+			report.groups.map((group) => ({ wasted: group.wasted, paths: group.entries.map((e) => e.path) })),
+		);
+		const cards = contentEl.createDiv({ cls: "myobs-maint__cards" });
+		this.card(cards, "内容重复", `${summary.groups} 组`, `${summary.files} 个文件`);
+		this.card(cards, "可释放", formatBytes(summary.wasted), "每组只留一份时");
+		this.card(
+			cards,
+			"同名文件",
+			report.options.sameName ? `${report.sameName.length} 组` : "未开启",
+			report.options.sameName ? "同名不代表内容相同" : "在筛选里开启后显示",
+		);
+		this.card(cards, "候选文件", String(report.candidates), `已哈希 ${report.hashed}`);
+
+		contentEl.createEl("h3", { text: "内容重复（按 SHA-256）" });
+		const list = contentEl.createDiv({ cls: "myobs-maint__dup-list" });
+		if (!report.groups.length) {
+			list.createDiv({
+				cls: "myobs-maint__empty",
+				text: report.cancelled ? "扫描已取消，还没有完整结果。" : "没有发现内容完全相同的文件。",
+			});
+		} else {
+			const bulk = contentEl.createDiv({ cls: "myobs-maint__actions" });
+			this.action(
+				bulk,
+				`每组保留最早一份（省 ${formatBytes(summary.wasted)}）`,
+				() => void this.keepEarliestAll(),
+			);
+			for (const group of report.groups.slice(0, this.dedupeLimit)) {
+				this.renderDuplicateGroup(list, group);
+			}
+			if (report.groups.length > this.dedupeLimit) {
+				this.action(
+					list,
+					`显示更多（还有 ${report.groups.length - this.dedupeLimit} 组）`,
+					() => {
+						this.dedupeLimit += 20;
+						this.render();
+					},
+				);
+			}
+		}
+
+		contentEl.createEl("h3", { text: "同名文件（不看内容）" });
+		if (!report.options.sameName) {
+			contentEl.createDiv({
+				cls: "myobs-maint__hint",
+				text: "没有开启同名扫描。同名文件常常是不同版本，勾选上方选项后再扫一次即可列出。",
+			});
+			return;
+		}
+		const sameList = contentEl.createDiv({ cls: "myobs-maint__list" });
+		if (!report.sameName.length) {
+			sameList.createDiv({ cls: "myobs-maint__empty", text: "没有发现重名的文件。" });
+			return;
+		}
+		contentEl.createDiv({
+			cls: "myobs-maint__hint",
+			text: "同名不等于重复，这里只列出来方便人工判断，不提供一键清理。",
+		});
+		for (const group of report.sameName.slice(0, this.dedupeLimit)) {
+			const card = sameList.createDiv({ cls: "myobs-maint__dup" });
+			const head = card.createDiv({ cls: "myobs-maint__dup-head" });
+			head.createSpan({ text: `${group.name} · ${group.entries.length} 份` });
+			for (const entry of group.entries) {
+				const row = card.createDiv({ cls: "myobs-maint__dup-row" });
+				const body = row.createDiv({ cls: "myobs-maint__body" });
+				body.createDiv({ cls: "myobs-maint__name", text: entry.path });
+				body.createDiv({
+					cls: "myobs-maint__meta",
+					text: `${formatBytes(entry.size)} · ${formatTime(entry.mtime)}`,
+				});
+				const ops = row.createDiv({ cls: "myobs-maint__ops" });
+				this.action(ops, "打开", () => void this.openPath(entry.path));
+			}
+		}
+	}
+
+	private renderDuplicateGroup(parent: HTMLElement, group: DedupeGroup): void {
+		const card = parent.createDiv({ cls: "myobs-maint__dup" });
+		const head = card.createDiv({ cls: "myobs-maint__dup-head" });
+		head.createSpan({ text: `${group.entries.length} 份相同 · ${formatBytes(group.size)}` });
+		head.createSpan({ cls: "myobs-maint__dup-waste", text: `可省 ${formatBytes(group.wasted)}` });
+		for (const entry of group.entries) {
+			const row = card.createDiv({ cls: "myobs-maint__dup-row" });
+			const body = row.createDiv({ cls: "myobs-maint__body" });
+			const name = entry.path.split("/").pop() ?? entry.path;
+			const folder = entry.path.slice(0, Math.max(0, entry.path.length - name.length - 1)) || "库根";
+			body.createDiv({
+				cls: "myobs-maint__name",
+				text: entry.path === group.keeper ? `${name} · 建议保留` : name,
+			});
+			body.createDiv({
+				cls: "myobs-maint__meta",
+				text: `${folder} · ${formatBytes(entry.size)} · ${formatTime(entry.mtime)}`,
+			});
+			const ops = row.createDiv({ cls: "myobs-maint__ops" });
+			this.action(ops, "打开", () => void this.openPath(entry.path));
+			this.action(ops, "保留此份", () => void this.keepDuplicate(group, entry.path));
+			this.action(ops, "移入回收站", () => void this.trashOneDuplicate(entry, group));
+		}
+	}
+
+	private async keepDuplicate(group: DedupeGroup, keepPath: string): Promise<void> {
+		const others = group.entries.filter((entry) => entry.path !== keepPath).map((entry) => entry.path);
+		if (!others.length) return;
+		if (
+			typeof window.confirm === "function" &&
+			!window.confirm(`保留 ${keepPath}，其余 ${others.length} 份移入系统回收站？`)
+		)
+			return;
+		const result = await this.plugin.keepDuplicate(group, keepPath);
+		new Notice(`已移入回收站 ${result.done} 个${result.skipped ? `，跳过 ${result.skipped} 个` : ""}`);
+		this.dropDedupePaths(others);
+	}
+
+	private async trashOneDuplicate(entry: DedupeEntry, group: DedupeGroup): Promise<void> {
+		if (
+			typeof window.confirm === "function" &&
+			!window.confirm(`把 ${entry.path} 移入系统回收站？同组还有 ${group.entries.length - 1} 份。`)
+		)
+			return;
+		const result = await this.plugin.trashFiles([entry.path]);
+		new Notice(`已移入回收站 ${result.done} 个${result.skipped ? `，跳过 ${result.skipped} 个` : ""}`);
+		this.dropDedupePaths([entry.path]);
+	}
+
+	private async keepEarliestAll(): Promise<void> {
+		const report = this.dedupe;
+		if (!report?.groups.length) return;
+		const paths = report.groups.flatMap((group) =>
+			group.entries.filter((entry) => entry.path !== group.keeper).map((entry) => entry.path),
+		);
+		if (!paths.length) return;
+		if (
+			typeof window.confirm === "function" &&
+			!window.confirm(`每组保留最早修改的一份，其余 ${paths.length} 份移入系统回收站？可从这里撤回。`)
+		)
+			return;
+		const result = await this.plugin.trashFiles(paths);
+		new Notice(`已移入回收站 ${result.done} 个${result.skipped ? `，跳过 ${result.skipped} 个` : ""}`);
+		this.dropDedupePaths(paths);
+	}
+
+	/** 删除成功后同步内存结果，避免为了刷新再全量扫描一遍。 */
+	private dropDedupePaths(paths: string[]): void {
+		const report = this.dedupe;
+		if (!report || !paths.length) return;
+		const gone = new Set(paths);
+		const groups: DedupeGroup[] = [];
+		for (const group of report.groups) {
+			const entries = group.entries.filter((entry) => !gone.has(entry.path));
+			if (entries.length < 2) continue;
+			groups.push({
+				...group,
+				entries,
+				keeper: entries.some((entry) => entry.path === group.keeper)
+					? group.keeper
+					: pickKeeper(entries),
+				wasted: group.size * (entries.length - 1),
+			});
+		}
+		report.groups = groups;
+		report.sameName = report.sameName
+			.map((group) => ({ ...group, entries: group.entries.filter((entry) => !gone.has(entry.path)) }))
+			.filter((group) => group.entries.length > 1);
+		this.render();
 	}
 
 	private renderPlan(contentEl: HTMLElement): void {

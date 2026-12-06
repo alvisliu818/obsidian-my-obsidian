@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+	DEFAULT_DEDUPE,
+	dedupeCandidates,
 	diffPluginVersions,
+	duplicateSummary,
 	formatBytes,
+	isMarkdownFile,
+	isTrashPath,
 	mountState,
 	nextPlanRun,
+	pickKeeper,
 	remapPath,
+	sameNameGroups,
 	sameSizeGroups,
+	sanitizeDedupeOptions,
 	sanitizePlan,
 	setPathCaseInsensitive,
 	snapshotStamp,
@@ -103,5 +111,71 @@ describe('maintenance model', () => {
 		expect(remapPath('E:\\HOME\\Other\\a', 'E:\\HOME\\Notes', 'D:\\Notes')).toBeNull();
 		setPathCaseInsensitive(false);
 		expect(remapPath('/old/vault/a', '/old/vault', '/new/vault')).toBe('/new/vault/a');
+	});
+
+	it('sanitizes duplicate-finder options', () => {
+		expect(sanitizeDedupeOptions(null)).toEqual(DEFAULT_DEDUPE);
+		expect(sanitizeDedupeOptions({ minBytes: -5, scope: 'all', sameName: 1 })).toEqual({
+			minBytes: 0,
+			scope: 'all',
+			sameName: false,
+		});
+		expect(sanitizeDedupeOptions({ minBytes: Number.NaN }).minBytes).toBe(1024);
+	});
+
+	it('filters duplicate candidates by scope and minimum size', () => {
+		const files = [
+			{ path: 'a.png', size: 2048, mtime: 1, ext: 'png' },
+			{ path: 'note.md', size: 4096, mtime: 1, ext: 'md' },
+			{ path: 'empty.bin', size: 0, mtime: 1, ext: 'bin' },
+			{ path: 'tiny.txt', size: 10, mtime: 1, ext: 'txt' },
+			{ path: '_trash/old/a.png', size: 2048, mtime: 1, ext: 'png' },
+		];
+		const attachments = dedupeCandidates(files, { minBytes: 1024, scope: 'attachments', sameName: false });
+		expect(attachments.map((f) => f.path)).toEqual(['a.png']);
+		const all = dedupeCandidates(files, { minBytes: 0, scope: 'all', sameName: false });
+		expect(all.map((f) => f.path)).toEqual(['a.png', 'note.md', 'tiny.txt']);
+		expect(isMarkdownFile({ path: 'x/y.MD' })).toBe(true);
+		expect(isTrashPath('_trash/a.png')).toBe(true);
+		expect(isTrashPath('.trash/a.png')).toBe(true);
+		expect(isTrashPath('_trashcan/a.png')).toBe(false);
+	});
+
+	it('keeps the oldest copy and breaks ties by depth', () => {
+		expect(
+			pickKeeper([
+				{ path: 'copy/b.png', mtime: 200 },
+				{ path: 'original.png', mtime: 100 },
+				{ path: 'copy/a.png', mtime: 200 },
+			]),
+		).toBe('original.png');
+		expect(
+			pickKeeper([
+				{ path: 'deep/dir/a.png', mtime: 5 },
+				{ path: 'a.png', mtime: 5 },
+			]),
+		).toBe('a.png');
+		expect(pickKeeper([])).toBe('');
+	});
+
+	it('groups same-name files and skips scaffolding names', () => {
+		const groups = sameNameGroups([
+			{ path: 'a/photo.png', size: 1 },
+			{ path: 'b/Photo.PNG', size: 2 },
+			{ path: 'a/README.md', size: 1 },
+			{ path: 'b/README.md', size: 1 },
+			{ path: '_trash/old/photo.png', size: 3 },
+			{ path: 'solo.png', size: 1 },
+		]);
+		expect(groups.map((g) => g.map((f) => f.path))).toEqual([['a/photo.png', 'b/Photo.PNG']]);
+	});
+
+	it('summarizes duplicate groups', () => {
+		expect(
+			duplicateSummary([
+				{ wasted: 100, paths: ['a', 'b'] },
+				{ wasted: 50, paths: ['c', 'd', 'e'] },
+			]),
+		).toEqual({ groups: 2, files: 5, wasted: 150 });
 	});
 });
