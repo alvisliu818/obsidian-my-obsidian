@@ -17,6 +17,7 @@ import { VirtualTreeManager } from "./virtual-tree-manager";
 import { AncestryEngine } from "../../utils/ancestry";
 import { PathSuggest } from "../path-suggest";
 import { Logger } from "../../utils/logger";
+import { AutoHideChrome } from "../../../../shared/autoHideChrome";
 
 export const VIEW_TYPE_ABSTRACT_FOLDER = "abstract-folder-view";
 
@@ -37,6 +38,8 @@ export class AbstractFolderView extends ItemView {
   private columnRenderer: ColumnRenderer;
   private contextMenuHandler: ContextMenuHandler;
   private toolbar!: AbstractFolderViewToolbar;
+  private autoHideChrome: AutoHideChrome | undefined;
+  private chromeEl: HTMLElement | null = null;
   private fileRevealManager: FileRevealManager | undefined;
   private dragManager: DragManager;
   private resizeObserver: ResizeObserver | undefined;
@@ -100,12 +103,20 @@ export class AbstractFolderView extends ItemView {
     this.contentEl.empty();
     this.contentEl.addClass("abstract-folder-view");
     
-    const toolbarEl = this.contentEl.createDiv({ cls: "abstract-folder-toolbar-container" });
+    const chromeEl = this.contentEl.createDiv({ cls: "abstract-folder-chrome" });
+    this.chromeEl = chromeEl;
+    const toolbarEl = chromeEl.createDiv({ cls: "abstract-folder-toolbar-container" });
     this.toolbar = new AbstractFolderViewToolbar(
        this.app, this.settings, this.plugin, this.viewState, toolbarEl,
        () => { void this.expandAll(); }, () => { void this.collapseAll(); },
        () => this.focusActiveFile()
     );
+
+    this.autoHideChrome = new AutoHideChrome({
+        host: this.contentEl,
+        target: chromeEl,
+        enabled: this.settings.autoHideTopBars,
+    });
 
     const virtualWrapper = this.contentEl.createDiv({ cls: "abstract-folder-virtual-wrapper" });
     this.virtualSpacer = virtualWrapper.createDiv({ cls: "abstract-folder-virtual-spacer" });
@@ -222,6 +233,7 @@ export class AbstractFolderView extends ItemView {
     });
 
     this.resizeObserver = new ResizeObserver(() => {
+        this.autoHideChrome?.refresh();
         if (this.settings.viewStyle === 'tree') {
             window.requestAnimationFrame(() => this.virtualTreeManager.updateRender());
         }
@@ -325,6 +337,9 @@ export class AbstractFolderView extends ItemView {
   }
 
   public onClose = () => {
+    this.autoHideChrome?.destroy();
+    this.autoHideChrome = undefined;
+    this.chromeEl = null;
     if (this.resizeObserver) {
         this.resizeObserver.disconnect();
         this.resizeObserver = undefined;
@@ -341,6 +356,7 @@ export class AbstractFolderView extends ItemView {
   private renderView = () => {
     this.contentEl.removeClass("abstract-folder-columns-wrapper");
     this.contentEl.removeClass("abstract-folder-tree-wrapper");
+    this.autoHideChrome?.setEnabled(this.settings.autoHideTopBars);
 
     const children = Array.from(this.contentEl.children);
     children.forEach(child => {
@@ -348,6 +364,7 @@ export class AbstractFolderView extends ItemView {
             !child.hasClass("abstract-folder-header-title") &&
             !child.hasClass("abstract-folder-search-header") &&
             !child.hasClass("abstract-folder-header-wrapper") &&
+            !child.hasClass("abstract-folder-chrome") &&
             !child.hasClass("abstract-folder-toolbar-container")) {
             child.remove();
         }
@@ -357,6 +374,7 @@ export class AbstractFolderView extends ItemView {
     this.toolbar?.setupToolbarActions();
     this.renderHeader();
     this.renderSearchHeader();
+    this.autoHideChrome?.refresh();
 
     if (this.isLoading && this.indexer.getGraph().allFiles.size === 0) {
         this.hideVirtualContainers();
@@ -409,10 +427,12 @@ export class AbstractFolderView extends ItemView {
         searchHeader.addClass("abstract-folder-search-header");
         
         // Ensure proper order for sticky positioning: Toolbar -> Search -> Group Title
+        const chrome = this.chromeEl ?? this.contentEl.querySelector(".abstract-folder-chrome") as HTMLElement | null;
         const toolbarContainer = this.contentEl.querySelector(".abstract-folder-toolbar-container");
         const headerTitle = this.contentEl.querySelector(".abstract-folder-header-title");
         
-        if (headerTitle) headerTitle.before(searchHeader);
+        if (chrome) chrome.appendChild(searchHeader);
+        else if (headerTitle) headerTitle.before(searchHeader);
         else if (toolbarContainer) toolbarContainer.after(searchHeader);
         else this.contentEl.prepend(searchHeader);
 
@@ -513,11 +533,15 @@ export class AbstractFolderView extends ItemView {
     } else {
         this.searchInputEl = searchHeader.querySelector(".ancestry-search-input") as HTMLInputElement;
         
-        // Re-inject PathSuggest if it's not active (though PathSuggest usually stays)
-        // But importantly, ensure it's before any existing title
-        const headerTitle = this.contentEl.querySelector(".abstract-folder-header-title");
-        if (headerTitle && headerTitle.previousSibling !== searchHeader) {
-            headerTitle.before(searchHeader);
+        // Keep the search bar inside the shared top-bar wrapper so it collapses with the toolbar.
+        const chrome = this.chromeEl ?? this.contentEl.querySelector(".abstract-folder-chrome") as HTMLElement | null;
+        if (chrome) {
+            if (searchHeader.parentElement !== chrome) chrome.appendChild(searchHeader);
+        } else {
+            const headerTitle = this.contentEl.querySelector(".abstract-folder-header-title");
+            if (headerTitle && headerTitle.previousSibling !== searchHeader) {
+                headerTitle.before(searchHeader);
+            }
         }
     }
   }
@@ -535,10 +559,10 @@ export class AbstractFolderView extends ItemView {
             headerEl = document.createElement("div");
             headerEl.textContent = headerText;
             headerEl.addClass("abstract-folder-header-title");
-            const searchHeader = this.contentEl.querySelector(".abstract-folder-search-header");
+            const chrome = this.chromeEl ?? this.contentEl.querySelector(".abstract-folder-chrome") as HTMLElement | null;
             const toolbarContainer = this.contentEl.querySelector(".abstract-folder-toolbar-container");
             
-            if (searchHeader) searchHeader.after(headerEl);
+            if (chrome) chrome.after(headerEl);
             else if (toolbarContainer) toolbarContainer.after(headerEl);
             else this.contentEl.prepend(headerEl);
         } else {

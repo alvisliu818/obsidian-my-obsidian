@@ -14909,6 +14909,11 @@ body.is-tablet.scrolling-overlay-buttons-top .scrolling-overlay-button-container
 }
 
 /* ---- header.css ---- */
+.abstract-folder-chrome {
+	flex: 0 0 auto;
+	min-width: 0;
+}
+
 .abstract-folder-toolbar-container {
 	position: sticky;
 	top: 0;

@@ -42,6 +42,7 @@ export interface AbstractFolderPluginSettings {
   showGroupButton: boolean; // Whether to show the group button
   showCreateNoteButton: boolean; // Whether to show the create note button
   showSearchHeader: boolean; // Whether to show the search bar header
+  autoHideTopBars: boolean; // Whether to auto-hide the toolbar and search header at the top
   maxMenuNameLength: number; // Maximum length of file names shown in menus/dropdowns
   namingConflictStrategy: 'parent' | 'ancestor' | 'none'; // Strategy to resolve name conflicts in flat structure
   namingConflictSeparator: '-' | 'brackets'; // Separator to use for naming conflicts
@@ -92,6 +93,7 @@ export const DEFAULT_SETTINGS: AbstractFolderPluginSettings = {
   showGroupButton: true,
   showCreateNoteButton: true,
   showSearchHeader: true,
+  autoHideTopBars: false,
   maxMenuNameLength: 10,
   namingConflictStrategy: 'parent',
   namingConflictSeparator: '-',

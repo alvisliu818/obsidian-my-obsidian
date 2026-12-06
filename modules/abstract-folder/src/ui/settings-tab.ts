@@ -422,6 +422,23 @@ export class AbstractFolderSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName("Auto-hide top bars")
+			.setDesc(
+				"Collapse the toolbar and search bar by default. Hover at the top edge for a moment to reveal them; they collapse again after the pointer leaves.",
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.autoHideTopBars)
+					.onChange(async (value) => {
+						this.plugin.settings.autoHideTopBars = value;
+						await this.plugin.saveSettings();
+						this.app.workspace.trigger(
+							"abstract-folder:graph-updated",
+						);
+					}),
+			);
+
+		new Setting(containerEl)
 			.setName("Show view style toggle")
 			.setDesc(
 				"Toggle the visibility of the tree/column view switch button.",
