@@ -9,6 +9,7 @@ import { ColumnRenderer } from '../column/column-renderer';
 import { ViewState } from '../view-state';
 import { buildFolderTree } from '../../utils/tree-utils';
 import { createSortComparator } from '../../utils/sorting';
+import { firstNonEmptyString } from '../../utils/displayName';
 import { ContextMenuHandler } from "../context-menu";
 import { AbstractFolderViewToolbar } from "../toolbar/abstract-folder-view-toolbar";
 import { FileRevealManager } from "../../file-reveal-manager";
@@ -946,9 +947,8 @@ export class AbstractFolderView extends ItemView {
         if (priority === 'basename') return fallback;
         if (priority === 'aliases') {
           if (!this.settings.showAliases) continue;
-          const aliases = entry?.frontmatter?.aliases;
-          if (Array.isArray(aliases) && aliases.length > 0 && typeof aliases[0] === 'string') return aliases[0];
-          if (typeof aliases === 'string' && aliases.trim()) return aliases;
+          const alias = firstNonEmptyString(entry?.frontmatter?.aliases);
+          if (alias) return alias;
           continue;
         }
         const value = entry?.frontmatter?.[priority];
@@ -967,9 +967,8 @@ export class AbstractFolderView extends ItemView {
 
         if (priority === 'aliases') {
           if (!this.settings.showAliases) continue;
-          const aliases = frontmatter?.aliases as string | string[] | undefined;
-          if (Array.isArray(aliases) && aliases.length > 0) return String(aliases[0]);
-          else if (typeof aliases === 'string') return aliases;
+          const alias = firstNonEmptyString(frontmatter?.aliases);
+          if (alias) return alias;
           continue;
         }
 
@@ -982,7 +981,7 @@ export class AbstractFolderView extends ItemView {
         }
       }
 
-      return node.file.basename; // Final fallback
+      return node.file.basename || node.path.split('/').pop() || node.path; // Final fallback
     }
     return node.path.split('/').pop() || node.path;
   }
