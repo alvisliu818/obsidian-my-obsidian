@@ -13,7 +13,7 @@
  * 备份存 `插件目录/ops-backups/<时间>/`，不写库内笔记目录，也不含本插件
  * 自己的 main.js / data.json，避免越权覆盖正在运行的宿主。
  */
-import { ItemView, Notice, Plugin, TFile, WorkspaceLeaf } from "obsidian";
+import { ItemView, Notice, Plugin, TFile, TFolder, WorkspaceLeaf } from "obsidian";
 import { promises as fsp, createReadStream } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
@@ -21,10 +21,11 @@ import { createHash } from "node:crypto";
 import {
 	DEFAULT_PLAN,
 	dedupeCandidates,
+	dedupePatternError,
+	dedupeScopeFiles,
 	diffPluginVersions,
 	duplicateSummary,
 	formatBytes,
-	isMarkdownFile,
 	mountState,
 	nextPlanRun,
 	pickKeeper,
@@ -151,6 +152,8 @@ interface DedupeReport {
 	/** 读取失败、无法哈希的文件数。 */
 	unreadable: number;
 	cancelled: boolean;
+	/** 白名单/黑名单正则不合法时的提示；正常为空。 */
+	patternError: string;
 	groups: DedupeGroup[];
 	sameName: SameNameGroup[];
 }
@@ -1629,7 +1632,7 @@ export default class MaintenancePlugin extends Plugin {
 		}
 
 		groups.sort((a, b) => b.wasted - a.wasted || a.entries[0].path.localeCompare(b.entries[0].path));
-		const scopeFiles = files.filter((file) => options.scope === "all" || !isMarkdownFile(file));
+		const scopeFiles = dedupeScopeFiles(files, options);
 		const sameName: SameNameGroup[] = options.sameName
 			? sameNameGroups(scopeFiles).map((group) => ({
 					name: group[0].path.split("/").pop() ?? group[0].path,
@@ -1644,6 +1647,7 @@ export default class MaintenancePlugin extends Plugin {
 			skippedLarge,
 			unreadable,
 			cancelled: this.dedupeCancel,
+			patternError: dedupePatternError(options),
 			groups,
 			sameName,
 		};
@@ -2155,12 +2159,19 @@ class MaintenanceView extends ItemView {
 	/** 开始（或重新开始）重复文件扫描；命令入口也走这里。 */
 	async runDedupeScan(): Promise<void> {
 		if (this.dedupeLoading) return;
+		const options = sanitizeDedupeOptions(this.dedupeOptions);
+		const patternError = dedupePatternError(options);
+		if (patternError) {
+			this.error = patternError;
+			this.render();
+			return;
+		}
+		this.dedupeOptions = options;
 		this.dedupeLoading = true;
 		this.error = "";
 		this.dedupeProgress = { done: 0, total: 0 };
 		this.dedupeLimit = 20;
 		this.render();
-		const options = { ...this.dedupeOptions };
 		this.plugin.data.dedupe = options;
 		void this.plugin.save();
 		try {
@@ -2529,6 +2540,33 @@ class MaintenanceView extends ItemView {
 		}
 	}
 
+	private dedupeFolderChoices(): string[] {
+		const folders: string[] = [];
+		for (const item of this.app.vault.getAllLoadedFiles()) {
+			if (item instanceof TFolder && item.path && item.path !== "/") folders.push(item.path);
+		}
+		return folders.sort((a, b) => a.localeCompare(b)).slice(0, 400);
+	}
+
+	private renderDedupeFolderChips(parent: HTMLElement): void {
+		parent.empty();
+		if (!this.dedupeOptions.folders.length) {
+			parent.createSpan({ cls: "myobs-maint__chip myobs-maint__chip--empty", text: "留空 = 全库" });
+			return;
+		}
+		for (const folder of [...this.dedupeOptions.folders]) {
+			const chip = parent.createSpan({ cls: "myobs-maint__chip" });
+			chip.createSpan({ text: folder });
+			const remove = chip.createEl("button", { text: "×" });
+			remove.type = "button";
+			remove.setAttribute("aria-label", `移除 ${folder}`);
+			remove.addEventListener("click", () => {
+				this.dedupeOptions.folders = this.dedupeOptions.folders.filter((item) => item !== folder);
+				this.renderDedupeFolderChips(parent);
+			});
+		}
+	}
+
 	private renderDedupe(contentEl: HTMLElement): void {
 		const bar = contentEl.createDiv({ cls: "myobs-maint__actions" });
 		if (this.dedupeLoading) {
@@ -2561,25 +2599,116 @@ class MaintenanceView extends ItemView {
 			this.dedupeOptions.scope = scope.value === "all" ? "all" : "attachments";
 		});
 
-		const sizeRow = form.createDiv({ cls: "myobs-maint__form-row" });
-		sizeRow.createSpan({ text: "体积下限" });
-		const size = sizeRow.createEl("select");
-		for (const [value, label] of [
-			[0, "不设下限"],
-			[1024, "≥ 1 KB"],
-			[10240, "≥ 10 KB"],
-			[102400, "≥ 100 KB"],
-			[1048576, "≥ 1 MB"],
-			[5 * 1048576, "≥ 5 MB"],
-		] as const) {
-			const opt = size.createEl("option", { text: label });
-			opt.value = String(value);
-		}
-		size.value = String(this.dedupeOptions.minBytes);
-		size.addEventListener("change", () => {
-			const next = Number(size.value);
-			this.dedupeOptions.minBytes = Number.isFinite(next) ? Math.max(0, next) : 1024;
+		const fillBytes = (
+			select: HTMLSelectElement,
+			values: Array<readonly [number, string]>,
+			current: number,
+		): void => {
+			for (const [value, label] of values) {
+				const opt = select.createEl("option", { text: label });
+				opt.value = String(value);
+			}
+			if (!values.some(([value]) => value === current)) {
+				const opt = select.createEl("option", { text: formatBytes(current) });
+				opt.value = String(current);
+			}
+			select.value = String(current);
+		};
+
+		const minRow = form.createDiv({ cls: "myobs-maint__form-row" });
+		minRow.createSpan({ text: "体积下限" });
+		const min = minRow.createEl("select");
+		fillBytes(
+			min,
+			[
+				[0, "不设下限"],
+				[1024, "≥ 1 KB"],
+				[10240, "≥ 10 KB"],
+				[102400, "≥ 100 KB"],
+				[1048576, "≥ 1 MB"],
+				[5 * 1048576, "≥ 5 MB"],
+				[50 * 1048576, "≥ 50 MB"],
+				[200 * 1048576, "≥ 200 MB"],
+			],
+			this.dedupeOptions.minBytes,
+		);
+		min.addEventListener("change", () => {
+			this.dedupeOptions.minBytes = Number(min.value) || 0;
 		});
+
+		const maxRow = form.createDiv({ cls: "myobs-maint__form-row" });
+		maxRow.createSpan({ text: "体积上限" });
+		const max = maxRow.createEl("select");
+		fillBytes(
+			max,
+			[
+				[0, "不设上限"],
+				[100 * 1024, "≤ 100 KB"],
+				[1048576, "≤ 1 MB"],
+				[5 * 1048576, "≤ 5 MB"],
+				[50 * 1048576, "≤ 50 MB"],
+				[200 * 1048576, "≤ 200 MB"],
+				[1024 * 1048576, "≤ 1 GB"],
+				[4096 * 1048576, "≤ 4 GB"],
+			],
+			this.dedupeOptions.maxBytes,
+		);
+		max.addEventListener("change", () => {
+			this.dedupeOptions.maxBytes = Number(max.value) || 0;
+		});
+
+		const folderRow = form.createDiv({ cls: "myobs-maint__form-row" });
+		folderRow.createSpan({ text: "限定文件夹" });
+		const picker = folderRow.createDiv({ cls: "myobs-maint__folder-picker" });
+		const folderSelect = picker.createEl("select");
+		folderSelect.createEl("option", { text: "选择文件夹…", value: "" });
+		for (const folder of this.dedupeFolderChoices()) {
+			folderSelect.createEl("option", { text: folder, value: folder });
+		}
+		const addFolder = picker.createEl("button", { text: "添加" });
+		addFolder.type = "button";
+		const chips = form.createDiv({ cls: "myobs-maint__chips" });
+		this.renderDedupeFolderChips(chips);
+		addFolder.addEventListener("click", () => {
+			const value = folderSelect.value;
+			if (!value || this.dedupeOptions.folders.includes(value)) return;
+			this.dedupeOptions.folders.push(value);
+			this.renderDedupeFolderChips(chips);
+		});
+
+		const includeRow = form.createDiv({ cls: "myobs-maint__form-row" });
+		includeRow.createSpan({ text: "白名单正则" });
+		const include = includeRow.createEl("input", {
+			type: "text",
+			placeholder: "留空不限，如 ^附件/",
+		});
+		include.value = this.dedupeOptions.include;
+
+		const excludeRow = form.createDiv({ cls: "myobs-maint__form-row" });
+		excludeRow.createSpan({ text: "黑名单正则" });
+		const exclude = excludeRow.createEl("input", {
+			type: "text",
+			placeholder: "命中即排除，如 /\\.tmp$|\\.bak$/",
+		});
+		exclude.value = this.dedupeOptions.exclude;
+
+		const patternHint = form.createDiv({ cls: "myobs-maint__hint" });
+		const validatePatterns = (): void => {
+			const message = dedupePatternError(this.dedupeOptions);
+			patternHint.setText(
+				message || "白名单只保留命中路径，黑名单优先排除；对库内完整路径做不区分大小写匹配。",
+			);
+			patternHint.toggleClass("is-error", Boolean(message));
+		};
+		include.addEventListener("input", () => {
+			this.dedupeOptions.include = include.value.trim();
+			validatePatterns();
+		});
+		exclude.addEventListener("input", () => {
+			this.dedupeOptions.exclude = exclude.value.trim();
+			validatePatterns();
+		});
+		validatePatterns();
 
 		const sameRow = form.createDiv({ cls: "myobs-maint__form-row" });
 		sameRow.createSpan({ text: "同时列出同名文件" });
@@ -2615,7 +2744,8 @@ class MaintenanceView extends ItemView {
 			`上次扫描 ${formatTime(report.scannedAt)} · 候选 ${report.candidates} 个 · 已比对 ${report.hashed} 个` +
 				`${report.skippedLarge ? ` · 跳过超大 ${report.skippedLarge} 个` : ""}` +
 				`${report.unreadable ? ` · 读取失败 ${report.unreadable} 个` : ""}` +
-				`${report.cancelled ? " · 已取消（以下是部分结果）" : ""}`,
+				`${report.cancelled ? " · 已取消（以下是部分结果）" : ""}` +
+				`${report.patternError ? ` · ${report.patternError}` : ""}`,
 		);
 
 		const summary = duplicateSummary(

@@ -157,25 +157,66 @@ export type DedupeScope = 'attachments' | 'all';
 export interface DedupeOptions {
 	/** 小于该体积的文件不参与内容比对；0 表示不设下限。 */
 	minBytes: number;
+	/** 大于该体积的文件不参与比对；0 表示不设上限。 */
+	maxBytes: number;
 	/** attachments 只比附件；all 连 Markdown 笔记一起比。 */
 	scope: DedupeScope;
 	/** 顺带列出同名文件（同名不代表内容相同）。 */
 	sameName: boolean;
+	/** 只扫这些目录（含子目录）；空数组表示全库。 */
+	folders: string[];
+	/** 路径白名单正则；空字符串表示不限。 */
+	include: string;
+	/** 路径黑名单正则；命中即排除。 */
+	exclude: string;
 }
 
 export const DEFAULT_DEDUPE: DedupeOptions = {
 	minBytes: 1024,
+	maxBytes: 0,
 	scope: 'attachments',
 	sameName: false,
+	folders: [],
+	include: '',
+	exclude: '',
 };
+
+const MAX_DEDUPE_BYTES = 4 * 1024 * 1024 * 1024;
+
+function dedupeBytes(raw: unknown, fallback: number): number {
+	const value = Number(raw);
+	if (!Number.isFinite(value)) return fallback;
+	return Math.max(0, Math.min(MAX_DEDUPE_BYTES, Math.round(value)));
+}
+
+function normalizeFolder(raw: unknown): string {
+	return String(raw)
+		.trim()
+		.replace(/\\/g, '/')
+		.replace(/^\.?\//, '')
+		.replace(/\/+$/, '');
+}
+
+function dedupePattern(raw: unknown): string {
+	return typeof raw === 'string' ? raw.trim().slice(0, 200) : '';
+}
 
 export function sanitizeDedupeOptions(raw: unknown): DedupeOptions {
 	const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<DedupeOptions>;
-	const min = Number(src.minBytes);
+	const minBytes = dedupeBytes(src.minBytes, 1024);
+	let maxBytes = dedupeBytes(src.maxBytes, 0);
+	if (maxBytes > 0 && maxBytes < minBytes) maxBytes = minBytes;
+	const folders = Array.isArray(src.folders)
+		? Array.from(new Set(src.folders.map(normalizeFolder).filter(Boolean))).slice(0, 50)
+		: [];
 	return {
-		minBytes: Number.isFinite(min) ? Math.max(0, Math.min(4 * 1024 * 1024 * 1024, Math.round(min))) : 1024,
+		minBytes,
+		maxBytes,
 		scope: src.scope === 'all' ? 'all' : 'attachments',
 		sameName: src.sameName === true,
+		folders,
+		include: dedupePattern(src.include),
+		exclude: dedupePattern(src.exclude),
 	};
 }
 
@@ -190,14 +231,67 @@ export function isTrashPath(path: string): boolean {
 	return lower.startsWith('_trash/') || lower.startsWith('.trash/');
 }
 
-/** 参与内容比对的候选：跳过空文件、回收站、按范围跳过笔记、按体积下限过滤。 */
-export function dedupeCandidates(files: DedupeEntry[], options: DedupeOptions): DedupeEntry[] {
-	return files.filter((file) => {
-		if (file.size <= 0) return false;
-		if (isTrashPath(file.path)) return false;
-		if (options.scope === 'attachments' && isMarkdownFile(file)) return false;
-		return file.size >= options.minBytes;
+function compilePathRegex(pattern: string): RegExp | null {
+	if (!pattern) return null;
+	try {
+		return new RegExp(pattern, 'i');
+	} catch {
+		return null;
+	}
+}
+
+/** 白名单/黑名单正则是否合法；返回空字符串表示都能用。 */
+export function dedupePatternError(options: Pick<DedupeOptions, 'include' | 'exclude'>): string {
+	for (const [label, pattern] of [
+		['白名单', options.include],
+		['黑名单', options.exclude],
+	] as const) {
+		if (!pattern) continue;
+		try {
+			new RegExp(pattern, 'i');
+		} catch {
+			return `${label}正则无效：${pattern}`;
+		}
+	}
+	return '';
+}
+
+function inDedupeFolders(path: string, folders: string[]): boolean {
+	if (!folders.length) return true;
+	const lower = path.toLowerCase();
+	return folders.some((folder) => {
+		const prefix = folder.toLowerCase();
+		return lower === prefix || lower.startsWith(`${prefix}/`);
 	});
+}
+
+/** 路径级过滤：目录范围 + 白名单 + 黑名单，命中黑名单优先。 */
+export function dedupePathFilter(options: DedupeOptions): (path: string) => boolean {
+	const include = compilePathRegex(options.include);
+	const exclude = compilePathRegex(options.exclude);
+	return (path) => {
+		if (isTrashPath(path)) return false;
+		if (!inDedupeFolders(path, options.folders)) return false;
+		if (include && !include.test(path)) return false;
+		if (exclude && exclude.test(path)) return false;
+		return true;
+	};
+}
+
+/** 目录/正则/范围过滤后的文件，不受体积下限影响（同名文件列表用）。 */
+export function dedupeScopeFiles(files: DedupeEntry[], options: DedupeOptions): DedupeEntry[] {
+	const match = dedupePathFilter(options);
+	return files.filter((file) => match(file.path) && (options.scope === 'all' || !isMarkdownFile(file)));
+}
+
+/** 参与内容比对的候选：在范围过滤基础上再按体积区间筛。 */
+export function dedupeCandidates(files: DedupeEntry[], options: DedupeOptions): DedupeEntry[] {
+	return dedupeScopeFiles(files, options).filter(
+		(file) =>
+			file.size > 0 &&
+			file.size >= options.minBytes &&
+			(options.maxBytes === 0 || file.size <= options.maxBytes),
+	);
 }
 
 export function isMarkdownFile(file: { ext?: string; path: string }): boolean {

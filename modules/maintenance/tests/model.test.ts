@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	DEFAULT_DEDUPE,
 	dedupeCandidates,
+	dedupePatternError,
 	diffPluginVersions,
 	duplicateSummary,
 	formatBytes,
@@ -116,29 +117,59 @@ describe('maintenance model', () => {
 	it('sanitizes duplicate-finder options', () => {
 		expect(sanitizeDedupeOptions(null)).toEqual(DEFAULT_DEDUPE);
 		expect(sanitizeDedupeOptions({ minBytes: -5, scope: 'all', sameName: 1 })).toEqual({
+			...DEFAULT_DEDUPE,
 			minBytes: 0,
 			scope: 'all',
-			sameName: false,
 		});
 		expect(sanitizeDedupeOptions({ minBytes: Number.NaN }).minBytes).toBe(1024);
+		expect(sanitizeDedupeOptions({ minBytes: 2000, maxBytes: 100 }).maxBytes).toBe(2000);
+		expect(sanitizeDedupeOptions({ folders: ['a/', ' b\\c ', 'a', '', '/'] }).folders).toEqual(['a', 'b/c']);
+		expect(sanitizeDedupeOptions({ include: '[', exclude: 'ok' })).toMatchObject({ include: '[', exclude: 'ok' });
 	});
 
-	it('filters duplicate candidates by scope and minimum size', () => {
+	it('filters duplicate candidates by scope and size range', () => {
 		const files = [
 			{ path: 'a.png', size: 2048, mtime: 1, ext: 'png' },
 			{ path: 'note.md', size: 4096, mtime: 1, ext: 'md' },
 			{ path: 'empty.bin', size: 0, mtime: 1, ext: 'bin' },
 			{ path: 'tiny.txt', size: 10, mtime: 1, ext: 'txt' },
+			{ path: 'huge.mp4', size: 9000, mtime: 1, ext: 'mp4' },
 			{ path: '_trash/old/a.png', size: 2048, mtime: 1, ext: 'png' },
 		];
-		const attachments = dedupeCandidates(files, { minBytes: 1024, scope: 'attachments', sameName: false });
-		expect(attachments.map((f) => f.path)).toEqual(['a.png']);
-		const all = dedupeCandidates(files, { minBytes: 0, scope: 'all', sameName: false });
-		expect(all.map((f) => f.path)).toEqual(['a.png', 'note.md', 'tiny.txt']);
+		const opts = (patch: Partial<typeof DEFAULT_DEDUPE> = {}) => ({ ...DEFAULT_DEDUPE, ...patch });
+		const attachments = dedupeCandidates(files, opts({ minBytes: 1024 }));
+		expect(attachments.map((f) => f.path)).toEqual(['a.png', 'huge.mp4']);
+		const all = dedupeCandidates(files, opts({ minBytes: 0, scope: 'all' }));
+		expect(all.map((f) => f.path)).toEqual(['a.png', 'note.md', 'tiny.txt', 'huge.mp4']);
+		const capped = dedupeCandidates(files, opts({ minBytes: 0, maxBytes: 2048, scope: 'all' }));
+		expect(capped.map((f) => f.path)).toEqual(['a.png', 'tiny.txt']);
 		expect(isMarkdownFile({ path: 'x/y.MD' })).toBe(true);
 		expect(isTrashPath('_trash/a.png')).toBe(true);
 		expect(isTrashPath('.trash/a.png')).toBe(true);
 		expect(isTrashPath('_trashcan/a.png')).toBe(false);
+	});
+
+	it('filters by folder scope and include/exclude regex', () => {
+		const files = [
+			{ path: 'assets/photo.png', size: 3000, mtime: 1, ext: 'png' },
+			{ path: 'assets/draft/photo.png', size: 3000, mtime: 1, ext: 'png' },
+			{ path: 'assets/notes.txt', size: 3000, mtime: 1, ext: 'txt' },
+			{ path: 'other/photo.png', size: 3000, mtime: 1, ext: 'png' },
+			{ path: 'assets/deep/PHOTO.PNG', size: 3000, mtime: 1, ext: 'png' },
+		];
+		const base = { ...DEFAULT_DEDUPE, minBytes: 0, scope: 'all' as const };
+		const scoped = dedupeCandidates(files, {
+			...base,
+			folders: ['assets'],
+			include: '\\.(png|jpg)$',
+			exclude: '/draft/',
+		});
+		expect(scoped.map((f) => f.path)).toEqual(['assets/photo.png', 'assets/deep/PHOTO.PNG']);
+		const unscoped = dedupeCandidates(files, { ...base, include: '^other/' });
+		expect(unscoped.map((f) => f.path)).toEqual(['other/photo.png']);
+		expect(dedupePatternError({ include: '[', exclude: '' })).toContain('白名单');
+		expect(dedupePatternError({ include: '', exclude: 'a(' })).toContain('黑名单');
+		expect(dedupePatternError({ include: '', exclude: '' })).toBe('');
 	});
 
 	it('keeps the oldest copy and breaks ties by depth', () => {

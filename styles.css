@@ -87582,6 +87582,15 @@ li.CodeMirror-hint-active {
 .myobs-maint__form-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--font-ui-small); }
 .myobs-maint__form-row > input[type="text"] { width: min(360px, 65%); }
 .myobs-maint__form-row > input[type="number"] { width: 80px; }
+.myobs-maint__form-row > select { max-width: 320px; }
+.myobs-maint__folder-picker { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; max-width: 70%; }
+.myobs-maint__folder-picker > select { max-width: 260px; }
+.myobs-maint__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.myobs-maint__chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 8px; border-radius: 11px; background: var(--background-secondary); font-size: var(--font-ui-smaller); }
+.myobs-maint__chip button { height: auto; padding: 0 4px; line-height: 1.4; background: transparent; box-shadow: none; color: var(--text-muted); }
+.myobs-maint__chip button:hover { color: var(--text-normal); background: transparent; }
+.myobs-maint__chip--empty { padding: 1px 8px; background: transparent; color: var(--text-muted); }
+.myobs-maint__hint.is-error { color: var(--text-error); }
 .myobs-maint__tasks { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 4px 14px; margin: 4px 0 12px; }
 .myobs-maint__task { display: flex; align-items: center; gap: 6px; font-size: var(--font-ui-smaller); }
 .myobs-maint__warn { margin: 10px 0; padding: 8px 10px; border-left: 3px solid var(--text-warning); background: rgba(214, 137, 16, .08); color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.45; }
