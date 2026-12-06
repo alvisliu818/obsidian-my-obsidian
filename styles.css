@@ -87577,6 +87577,12 @@ li.CodeMirror-hint-active {
 .myobs-maint__dup-waste { flex-shrink: 0; color: var(--text-muted); font-size: var(--font-ui-smaller); font-weight: 400; }
 .myobs-maint__dup-row { display: flex; align-items: flex-start; gap: 10px; padding: 5px 0; border-top: 1px dashed var(--background-modifier-border); }
 .myobs-maint__dup-row:first-of-type { border-top: none; }
+.myobs-maint__dup-folder { padding: 2px 10px 8px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-secondary); }
+.myobs-maint__dup-folder > summary { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 7px 0 5px; font-size: var(--font-ui-small); font-weight: 600; cursor: pointer; }
+.myobs-maint__dup-folder[open] > summary { margin-bottom: 6px; border-bottom: 1px dashed var(--background-modifier-border); }
+.myobs-maint__dup-folder-name { word-break: break-all; }
+.myobs-maint__dup-folder .myobs-maint__dup { padding: 4px 0 2px; border: none; background: transparent; }
+.myobs-maint__dup-folder .myobs-maint__dup + .myobs-maint__dup { padding-top: 8px; border-top: 1px dashed var(--background-modifier-border); }
 .myobs-maint__progress { display: flex; align-items: center; gap: 8px; margin: 10px 0; padding: 8px 10px; border-left: 3px solid var(--interactive-accent); background: var(--background-secondary); color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .myobs-maint__form { display: flex; flex-direction: column; gap: 7px; margin: 10px 0 14px; max-width: 620px; }
 .myobs-maint__form-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--font-ui-small); }

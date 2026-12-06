@@ -565,13 +565,9 @@ export default class MaintenancePlugin extends Plugin {
 		this.app.workspace.revealLeaf(leaf);
 	}
 
-	/** 命令入口：打开「重复」页并立即开扫。 */
+	/** 命令入口：只打开「重复」页，扫描由用户点「开始扫描」触发。 */
 	async discoverDuplicates(): Promise<void> {
 		await this.open("dedupe");
-		const active = this.app.workspace.getActiveViewOfType(MaintenanceView);
-		const fallback = this.app.workspace.getLeavesOfType(VIEW_MAINTENANCE)[0]?.view;
-		const view = active ?? (fallback instanceof MaintenanceView ? fallback : null);
-		if (view) void view.runDedupeScan();
 	}
 
 	// ------------------------------------------------------------ 运行看门狗
@@ -2073,6 +2069,8 @@ class MaintenanceView extends ItemView {
 	private dedupeProgress = { done: 0, total: 0 };
 	private dedupeProgressEl: HTMLElement | null = null;
 	private dedupeLimit = 20;
+	/** 收起状态的文件夹分组，切换页面后仍保持。 */
+	private dedupeCollapsed = new Set<string>();
 	private compare: DeviceCompare | null = null;
 	private pack: { path: string; data: ConfigPack; compare: PackCompare } | null = null;
 	private packPath = "";
@@ -2312,7 +2310,6 @@ class MaintenanceView extends ItemView {
 		this.action(actions, "查重复文件", () => {
 			this.tab = "dedupe";
 			this.render();
-			void this.runDedupeScan();
 		});
 		this.action(actions, "同步体检", () => {
 			this.tab = "health";
@@ -2577,7 +2574,7 @@ class MaintenanceView extends ItemView {
 		} else {
 			this.action(
 				bar,
-				this.dedupe ? "重新扫描" : "扫描重复文件",
+				this.dedupe ? "重新扫描" : "开始扫描",
 				() => void this.runDedupeScan(),
 				true,
 			);
@@ -2733,7 +2730,7 @@ class MaintenanceView extends ItemView {
 			if (!this.dedupeLoading) {
 				contentEl.createDiv({
 					cls: "myobs-maint__empty",
-					text: "点「扫描重复文件」找内容完全相同的文件；默认只比附件，不碰笔记。",
+					text: "选好范围、体积和名单后点「开始扫描」；默认只比附件，不碰笔记。",
 				});
 			}
 			return;
@@ -2763,9 +2760,9 @@ class MaintenanceView extends ItemView {
 		this.card(cards, "候选文件", String(report.candidates), `已哈希 ${report.hashed}`);
 
 		contentEl.createEl("h3", { text: "内容重复（按 SHA-256）" });
-		const list = contentEl.createDiv({ cls: "myobs-maint__dup-list" });
 		if (!report.groups.length) {
-			list.createDiv({
+			const empty = contentEl.createDiv({ cls: "myobs-maint__dup-list" });
+			empty.createDiv({
 				cls: "myobs-maint__empty",
 				text: report.cancelled ? "扫描已取消，还没有完整结果。" : "没有发现内容完全相同的文件。",
 			});
@@ -2776,8 +2773,38 @@ class MaintenanceView extends ItemView {
 				`每组保留最早一份（省 ${formatBytes(summary.wasted)}）`,
 				() => void this.keepEarliestAll(),
 			);
+			this.action(bulk, "全部展开", () => this.setDedupeFoldersOpen(true));
+			this.action(bulk, "全部收起", () => this.setDedupeFoldersOpen(false));
+
+			const buckets = new Map<string, DedupeGroup[]>();
 			for (const group of report.groups.slice(0, this.dedupeLimit)) {
-				this.renderDuplicateGroup(list, group);
+				const folder = this.dedupeFolderOf(group.keeper || group.entries[0]?.path || "");
+				const rows = buckets.get(folder) ?? [];
+				rows.push(group);
+				buckets.set(folder, rows);
+			}
+			const ordered = [...buckets.entries()].sort(
+				(a, b) =>
+					b[1].reduce((n, group) => n + group.wasted, 0) -
+						a[1].reduce((n, group) => n + group.wasted, 0) || a[0].localeCompare(b[0]),
+			);
+			const list = contentEl.createDiv({ cls: "myobs-maint__dup-list" });
+			for (const [folder, groups] of ordered) {
+				const details = list.createEl("details", { cls: "myobs-maint__dup-folder" });
+				details.dataset.folder = folder;
+				details.open = !this.dedupeCollapsed.has(folder);
+				const head = details.createEl("summary", { cls: "myobs-maint__dup-folder-head" });
+				head.createSpan({ cls: "myobs-maint__dup-folder-name", text: folder });
+				const wasted = groups.reduce((n, group) => n + group.wasted, 0);
+				head.createSpan({
+					cls: "myobs-maint__dup-waste",
+					text: `${groups.length} 组 · 可省 ${formatBytes(wasted)}`,
+				});
+				details.addEventListener("toggle", () => {
+					if (details.open) this.dedupeCollapsed.delete(folder);
+					else this.dedupeCollapsed.add(folder);
+				});
+				for (const group of groups) this.renderDuplicateGroup(details, group);
 			}
 			if (report.groups.length > this.dedupeLimit) {
 				this.action(
@@ -2826,6 +2853,20 @@ class MaintenanceView extends ItemView {
 		}
 	}
 
+	private dedupeFolderOf(filePath: string): string {
+		const cut = filePath.lastIndexOf("/");
+		return cut > 0 ? filePath.slice(0, cut) : "库根";
+	}
+
+	private setDedupeFoldersOpen(open: boolean): void {
+		for (const el of this.containerEl.querySelectorAll<HTMLDetailsElement>(".myobs-maint__dup-folder")) {
+			const folder = el.dataset.folder ?? "";
+			el.open = open;
+			if (open) this.dedupeCollapsed.delete(folder);
+			else this.dedupeCollapsed.add(folder);
+		}
+	}
+
 	private renderDuplicateGroup(parent: HTMLElement, group: DedupeGroup): void {
 		const card = parent.createDiv({ cls: "myobs-maint__dup" });
 		const head = card.createDiv({ cls: "myobs-maint__dup-head" });
@@ -2835,7 +2876,7 @@ class MaintenanceView extends ItemView {
 			const row = card.createDiv({ cls: "myobs-maint__dup-row" });
 			const body = row.createDiv({ cls: "myobs-maint__body" });
 			const name = entry.path.split("/").pop() ?? entry.path;
-			const folder = entry.path.slice(0, Math.max(0, entry.path.length - name.length - 1)) || "库根";
+			const folder = this.dedupeFolderOf(entry.path);
 			body.createDiv({
 				cls: "myobs-maint__name",
 				text: entry.path === group.keeper ? `${name} · 建议保留` : name,
