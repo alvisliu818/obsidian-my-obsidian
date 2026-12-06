@@ -1569,6 +1569,38 @@ export default class MaintenancePlugin extends Plugin {
 	 * 找内容相同的文件：先按体积分组排除绝大多数候选，再对同尺寸文件逐个
 	 * 流式 SHA-256。只读文件，不会移动或删除任何东西。
 	 */
+	/**
+	 * 同一 inode 的多条路径归为一组物理副本，组内把 pickKeeper 选中的路径排第一。
+	 * Windows 下 dev 是卷序列号、ino 是文件索引，NTFS 硬链接会落到同一组。
+	 */
+	private async physicalCopies(entries: DedupeEntry[]): Promise<DedupeEntry[][]> {
+		const base = this.vaultBase();
+		const map = new Map<string, DedupeEntry[]>();
+		await Promise.all(
+			entries.map(async (entry) => {
+				let key = `path:${entry.path}`;
+				try {
+					const stat = await fsp.stat(path.join(base, entry.path));
+					key = `${stat.dev}:${stat.ino}`;
+				} catch {
+					// 读不到 stat 就按路径单算，后面哈希会记为读取失败。
+				}
+				const row = map.get(key) ?? [];
+				row.push(entry);
+				map.set(key, row);
+			}),
+		);
+		const out: DedupeEntry[][] = [];
+		for (const row of map.values()) {
+			const keeper = pickKeeper(row);
+			row.sort((a, b) =>
+				a.path === keeper ? -1 : b.path === keeper ? 1 : a.path.localeCompare(b.path),
+			);
+			out.push(row);
+		}
+		return out;
+	}
+
 	async scanDuplicates(
 		options: DedupeOptions,
 		onProgress?: (done: number, total: number) => void,
@@ -1590,12 +1622,21 @@ export default class MaintenancePlugin extends Plugin {
 		let unreadable = 0;
 
 		outer: for (const sizeGroup of sized) {
+			if (this.dedupeCancel) break;
+			// 硬链接的多条路径共用 inode，只算一份物理副本，避免把已合并的组又报出来。
+			const physical = await this.physicalCopies(sizeGroup);
+			if (physical.length < 2) {
+				done += sizeGroup.length;
+				onProgress?.(done, total);
+				continue;
+			}
 			const byHash = new Map<string, DedupeEntry[]>();
-			for (const file of sizeGroup) {
+			for (const copies of physical) {
 				if (this.dedupeCancel) break outer;
+				const file = copies[0];
 				if (file.size > MaintenancePlugin.MAX_DEDUPE_BYTES) {
-					skippedLarge++;
-					done++;
+					skippedLarge += copies.length;
+					done += copies.length;
 					onProgress?.(done, total);
 					continue;
 				}
@@ -1606,9 +1647,9 @@ export default class MaintenancePlugin extends Plugin {
 					byHash.set(hash, row);
 				} catch {
 					// 读不到的文件不参与比对，避免把不可读当成重复。
-					unreadable++;
+					unreadable += copies.length;
 				}
-				done++;
+				done += copies.length;
 				onProgress?.(done, total);
 			}
 			for (const [hash, entries] of byHash) {
@@ -1654,6 +1695,62 @@ export default class MaintenancePlugin extends Plugin {
 		const others = group.entries.filter((entry) => entry.path !== keepPath).map((entry) => entry.path);
 		if (!others.length) return { done: 0, skipped: 0 };
 		return this.trashFiles(others);
+	}
+
+	/**
+	 * 把组内其余副本换成指向保留份的硬链接，只省磁盘、不删路径。
+	 * 跨卷或读取失败会跳过；已经是同一 inode 的记为 same。
+	 */
+	async linkDuplicates(
+		group: DedupeGroup,
+		keepPath: string,
+	): Promise<{ done: number; same: number; cross: number; failed: number; resolved: string[] }> {
+		const base = this.vaultBase();
+		const keeperAbs = path.join(base, keepPath);
+		const result = { done: 0, same: 0, cross: 0, failed: 0, resolved: [] as string[] };
+		let keeper: Awaited<ReturnType<typeof fsp.stat>>;
+		try {
+			keeper = await fsp.stat(keeperAbs);
+		} catch {
+			result.failed = Math.max(0, group.entries.length - 1);
+			return result;
+		}
+		for (const entry of group.entries) {
+			if (entry.path === keepPath) continue;
+			const targetAbs = path.join(base, entry.path);
+			try {
+				const target = await fsp.stat(targetAbs);
+				if (target.dev !== keeper.dev) {
+					result.cross++;
+					continue;
+				}
+				if (target.ino === keeper.ino) {
+					result.same++;
+					result.resolved.push(entry.path);
+					continue;
+				}
+				await this.replaceWithHardlink(keeperAbs, targetAbs);
+				result.done++;
+				result.resolved.push(entry.path);
+			} catch {
+				result.failed++;
+			}
+		}
+		return result;
+	}
+
+	/** 先备份原名再把硬链接放到目标路径；链接失败会还原，避免丢文件。 */
+	private async replaceWithHardlink(keeperAbs: string, targetAbs: string): Promise<void> {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const backup = `${targetAbs}.myobs-hl-${stamp}`;
+		await fsp.rename(targetAbs, backup);
+		try {
+			await fsp.link(keeperAbs, targetAbs);
+		} catch (err) {
+			await fsp.rename(backup, targetAbs).catch(() => undefined);
+			throw err;
+		}
+		await fsp.rm(backup, { force: true }).catch(() => undefined);
 	}
 
 	// ------------------------------------------------------------ 同步 / 健康汇总
@@ -2760,6 +2857,10 @@ class MaintenanceView extends ItemView {
 		this.card(cards, "候选文件", String(report.candidates), `已哈希 ${report.hashed}`);
 
 		contentEl.createEl("h3", { text: "内容重复（按 SHA-256）" });
+		contentEl.createDiv({
+			cls: "myobs-maint__hint",
+			text: "「硬链接」让多份路径共用同一份磁盘数据：只省空间、路径都还在，但要求同一磁盘，编辑任意一份会影响全部；百度网盘/OneDrive 等同步盘可能不识别硬链接。",
+		});
 		if (!report.groups.length) {
 			const empty = contentEl.createDiv({ cls: "myobs-maint__dup-list" });
 			empty.createDiv({
@@ -2871,7 +2972,9 @@ class MaintenanceView extends ItemView {
 		const card = parent.createDiv({ cls: "myobs-maint__dup" });
 		const head = card.createDiv({ cls: "myobs-maint__dup-head" });
 		head.createSpan({ text: `${group.entries.length} 份相同 · ${formatBytes(group.size)}` });
-		head.createSpan({ cls: "myobs-maint__dup-waste", text: `可省 ${formatBytes(group.wasted)}` });
+		const headOps = head.createDiv({ cls: "myobs-maint__dup-head-ops" });
+		headOps.createSpan({ cls: "myobs-maint__dup-waste", text: `可省 ${formatBytes(group.wasted)}` });
+		this.action(headOps, "硬链接", () => void this.linkDuplicateGroup(group));
 		for (const entry of group.entries) {
 			const row = card.createDiv({ cls: "myobs-maint__dup-row" });
 			const body = row.createDiv({ cls: "myobs-maint__body" });
@@ -2890,6 +2993,46 @@ class MaintenanceView extends ItemView {
 			this.action(ops, "保留此份", () => void this.keepDuplicate(group, entry.path));
 			this.action(ops, "移入回收站", () => void this.trashOneDuplicate(entry, group));
 		}
+	}
+
+	private async linkDuplicateGroup(group: DedupeGroup): Promise<void> {
+		const others = group.entries.filter((entry) => entry.path !== group.keeper);
+		if (!others.length) return;
+		const message =
+			`把其余 ${others.length} 份替换为指向「${group.keeper}」的硬链接？\n\n` +
+			"硬链接共用同一份磁盘数据：编辑任意一份都会影响全部；跨磁盘的文件会跳过；" +
+			"百度网盘/OneDrive 等同步盘可能不识别硬链接，之后可能重新上传成多份。";
+		if (typeof window.confirm === "function" && !window.confirm(message)) return;
+		const result = await this.plugin.linkDuplicates(group, group.keeper);
+		const skipped = result.cross + result.failed;
+		new Notice(
+			`已硬链接 ${result.done} 个` +
+				`${result.same ? `，已是硬链接 ${result.same} 个` : ""}` +
+				`${skipped ? `，跳过 ${skipped} 个` : ""}`,
+		);
+		if (result.resolved.length) this.forgetDedupePaths(result.resolved);
+	}
+
+	/** 硬链接后路径还在，只从内容重复组里移除，同名文件列表保留。 */
+	private forgetDedupePaths(paths: string[]): void {
+		const report = this.dedupe;
+		if (!report || !paths.length) return;
+		const gone = new Set(paths);
+		const groups: DedupeGroup[] = [];
+		for (const group of report.groups) {
+			const entries = group.entries.filter((entry) => !gone.has(entry.path));
+			if (entries.length < 2) continue;
+			groups.push({
+				...group,
+				entries,
+				keeper: entries.some((entry) => entry.path === group.keeper)
+					? group.keeper
+					: pickKeeper(entries),
+				wasted: group.size * (entries.length - 1),
+			});
+		}
+		report.groups = groups;
+		this.render();
 	}
 
 	private async keepDuplicate(group: DedupeGroup, keepPath: string): Promise<void> {
