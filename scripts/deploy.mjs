@@ -128,6 +128,24 @@ if (wanted("blue-topaz/theme.css")) {
 	}
 }
 
+// ---- Blue Topaz Snippets ----
+// 可选片段单独部署到 <插件目录>/blue-topaz/Snippets/；模块「安装 / 更新
+// Snippets」再复制到 .obsidian/snippets/。不随 --only main.js,styles.css 走，
+// 因为其中字体片段就 1.5MB。
+if (!only || wanted("blue-topaz/Snippets")) {
+	const snippetsSrc = path.join(ROOT, "modules", "blue-topaz", "Snippets");
+	if (!existsSync(snippetsSrc)) {
+		console.warn("  ! 缺少 modules/blue-topaz/Snippets/ —— 设置页将没有可选片段");
+	} else {
+		const files = readdirSync(snippetsSrc).filter((f) => f.toLowerCase().endsWith(".css"));
+		mkdirSync(path.join(TARGET, "blue-topaz", "Snippets"), { recursive: true });
+		for (const f of files) {
+			atomicWriteFile(path.join(snippetsSrc, f), path.join(TARGET, "blue-topaz", "Snippets", f));
+		}
+		console.log(`  blue-topaz/Snippets (${files.length} 个片段)`);
+	}
+}
+
 // ---- OnlyOffice runtime attachments ----
 // 模块的本地 HTML 服务从 manifest.dir 读 embedded-editor.html；新建文档时
 // 从 <插件目录>/assets/Start.{docx,xlsx,pptx} 取模板。它们不进 main.js，
