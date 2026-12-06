@@ -15,6 +15,10 @@
  * 点击图标时列表不要自己滚到最前面；因此 Ribbon 的 mousemove 跟随已移除，
  * 只保留点击保位。菜单跟随仍由独立开关控制。
  *
+ * 2026-12-06 用户重新要求「添加 Ribbon 跟随鼠标滚动开关」：恢复独立开关
+ * `ribbonFollowMouseScroll`，默认关闭；开启后左右 Ribbon 图标列表跟随光标，
+ * 与「点击侧栏图标不自动滚动」互不影响。
+ *
  * 移动端菜单是底部抽屉、没有 hover；侧栏也是抽屉，保持原生不动。
  */
 import { Menu } from "obsidian";
@@ -29,6 +33,7 @@ type MenuInternals = {
 const SCROLLBAR_STYLE_ID = "lgp-menu-scrollbar-hide";
 const SCROLLBAR_CLASS = "lgp-menu-wheel-scroll";
 const RIBBON_INNER_SCROLL_SELECTOR = ".side-dock-actions, .side-dock-settings";
+const RIBBON_FOLLOW_ATTR = "data-myobsidian-ribbon-follow";
 const SIDEBAR_TAB_SCROLL_SELECTOR =
 	".workspace-split.mod-left-split .workspace-tab-header-container-inner, " +
 	".workspace-split.mod-right-split .workspace-tab-header-container-inner";
@@ -66,6 +71,7 @@ interface SidebarScrollPosition {
 }
 
 let menuFollowMouseScroll = false;
+let ribbonFollowMouseScroll = false;
 let sidebarClickKeepScroll = true;
 let sidebarClickGuardInstalled = false;
 let sidebarClickToken = 0;
@@ -90,6 +96,8 @@ let menuControllerWrapper:
 
 const menuStates = new WeakMap<Menu, MenuScrollState>();
 const itemOriginalScrollIntoView = new WeakMap<HTMLElement, HTMLElement["scrollIntoView"]>();
+const attachedRibbonScrollers = new Set<HTMLElement>();
+const ribbonFollowHandlers = new WeakMap<HTMLElement, EventListener>();
 
 function isMobile(): boolean {
 	return typeof document !== "undefined" && document.body?.classList.contains("is-mobile");
@@ -253,6 +261,54 @@ function ribbonScrollers(): HTMLElement[] {
 		}
 	}
 	return result;
+}
+
+function ribbonFollowHandler(ev: MouseEvent): void {
+	if (!ribbonFollowMouseScroll || isMobile()) return;
+	const el = ev.currentTarget as HTMLElement | null;
+	if (!el || !el.isConnected) return;
+	const clientHeight = el.clientHeight;
+	const scrollHeight = el.scrollHeight;
+	if (scrollHeight <= clientHeight || clientHeight <= 60) return;
+	const rect = el.getBoundingClientRect();
+	const proportion = (ev.clientY - rect.top - 30) / (clientHeight - 60);
+	const clamped = Math.max(0, Math.min(1, proportion));
+	el.scrollTop = (scrollHeight - clientHeight) * clamped;
+}
+
+function attachRibbonScroller(el: HTMLElement): void {
+	if (attachedRibbonScrollers.has(el)) return;
+	const handler = ribbonFollowHandler as EventListener;
+	el.addEventListener("mousemove", handler, { passive: true });
+	el.setAttribute(RIBBON_FOLLOW_ATTR, "1");
+	attachedRibbonScrollers.add(el);
+	ribbonFollowHandlers.set(el, handler);
+}
+
+function detachRibbonScroller(el: HTMLElement): void {
+	const handler = ribbonFollowHandlers.get(el);
+	if (handler) el.removeEventListener("mousemove", handler);
+	el.removeAttribute(RIBBON_FOLLOW_ATTR);
+	ribbonFollowHandlers.delete(el);
+	attachedRibbonScrollers.delete(el);
+}
+
+/**
+ * 重新扫描左右 Ribbon 的真实滚动容器并挂/摘 mousemove。
+ * 布局变化（侧栏重建、折叠展开）后调用；幂等。
+ */
+export function refreshRibbonScrollFollow(): void {
+	if (typeof document === "undefined") return;
+	const shouldFollow = ribbonFollowMouseScroll && !isMobile();
+	const scrollers = ribbonScrollers();
+	if (shouldFollow) {
+		for (const el of scrollers) attachRibbonScroller(el);
+	} else {
+		for (const el of Array.from(attachedRibbonScrollers)) detachRibbonScroller(el);
+	}
+	for (const el of Array.from(attachedRibbonScrollers)) {
+		if (!el.isConnected) detachRibbonScroller(el);
+	}
 }
 
 /** 容器被重建时，用稳定 key 找回同一位置的滚动容器，避免按序号误写别的列表。 */
@@ -457,6 +513,21 @@ export function setSidebarClickKeepScroll(enabled: boolean): void {
 
 export function getSidebarClickKeepScroll(): boolean {
 	return sidebarClickKeepScroll;
+}
+
+/** Ribbon 图标列表跟随鼠标开关；切换后立即挂/摘 mousemove。 */
+export function setRibbonFollowMouseScroll(enabled: boolean): void {
+	ribbonFollowMouseScroll = enabled;
+	refreshRibbonScrollFollow();
+}
+
+export function getRibbonFollowMouseScroll(): boolean {
+	return ribbonFollowMouseScroll;
+}
+
+/** 宿主卸载时摘掉所有 Ribbon 跟随监听。 */
+export function stopRibbonScrollFollow(): void {
+	for (const el of Array.from(attachedRibbonScrollers)) detachRibbonScroller(el);
 }
 
 /** 菜单开关（宿主设置页 onChange 调用）；菜单在下一次弹出时应用。 */

@@ -14,6 +14,7 @@ import { DEFAULT_CODE_EXTENSIONS } from "./codeFileView";
 import { setTitlebarMenuSuppressed } from "./windowFrame";
 import {
 	setMenuFollowMouseScroll,
+	setRibbonFollowMouseScroll,
 	setSidebarClickKeepScroll,
 } from "./menuScroll";
 
@@ -44,6 +45,9 @@ export interface MyObsidianSettings {
 	/** 长右键菜单是否跟随光标自动滚动（2026-12-03 从 Virtual Tree 提升为
 	 *  宿主级设置）。true = 跟随；false/缺省 = 只走滚轮，菜单滚动条隐藏。 */
 	menuFollowMouseScroll?: boolean;
+	/** 左右两侧 Ribbon 图标列表是否跟随光标自动滚动（2026-12-06 恢复独立
+	 *  开关）。false/缺省 = 不跟随；true = 光标 Y 位置映射为列表滚动位置。 */
+	ribbonFollowMouseScroll?: boolean;
 	/** 点击左右侧栏顶部标签或 Ribbon 图标后是否保持滚动位置（2026-12-04
 	 *  用户澄清：不要 Ribbon 跟随光标，点击图标不要自己滚到最前）。
 	 *  true/缺省 = 点击不滚动；false = Obsidian 原生会把点中的元素滚进可视区。 */
@@ -150,7 +154,7 @@ export interface HostServices {
 	getMenuFollowMouseScroll(): boolean;
 }
 
-export const DEFAULT_SETTINGS: MyObsidianSettings = { modules: {}, codeFileExtensions: [], scriptMenuFolder: DEFAULT_SCRIPT_MENU_FOLDER, suppressTitlebarMenu: false, proxy: "", menuFollowMouseScroll: false, sidebarClickKeepScroll: true };
+export const DEFAULT_SETTINGS: MyObsidianSettings = { modules: {}, codeFileExtensions: [], scriptMenuFolder: DEFAULT_SCRIPT_MENU_FOLDER, suppressTitlebarMenu: false, proxy: "", menuFollowMouseScroll: false, ribbonFollowMouseScroll: false, sidebarClickKeepScroll: true };
 
 export function defaultModuleState(desktopOnly: boolean): ModuleState {
 	return { enabled: !desktopOnly || isDesktopApp(), data: {} };
@@ -540,6 +544,31 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 			});
 		}
 
+		const ribbonHost = createDiv();
+		new SettingCtor(ribbonHost)
+			.setName("Ribbon 图标跟随鼠标滚动")
+			.setDesc(
+				"开启后，左右两侧 Ribbon 图标列表会跟随光标位置自动滚动；" +
+					"关闭后列表只响应滚轮。与「点击侧栏图标不自动滚动」互不影响。移动端不适用。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.host.settings.ribbonFollowMouseScroll === true).onChange(async (value) => {
+					this.host.settings.ribbonFollowMouseScroll = value;
+					setRibbonFollowMouseScroll(value);
+					await this.host.save();
+				}),
+			);
+		const ribbonNode = ribbonHost.querySelector<HTMLElement>(".setting-item");
+		if (ribbonNode) {
+			entries.push({
+				moduleId: "__host__",
+				moduleLabel: "My Obsidian",
+				name: "Ribbon 图标跟随鼠标滚动",
+				desc: "开启后左右 Ribbon 图标列表跟随光标自动滚动；关闭后只用滚轮",
+				node: ribbonNode,
+			});
+		}
+
 		const clickHost = createDiv();
 		new SettingCtor(clickHost)
 			.setName("点击侧栏图标不自动滚动")
@@ -844,8 +873,8 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 		}
 
 		listEl.createEl("h3", { text: "全局" });
-		// 菜单跟随鼠标滚动 + 侧栏图标点击保位（2026-12-04 用户澄清：不要
-		// Ribbon 跟随光标，点击图标时列表不要自己滚到最前）。
+		// 菜单 / Ribbon 跟随鼠标滚动 + 侧栏点击保位（2026-12-06 恢复 Ribbon
+		// 独立开关，默认关闭；与点击保位互不影响）。
 		new SettingCtor(listEl)
 			.setName("菜单跟随鼠标滚动")
 			.setDesc(
@@ -856,6 +885,19 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 				toggle.setValue(this.host.settings.menuFollowMouseScroll === true).onChange(async (value) => {
 					this.host.settings.menuFollowMouseScroll = value;
 					setMenuFollowMouseScroll(value);
+					await this.host.save();
+				}),
+			);
+		new SettingCtor(listEl)
+			.setName("Ribbon 图标跟随鼠标滚动")
+			.setDesc(
+				"开启后，左右两侧 Ribbon 图标列表会跟随光标位置自动滚动；" +
+					"关闭后列表只响应滚轮。与「点击侧栏图标不自动滚动」互不影响。移动端不适用。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.host.settings.ribbonFollowMouseScroll === true).onChange(async (value) => {
+					this.host.settings.ribbonFollowMouseScroll = value;
+					setRibbonFollowMouseScroll(value);
 					await this.host.save();
 				}),
 			);

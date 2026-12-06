@@ -27,8 +27,11 @@ import {
 } from "./settings";
 import {
 	installMenuScrollController,
+	refreshRibbonScrollFollow,
 	setMenuFollowMouseScroll,
+	setRibbonFollowMouseScroll,
 	setSidebarClickKeepScroll,
+	stopRibbonScrollFollow,
 	stopSidebarClickGuard,
 } from "./menuScroll";
 import type {
@@ -2239,12 +2242,18 @@ export default class MyObsidianPlugin extends Plugin {
 	 */
 	private onModulesBooted(): void {
 		if (this.unloading) return;
-		// 菜单跟随鼠标滚动 + 侧栏图标点击保位（2026-12-04 用户澄清：不要
-		// Ribbon 跟随光标，点击图标时列表不要自己滚到最前）。Menu 补丁放在
-		// 所有模块的 Menu patch 之后安装，卸载时只还原自己这一层；侧栏点击
-		// 保护覆盖左右标签栏与 Ribbon 图标列表，默认开启，滚轮不受影响。
+		// 菜单跟随鼠标滚动 + Ribbon 图标跟随滚动 + 侧栏点击保位（2026-12-06
+		// 恢复 Ribbon 独立开关，默认关闭）。Menu 补丁放在所有模块的 Menu patch
+		// 之后安装，卸载时只还原自己这一层；Ribbon 的真实滚动容器是
+		// .side-dock-actions/.side-dock-settings，布局变化后要重新扫描。
 		this.register(installMenuScrollController());
 		setMenuFollowMouseScroll(this.settings.menuFollowMouseScroll === true);
+		setRibbonFollowMouseScroll(this.settings.ribbonFollowMouseScroll === true);
+		this.registerEvent(this.app.workspace.on("layout-change", () => refreshRibbonScrollFollow()));
+		this.app.workspace.onLayoutReady(() => {
+			if (!this.unloading) refreshRibbonScrollFollow();
+		});
+		this.register(stopRibbonScrollFollow);
 		setSidebarClickKeepScroll(this.settings.sidebarClickKeepScroll !== false);
 		this.register(stopSidebarClickGuard);
 		// 兜底清扫：内层实例若经 addTab 之外的路径把「宿主 id」标签塞进
