@@ -5296,9 +5296,46 @@ span.lgp-hdr-ctx-open {
 /* Tine/Logseq 的代码块习惯写成 `- ```lang`，正文再按列表层级缩进。
    Obsidian 会把正文前的 tab 当作代码内容，导致代码整体右移；
    同时开栅栏行会留下一个只有语言徽标的空行。这里在原生编辑视图里：
-   1) 只隐藏“列表层级”对应的前置缩进，保留代码自身的缩进；
-   2) 非激活、未折叠时压掉空的开栅栏行；
-   3) 代码块恢复整宽，正文左侧留 8px 呼吸位。 */
+   1) 隐藏“列表层级”对应的前置缩进，保留代码自身的缩进；
+   2) 把整个代码块缩进到所属大纲块里面；
+   3) 非激活、未折叠时压掉空的开栅栏行；
+   4) 正文左侧留 8px 呼吸位。 */
+/* 代码块整体缩进到所属大纲块：0 tab = 1.9rem（圆点+空格），每级 +2.25rem。 */
+.markdown-source-view.mod-cm6 .cm-line.HyperMD-codeblock.HyperMD-list-line {
+  margin-left: 1.9rem !important;
+}
+/* 开栅栏行带 HyperMD-list-line-N；N-1 就是它前面的列表 tab 数。 */
+.markdown-source-view.mod-cm6 .cm-line.HyperMD-codeblock-begin.HyperMD-list-line-1 { margin-left: 1.9rem !important; }
+.markdown-source-view.mod-cm6 .cm-line.HyperMD-codeblock-begin.HyperMD-list-line-2 { margin-left: 4.15rem !important; }
+.markdown-source-view.mod-cm6 .cm-line.HyperMD-codeblock-begin.HyperMD-list-line-3 { margin-left: 6.4rem !important; }
+.markdown-source-view.mod-cm6 .cm-line.HyperMD-codeblock-begin.HyperMD-list-line-4 { margin-left: 8.65rem !important; }
+.markdown-source-view.mod-cm6 .cm-line.HyperMD-codeblock-begin.HyperMD-list-line-5 { margin-left: 10.9rem !important; }
+.markdown-source-view.mod-cm6 .cm-line.HyperMD-codeblock-begin.HyperMD-list-line-6 { margin-left: 13.15rem !important; }
+/* 正文行没有层级类，用前置 tab 数直接补同一缩进；代码自身的空格缩进仍保留。 */
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-codeblock.HyperMD-list-line:not(.HyperMD-codeblock-begin):has(> .cm-hmd-codeblock > .cm-indent:nth-child(1)) {
+  margin-left: 4.15rem !important;
+}
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-codeblock.HyperMD-list-line:not(.HyperMD-codeblock-begin):has(> .cm-hmd-codeblock > .cm-indent:nth-child(2)) {
+  margin-left: 6.4rem !important;
+}
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-codeblock.HyperMD-list-line:not(.HyperMD-codeblock-begin):has(> .cm-hmd-codeblock > .cm-indent:nth-child(3)) {
+  margin-left: 8.65rem !important;
+}
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-codeblock.HyperMD-list-line:not(.HyperMD-codeblock-begin):has(> .cm-hmd-codeblock > .cm-indent:nth-child(4)) {
+  margin-left: 10.9rem !important;
+}
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-codeblock.HyperMD-list-line:not(.HyperMD-codeblock-begin):has(> .cm-hmd-codeblock > .cm-indent:nth-child(5)) {
+  margin-left: 13.15rem !important;
+}
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-codeblock.HyperMD-list-line:not(.HyperMD-codeblock-begin):has(> .cm-hmd-codeblock > .cm-indent:nth-child(6)) {
+  margin-left: 15.4rem !important;
+}
 /* Tine 的代码正文用“列表层级 tab + 2 个空格”缩进；代码自身缩进用空格。
    因此这里隐藏正文前的全部 tab 和第一组 2 空格，保留后续空格缩进。 */
 .markdown-source-view.mod-cm6
@@ -5354,8 +5391,21 @@ span.lgp-hdr-ctx-open {
   min-height: 6px !important;
   padding: 0 !important;
   overflow: visible !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 .markdown-source-view.mod-cm6 .cm-line.HyperMD-list-line.HyperMD-codeblock-end:not(.cm-active) .cm-formatting-list {
+  display: none !important;
+}
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-list-line.HyperMD-codeblock-end:not(.cm-active)
+  .cm-hmd-list-indent,
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-list-line.HyperMD-codeblock-end:not(.cm-active)
+  .cm-indent,
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-list-line.HyperMD-codeblock-end:not(.cm-active)
+  .cm-indent-spacing {
   display: none !important;
 }
 
