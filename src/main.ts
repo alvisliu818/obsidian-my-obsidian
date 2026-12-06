@@ -522,6 +522,7 @@ import { registerFreeExtensions } from "./extensionRegistry";
 // 执行层与库内代码文件共用 exec/runner（真子进程 + 临时文件，stdin 可用）。
 import { registerNativeCodeBlockRun } from "../modules/code-editor/src/exec/nativeCodeBlockRun";
 import { registerNativeCodeBlockFold } from "./codeBlockFold";
+import { registerNativeOutlineFold } from "./outlineFold";
 import { setExitAllHandler, setupTitlebarWindowMenu } from "./windowFrame";
 import { registerRuntimeBootstrap } from "./remoteBootstrap";
 import { langFromExt } from "../modules/code-editor/src/exec/runner";
@@ -2294,6 +2295,8 @@ export default class MyObsidianPlugin extends Plugin {
 		if (Platform.isDesktopApp) registerNativeCodeBlockRun(this);
 		// 原生 Live Preview 的围栏代码块折叠（foldService 只给范围，UI 走 Obsidian 核心）
 		registerNativeCodeBlockFold(this);
+		// 原生 Markdown 大纲：按 collapsed:: 惰性折叠大页面（源码/Live Preview）
+		registerNativeOutlineFold(this);
 		registerAtLinkSuggest(this);
 		// BRAT/市场裸装(只装三件套)时自动下载运行附属(Terminal 先例模式)
 		registerRuntimeBootstrap(this);
