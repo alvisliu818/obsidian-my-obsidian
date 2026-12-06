@@ -5292,6 +5292,73 @@ span.lgp-hdr-ctx-open {
 /* CM 块级 widget 的面板别参与行内布局 */
 .cm-embed-block .lgp-md-cb-run, .cm-line .lgp-md-cb-run { display: block; }
 
+/* ---------- 大纲内代码块：去掉列表缩进和空围栏行 ---------- */
+/* Tine/Logseq 的代码块习惯写成 `- ```lang`，正文再按列表层级缩进。
+   Obsidian 会把正文前的 tab 当作代码内容，导致代码整体右移；
+   同时开栅栏行会留下一个只有语言徽标的空行。这里在原生编辑视图里：
+   1) 只隐藏“列表层级”对应的前置缩进，保留代码自身的缩进；
+   2) 非激活、未折叠时压掉空的开栅栏行；
+   3) 代码块恢复整宽，正文左侧留 8px 呼吸位。 */
+/* Tine 的代码正文用“列表层级 tab + 2 个空格”缩进；代码自身缩进用空格。
+   因此这里隐藏正文前的全部 tab 和第一组 2 空格，保留后续空格缩进。 */
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-codeblock.HyperMD-list-line:not(.cm-active)
+  .cm-hmd-codeblock > .cm-indent,
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-codeblock.HyperMD-list-line:not(.cm-active)
+  .cm-hmd-codeblock > .cm-indent + .cm-indent-spacing,
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-codeblock.HyperMD-list-line:not(.cm-active)
+  .cm-hmd-codeblock > .cm-indent-spacing:nth-child(1) {
+  display: none;
+}
+.markdown-source-view.mod-cm6 .cm-line.HyperMD-codeblock.HyperMD-list-line:not(.cm-active) {
+  padding-left: 8px !important;
+}
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-list-line.HyperMD-codeblock-begin:not(.cm-active)
+  .cm-hmd-list-indent,
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-list-line.HyperMD-codeblock-begin:not(.cm-active)
+  .cm-formatting-list {
+  display: none !important;
+}
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-list-line.HyperMD-codeblock-begin:not(.cm-active):not(:has(.cm-foldPlaceholder)) {
+  height: 18px !important;
+  min-height: 18px !important;
+  padding: 0 8px !important;
+  font-size: 0 !important;
+  line-height: 18px !important;
+  overflow: visible !important;
+}
+/* 语言徽标（同时是复制按钮）压成 18px 紧凑栏，留在代码块左上角。 */
+.markdown-source-view.mod-cm6
+  .cm-line.HyperMD-list-line.HyperMD-codeblock-begin:not(.cm-active):not(:has(.cm-foldPlaceholder))
+  .code-block-flair {
+  position: static !important;
+  display: inline-block !important;
+  left: auto !important;
+  right: auto !important;
+  top: auto !important;
+  margin: 0 !important;
+  padding: 0 4px !important;
+  height: 18px !important;
+  font-size: 10px !important;
+  line-height: 18px !important;
+  vertical-align: top !important;
+}
+/* 收尾围栏行只留 6px 作为代码块底部呼吸位。 */
+.markdown-source-view.mod-cm6 .cm-line.HyperMD-list-line.HyperMD-codeblock-end:not(.cm-active) {
+  height: 6px !important;
+  min-height: 6px !important;
+  padding: 0 !important;
+  overflow: visible !important;
+}
+.markdown-source-view.mod-cm6 .cm-line.HyperMD-list-line.HyperMD-codeblock-end:not(.cm-active) .cm-formatting-list {
+  display: none !important;
+}
+
 /* ---------- 挂载树拖拽排序（工具栏 ⇅ 开关） ---------- */
 .logseq-mount-panel-btn.is-active {
   background-color: var(--interactive-accent);
