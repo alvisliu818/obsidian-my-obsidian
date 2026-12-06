@@ -1,0 +1,31 @@
+# Intellij
+*.iml
+.idea
+
+# npm
+node_modules
+
+# build
+.DS_Store
+*.js.map
+.env
+
+# obsidian
+data.json
+
+#history
+.history
+
+#DS Store
+.DS_Store
+
+# test vault (local only, not published)
+/Editing-Toolbar-Test-Vault
+
+# spec workflow (local only)
+/.spec-workflow
+lint_*.json
+
+# CDP test scripts (local only)
+/tmp_cdp
+.zcodeignore

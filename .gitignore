@@ -10,6 +10,10 @@ main.js
 !modules/templater/main.js
 # CSS Editor 的预构建产物 main.js 是宿主 require 桥的运行时依赖
 !modules/css-editor/main.js
+# Style Settings 的预构建产物与 esbuild 生成的样式同样是运行时依赖
+!modules/style-settings/main.js
+# Editing Toolbar 的上游 Rollup 预构建产物由宿主 require 桥加载
+!modules/editing-toolbar/main.js
 # Drawio 的 release 预构建产物 main.cjs 同样是宿主 require 桥的运行时依赖
 !modules/drawio/main.cjs
 # FleurDict 的上游预构建产物 main.cjs 由宿主 require 桥加载，必须随源码入库
@@ -25,6 +29,7 @@ main.js
 /modules/sync-engine/.turbo/
 # 聚合宿主 build 的副产物(esbuild 每次 build 都生成在仓库根,不部署、不入库)
 main.css
+!modules/style-settings/main.css
 styles.css.map
 *.log
 .workbuddy/

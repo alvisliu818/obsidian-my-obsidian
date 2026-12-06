@@ -65,6 +65,10 @@ import OpenTabSettingsPlugin from "../modules/open-tab-settings/src/main";
 // 零第三方运行依赖，宿主严格配置下走源码直连。独立版 data.json 由
 // migrateFrom 首次继承，适配溯源见 modules/current-view/NOTICE.md。
 import CurrentViewPlugin from "../modules/current-view/src/main";
+// Blue Topaz 主题（WhyI & Pkmer，MIT，2026-12-06 并入）：纯主题资源，不是
+// 插件；模块只提供本地安装/应用/恢复，默认不改用户主题。见
+// modules/blue-topaz/NOTICE.md。
+import BlueTopazPlugin from "../modules/blue-topaz/src/main";
 import AttachmentManagerPlugin from "../modules/attachment-manager/src/main";
 import AudioRecorderPlugin from "../modules/audio-recorder/src/main";
 import MediaJournalPlugin from "../modules/media-journal/src/main";
@@ -230,6 +234,41 @@ try {
 } catch (e) {
 	console.error(
 		"[my-obsidian] css-editor: 预构建产物载入失败（先在 modules/css-editor 里 npm run build）",
+		e,
+	);
+}
+// Style Settings v1.0.9（mgmeyers，GPL-3.0，2026-12-06 并入）：解析主题 /
+// 片段 / 插件 CSS 里的 `@settings` 注释，渲染成可持久化的变量控件。上游
+// esbuild 把 CSS 与 Pickr 打进 main.css，宿主走预构建 main.js + require 桥；
+// 许可证与依赖替换见 modules/style-settings/NOTICE.md。
+let StyleSettingsPlugin: ModuleDescriptor["cls"] | null = null;
+try {
+	const styleSettingsEntry = require("../modules/style-settings/main.js") as {
+		default: new (app: unknown, manifest: unknown) => SubPluginLike;
+	};
+	StyleSettingsPlugin = styleSettingsEntry.default as unknown as ModuleDescriptor["cls"];
+} catch (e) {
+	console.error(
+		"[my-obsidian] style-settings: 预构建产物载入失败（先在 modules/style-settings 里 node esbuild.config.mjs production）",
+		e,
+	);
+}
+// Editing Toolbar v4.1.15（Cuman，MPL-2.0，2026-12-06 并入）：Word 风格编辑
+// 工具栏、自定义命令、格式刷与 AI 助手。上游 Rollup 预构建把 CodeMirror
+// 扩展与 Sortable/Pickr 打进 main.js；样式是独立的 styles.css，已由
+// scripts/merge-editing-toolbar-styles.mjs 合并进根 styles.css。
+// 许可证与 Pickr 依赖替换见 modules/editing-toolbar/NOTICE.md。
+let EditingToolbarPlugin: ModuleDescriptor["cls"] | null = null;
+try {
+	const editingToolbarEntry = require("../modules/editing-toolbar/main.js") as
+		| (new (app: unknown, manifest: unknown) => SubPluginLike)
+		| { default: new (app: unknown, manifest: unknown) => SubPluginLike };
+	const editingToolbarCtor =
+		typeof editingToolbarEntry === "function" ? editingToolbarEntry : editingToolbarEntry.default;
+	EditingToolbarPlugin = editingToolbarCtor as unknown as ModuleDescriptor["cls"];
+} catch (e) {
+	console.error(
+		"[my-obsidian] editing-toolbar: 预构建产物载入失败（先在 modules/editing-toolbar 里 npm run build）",
 		e,
 	);
 }
@@ -1026,6 +1065,55 @@ export default class MyObsidianPlugin extends Plugin {
 					} satisfies ModuleDescriptor,
 				]
 			: []),
+		// Style Settings v1.0.9（mgmeyers，GPL-3.0，2026-12-06 并入）：把主题 /
+		// 片段 / 插件 CSS 里的 `@settings` 注释渲染成控件。独立版仍启用时让位，
+		// 避免两个实例重复解析 CSS、重复挂 DOM；曾装独立版时继承 data.json。
+		...(StyleSettingsPlugin
+			? [
+					{
+						id: "style-settings",
+						name: "Style Settings",
+						summary:
+							"主题 / 片段 / 插件 CSS 的可视化设置：解析 `@settings` 注释，生成颜色、开关、下拉、数值等控件，改动写回 CSS 变量并持久化；支持导入/导出配置。上游 mgmeyers（GPL-3.0）。",
+						desktopOnly: false,
+						manifest: { version: "1.0.9" },
+						migrateFrom: "obsidian-style-settings",
+						skipWhenPluginEnabled: "obsidian-style-settings",
+						cls: StyleSettingsPlugin,
+					} satisfies ModuleDescriptor,
+				]
+			: []),
+		// Editing Toolbar v4.1.15（Cuman，MPL-2.0，2026-12-06 并入）：固定 /
+		// 跟随 / 移动端工具栏、自定义命令、格式刷、颜色选择与 AI 编辑。独立版
+		// 仍启用时让位，避免两套工具栏同时挂载；曾装独立版时继承 data.json。
+		...(EditingToolbarPlugin
+			? [
+					{
+						id: "editing-toolbar",
+						name: "Editing Toolbar",
+						summary:
+							"Word 风格编辑工具栏：固定 / 跟随 / 移动端三种位置，内置标题、加粗、颜色、列表、引用、代码块等命令，可自定义按钮与命令，带格式刷、颜色选择器和 AI 编辑助手。上游 Cuman（MPL-2.0）。",
+						desktopOnly: false,
+						manifest: { version: "4.1.15" },
+						migrateFrom: "editing-toolbar",
+						skipWhenPluginEnabled: "editing-toolbar",
+						cls: EditingToolbarPlugin,
+					} satisfies ModuleDescriptor,
+				]
+			: []),
+		{
+			// 纯主题（WhyI & Pkmer，MIT，2026-12-06 并入）：不是插件，不给
+			// 独立版让位；默认只登记模块，不安装、不切主题。主题资源在
+			// modules/blue-topaz/theme.css，部署到插件目录 blue-topaz/ 后由
+			// 模块按需写入 .obsidian/themes/Blue Topaz/。
+			id: "blue-topaz",
+			name: "Blue Topaz 主题",
+			summary:
+				"Blue Topaz 主题的可选安装与管理：把本地 theme.css 安装到 .obsidian/themes/Blue Topaz/，按需应用或恢复原主题；默认不安装、不切换，不会在升级聚合插件时突然换肤。上游 WhyI & Pkmer（MIT）。",
+			desktopOnly: false,
+			manifest: { version: "2026120101.0.2" },
+			cls: BlueTopazPlugin as unknown as ModuleDescriptor["cls"],
+		},
 		{
 			// Third-party (Lucas Ostmann, MIT, 2026-12-01 并入)：上游完整源码
 			// 直连，见 modules/current-view/NOTICE.md；settings tab 由宿主截获。

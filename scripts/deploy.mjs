@@ -110,6 +110,24 @@ for (const f of ["main.js", "manifest.json", "styles.css"]) {
 	atomicWriteFile(src, path.join(TARGET, f));
 }
 
+// ---- Blue Topaz 主题资源 ----
+// 主题不是插件，theme.css 不打进 main.js：模块设置页按需读取
+// <插件目录>/blue-topaz/theme.css，再写入 .obsidian/themes/Blue Topaz/。
+// 漏部署 = 设置页点「安装」报缺少资源；日常 --only main.js,styles.css 不会
+// 重写这 1.6MB，首次安装或主题升级时用全量部署或 --only blue-topaz/theme.css。
+if (wanted("blue-topaz/theme.css")) {
+	const btDir = path.join(ROOT, "modules", "blue-topaz");
+	for (const f of ["theme.css", "manifest.json"]) {
+		const src = path.join(btDir, f);
+		if (!existsSync(src)) {
+			console.error(`缺少 modules/blue-topaz/${f} —— Blue Topaz 主题无法安装`);
+			process.exit(1);
+		}
+		mkdirSync(path.join(TARGET, "blue-topaz"), { recursive: true });
+		atomicWriteFile(src, path.join(TARGET, "blue-topaz", f));
+	}
+}
+
 // ---- OnlyOffice runtime attachments ----
 // 模块的本地 HTML 服务从 manifest.dir 读 embedded-editor.html；新建文档时
 // 从 <插件目录>/assets/Start.{docx,xlsx,pptx} 取模板。它们不进 main.js，

@@ -130,9 +130,10 @@ const STYLE_CSS = `
   display: inline-flex; align-items: center; flex: 0 0 auto;
   padding: 1px 8px; border-radius: 999px;
   border: 1px solid var(--background-modifier-success);
-  background: var(--background-modifier-success);
+  background: transparent;
   color: var(--text-success, var(--color-green));
   font-size: var(--font-ui-smaller); font-weight: 600;
+  white-space: nowrap;
 }
 `;
 
