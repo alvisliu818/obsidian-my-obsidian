@@ -309,14 +309,40 @@ function hashText(text: string): string {
 	return createHash("sha256").update(text).digest("hex");
 }
 
-async function hashFile(abs: string): Promise<string> {
+/** 小文件直接读进内存算哈希，比每个文件建一条流快得多。 */
+const SMALL_HASH_BYTES = 4 * 1024 * 1024;
+
+async function hashFile(abs: string, size?: number): Promise<string> {
+	if (size !== undefined && size <= SMALL_HASH_BYTES) {
+		const buffer = await fsp.readFile(abs);
+		return createHash("sha256").update(buffer).digest("hex");
+	}
 	return new Promise((resolve, reject) => {
 		const h = createHash("sha256");
-		const stream = createReadStream(abs);
+		const stream = createReadStream(abs, { highWaterMark: 1024 * 1024 });
 		stream.on("data", (chunk) => h.update(chunk));
 		stream.on("error", reject);
 		stream.on("end", () => resolve(h.digest("hex")));
 	});
+}
+
+/** 限并发地跑异步任务，避免一次性把成千上万个文件读操作全压进队列。 */
+async function mapLimit<T, R>(
+	items: T[],
+	limit: number,
+	fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+	const out = new Array<R>(items.length);
+	let next = 0;
+	const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+		while (true) {
+			const index = next++;
+			if (index >= items.length) return;
+			out[index] = await fn(items[index], index);
+		}
+	});
+	await Promise.all(workers);
+	return out;
 }
 
 export default class MaintenancePlugin extends Plugin {
@@ -935,7 +961,7 @@ export default class MaintenancePlugin extends Plugin {
 		if (!st.isFile()) return;
 		await fsp.mkdir(path.dirname(dest), { recursive: true });
 		await fsp.copyFile(src, dest);
-		entries.push({ path: rel, size: st.size, sha256: await hashFile(dest) });
+		entries.push({ path: rel, size: st.size, sha256: await hashFile(dest, st.size) });
 	}
 
 	private async copySnapshotTree(
@@ -993,7 +1019,7 @@ export default class MaintenancePlugin extends Plugin {
 					mismatch++;
 					continue;
 				}
-				if ((await hashFile(abs)) !== entry.sha256) mismatch++;
+				if ((await hashFile(abs, st.size)) !== entry.sha256) mismatch++;
 			} catch {
 				missing++;
 			}
@@ -1476,7 +1502,7 @@ export default class MaintenancePlugin extends Plugin {
 			const byHash = new Map<string, SpaceFile[]>();
 			for (const f of group) {
 				try {
-					const hash = await hashFile(path.join(this.vaultBase(), f.path));
+					const hash = await hashFile(path.join(this.vaultBase(), f.path), f.size);
 					const row = byHash.get(hash) ?? [];
 					row.push(f);
 					byHash.set(hash, row);
@@ -1575,21 +1601,22 @@ export default class MaintenancePlugin extends Plugin {
 	 */
 	private async physicalCopies(entries: DedupeEntry[]): Promise<DedupeEntry[][]> {
 		const base = this.vaultBase();
+		const stats = await mapLimit(entries, 32, async (entry) => {
+			try {
+				return await fsp.stat(path.join(base, entry.path));
+			} catch {
+				// 读不到 stat 就按路径单算，后面哈希会记为读取失败。
+				return null;
+			}
+		});
 		const map = new Map<string, DedupeEntry[]>();
-		await Promise.all(
-			entries.map(async (entry) => {
-				let key = `path:${entry.path}`;
-				try {
-					const stat = await fsp.stat(path.join(base, entry.path));
-					key = `${stat.dev}:${stat.ino}`;
-				} catch {
-					// 读不到 stat 就按路径单算，后面哈希会记为读取失败。
-				}
-				const row = map.get(key) ?? [];
-				row.push(entry);
-				map.set(key, row);
-			}),
-		);
+		entries.forEach((entry, index) => {
+			const stat = stats[index];
+			const key = stat ? `${stat.dev}:${stat.ino}` : `path:${entry.path}`;
+			const row = map.get(key) ?? [];
+			row.push(entry);
+			map.set(key, row);
+		});
 		const out: DedupeEntry[][] = [];
 		for (const row of map.values()) {
 			const keeper = pickKeeper(row);
@@ -1620,28 +1647,36 @@ export default class MaintenancePlugin extends Plugin {
 		let done = 0;
 		let skippedLarge = 0;
 		let unreadable = 0;
+		let lastReport = 0;
+		const reportProgress = (force = false): void => {
+			const now = Date.now();
+			if (!force && now - lastReport < 120) return;
+			lastReport = now;
+			onProgress?.(done, total);
+		};
 
-		outer: for (const sizeGroup of sized) {
+		for (const sizeGroup of sized) {
 			if (this.dedupeCancel) break;
 			// 硬链接的多条路径共用 inode，只算一份物理副本，避免把已合并的组又报出来。
 			const physical = await this.physicalCopies(sizeGroup);
 			if (physical.length < 2) {
 				done += sizeGroup.length;
-				onProgress?.(done, total);
+				reportProgress();
 				continue;
 			}
 			const byHash = new Map<string, DedupeEntry[]>();
-			for (const copies of physical) {
-				if (this.dedupeCancel) break outer;
+			// 小文件读内存、大文件走流，再限 4 路并发；SSD 上通常能快 2 倍以上。
+			await mapLimit(physical, 4, async (copies) => {
+				if (this.dedupeCancel) return;
 				const file = copies[0];
 				if (file.size > MaintenancePlugin.MAX_DEDUPE_BYTES) {
 					skippedLarge += copies.length;
 					done += copies.length;
-					onProgress?.(done, total);
-					continue;
+					reportProgress();
+					return;
 				}
 				try {
-					const hash = await hashFile(path.join(this.vaultBase(), file.path));
+					const hash = await hashFile(path.join(this.vaultBase(), file.path), file.size);
 					const row = byHash.get(hash) ?? [];
 					row.push(file);
 					byHash.set(hash, row);
@@ -1650,8 +1685,8 @@ export default class MaintenancePlugin extends Plugin {
 					unreadable += copies.length;
 				}
 				done += copies.length;
-				onProgress?.(done, total);
-			}
+				reportProgress();
+			});
 			for (const [hash, entries] of byHash) {
 				if (entries.length < 2) continue;
 				const keeper = pickKeeper(entries);
@@ -1667,6 +1702,7 @@ export default class MaintenancePlugin extends Plugin {
 				});
 			}
 		}
+		reportProgress(true);
 
 		groups.sort((a, b) => b.wasted - a.wasted || a.entries[0].path.localeCompare(b.entries[0].path));
 		const scopeFiles = dedupeScopeFiles(files, options);
@@ -2107,7 +2143,7 @@ export default class MaintenancePlugin extends Plugin {
 			const rel = entry.path.slice("config/".length);
 			const abs = path.join(this.configDirAbs(), ...rel.split("/"));
 			try {
-				if ((await hashFile(abs)) !== entry.sha256) configChanged.push(rel);
+				if ((await hashFile(abs, entry.size)) !== entry.sha256) configChanged.push(rel);
 			} catch {
 				configChanged.push(rel);
 			}
