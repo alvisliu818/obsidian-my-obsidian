@@ -2432,9 +2432,19 @@ export class MountPanelView extends ItemView {
    */
   private async writeNodeTags(mount: ExternalMount, node: MountNode, names: string[]): Promise<boolean> {
     const fp = filePropsOf(this.app);
-    const daemon = fp?.getDaemon();
+    if (!fp) {
+      new Notice('文件属性模块未启用（设置 → 模块开关）');
+      return false;
+    }
+    let daemon: import('../../../file-props/src/kernel').FilePropsDaemon | null;
+    try {
+      daemon = await fp.ensureDaemon();
+    } catch (e) {
+      new Notice(`索引内核启动失败：${String((e as { message?: string })?.message ?? e).slice(0, 160)}`);
+      return false;
+    }
     if (!daemon) {
-      new Notice('索引内核未运行（md-editor 模块未开启或非桌面端）——标签存在文件属性里，暂不可用');
+      new Notice('索引内核不可用（仅桌面端支持）——标签存在文件属性里，暂不可用');
       return false;
     }
     const key = propPathKey(mount, node);

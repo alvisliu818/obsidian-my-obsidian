@@ -33,7 +33,7 @@ import { FileExplorerLocateButton } from './features/fileExplorerLocate';
 import { LogseqEditorSettingTab } from './settings/tab';
 import { initEditorSettingsStore, loadEditorSettings, saveEditorSettings } from '../../code-editor/src/settings/editorSettingsStore';
 import { BlockIndex } from './index/blockIndex';
-import { vaultSlugOf } from '../../index-core/src/sqlite-service';
+import { kernelDbPath } from '../../shared/kernelPaths';
 import { BlockIndexDaemonClient, forwardVaultEvents } from '../../unified-search/src/daemon/daemonClient';
 import { PrologQueryBuilderModal } from './features/prologBuilder';
 import { prologTemplate } from './features/prologQuery';
@@ -1610,14 +1610,13 @@ export default class LogseqEditorPlugin extends Plugin {
    * vault root and cannot reach outside it.
    */
   private get sqliteDbPath(): string {
-    const dir = (this.settings.sqliteDbDir || '').trim().replace(/[\\/]+$/, '');
     // 命名沿 unified-index 惯例(vaultSlugOf,2026-10-25 用户指定):
     // E__HOME_BaiduSyncdisk-9d1843.sqlite——slug 后缀哈希可反查归属库
     // (后缀 .sqlite,用户 2026-10-25 指定)。目录 = unified-index(unified-search
     // 的旧 .db 已退役删除,新索引独占该目录;命名沿 unified-index 的
     // vaultSlugOf 惯例,可反查归属库;每库一个文件,共享文件会互清索引)。
     const base = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? '';
-    return `${dir || 'E:/HOME/Runtime/unified-index'}/${vaultSlugOf(base)}.sqlite`;
+    return kernelDbPath(base, this.settings.sqliteDbDir);
   }
 
   /**

@@ -333,12 +333,4 @@ function errMsg(e: unknown): string {
 }
 
 /** vault 路径 → 安全文件名（logseq sanitize-db-name 同思路 + 尾部短 hash 防碰撞） */
-export function vaultSlugOf(vaultPath: string): string {
-  const slug = vaultPath.replace(/[/\\:*?"<>|.]/g, "_").slice(0, 64) || "vault";
-  let h = 0x811c9dc5;
-  for (let i = 0; i < vaultPath.length; i++) {
-    h ^= vaultPath.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  return `${slug}-${h.toString(16).slice(0, 6)}`;
-}
+export { vaultSlugOf } from "../../shared/kernelPaths";

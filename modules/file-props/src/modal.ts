@@ -3,11 +3,12 @@
  *
  * 布局 = 现有属性行列表（key 只读 + value 输入 + 保存/删除）+ 新增行。
  * 保存走 propsSet（upsert）、删除走 propsDelete；daemon 不在时整个弹窗
- * 显示不可用提示（右键入口处已预检一次,这里再防并发关闭内核）。
+ * 显示不可用提示（右键入口处已预检一次,这里再防内核关闭/启动失败）。
  */
 
 import { Modal, Notice } from 'obsidian';
 import type FilePropsPlugin from './main';
+import type { FilePropsDaemon } from './kernel';
 
 interface PropRow {
 	key: string;
@@ -29,14 +30,27 @@ export class PropsEditModal extends Modal {
 	async onOpen(): Promise<void> {
 		const { contentEl } = this;
 		contentEl.empty();
-		const daemon = this.plugin.getDaemon();
 		const title = this.isDir ? '文件夹属性' : '文件属性';
 		this.titleEl.setText(`${title} · ${this.path}`);
 
-		if (!daemon) {
-			contentEl.createDiv({ cls: 'lgp-fp-unavailable', text: '索引内核未运行（需要 md-editor 模块开启且在桌面端）——无法读写文件属性。' });
+		const loading = contentEl.createDiv({ cls: 'lgp-fp-status', text: '正在连接索引内核…' });
+		let daemon: FilePropsDaemon | null;
+		try {
+			daemon = await this.plugin.ensureDaemon();
+		} catch (e) {
+			loading.remove();
+			contentEl.createDiv({
+				cls: 'lgp-fp-unavailable',
+				text: `索引内核启动失败：${String((e as { message?: string })?.message ?? e).slice(0, 200)}`,
+			});
 			return;
 		}
+		if (!daemon) {
+			loading.remove();
+			contentEl.createDiv({ cls: 'lgp-fp-unavailable', text: '索引内核不可用（仅桌面端支持）——无法读写文件属性。' });
+			return;
+		}
+		loading.remove();
 
 		let rows: PropRow[] = [];
 		try {

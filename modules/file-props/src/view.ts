@@ -41,7 +41,7 @@ export class FilePropsView extends ItemView {
 		if (!this.plugin.getDaemon()) {
 			root.createDiv({
 				cls: 'lgp-fp-unavailable',
-				text: '索引内核未运行——文件属性由 MyKernel 的 SQLite 存储（md-editor 模块开启后自动可用）。当前无法读写。',
+				text: '索引内核不可用——文件属性保存在 MyKernel 的 SQLite 中（仅桌面端支持）。当前无法读写。',
 			});
 			return;
 		}
@@ -77,7 +77,15 @@ export class FilePropsView extends ItemView {
 		});
 
 		this.resultEl = root.createDiv({ cls: 'lgp-fp-results' });
-		this.resultEl.createDiv({ cls: 'lgp-fp-empty', text: '输入筛选条件后点「查询」；全部留空 = 列出全部属性。' });
+		const boot = this.resultEl.createDiv({ cls: 'lgp-fp-status', text: '正在连接索引内核…' });
+		// 内核按需拉起：md-editor 没开也能自己起；成功后直接查一次，失败保留
+		// 可操作的提示（筛选器仍可用，点「查询」会重试）。
+		void this.plugin
+			.ensureDaemon()
+			.then(() => this.runQuery())
+			.catch((e) => {
+				boot.textContent = `索引内核启动失败：${String((e as { message?: string })?.message ?? e).slice(0, 200)}`;
+			});
 	}
 
 	/** 执行查询并渲染结果（编辑弹窗保存后的 refresh() 也走这里）。 */
@@ -94,14 +102,16 @@ export class FilePropsView extends ItemView {
 		if (!this.resultEl) return;
 		if (!daemon) {
 			this.resultEl.empty();
-			this.resultEl.createDiv({ cls: 'lgp-fp-unavailable', text: '索引内核未运行。' });
+			this.resultEl.createDiv({ cls: 'lgp-fp-unavailable', text: '索引内核不可用（仅桌面端支持）。' });
 			return;
 		}
 		const trim = (el: HTMLInputElement | null): string => (el ? el.value.trim() : '');
 		this.resultEl.empty();
-		const status = this.resultEl.createDiv({ cls: 'lgp-fp-status', text: '查询中…' });
+		const status = this.resultEl.createDiv({ cls: 'lgp-fp-status', text: '正在连接索引内核…' });
 		let rows: import('./main').FilePropsRow[] = [];
 		try {
+			await this.plugin.ensureDaemon();
+			status.textContent = '查询中…';
 			const res = await daemon.propsQuery({
 				key: trim(this.queryInput?.key ?? null),
 				value: trim(this.queryInput?.value ?? null),
@@ -112,7 +122,7 @@ export class FilePropsView extends ItemView {
 			});
 			rows = res.rows;
 		} catch (e) {
-			status.textContent = `查询失败：${String(e).slice(0, 160)}`;
+			status.textContent = `索引内核不可用：${String((e as { message?: string })?.message ?? e).slice(0, 200)}（点「查询」重试）`;
 			return;
 		}
 		status.textContent = `${rows.length} 条属性（上限 500）`;
@@ -148,11 +158,13 @@ export class FilePropsView extends ItemView {
 				del.title = '删除这条属性';
 				del.addEventListener('click', async () => {
 					try {
-						await this.plugin.getDaemon()?.propsDelete(path, p.key);
+						const live = await this.plugin.ensureDaemon();
+						if (!live) throw new Error('仅桌面端支持');
+						await live.propsDelete(path, p.key);
 						new Notice(`已删除 ${p.key}`);
 						void this.refresh();
 					} catch (e) {
-						new Notice(`删除失败：${String(e).slice(0, 120)}`);
+						new Notice(`删除失败：${String((e as { message?: string })?.message ?? e).slice(0, 120)}`);
 					}
 				});
 			}
