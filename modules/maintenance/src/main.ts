@@ -2305,6 +2305,7 @@ class MaintenanceView extends ItemView {
 		this.error = "";
 		this.dedupeProgress = { done: 0, total: 0 };
 		this.dedupeLimit = 20;
+		this.dedupeExpanded.clear();
 		this.render();
 		this.plugin.data.dedupe = options;
 		void this.plugin.save();
