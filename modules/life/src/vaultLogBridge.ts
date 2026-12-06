@@ -10,7 +10,6 @@ import type { LineDiff } from '../../vault-log/src/vaultLog';
 import type {
 	VaultLogData,
 	VaultLogRecord,
-	VaultLogSettings,
 	VaultLogSnapshotFile,
 	VaultLogTrigger,
 } from '../../vault-log/src/types';
@@ -26,7 +25,6 @@ export interface VaultLogChanges {
 export interface VaultLogApi {
 	data: VaultLogData;
 	records: VaultLogRecord[];
-	settings: VaultLogSettings;
 	dayBaseline: VaultLogSnapshotFile | null;
 	record(trigger?: VaultLogTrigger): Promise<VaultLogRecord>;
 	scheduleSave(): void;
@@ -48,6 +46,6 @@ export function vaultLogApi(app: App): VaultLogApi | null {
 		plugins?: { plugins?: Record<string, { moduleInstance?: (id: string) => unknown } | undefined> };
 	}).plugins?.plugins?.['obsidian-my-obsidian'];
 	const inst = host?.moduleInstance?.('vault-log') as Partial<VaultLogApi> | undefined;
-	if (!inst || typeof inst.record !== 'function' || !inst.data) return null;
+	if (!inst || typeof inst.record !== 'function' || !inst.data?.settings) return null;
 	return inst as VaultLogApi;
 }

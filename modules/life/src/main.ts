@@ -408,14 +408,15 @@ export default class LifePlugin extends Plugin {
 	 *  设置项的所有者),这里只负责拿 life 的任务/习惯数据算摘要。 */
 	private dailySummaryTick(): void {
 		const vl = vaultLogApi(this.app);
-		const remindTime = vl?.settings.remindTime ?? '';
-		if (!vl || !remindTime) return;
+		const settings = vl?.data?.settings;
+		const remindTime = settings?.remindTime ?? '';
+		if (!vl || !settings || !remindTime) return;
 		const now = new Date();
 		const today = dayKeyOf(now);
 		const target = parseHHmm(remindTime);
 		if (target === null || vl.data.lastRemindDate === today) return;
 		if (now.getHours() * 60 + now.getMinutes() < target) return;
-		vl.markReminded(today);
+		if (typeof vl.markReminded === 'function') vl.markReminded(today);
 		const s = this.store.settings;
 		const due = openTasksDueOn(s.tasks, today).length;
 		const inbox = s.tasks.filter((t) => t.inbox && !t.done).length;

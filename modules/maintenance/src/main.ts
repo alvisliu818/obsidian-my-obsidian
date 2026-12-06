@@ -511,15 +511,7 @@ export default class MaintenancePlugin extends Plugin {
 			};
 		}
 		this.updateTimer = window.setInterval(() => {
-			const ids: string[] = [];
-			for (const item of pm?.updates ?? []) {
-				const row = item as { id?: string; repo?: string; name?: string; version?: string };
-				ids.push(String(row.id ?? row.repo ?? row.name ?? "?"));
-			}
-			for (const item of css?.updates ?? []) {
-				const row = item as { name?: string; repo?: string };
-				ids.push(String(row.name ?? row.repo ?? "?"));
-			}
+			const ids = [...this.collectUpdateIds(pm?.updates), ...this.collectUpdateIds(css?.updates)];
 			const key = ids.sort().join(",");
 			if (!key || key === this.lastUpdateSnapshotKey) return;
 			this.lastUpdateSnapshotKey = key;
@@ -541,6 +533,32 @@ export default class MaintenancePlugin extends Plugin {
 			}
 		}
 		return undefined;
+	}
+
+	/**
+	 * 更新列表可能是数组，也可能是以插件/主题 id 为键的对象（不同 Obsidian
+	 * 版本/第三方更新器形状不一致）。统一摊平成 id 列表，避免 for...of 直接
+	 * 遍历对象抛 "object is not iterable"。
+	 */
+	private collectUpdateIds(updates: unknown): string[] {
+		const ids: string[] = [];
+		const rows: unknown[] = [];
+		if (Array.isArray(updates)) {
+			rows.push(...updates);
+		} else if (updates && typeof updates === "object") {
+			for (const [key, value] of Object.entries(updates as Record<string, unknown>)) {
+				rows.push(value && typeof value === "object" ? { ...(value as Record<string, unknown>), __key: key } : { __key: key });
+			}
+		}
+		for (const item of rows) {
+			if (item && typeof item === "object") {
+				const row = item as { id?: unknown; repo?: unknown; name?: unknown; __key?: string };
+				ids.push(String(row.id ?? row.repo ?? row.name ?? row.__key ?? "?"));
+			} else {
+				ids.push(String(item ?? "?"));
+			}
+		}
+		return ids;
 	}
 
 	private async preUpdateSnapshot(
