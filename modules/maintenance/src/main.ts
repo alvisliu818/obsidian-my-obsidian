@@ -2204,6 +2204,9 @@ class MaintenanceView extends ItemView {
 	private dedupeLimit = 20;
 	/** 收起状态的文件夹分组，切换页面后仍保持。 */
 	private dedupeCollapsed = new Set<string>();
+	/** 已手动展开全部行的重复组（按内容哈希记）。 */
+	private dedupeExpanded = new Set<string>();
+	private static readonly DUP_ROWS_PREVIEW = 12;
 	private compare: DeviceCompare | null = null;
 	private pack: { path: string; data: ConfigPack; compare: PackCompare } | null = null;
 	private packPath = "";
@@ -2976,17 +2979,34 @@ class MaintenanceView extends ItemView {
 			const card = sameList.createDiv({ cls: "myobs-maint__dup" });
 			const head = card.createDiv({ cls: "myobs-maint__dup-head" });
 			head.createSpan({ text: `${group.name} · ${group.entries.length} 份` });
-			for (const entry of group.entries) {
-				const row = card.createDiv({ cls: "myobs-maint__dup-row" });
-				const body = row.createDiv({ cls: "myobs-maint__body" });
-				body.createDiv({ cls: "myobs-maint__name", text: entry.path });
-				body.createDiv({
-					cls: "myobs-maint__meta",
-					text: `${formatBytes(entry.size)} · ${formatTime(entry.mtime)}`,
+			const key = `same:${group.name}`;
+			const expanded = this.dedupeExpanded.has(key);
+			const initial = expanded
+				? group.entries
+				: group.entries.slice(0, MaintenanceView.DUP_ROWS_PREVIEW);
+			this.appendSameNameRows(card, initial);
+			if (initial.length < group.entries.length) {
+				const more = card.createDiv({ cls: "myobs-maint__dup-more" });
+				this.action(more, `显示其余 ${group.entries.length - initial.length} 份`, () => {
+					this.dedupeExpanded.add(key);
+					this.appendSameNameRows(card, group.entries.slice(initial.length));
+					more.remove();
 				});
-				const ops = row.createDiv({ cls: "myobs-maint__ops" });
-				this.action(ops, "打开", () => void this.openPath(entry.path));
 			}
+		}
+	}
+
+	private appendSameNameRows(card: HTMLElement, entries: DedupeEntry[]): void {
+		for (const entry of entries) {
+			const row = card.createDiv({ cls: "myobs-maint__dup-row" });
+			const body = row.createDiv({ cls: "myobs-maint__body" });
+			body.createDiv({ cls: "myobs-maint__name", text: entry.path });
+			body.createDiv({
+				cls: "myobs-maint__meta",
+				text: `${formatBytes(entry.size)} · ${formatTime(entry.mtime)}`,
+			});
+			const ops = row.createDiv({ cls: "myobs-maint__ops" });
+			this.action(ops, "打开", () => void this.openPath(entry.path));
 		}
 	}
 
@@ -3011,7 +3031,23 @@ class MaintenanceView extends ItemView {
 		const headOps = head.createDiv({ cls: "myobs-maint__dup-head-ops" });
 		headOps.createSpan({ cls: "myobs-maint__dup-waste", text: `可省 ${formatBytes(group.wasted)}` });
 		this.action(headOps, "硬链接", () => void this.linkDuplicateGroup(group));
-		for (const entry of group.entries) {
+		const expanded = this.dedupeExpanded.has(group.hash);
+		const initial = expanded
+			? group.entries
+			: group.entries.slice(0, MaintenanceView.DUP_ROWS_PREVIEW);
+		this.appendDuplicateRows(card, group, initial);
+		if (initial.length < group.entries.length) {
+			const more = card.createDiv({ cls: "myobs-maint__dup-more" });
+			this.action(more, `显示其余 ${group.entries.length - initial.length} 份`, () => {
+				this.dedupeExpanded.add(group.hash);
+				this.appendDuplicateRows(card, group, group.entries.slice(initial.length));
+				more.remove();
+			});
+		}
+	}
+
+	private appendDuplicateRows(card: HTMLElement, group: DedupeGroup, entries: DedupeEntry[]): void {
+		for (const entry of entries) {
 			const row = card.createDiv({ cls: "myobs-maint__dup-row" });
 			const body = row.createDiv({ cls: "myobs-maint__body" });
 			const name = entry.path.split("/").pop() ?? entry.path;

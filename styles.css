@@ -87572,7 +87572,8 @@ li.CodeMirror-hint-active {
 .myobs-maint__size { flex-shrink: 0; color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .myobs-maint__row--tall { align-items: flex-start; }
 .myobs-maint__dup-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 14px; }
-.myobs-maint__dup { padding: 8px 10px 6px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-primary); }
+.myobs-maint__dup { padding: 8px 10px 6px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-primary); contain: layout style; }
+.myobs-maint__dup-more { display: flex; justify-content: flex-start; padding-top: 4px; }
 .myobs-maint__dup-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-bottom: 4px; font-size: var(--font-ui-small); font-weight: 600; }
 .myobs-maint__dup-waste { flex-shrink: 0; color: var(--text-muted); font-size: var(--font-ui-smaller); font-weight: 400; }
 .myobs-maint__dup-head-ops { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
