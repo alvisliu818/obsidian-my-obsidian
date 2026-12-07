@@ -46,6 +46,20 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 			});
 
 		new Setting(containerEl)
+			.setName("页面属性与 YAML frontmatter 双向同步")
+			.setDesc(
+				"打开后，笔记的 YAML 属性会显示成 Tine 的页面属性（页面顶部那一行 key: value），"
+					+ "在 Tine 里改属性、加属性、删属性都会写回 frontmatter，Obsidian 的属性面板、搜索和标签都能读到。"
+					+ "嵌套对象、多行文本和带注释的属性只留在 frontmatter 里，Tine 不显示也不会改。关闭则 frontmatter 原样保留、Tine 里看不到。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.settings.syncProperties !== false).onChange(async (value) => {
+					this.tine.settings.syncProperties = value;
+					await this.tine.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
 			.setName("切换当前笔记")
 			.setDesc("已经打开的标签页不会被强制转换；用下面的按钮或命令手动切换。")
 			.addButton((button) =>

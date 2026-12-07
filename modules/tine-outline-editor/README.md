@@ -80,14 +80,44 @@ Cmd/Ctrl+点击、中键会在新标签页打开。
 索引实现见 `src/linkIndex.ts`（纯函数 + 挂载扫描，有单测），运行时见 `src/treeLinks.ts`，
 前端接管逻辑见 `web/src/treeLinks.ts`。
 
+## 页面属性与 YAML frontmatter 双向同步
+
+Tine 的页面属性模型是 Logseq 那种 `key:: value` 前导行，Obsidian 的属性面板、搜索、标签和
+Abstract Folder 读的却是 YAML frontmatter。开启「页面属性与 YAML frontmatter 双向同步」（默认开）后，
+两边是同一份数据：
+
+- **进 Tine**：打开笔记时把 frontmatter 逐行翻成 `key:: value` 塞进 preamble。`title` 会变成页面
+  标题，其余每个键渲染成一条 `.page-properties` 行；`parent: "[[父页面]]"` 仍是可点的链接。
+- **回 Obsidian**：Tine 保存时以**原 header 为骨架**逐行改写，不重新序列化整个 YAML。所以在 Tine
+  里改的值、删掉的键、新加的键都会落回 frontmatter，而 Tine 没展示的键（嵌套 map、块标量、
+  带 `#` 注释的值）、键序、注释一律原样保留。
+- **类型**：数字仍是数字，布尔仍是布尔，`[a, b]` / `- a` 两种列表都还是列表。新键若叫
+  `tags` / `aliases` / `cssclasses` 且值含逗号，写成 `[a, b]`，Obsidian 才认成标签。
+- **看不到的键**：嵌套 map（`cover:` 下一层）、块标量（`|` / `>`）、带行内注释的值、锚点等不进
+  Tine——它们会被改写坏，所以只留在文件里。
+- **`tine.*` 隐藏**：以 `tine.` 开头的键不下发到编辑器，属于本模块自己的元数据。
+- **没有 header 的笔记**在 Tine 里加属性会新建 frontmatter；属性全删光则整个 header 一并去掉。
+
+因为写回的就是 YAML，Obsidian 自己的属性面板、搜索、`tags`、以及 **Abstract Folder** 的
+`parent` / `children` 父子树都无需额外适配——它读的 `metadataCache.frontmatter` 与
+`frontmatterLinks` 就是 Tine 刚写下的内容。探针里对 `_tine-props-*/vault-props.md` 断言过：
+改完 `status` 后 `metadataCache` 立刻是新值，`frontmatterLinks` 带 `parent → 父页面`，
+Abstract Folder 的 `graph.parentToChildren` 里也真的出现了这条边。
+
+关掉这个开关则回到旧行为：frontmatter 原样保留在文件顶部，Tine 只负责正文块。
+
+映射实现在 `src/properties.ts`（纯函数 + `tests/properties.test.ts`）。
+
 ## 设置
 
 模块设置页（插件设置里每个模块右侧的齿轮）：
 
 - 文件夹清单文本框，输入后 0.5 秒防抖保存
 - 「双中括号链接也指向虚拟文档树的库外文件」开关（默认开）
+- 「页面属性与 YAML frontmatter 双向同步」开关（默认开）
 
-两项都写进宿主 `data.json` 的 `modules["tine-outline-editor"].data`（`folders` / `linkMounts`）。
+三项都写进宿主 `data.json` 的 `modules["tine-outline-editor"].data`（`folders` / `linkMounts` /
+`syncProperties`）。
 
 ## 结构
 
@@ -97,6 +127,7 @@ Cmd/Ctrl+点击、中键会在新标签页打开。
 - `src/view.ts` — iframe 宿主（`FileView`，因此 `workspace.getActiveFile()` 在 Tine 里也指向当前笔记）
 - `src/bridge.ts` — RPC 协议、Vault 快照、frontmatter 保留、mtime 冲突检测、附件读写、`links.*`
 - `src/linkIndex.ts` — `[[...]]` 目标索引：库内非 md + 库外本地挂载，名字归一化、别名、优先解析
+- `src/properties.ts` — YAML frontmatter ⇄ Tine 页面属性行级映射（纯函数，有单测）
 - `src/treeLinks.ts` — 索引缓存、DTO 下发、点击打开（Obsidian 权威解析 → 自建索引 → virtual-tree）
 - `src/server.ts` — 127.0.0.1 回环静态服务（带 token）
 - `web/` — 前端壳（Vite，`--mode mock`）+ 把 `mockGraph` 换成 `graphRemote`
@@ -108,14 +139,20 @@ Cmd/Ctrl+点击、中键会在新标签页打开。
 ```powershell
 npx vitest run tests/routing.test.ts          # 路由纯函数
 npx vitest run tests/linkIndex.test.ts        # 链接索引：归一化、别名、优先解析、挂载扫描
+npx vitest run tests/properties.test.ts       # YAML ⇄ 页面属性行：类型、注释、嵌套、增删键
 pwsh -File tests/obsidian-test-desktop.ps1 -Open
 node tests/routing-probe.mjs                  # 页面属性 / 文件夹 / 退出命令
 node tests/links-probe.mjs                    # 索引 / 补全 / 渲染 / 点击四条链路（CDP）
+node tests/properties-probe.mjs               # 属性读、属性改、metadataCache、Abstract Folder 边
 node tests/obsidian-probe.mjs --command       # 编辑器渲染 + 真实编辑 + Ctrl+S 写回
 ```
 
 `links-probe.mjs` 会在测试库里造夹具（`_tine-links/` 下的 csv、png、md）和临时库外挂载，跑完自己
 清理。它需要在**获得焦点的窗口**里跑：Chromium 报 `document.hidden` 时 Tine 会虚拟化掉所有块，
 一条 `a.page-ref` 都拿不到，探针因此先发 `Emulation.setFocusEmulationEnabled`。
+
+`properties-probe.mjs` 同理，夹具是每次运行唯一的 `_tine-props-<时间戳>/`（`vault-props.md` +
+`父页面.md`），跑完删掉；改属性走的是真实点击与键盘：点 `.prop-value` 把 header 物化成块，
+再点进 `status::` 那一行改值，最后编辑正文块触发保存。
 
 测试库 `E:\HOME\Local\logseq-e2e-vault`，专用虚拟桌面，CDP 端口 9261。

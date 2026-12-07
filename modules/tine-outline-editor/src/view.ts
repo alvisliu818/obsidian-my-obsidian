@@ -201,6 +201,7 @@ export class TineOutlineView extends FileView {
       origin,
       frame,
       onError: (message) => console.error("Tine outline host:", message),
+      syncProperties: () => this.plugin.settings.syncProperties !== false,
       links: {
         index: () => this.plugin.treeLinks.dto(),
         open: (name, newTab) =>

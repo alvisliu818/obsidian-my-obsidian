@@ -9,6 +9,7 @@
  */
 import type { App, TFile } from "obsidian";
 import { normalizePath, TFile as TFileClass } from "obsidian";
+import { mergeProperties, pageTextForTine, splitFrontmatter } from "./properties";
 
 export interface BridgeOptions {
   app: App;
@@ -20,6 +21,8 @@ export interface BridgeOptions {
   onError?: (message: string) => void;
   /** `[[...]]` targets that live outside Tine's graph (see TreeLinkService). */
   links?: BridgeLinkHost;
+  /** Whether frontmatter and page properties are kept in sync (default yes). */
+  syncProperties?: () => boolean;
 }
 
 /** The host half of `links.*`: the view closes over its own leaf and plugin. */
@@ -47,19 +50,6 @@ interface SnapshotEntry {
 
 const MD_EXTENSION = /\.(md|markdown)$/i;
 const MAX_ASSET_BYTES = 64 * 1024 * 1024;
-
-/**
- * Tine's parser speaks Logseq Markdown and has no YAML frontmatter concept.
- * Keep an Obsidian note's YAML header outside the graph (as an opaque prefix)
- * so opening and saving in Tine never turns `---` into blocks or drops keys.
- */
-function splitFrontmatter(text: string): { header: string; body: string } {
-  if (!/^---[ \t]*\r?\n/.test(text)) return { header: "", body: text };
-  const match = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
-  if (!match) return { header: "", body: text };
-  return { header: match[0], body: text.slice(match[0].length) };
-}
-
 
 function isGraphFile(path: string): boolean {
   return MD_EXTENSION.test(path);
@@ -127,6 +117,7 @@ export class TineBridge {
   private readonly hostWindow: Window;
   private readonly onError?: (message: string) => void;
   private readonly links?: BridgeLinkHost;
+  private readonly syncProperties: () => boolean;
   private readonly times = new Map<string, number>();
   private readonly frontmatter = new Map<string, string>();
   private readonly lastOwnWrite = new Map<string, number>();
@@ -142,6 +133,7 @@ export class TineBridge {
     this.hostWindow = options.frame.ownerDocument.defaultView ?? window;
     this.onError = options.onError;
     this.links = options.links;
+    this.syncProperties = options.syncProperties ?? (() => true);
     this.hostWindow.addEventListener("message", this.onMessage);
   }
 
@@ -228,9 +220,11 @@ export class TineBridge {
     const entries = await this.snapshotPromise;
     const times: Record<string, number> = {};
     for (const entry of entries) {
-      const split = splitFrontmatter(entry.text);
-      if (split.header) this.frontmatter.set(entry.path, split.header);
-      entry.text = split.body;
+      const parts = splitFrontmatter(entry.text);
+      if (parts.raw) this.frontmatter.set(entry.path, parts.raw);
+      // Tine has no YAML: show the header as its own `key:: value` page
+      // properties, so the note's properties are visible and editable there.
+      entry.text = this.syncProperties() ? pageTextForTine(parts.raw, parts.body) : parts.body;
       times[entry.path] = entry.time;
       this.times.set(entry.path, entry.time);
     }
@@ -258,9 +252,16 @@ export class TineBridge {
     if (typeof payload.text !== "string") {
       throw Object.assign(new Error("Invalid page text"), { code: "invalid-text" });
     }
-    // Restore the Obsidian YAML header the graph never saw.
-    const frontmatter = this.frontmatter.get(path) ?? "";
-    const text = frontmatter ? frontmatter + payload.text : payload.text;
+    // Fold the page properties Tine shows back into the YAML header.
+    const original = this.frontmatter.get(path) ?? "";
+    let text: string;
+    if (this.syncProperties()) {
+      const merged = mergeProperties(original, payload.text);
+      text = merged.header ? `${merged.header}\n${merged.body}` : merged.body;
+      this.frontmatter.set(path, merged.header);
+    } else {
+      text = original ? original + payload.text : payload.text;
+    }
 
     const existing = this.app.vault.getAbstractFileByPath(path);
     if (existing && !(existing instanceof TFileClass)) {

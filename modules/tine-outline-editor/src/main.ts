@@ -35,10 +35,12 @@ export interface TinePluginData {
 	folders: string[];
 	/** Let `[[...]]` links reach files of the enabled external mounts. */
 	linkMounts: boolean;
+	/** Show YAML frontmatter as page properties and write edits back to it. */
+	syncProperties: boolean;
 }
 
 export default class TineOutlinePlugin extends Plugin {
-	settings: TinePluginData = { folders: [], linkMounts: true };
+	settings: TinePluginData = { folders: [], linkMounts: true, syncProperties: true };
 
 	/** `[[...]]` targets outside Tine's own graph (attachments, mounts). */
 	readonly treeLinks = new TreeLinkService(this);
@@ -160,11 +162,16 @@ export default class TineOutlinePlugin extends Plugin {
 		this.settings = {
 			folders: normalizeFolders(raw?.folders),
 			linkMounts: raw?.linkMounts !== false,
+			syncProperties: raw?.syncProperties !== false,
 		};
 	}
 
 	async saveSettings(): Promise<void> {
-		await this.saveData({ folders: this.settings.folders, linkMounts: this.settings.linkMounts });
+		await this.saveData({
+			folders: this.settings.folders,
+			linkMounts: this.settings.linkMounts,
+			syncProperties: this.settings.syncProperties,
+		});
 	}
 
 	foldersText(): string {
