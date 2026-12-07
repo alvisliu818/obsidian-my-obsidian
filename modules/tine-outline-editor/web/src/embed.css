@@ -1,0 +1,46 @@
+/* The iframe is one Obsidian view: no Tine app shell, just the page surface. */
+html.tine-embed,
+html.tine-embed body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+html.tine-embed #root {
+  height: 100%;
+}
+
+html.tine-embed .app-container {
+  height: 100%;
+  padding: 0;
+}
+
+html.tine-embed .left-sidebar,
+html.tine-embed .topbar,
+html.tine-embed .right-sidebar,
+html.tine-embed .rs-resizer,
+html.tine-embed .sidebar-resizer {
+  display: none !important;
+}
+
+html.tine-embed .main-container {
+  width: 100%;
+  min-width: 0;
+}
+
+html.tine-embed .content-row,
+html.tine-embed .drawer-workspace {
+  height: 100%;
+}
+
+/* The page content already starts with Tine's own page header; a small top
+   inset keeps it clear of the obsidian view header edge. */
+html.tine-embed .main-content {
+  padding-top: 10px;
+}
+
+/* No native window behind this build. */
+html.tine-embed .topbar-hover-zone,
+html.tine-embed .focus-exit {
+  display: none !important;
+}

@@ -1,0 +1,147 @@
+/**
+ * The Obsidian-backed replacement for Tine's browser mock graph.
+ *
+ * Tine's whole browser runtime (PageView, Block, Cm6BlockEditor, document
+ * store, renderer, Markdown serializer, WASM graph core) is reused unchanged.
+ * The one boundary swapped here is `src/mockGraph.ts`: instead of a fixture
+ * file map, the graph opens from a vault snapshot supplied by the Obsidian
+ * host, and every write goes back through RPC to the real file.
+ */
+import { loadBrowserCore } from "@tine/browserCore";
+import type { GraphRead } from "@tine/publishedGraphRpc";
+import type { BrowserGraph } from "@tine/render/wasm-core/lsdoc_wasm";
+import type { PageDto, PageRead, ResolvedPage } from "@tine/types";
+import type { PageRefusal } from "@tine/document";
+import { rpc } from "./rpc";
+
+/** A call on a session a window reload retired: refused before the core runs. */
+export class RetiredGraph extends Error {}
+
+export interface VaultSnapshot {
+  paths: string[];
+  texts: string[];
+  times: Record<string, number>;
+  /** Absolute vault root, for display and for resolving embed targets. */
+  root: string;
+}
+
+export type MockGraph = ReturnType<typeof openMockGraph>;
+export type MockGraphSession = ReturnType<typeof openSession>;
+
+/** Kept for the upstream signature; the remote graph has no fixture files. */
+export function mockGraphFiles(_search?: string): Map<string, string> {
+  return new Map();
+}
+
+export function openMockGraph(_files: Map<string, string>) {
+  let current = openSession(1);
+  return {
+    read: ((call) => current.read(call)) as GraphRead,
+    current: () => current,
+    reset() {
+      current.retire();
+      current = openSession(current.session + 1);
+    },
+  };
+}
+
+function openSession(session: number) {
+  const encoder = new TextEncoder();
+  let opening: Promise<BrowserGraph> | undefined;
+  let retired = false;
+
+  async function open(): Promise<BrowserGraph> {
+    const snapshot = await rpc<VaultSnapshot>("graph.snapshot", undefined, 180_000);
+    const { BrowserGraph } = await loadBrowserCore();
+    return new BrowserGraph(
+      snapshot.paths,
+      snapshot.texts.map((text) => encoder.encode(text)),
+      JSON.stringify({ editable: true, times: snapshot.times })
+    );
+  }
+
+  async function use<T>(answer: (graph: BrowserGraph) => T | Promise<T>): Promise<T> {
+    if (retired) throw new RetiredGraph();
+    const graph = await (opening ??= open());
+    if (retired) throw new RetiredGraph();
+    try {
+      return await answer(graph);
+    } catch (error) {
+      throw typeof error === "string" ? new Error(error) : error;
+    }
+  }
+
+  const persist = (path: string, text: string | null) => rpc("file.write", { path, text });
+
+  return {
+    session,
+    get retired() {
+      return retired;
+    },
+    read: ((call) =>
+      use((graph) => Reflect.apply(graph[call[0]], graph, call.slice(1)) as string)) as GraphRead,
+    /** The page at `path` (null: none) and the core's version of the file. */
+    page: (path: string) =>
+      use((graph) => {
+        const answer = JSON.parse(graph.get_page_by_path_json(path)) as { page: PageRead | null };
+        return { page: answer.page, version: Number(graph.version(path)) };
+      }),
+    resolve: (name: string, kind: "journal" | "page") =>
+      use(
+        (graph) => JSON.parse(graph.resolve_page_json(name, kind === "journal")) as ResolvedPage
+      ),
+    /** Submit at the file's current version and write the serialized text home. */
+    submit: (key: string, dto: PageDto) =>
+      use(
+        async (
+          graph
+        ): Promise<{ version: number } | { refused: PageRefusal }> => {
+          const answer = JSON.parse(
+            graph.submit_page_json(key, JSON.stringify(dto), graph.version(key))
+          ) as
+            | { written: { path: string; text: string; version: number } }
+            | { refused: PageRefusal };
+          if ("written" in answer) {
+            await persist(answer.written.path, answer.written.text);
+            return { version: answer.written.version };
+          }
+          return answer;
+        }
+      ),
+    /** Whether the core deleted the file at `version`; the host deletes too. */
+    deleteFile: (path: string, version: number) =>
+      use(async (graph) => {
+        const answer = JSON.parse(graph.delete_file_json(path, BigInt(version))) as
+          | { deleted: { pages?: Array<{ path: string; removed: boolean }> } | null }
+          | { refused: PageRefusal };
+        if (!("deleted" in answer)) return false;
+        await rpc("file.delete", { path });
+        return true;
+      }),
+    /** Whether the core admitted the delete by name; the host deletes too. */
+    deleteName: (name: string, kind: "journal" | "page", expectedPath?: string) =>
+      use(async (graph) => {
+        const answer = JSON.parse(
+          graph.delete_page_json(name, kind === "journal", expectedPath ?? null)
+        ) as
+          | { deleted: { pages?: Array<{ path: string; removed: boolean }> } | null }
+          | { refused: PageRefusal };
+        if (!("deleted" in answer)) return false;
+        const pages = answer.deleted?.pages ?? [];
+        for (const page of pages) {
+          if (page.removed) await rpc("file.delete", { path: page.path });
+        }
+        return true;
+      }),
+    /** Replace (null: delete) one file locally and on disk. */
+    write: (path: string, text: string | null) =>
+      use(async (graph) => {
+        graph.replace_files([path], [text === null ? null : encoder.encode(text)]);
+        await persist(path, text);
+      }),
+    retire() {
+      retired = true;
+      void opening?.then((graph) => graph.free(), () => undefined);
+    },
+  };
+}

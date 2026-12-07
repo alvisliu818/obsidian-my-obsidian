@@ -1,0 +1,1021 @@
+// Opening / switching the active graph from the UI (native folder picker),
+// persisting the choice so it reopens next launch.
+
+import { closeAllWorkspaceWindows } from "./workspaceWindows";
+import { renameRefusalMessage, showRenameNotice, showRewriteRefusal } from "./renameRefusal";
+import { askAliasDialog } from "./renameAliasDialog";
+import { applyHelperEdits, mergeContested, moveDayNotes, type AppliedEdits, type HelperEdit } from "./renameHelpers";
+import { refreshRootRecovery } from "./rootRecoveryState";
+import { backend, type CustomCssChange, type GraphConfigChange } from "./backend";
+import { captureBinding, bindingCurrent } from "./binding";
+import { bindingOwner, graphOwner, readOwned, writeOwned, type Owned, type Owner } from "./owned";
+import { setGraphMeta, bumpGraphEpoch, bumpPageInventoryRev, graphMeta, graphEpoch } from "./graphSession";
+import { applyTaskWorkflow, setRightSidebar, seedFavorites, favorites, pruneSidebarBlocks, refreshJournalConflicts, refreshSyncConflicts, clearRecent, graphTransitioning, setGraphTransitioning, followPagesInNavigation, resetLeftSidebarSections, closePageProps, setAudioPlayer } from "./ui";
+import { dismissToast, pushToast } from "./toasts";
+import { restartTine } from "./update";
+import { bindHost, resetStore, flushAllUnsettled, createPage, journalTemplatePage, demoJournalPage, installRenameRefreshHandler, renamePageOnDisk, favoritesArrangementPage, favoritesArrangementBlocks, tryFreezeGraphRewrite } from "./document";
+import { installFavoritesPageDoor } from "./favorites";
+import { clearAssetBlobCache } from "./assetCache";
+import { resetTabsToJournals, openPage, restoreSession, flushSession, type PageFollower, type PageTarget } from "./router";
+import { resetPaneLayoutToSingle, removePageTargetAcrossPanes, rewritePagesAcrossPanes } from "./panes";
+import { journalTitle, localDayKey, setJournalFormats, appNow } from "./journal";
+import { setFileNameFormat } from "./render/pageRefs";
+import { applyTemplateVars, prepareTemplateVars } from "./editor/templateVars";
+import { resetPageIndex } from "./pageIndex";
+import { setChangeSummaryBaseline } from "./changeSummary";
+import { applyCustomCss, customCssVersion } from "./customCss";
+import { flushCssEditor, loadGlobalCss, checkCssEditorDisk, retireGraphCssEditor } from "./cssEditor";
+import { isMobile, platformKind } from "./platform";
+import type { BlockDto, GraphMeta, PageKind, RenameOffer, RenameRefusal, TagUnion } from "./types";
+import type { DraftStatus, Unsettled } from "./document";
+import { maybeShowGuideAnnouncement } from "./guide";
+import { endEdit } from "./editorController";
+import { journalHasContent } from "./journalContent";
+import { activatePdfOwnership, drainPdfWork, retirePdfOwnership } from "./pdfOwnership";
+import { openConfiguredHomePage } from "./homePage";
+import { hasRestoredSession } from "./session";
+import { isPublishedExport } from "./publishedBackend";
+import { clearWorkspaces } from "./workspaces";
+import { reportUiFailure } from "./uiFailure";
+import { reportGraphOpenFailure } from "./graphOpenFailure";
+import { activeElement, isHTMLElementNode } from "./windowRealm";
+import { askGraphName } from "./graphNamePrompt";
+import { msg, t, type Msg } from "./i18n";
+import { APP_IOS_DISPLAY_NAME } from "./appIdentity";
+import { primeQuickShareGate } from "./quickShareGate";
+import { setGraphConfigProblem } from "./graphConfig";
+
+const GRAPH_KEY = "tine.graphPath";
+
+/** Apply the store's fresh config snapshot without reopening the graph. A
+ * superseded binding or other root is ignored; matching visible favorites
+ * keep their arrangement. A moved journal title format or new-page format
+ * installs the title format before publishing meta or epoch, so journal
+ * observers use the new format and in-flight results dated under the old one
+ * are dropped (master: same ordering rule as graph bind). Cost: O(favorites),
+ * plus one arrangement page read only when membership changes. No write or
+ * data refresh: readers of settings read
+ * `graphMeta` reactively, and the store's publication of the same change
+ * carries the change summary (full when a build-relevant setting moved). */
+export function applyGraphConfigChange(change: GraphConfigChange): void {
+  const previous = graphMeta();
+  if (!previous || previous.root !== change.meta.root
+      || captureBinding().backendGeneration !== change.binding_generation) return;
+  applyConfigDerivedState(change.meta, previous);
+  setGraphConfigProblem(change.config_problem ?? null);
+}
+
+/** `logseq/custom.css` changed on disk (an editor, Syncthing, another window):
+ *  re-read and re-apply it, no graph reopen. An event from an older graph
+ *  binding is ignored; the read itself is graph-owned. */
+export function applyCustomCssChange(change: CustomCssChange): void {
+  if (change.global) {
+    void loadGlobalCss();
+    void checkCssEditorDisk(true);
+    return;
+  }
+  if (change.binding_generation !== undefined && captureBinding().backendGeneration !== change.binding_generation) return;
+  void injectCustomCss(true);
+  void checkCssEditorDisk(false);
+}
+
+/** Publish one config snapshot and its derived state (I-12). The journal
+ *  title format lands before meta or epoch can wake journal observers; the
+ *  epoch invalidates older reads before favorites start their arrangement
+ *  read. Task workflow, title format, file-name format (Org file links,
+ *  render/pageRefs.ts), meta publication and favorites have
+ *  this one producer. Graph open passes `previous = null` (apply everything); a live
+ *  config change passes the meta it replaces, so only what moved is applied,
+ *  and favorites the user is already shown are not re-seeded (Tine's own
+ *  settings writes reach here too). Everything else on GraphMeta (shortcuts,
+ *  macros, hidden properties, start of week, …) updates from the signal. Cost: O(favorites), plus one arrangement page
+ *  read when membership or the arrangement page moved. */
+export function applyConfigDerivedState(meta: GraphMeta, previous: GraphMeta | null): void {
+  if (!previous || previous.preferred_workflow !== meta.preferred_workflow)
+    applyTaskWorkflow(meta);
+  const journalFormatsMoved = !previous || previous.journal_page_title_format !== meta.journal_page_title_format
+    || previous.journal_file_name_format !== meta.journal_file_name_format;
+  if (journalFormatsMoved) setJournalFormats(meta.journal_page_title_format, meta.journal_file_name_format);
+  const fileNameFormatMoved = !previous || previous.file_name_format !== meta.file_name_format;
+  if (fileNameFormatMoved) setFileNameFormat(meta.file_name_format);
+  setGraphMeta(meta);
+  if (!previous || journalFormatsMoved || fileNameFormatMoved || previous.preferred_format !== meta.preferred_format) bumpGraphEpoch();
+  const incoming = meta.favorites ?? [];
+  const alreadyShown = previous !== null && previous.favorites_page === meta.favorites_page
+    && sameNames(favorites().map((item) => item.name), incoming);
+  if (!alreadyShown) seedFavorites(incoming, meta.favorites_page ?? null);
+}
+
+function sameNames(shown: string[], incoming: string[]): boolean {
+  return shown.length === incoming.length && shown.every((name, index) => name === incoming[index]);
+}
+
+export function persistedGraphPath(): string {
+  try {
+    return localStorage.getItem(GRAPH_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** Load a graph by path ("" → backend uses env/CLI). Updates meta, persists a
+ *  non-empty path, and reloads the views. */
+export type LoadGraphPathOutcome =
+  | { kind: "loaded"; root: string }
+  | { kind: "already_current"; root: string }
+  | { kind: "focused_existing" }
+  | { kind: "aborted" };
+
+/** Inspect a graph's external-assets target. Return true immediately when no
+ * external target exists or this device has already approved it. Otherwise
+ * show the resolved target and request consent, persisting approval on this
+ * device. Denial or stale graph ownership returns false; inspection or
+ * approval errors reject. Cost follows path inspection and one approval write. */
+export async function authorizeGraphAccess(path: string): Promise<boolean> {
+  const owner = bindingOwner();
+  const inspected = await readOwned(owner, backend().inspectGraphAccess(path));
+  if (inspected.kind === "stale") return false;
+  const access = inspected.value;
+  if (access.wsl_rootfs) {
+    pushToast(msg("toast-wsl-rootfs-warning"), "warn", { sticky: true });
+  }
+  const external = access.external_assets_path;
+  const displayExternal = access.display_external_assets_path ?? external;
+  if (!external || access.approved) return true;
+  const confirmation = await readOwned(owner, backend().confirm(
+    t("graph-this-graph-s-assets-folder-points-outside-the", { assetsDirectory: displayExternal ?? external }),
+    { title: t("graph-allow-external-assets-directory"), okLabel: t("confirm-allow-and-open"), cancelLabel: t("confirm-dont-allow") },
+  ));
+  if (confirmation.kind === "stale") return false;
+  if (!confirmation.value) {
+    pushToast(
+      msg("graph-graph-not-opened-its-external-assets-directory", { assetsDirectory: displayExternal ?? external }),
+      "error",
+      { sticky: true }
+    );
+    return false;
+  }
+  const approved = await writeOwned(owner, backend().approveExternalAssets(access.graph_root, external));
+  return approved.kind === "current";
+}
+
+export async function loadGraphPath(
+  requestedPath: string,
+  options: { forceRefresh?: boolean; transitionHeld?: boolean } = {}
+): Promise<LoadGraphPathOutcome> {
+  // The path Rust opens and localStorage remembers. On iOS the native boundary
+  // may rebase it below (app-container relocation after an update).
+  let path = requestedPath;
+  const startingBinding = captureBinding();
+  const ownsTransition = !options.transitionHeld;
+  if (graphTransitioning() && ownsTransition) return { kind: "aborted" };
+  if (ownsTransition) {
+    setGraphTransitioning(true);
+  }
+  let unfreeze: (() => void) | null = null;
+  try {
+  if (ownsTransition) {
+    const active = activeElement();
+    if (isHTMLElementNode(active)) active.blur();
+    endEdit("graph-switch");
+    // Let the textarea blur handler commit its final buffer before we inspect dirty.
+    await Promise.resolve();
+    if (!bindingCurrent(startingBinding)) return { kind: "aborted" };
+  }
+  // Persist the current graph's pending edits BEFORE opening another graph —
+  // otherwise the debounced save would either fire against the new graph or be
+  // dropped by resetStore. No-op on first load (nothing dirty). If something
+  // couldn't be saved (conflict / disk error), abort so resetStore doesn't
+  // discard that edit — gated on whether a graph is actually loaded now, NOT on
+  // the persisted path (which is empty on a TINE_GRAPH/CLI launch).
+  const hadGraph = !!graphMeta();
+  // Leaving for another graph (tine#1041): a page no window has worked on, kept by its
+  // exact draft, does not hold the switch. A refresh of the same graph keeps
+  // the full publication barrier. The target is compared as the string given;
+  // the late barrier below compares it again after the iOS rebase.
+  const from = graphMeta()?.root;
+  const unflushed = await flushAllUnsettled(!!from && requestedPath !== from);
+  const cssFlushed = await flushCssEditor();
+  if (!bindingCurrent(startingBinding)) return { kind: "aborted" };
+  if (hadGraph && (unflushed || !cssFlushed)) {
+    switchRefused(unflushed);
+    return { kind: "aborted" };
+  }
+  if (hadGraph) {
+    // Session layout is best effort across a graph switch: flushSession keeps its
+    // Retry toast, but a full or unwritable app-data dir must not trap the user here.
+    try { await flushSession(); }
+    catch { console.warn("Session not saved before graph switch"); }
+  }
+  if (!bindingCurrent(startingBinding)) return { kind: "aborted" };
+  if (path && (await platformKind()) === "ios") {
+    // iOS opens only folders inside the app's own Documents or iCloud
+    // containers (master 027b5ae15, fa78c7b74). The native boundary downloads
+    // an iCloud graph before Rust enumerates it and rebases a remembered
+    // Documents-relative path onto the current container after an app update.
+    let prepared;
+    try {
+      const result = await readOwned(bindingOwner(), backend().prepareGraphFolder(path));
+      if (result.kind === "stale") return { kind: "aborted" };
+      prepared = result.value;
+    } catch (error) {
+      pushToast(msg("graph-couldn-t-prepare-the-icloud-graph", { error: String(error) }), "error", { sticky: true });
+      return { kind: "aborted" };
+    }
+    if (!bindingCurrent(startingBinding)) return { kind: "aborted" };
+    if (prepared.status !== "ready") {
+      pushToast(
+        msg("graph-tineoutline-can-only-open-folders-inside-on", { app: APP_IOS_DISPLAY_NAME }),
+        "error",
+        { sticky: true }
+      );
+      return { kind: "aborted" };
+    }
+    path = prepared.path ?? path;
+  }
+  // Whether we're switching to a *different* graph than last time. Only then do
+  // we drop the persisted right-sidebar items; reopening the same graph at
+  // startup keeps them (and we prune stale block refs below). Computed after
+  // the iOS rebase so a container relocation is not mistaken for a switch.
+  const prev = graphMeta()?.root || persistedGraphPath();
+  const switching = !!prev && !!path && prev !== path;
+  const rebindsPdfOwner = hadGraph && (switching || options.forceRefresh === true);
+  if (!(await authorizeGraphAccess(path))) return { kind: "aborted" };
+  if (!bindingCurrent(startingBinding)) return { kind: "aborted" };
+  // This is the last await before the backend graph binding can change.  Flush
+  // delayed view state plus complete highlight/area mutations under A; only a
+  // successful drain permits us to invalidate that authority and unmount it.
+  if (rebindsPdfOwner && !(await drainPdfWork())) {
+    pushToast(msg("graph-pdf-changes-couldn-t-be-saved-the"), "error");
+    return { kind: "aborted" };
+  }
+  if (!bindingCurrent(startingBinding)) return { kind: "aborted" };
+  if (rebindsPdfOwner) {
+    retirePdfOwnership();
+  }
+  // The saved session lists this graph's workspace windows; on a switch they
+  // close because their panes belong to the graph being left (a same-graph
+  // refresh keeps them, like main's panes). Here, after the access prompt and
+  // the PDF drain could still abort (review F11), and before the last flush, so
+  // an edit a window's disposal commits is still written.
+  if (hadGraph && switching) closeAllWorkspaceWindows("graph-switch");
+  // STEP3 §6 step 1: freeze every window's input, workspace windows included,
+  // until the old working set is reset (or the switch aborts), so nothing typed
+  // after the last flush can be left without custody (storage.qnt MX). The
+  // focused editor commits first, as the rename freeze does.
+  if (hadGraph) {
+    const focused = activeElement();
+    if (isHTMLElementNode(focused)) focused.blur();
+    unfreeze = tryFreezeGraphRewrite();
+    if (!unfreeze) {
+      if (rebindsPdfOwner && prev) activatePdfOwnership(prev);
+      pushToast(msg("graph-a-rename-is-still-running-switch"), "error");
+      return { kind: "aborted" };
+    }
+    endEdit("graph-switch");
+  }
+  // An edit can land during the awaits since the first flush (session save,
+  // access prompt, PDF drain); resetStore would discard it with the old
+  // working set. Flush once more as the last await before the binding moves.
+  const lateUnflushed = hadGraph ? await flushAllUnsettled(switching) : null;
+  if (lateUnflushed) {
+    if (rebindsPdfOwner && prev) activatePdfOwnership(prev);
+    switchRefused(lateUnflushed);
+    return { kind: "aborted" };
+  }
+  if (hadGraph && !(await flushCssEditor())) {
+    if (rebindsPdfOwner && prev) activatePdfOwnership(prev);
+    return { kind: "aborted" };
+  }
+  if (!bindingCurrent(startingBinding)) {
+    if (rebindsPdfOwner && prev) activatePdfOwnership(prev);
+    return { kind: "aborted" };
+  }
+
+  let result;
+  // An overlapping graph still saving its pages (closing elsewhere) makes the
+  // open wait for it (F6); say so while it does.
+  let waitingToast: number | null = null;
+  const stopWaiting = await backend().onGraphOpenWaiting((saving) => {
+    waitingToast ??= pushToast(msg("graph-waiting-for-tine-to-finish-saving", { saving: saving }), "info", { sticky: true });
+  }).catch(() => () => {});
+  // `tine serve` owns the graph: the open waits for it to hand over (CLI
+  // PROTOCOL §4.5), showing its progress as it changes.
+  const stopOwnerWaiting = await backend().onGraphOpenOwnerWaiting((progress) => {
+    if (waitingToast !== null) dismissToast(waitingToast);
+    waitingToast = pushToast(msg("toast-graph-open-owner-waiting", { progress }), "info", { sticky: true });
+  }).catch(() => () => {});
+  try {
+    const loadArgs: [string, { relocatedFrom: string }?] = path !== requestedPath
+      ? [path, { relocatedFrom: requestedPath }] : [path];
+    result = await backend().loadGraph(...loadArgs);
+  } catch (error) {
+    // load_graph failed before installing a replacement binding.  Publish a new
+    // local generation for the still-bound old graph; the retired viewer stays
+    // closed, so no callback can regain its former authority.
+    if (rebindsPdfOwner && prev) activatePdfOwnership(prev);
+    throw error;
+  } finally {
+    stopWaiting();
+    stopOwnerWaiting();
+    if (waitingToast !== null) dismissToast(waitingToast);
+  }
+  if (result.kind === "focused_existing") {
+    if (rebindsPdfOwner && prev) activatePdfOwnership(prev);
+    return { kind: "focused_existing" };
+  }
+  const meta = result.meta;
+  if (result.kind === "already_current" && hadGraph && !options.forceRefresh) {
+    return { kind: "already_current", root: meta.root };
+  }
+  if (!hadGraph || rebindsPdfOwner) activatePdfOwnership(meta.root);
+  resetStore();
+  retireGraphCssEditor();
+  unfreeze?.();
+  unfreeze = null;
+  await bindHost();
+  reportDraftStatus(result.draft_status ?? null);
+  void reportLegacyDrafts();
+  clearWorkspaces();
+  closePageProps();
+  setAudioPlayer(null);
+  resetPageIndex();
+  clearAssetBlobCache(); // old graph's image blob URLs must not leak into the new one
+  if (switching) {
+    // A graph switch is a full workspace reset (OG opens one graph at a time):
+    // drop the old graph's right-sidebar items and its recent-pages list so they
+    // don't linger in the sidebar / quick-switch. Tabs are reset further below.
+    setRightSidebar([]);
+    clearRecent();
+  }
+  if (switching || !hadGraph) resetLeftSidebarSections();
+  // The shared config door publishes the title format before meta/epoch,
+  // then starts derived reads in that epoch (including force refresh).
+  applyConfigDerivedState(meta, null);
+  // In the epoch just set, before any reader of this binding fetches.
+  setChangeSummaryBaseline(result.published_rev);
+  void refreshRootRecovery();
+  const configProblem = ("config_problem" in result ? result.config_problem : null) ?? null;
+  setGraphConfigProblem(configProblem);
+  void refreshJournalConflicts(); // duplicate days surface through the conflict queue, not a toast
+  void refreshSyncConflicts(); // conflict copies + VCS markers feed the sidebar badge
+  if (path) {
+    try {
+      localStorage.setItem(GRAPH_KEY, path);
+    } catch {
+      // ignore
+    }
+  }
+  // The default journal template is not materialized here: the visible
+  // Journals surface owns that and awaits it before its feed read. Awaiting it
+  // here made every open pay getPage + listTemplates, which wait for the
+  // whole-graph parse (master 5bb8ce020, GH #266).
+  void injectCustomCss();
+  void loadGlobalCss();
+  void primeQuickShareGate();
+  if (!switching) void pruneSidebarBlocks();
+  if (!isPublishedExport()) maybeShowGuideAnnouncement();
+  // On a genuine graph SWITCH, close ALL the old graph's tabs (their histories
+  // point at pages that don't exist in the new graph) and land on a single fresh
+  // Journals tab. On the initial startup load of the same graph, `restoreSession()`
+  // has already set up the tabs and focused one — leave that untouched, else a
+  // restored pinned page tab would revert to Journals after every relaunch.
+  if (switching) {
+    resetTabsToJournals();
+    resetPaneLayoutToSingle();
+    await restoreSession();
+  } else if (!hadGraph) {
+    // Upgrade/first-bind fallback: main.tsx may have probed the old global
+    // session before the backend knew which graph this webview would own.
+    await restoreSession();
+  }
+  // Home supplies a fresh landing only. A readable saved session owns every
+  // restored route, regardless of how its tabs were opened (internal card 3x4).
+  // Published exports have no local session and retain their home landing.
+  if (result.kind === "loaded" && (switching || !hadGraph) && !hasRestoredSession()) {
+    if (isPublishedExport()) await openConfiguredHomePage();
+    else void openConfiguredHomePage();
+  }
+  return { kind: result.kind, root: meta.root };
+  } finally {
+    unfreeze?.();
+    if (ownsTransition) setGraphTransitioning(false);
+  }
+}
+
+/** A switch refused by its barrier (tine#1041). Pages the host would not
+ * publish are named by the files the host gave, as given: the first three and
+ * then a count. The notice has no action. Every other reason (no answer, still
+ * busy, unbound, the CSS editor) keeps the fixed text. */
+function switchRefused(reason: Unsettled | null): void {
+  if (reason?.kind !== "stuck") {
+    pushToast(msg("graph-some-pages-couldn-t-be-saved-resolve"), "error");
+    return;
+  }
+  const shown = reason.files.slice(0, 3);
+  pushToast(msg("graph-switch-refused-pages", { pages: shown.join(", "), more: reason.files.length - shown.length }), "error");
+}
+
+/** Crash-draft storage the new host could not use (STEP3 §4): saves keep
+ * working; Retry re-probes it, and drafts it found but could not list are
+ * recovered at the next launch (M1, Q-P1-2), so the desktop offers Restart.
+ * The pages whose text is not on disk yet are named at every open (SPEC-s2
+ * §4.11): what launch recovered (STEP3 §9), and what a host kept from a
+ * closed window still holds, with why (B-QA). */
+function reportDraftStatus(status: DraftStatus | null): void {
+  const unsaved = status?.unsaved ?? [];
+  const recovered = unsaved.filter((page) => page.recovered);
+  if (recovered.length) {
+    pushToast(msg("graph-recovered-unsaved-edits-on-page-s-tine", { count: recovered.length, pages: recovered.map((page) => page.path).join(", ") }),
+      "info", { sticky: true });
+  }
+  const held = unsaved.filter((page) => !page.recovered);
+  if (held.length) {
+    const why = (page: (typeof held)[number]) => page.conflict ? " (changed on disk; open it to choose)"
+      : page.failing ? " (saving fails)" : "";
+    pushToast(msg("graph-page-s-still-have-edits-that-are", { count: held.length, pages: held.map((page) => page.path + why(page)).join(", ") }),
+      held.some((page) => page.conflict || page.failing) ? "error" : "info", { sticky: true });
+  }
+  if (status?.unreadable.length) {
+    pushToast(msg("graph-tine-left-unreadable-crash-recovery-file-s-in-place", { count: status.unreadable.length, files: status.unreadable.join(", ") }), "error", { sticky: true });
+  }
+  if (!status?.unavailable) return;
+  const id: number = pushToast(msg("graph-crash-recovery-is-off-for-this-graph", { unavailable: status.unavailable }), "error",
+    { sticky: true, action: { label: msg("graph-retry"), run: () => { dismissToast(id); void retryDrafts(); } } });
+}
+
+async function retryDrafts(): Promise<void> {
+  try {
+    if ((await writeOwned(bindingOwner(), backend().pageDraftsRetry())).kind === "stale") return;
+    pushToast(msg("graph-crash-recovery-is-on-again"), "success");
+  } catch (error) {
+    const restart = (await platformKind()) === "desktop";
+    pushToast(msg("graph-crash-recovery-is-still-off", { error: String(error) }), "error", restart
+      ? { sticky: true, action: { label: msg("graph-restart-tine"), run: () => void restartTine() } }
+      : { sticky: true });
+  }
+}
+
+/** The v1 crash-draft file stays untouched as a backup (D-1): name it once,
+ * not again when the same graph reopens in this window. */
+let legacyDraftsReported: string | null = null;
+async function reportLegacyDrafts(): Promise<void> {
+  let read;
+  try { read = await readOwned(bindingOwner(), backend().legacyDraftsFile()); }
+  catch {
+    console.warn("Could not check for crash-recovery copies from an older Tine");
+    return;
+  }
+  const file = read.kind === "current" ? read.value : null;
+  if (!file || legacyDraftsReported === file) return;
+  legacyDraftsReported = file;
+  pushToast(msg("graph-crash-recovery-copies-from-an-older-tine-are", { file: file }), "info");
+}
+
+/** Refresh frontend state after a successful page rename. The backend rename
+ *  rewrites `[[refs]]` across many files through the self-write guard. The
+ *  document intent refreshes the loaded pages it touched (GH #535). Refresh the
+ *  app's navigation and graph-derived views. `follow` is the rename's one map
+ *  (`followRename`: the renamed page, file-backed descendants and rewritten
+ *  reference-only members): every pane (main, split,
+ *  sidebar) history, closed tabs included, Recent and sidebar entry showing a
+ *  moved page follows it, once, whoever started the rename (OG
+ *  `rename-page-aux` re-keys Recent for each moved child; its sidebar holds the
+ *  page entity, which survives the move). `reopened`: the page the initiating
+ *  dialog reopens under its new name itself, so its routes leave the panes. */
+export function refreshAfterRename(follow: PageFollower, reopened?: PageTarget): void {
+  if (reopened) removePageTargetAcrossPanes(reopened);
+  rewritePagesAcrossPanes(follow);
+  followPagesInNavigation(follow);
+  // Refetch the page index (`pageIndex.ts`). Every other reader follows the
+  // rename's precise publication summary (its old and new names, the moved
+  // page's blocks, the rewritten referrers), so no display-epoch bump: that
+  // would rerun every mounted query and reference panel (D-20261102-PERF row 3).
+  resetPageIndex();
+  bumpPageInventoryRev();
+}
+
+installRenameRefreshHandler(refreshAfterRename);
+installFavoritesPageDoor({ createPage, favoritesArrangementPage, favoritesArrangementBlocks });
+
+export type RenameOutcome = Exclude<Awaited<ReturnType<typeof renamePageOnDisk>>, "stale"> | "cancelled" | { refused: RenameRefusal }
+  | { moved: string; kind: PageKind };
+
+/** Rename a page, asking first what the backend's rename planner says the
+ *  rename needs (`rename_offer`; the window never re-derives it, M-Q6):
+ *  - `to` is one other page's (its file, or a journal day under any date
+ *    spelling, M-Q7): confirm a merge into it as OG Logseq does (GH #327,
+ *    `merge-pages!`): the backend appends the source's blocks, unites aliases,
+ *    rewrites references and trashes the source in one transaction; a `from`
+ *    with no file only has its references repointed. When both pages have a
+ *    `tags::` line, the confirm names the united tags, and the merge's helper
+ *    first writes them (D-20261116-TAGH, `renameHelpers.ts`).
+ *  - `to` is only other pages' alias (r6 O3): the alias dialog shows the
+ *    component and the requests the model allows, each with its effect
+ *    (D-20261115-HELP); each merge choice (one per component page the model
+ *    allows) is that merge's confirm, its "use the name for this page"
+ *    removes the alias from the declaring pages first.
+ *  - `from` is a day (O0/O2): the day-move dialog offers to move its notes to
+ *    `to` instead (`moveDayNotes`, D-20261111-CMDF): `{ moved }` names the
+ *    page that received them; when the receiving file changed while the
+ *    dialog was open, this same rename is asked again.
+ *  - several files claim a touched name: the contested dialog offers the file
+ *    merge into the file the user keeps (`mergeContested`, D-20261019-M2(6)),
+ *    then this same rename is asked again.
+ *  - refused otherwise (O0 to O4): `{ refused }`, worded by
+ *    `renameOutcomeMessage`; nothing is written.
+ *  A helper's edits are ordinary page edits through the guarded save; when the
+ *  request after them does not happen (refused, busy, an unsaved page, an
+ *  error), each helper property that still holds the helper's value gets its
+ *  old value back and is saved again (other typing stays), so no half-done
+ *  helper is left (an `uncertain` rename keeps them: it may have committed; a
+ *  graph switch leaves the old graph's files as the saves left them). `cancelled`: the user declined, the graph changed, or a typed
+ *  refusal was already shown with its recovery action. The other outcomes are
+ *  `renamePageOnDisk`'s. `onRefreshed` receives the graph owner captured after
+ *  the rename's refresh. The answer is not re-asked after the dialog: the
+ *  helper checks each page still reads what the backend read, and the rename
+ *  re-plans and refuses if the graph changed. Other backend errors reject.
+ *  `onRecovered` finishes the initiating surface after a later recovery click
+ *  succeeds. Cost: one rename plan for the question (plus the dialog's plans),
+ *  a dialog when merging, the helper's edits, plus the rename; a recovery
+ *  click adds one ordinary exact-file save before repeating that same request
+ *  (helper edits included). */
+export async function renameOrMergePage(
+  from: string, to: string, target?: PageTarget, onRefreshed?: (owner: Owner) => void,
+  onRecovered?: (outcome: "renamed" | "merged") => void,
+): Promise<RenameOutcome> {
+  const owner = bindingOwner();
+  let asked: Owned<RenameOffer>;
+  try {
+    asked = await readOwned(owner, backend().renameOffer(from, to, target?.path));
+  } catch (error) {
+    if (!owner() || showRewriteRefusal(error)) return "cancelled";
+    throw error;
+  }
+  if (asked.kind === "stale") return "cancelled";
+  const offer = asked.value;
+  let into: string | undefined;
+  let name = to;
+  let edits: HelperEdit[] = [];
+  const tagEdits = (tags: TagUnion | null | undefined, survivor: string, journal: boolean): HelperEdit[] => tags ? [
+    { page: survivor, journal, key: "tags", before: tags.survivor, after: tags.united },
+    { page: from, journal: target?.pageKind === "journal", key: "tags", before: tags.source, after: null },
+  ] : [];
+  switch (offer.kind) {
+    case "refused": return { refused: offer.reason };
+    case "dayMove": {
+      const moved = await moveDayNotes(from, offer);
+      // The destination changed while the dialog was open: ask with the new facts.
+      return moved === "again" ? renameOrMergePage(from, to, target, onRefreshed, onRecovered) : moved ?? "cancelled";
+    }
+    case "contested": {
+      const merged = await mergeContested(from, to, offer);
+      if (!merged || "refused" in merged || !owner()) return "cancelled";
+      const kept = merged.kept;
+      // The renamed file may be one merged into the kept one.
+      const next = target?.path && target.path !== kept && offer.files.includes(target.path) ? { ...target, path: kept } : target;
+      return renameOrMergePage(from, to, next, onRefreshed, onRecovered);
+    }
+    case "merge": {
+      const question = t("graph-page-already-exists-merge-into", { to: offer.name, from: from });
+      const text = offer.tags ? `${question}\n\n${t("graph-merge-unites-tags", { tags: offer.tags.united })}` : question;
+      const confirmed = await readOwned(owner, backend().confirm(text, { okLabel: t("confirm-merge-pages"), cancelLabel: t("confirm-cancel") }));
+      if (confirmed.kind === "stale" || !confirmed.value) return "cancelled";
+      into = offer.into;
+      edits = tagEdits(offer.tags, offer.name, offer.journal);
+      break;
+    }
+    case "alias": {
+      const answer = await askAliasDialog(from, to, offer);
+      if (!owner() || !answer) return "cancelled";
+      const merge = answer === "own" ? undefined : offer.merges.find((choice) => choice.into === answer.merge);
+      if (merge) {
+        into = merge.into;
+        name = merge.name;
+        edits = tagEdits(merge.tags, merge.name, merge.journal);
+      } else if (answer === "own" && offer.own) {
+        edits = offer.own.edits.map(({ page, journal, key, before, after }) => ({ page, journal, key, before, after }));
+      }
+      break;
+    }
+    case "rename": break;
+  }
+  // One request with its helper edits; a recovery click repeats both.
+  const perform = async (saveFirst?: string): Promise<Awaited<ReturnType<typeof renamePageOnDisk>> | "cancelled"> => {
+    let applied: AppliedEdits | null = null;
+    if (edits.length) {
+      const made = await applyHelperEdits(edits);
+      if ("refused" in made) {
+        if (owner() && made.refused === "unrestored") pushToast(msg("rename-helper-not-restored", { pages: edits.map((edit) => edit.page).join(", ") }), "error");
+        else if (owner()) pushToast(msg(made.refused === "changed" ? "rename-helper-page-changed" : "rename-helper-unsaved", { page: made.page }), "error");
+        return "cancelled";
+      }
+      applied = made;
+    }
+    const putBack = async () => {
+      if (applied && !(await applied.undo()) && owner()) pushToast(msg("rename-helper-not-restored", { pages: edits.map((edit) => edit.page).join(", ") }), "error");
+    };
+    try {
+      // The graph may have changed during the saves: no rename in another graph.
+      if (!owner()) return "cancelled";
+      const done = await renamePageOnDisk(from, name, target, into, onRefreshed, saveFirst);
+      if (done !== "renamed" && done !== "merged" && done !== "uncertain") await putBack();
+      return done;
+    } catch (error) {
+      await putBack();
+      throw error;
+    } finally {
+      applied?.release(); // the helper's pages stay loaded through the request and its put-back
+    }
+  };
+  const retry = async (file: string) => {
+    if (!owner()) return;
+    try {
+      const done = await perform(file);
+      if (done === "stale" || done === "cancelled") return;
+      const message = renameOutcomeMessage(done, from, name);
+      if (message) showRenameNotice(message, done === "unchanged" ? "info" : "error");
+      else if (done === "renamed" || done === "merged") onRecovered?.(done);
+    } catch (error) { if (owner()) throw error; }
+  };
+  try {
+    const done = await perform();
+    return done === "stale" ? "cancelled" : done;
+  } catch (error) {
+    if (owner() && showRewriteRefusal(error, retry)) return "cancelled";
+    throw error;
+  }
+}
+
+/** The user-facing message for a rename that did not rename, or null (for
+ *  `renamed`, `merged` and `cancelled`). `unchanged` is worded by its cause: a
+ *  spelling already in use, or a name no file and no reference uses. */
+export function renameOutcomeMessage(outcome: RenameOutcome, from: string, to: string): Msg | null {
+  if (typeof outcome === "object" && "refused" in outcome) {
+    return renameRefusalMessage(outcome.refused);
+  }
+  if (typeof outcome === "object" && "moved" in outcome) return null;
+  if (typeof outcome === "object") {
+    return outcome.mentions
+      ? msg("rename-refused-unsaved-mention", { page: outcome.unsaved, from })
+      : msg("rename-refused-unsaved", { page: outcome.unsaved });
+  }
+  switch (outcome) {
+    case "unchanged": return from.trim() === to.trim()
+      ? msg("rename-unchanged-spelling", { to })
+      : msg("rename-unchanged-unused", { from });
+    case "busy": return msg("rename-refused-busy");
+    case "uncertain": return msg("rename-uncertain", { from, to });
+    default: return null;
+  }
+}
+
+export type JournalTemplateEnsureResult = "ready" | "deferred" | "stale" | { kind: "error"; error: unknown };
+
+type JournalTemplateOwner = { root: string; epoch: number; day: number; title: string; template: string };
+let journalTemplateFlight: { owner: JournalTemplateOwner; promise: Promise<JournalTemplateEnsureResult> } | null = null;
+
+function templateOwnerCurrent(owner: JournalTemplateOwner): boolean {
+  const meta = graphMeta();
+  return !!meta && meta.root === owner.root && meta.default_journal_template === owner.template
+    && graphEpoch() === owner.epoch && localDayKey() === owner.day;
+}
+
+/** Ensure a configured template is present before the feed reads this local day.
+ * Reads today's page and the backend template inventory; cost is O(templates in
+ * graph + blocks in the chosen template + page save). Concurrent refreshes
+ * share a flight. `ready` means no template, existing content, absent named
+ * template, or a successful guarded write; it does not prove insertion.
+ * `deferred` means a write guard refused or an alias conflicted; `error`
+ * carries a read/write failure for the feed's route error/toast policy.
+ * `stale` means the graph, template or local day changed, possibly after a
+ * successful save. The named template lookup reads the graph's files (one
+ * read per page file, a parse of those mentioning `template`) when the graph
+ * is still loading; the day read, expansion and save add their own cost.
+ * The write uses the document's edit-kind and base-revision door. */
+export async function ensureJournalTemplateForDay(
+  date: Date,
+  canWrite: () => boolean = () => true,
+): Promise<JournalTemplateEnsureResult> {
+  const meta = graphMeta();
+  const template = meta?.default_journal_template;
+  if (!meta || !template) return "ready";
+  const owner: JournalTemplateOwner = {
+    root: meta.root, epoch: graphEpoch(), day: localDayKey(date), title: journalTitle(date), template,
+  };
+  if (!templateOwnerCurrent(owner)) return "stale";
+  try { if (!canWrite()) return "deferred"; }
+  catch (error) { return { kind: "error", error }; }
+  if (journalTemplateFlight &&
+      journalTemplateFlight.owner.root === owner.root &&
+      journalTemplateFlight.owner.epoch === owner.epoch &&
+      journalTemplateFlight.owner.day === owner.day &&
+      journalTemplateFlight.owner.template === owner.template) return journalTemplateFlight.promise;
+
+  const binding = captureBinding();
+  const promise = (async (): Promise<JournalTemplateEnsureResult> => {
+    try {
+      const page = await readOwned(graphOwner(), backend().getPage(owner.title, "journal"));
+      if (page.kind === "stale" || !templateOwnerCurrent(owner)) return "stale";
+      const existing = page.value;
+      if (existing && journalHasContent(existing.blocks)) return "ready";
+      // The named lookup: the template graph-wide discovery picks, answered
+      // from the files when they settle it, so an empty today need not wait
+      // for the whole graph (BqbeQ).
+      const templates = await readOwned(graphOwner(), backend().listTemplates(owner.template));
+      if (templates.kind === "stale" || !templateOwnerCurrent(owner)) return "stale";
+      const tmpl = templates.value.find((t) => t.name === owner.template);
+      if (!tmpl) return "ready";
+      await prepareTemplateVars();
+      if (!templateOwnerCurrent(owner)) return "stale";
+      if (!canWrite()) return "deferred";
+      const resolve = (b: BlockDto): BlockDto => ({
+        id: "", raw: applyTemplateVars(b.raw, owner.title), collapsed: b.collapsed,
+        children: b.children.map(resolve),
+      });
+      // An unclaimed journal day resolves without the graph-wide parse
+      // (BqbeQ, `absent_journal_id`); the alias refusal stays the backstop.
+      const resolution = existing?.id ? null : await readOwned(graphOwner(), backend().resolvePage(owner.title, "journal"));
+      if (resolution?.kind === "stale" || !templateOwnerCurrent(owner)) return "stale";
+      if (!canWrite()) return "deferred";
+      const resolved = resolution?.value ?? null;
+      if (resolved?.kind === "alias") return "deferred";
+      await createPage(owner.title, journalTemplatePage(owner.title, tmpl.blocks.map(resolve), existing), {
+        baseRev: existing?.rev ?? null,
+        bindingGeneration: binding.backendGeneration,
+      });
+      return templateOwnerCurrent(owner) ? "ready" : "stale";
+    } catch (error) {
+      return templateOwnerCurrent(owner) ? { kind: "error", error } : "stale";
+    }
+  })();
+  const flight = { owner, promise };
+  journalTemplateFlight = flight;
+  try { return await promise; }
+  finally { if (journalTemplateFlight === flight) journalTemplateFlight = null; }
+}
+
+/** Newest custom.css read: an older read that lands after a newer one is dropped. */
+let customCssRead = 0;
+/** A live re-read that fails once is tried again after this pause, so an editor's
+ *  delete-then-write save (or a Windows editor briefly holding the file) is not
+ *  reported. One retry, not a poll. */
+const CUSTOM_CSS_LIVE_RETRY_MS = 400;
+
+/** Load the graph's logseq/custom.css into a <style> tag (user theming).
+ *  `live` is a re-read after an outside edit: a read that fails keeps the last
+ *  applied stylesheet (it is not blanked), is retried once, and is reported only
+ *  if the retry fails too. The graph-open read blanks on failure (nothing of a
+ *  previous graph may stay applied). Latest read wins. */
+export async function injectCustomCss(live = false): Promise<void> {
+  const seq = ++customCssRead;
+  const version = customCssVersion();
+  const owner = graphOwner();
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const result = await readOwned(owner, backend().readCustomCss());
+      if (result.kind === "stale") return;
+      if (!owner()) return;
+      if (seq !== customCssRead) return;
+      if (version !== customCssVersion()) return;
+      applyCustomCss(result.value);
+      return;
+    } catch (error) {
+      if (version !== customCssVersion()) return;
+      if (!owner()) return;
+      if (seq !== customCssRead) return;
+      if (live && attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, CUSTOM_CSS_LIVE_RETRY_MS));
+        if (!owner()) return;
+        if (seq !== customCssRead) return;
+        continue;
+      }
+      reportUiFailure("custom-css", error);
+      if (!live) applyCustomCss("");
+      return;
+    }
+  }
+}
+
+/** Open a graph chosen with the desktop folder picker or the Android/iOS graph
+ * picker. Android may request all-files access and return aborted until
+ * granted; iOS refuses folders outside the app's On My iPhone / iCloud Drive
+ * containers with an info toast and returns aborted. Cancellation,
+ * permission refusal and stale ownership return aborted; a successful pick
+ * delegates to loadGraphPath, which flushes the old graph before switching.
+ * Desktop picker errors reject; graph-load cost follows graph files. */
+export async function switchGraph(): Promise<LoadGraphPathOutcome> {
+  const owner = bindingOwner();
+  const platform = await platformKind();
+  if (!owner()) return { kind: "aborted" };
+  if (platform === "android" || platform === "ios") {
+    let result;
+    try {
+      const picked = await readOwned(owner, backend().pickGraphFolder());
+      if (picked.kind === "stale") return { kind: "aborted" };
+      result = picked.value;
+    } catch (e) {
+      const platformName = platform === "android" ? "Android" : "iOS";
+      pushToast(msg("graph-couldn-t-open-the-folder-picker", { platform: platformName, error: String(e) }), "error");
+      return { kind: "aborted" };
+    }
+    // Diagnostic breadcrumbs (visible in `adb logcat`, chromium console channel):
+    // an intermittent first-run stall on "Opening…" — these pin down whether the
+    // native picker returned and whether the graph parse completed or hung.
+    // I-5: console text stays fixed, so each platform spells its own line.
+    if (platform === "android") console.info("[tine/android] pickGraphFolder completed");
+    else console.info("[tine/ios] pickGraphFolder completed");
+    if (result.status === "picked") {
+      if (result.path) {
+        if (platform === "android") console.info("[tine/android] loadGraphPath: start");
+        else console.info("[tine/ios] loadGraphPath: start");
+        const outcome = await openPickedGraphPath(result.path);
+        if (platform === "android") console.info("[tine/android] loadGraphPath: done");
+        else console.info("[tine/ios] loadGraphPath: done");
+        return outcome;
+      }
+      return { kind: "aborted" };
+    }
+    if (platform === "android" && result.status === "local-folder-required") {
+      pushToast(
+        msg("graph-tine-needs-a-folder-on-the-device-s"),
+        "error"
+      );
+    }
+    if (
+      platform === "android" &&
+      (result.status === "permission-requested" || result.status === "permission-needed")
+    ) {
+      pushToast(msg("graph-grant-all-files-access-for-tine-then"), "info");
+    }
+    if (platform === "ios" && result.status === "refused") {
+      pushToast(
+        msg("graph-choose-a-folder-inside-on-my-iphone", { app: APP_IOS_DISPLAY_NAME }),
+        "info"
+      );
+    }
+    return { kind: "aborted" };
+  }
+  const picked = await readOwned(owner, backend().pickFolder());
+  if (picked.kind === "stale") return { kind: "aborted" };
+  return picked.value ? openPickedGraphPath(picked.value) : { kind: "aborted" };
+}
+
+/** Open a folder the picker returned; a failure becomes a sticky toast whose
+ * Retry reopens this same path (never the picker) and the call resolves
+ * aborted. Cost follows loadGraphPath. */
+async function openPickedGraphPath(path: string): Promise<LoadGraphPathOutcome> {
+  try {
+    return await loadGraphPath(path);
+  } catch (error) {
+    reportGraphOpenFailure(error, () => void openPickedGraphPath(path));
+    return { kind: "aborted" };
+  }
+}
+
+/** Create a demo graph under a desktop-picked folder, the Android default graph
+ * parent, or an iOS-picked folder inside the app's On My iPhone / iCloud Drive
+ * containers (anything else is refused with a toast), then open it and navigate to Welcome to Tine. Cancellation
+ * returns aborted. A created directory can remain if opening fails; today's
+ * narrated journal seed is best effort and its failure does not change a
+ * loaded outcome. Creation/opening errors toast and return aborted; picker/parent errors
+ * reject. Cost follows graph creation, templates and the graph load. */
+export async function chooseNewGraphParent(forClone = false): Promise<{ kind: "chosen"; dir: string } | { kind: "aborted" }> {
+  const owner = bindingOwner();
+  const platform = await platformKind();
+  if (!owner()) return { kind: "aborted" };
+  let dir: string | null;
+  if (platform === "ios" || (platform === "android" && forClone)) {
+    const picked = await readOwned(owner, backend().pickGraphFolder());
+    if (picked.kind === "stale") return { kind: "aborted" };
+    if (picked.value.status === "refused") {
+      pushToast(
+        msg("graph-choose-a-folder-inside-on-my-iphone", { app: APP_IOS_DISPLAY_NAME }),
+        "info"
+      );
+      return { kind: "aborted" };
+    }
+    if (picked.value.status === "local-folder-required") {
+      pushToast(msg("graph-tine-needs-a-folder-on-the-device-s"), "info");
+      return { kind: "aborted" };
+    }
+    if (picked.value.status === "permission-requested" || picked.value.status === "permission-needed") {
+      pushToast(msg("graph-grant-all-files-access-for-tine-then"), "info");
+      return { kind: "aborted" };
+    }
+    dir = picked.value.status === "picked" ? picked.value.path : null;
+  } else {
+    const dirResult = (await isMobile())
+      ? await readOwned(owner, backend().defaultGraphParent())
+      : await readOwned(owner, backend().pickFolder("Choose where to create your new graph"));
+    if (dirResult.kind === "stale") return { kind: "aborted" };
+    dir = dirResult.value;
+  }
+  if (!dir) return { kind: "aborted" };
+  if (platform === "ios") {
+    let prepared;
+    try {
+      const result = await readOwned(owner, backend().prepareGraphFolder(dir));
+      if (result.kind === "stale") return { kind: "aborted" };
+      prepared = result.value;
+    } catch (error) {
+      pushToast(msg("graph-couldn-t-prepare-the-icloud-location", { error: String(error) }), "error", { sticky: true });
+      return { kind: "aborted" };
+    }
+    if (prepared.status !== "ready") {
+      pushToast(
+        msg("graph-tineoutline-can-only-create-graphs-inside-on", { app: APP_IOS_DISPLAY_NAME }),
+        "error",
+        { sticky: true }
+      );
+      return { kind: "aborted" };
+    }
+    dir = prepared.path ?? dir;
+  }
+  return { kind: "chosen", dir };
+}
+
+export async function createNewGraph(): Promise<LoadGraphPathOutcome> {
+  const owner = bindingOwner();
+  const chosen = await chooseNewGraphParent();
+  if (chosen.kind === "aborted" || !owner()) return { kind: "aborted" };
+  const dir = chosen.dir;
+  let root: string;
+  let displayRoot: string | undefined;
+  try {
+    const suggested = await readOwned(owner, backend().suggestGraphName(dir));
+    if (suggested.kind === "stale") return { kind: "aborted" };
+    const parent = dir;
+    const created = await askGraphName(suggested.value, async name => {
+      if (!owner()) return null;
+      const result = await writeOwned(owner, backend().createGraph(parent, name));
+      if (result.kind === "stale") return null;
+      if (typeof result.value === "string") return result.value;
+      displayRoot = result.value.display_root;
+      return result.value.root;
+    });
+    if (created === null || !owner()) return { kind: "aborted" };
+    root = created;
+  } catch (e) {
+    pushToast(msg("graph-couldn-t-create-the-graph", { graphState: graphMeta() ? "open" : "none", error: String(e) }), "error");
+    return { kind: "aborted" };
+  }
+  const openAction = { label: msg("graph-open-graph"), run: () => void openPickedGraphPath(root) };
+  let loaded: LoadGraphPathOutcome;
+  try {
+    loaded = await loadGraphPath(root);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    pushToast(msg("graph-created-the-graph-at-but-couldn-t", { root: displayRoot ?? root, detail: detail }), "error", {
+      action: openAction,
+    });
+    return { kind: "aborted" };
+  }
+  if (loaded.kind === "aborted") {
+    pushToast(msg("graph-created-the-graph-at-but-it", { root: displayRoot ?? root }), "info", {
+      sticky: true, action: openAction,
+    });
+    return loaded;
+  }
+  if (loaded.kind === "focused_existing") {
+    pushToast(msg("graph-created-the-graph-at-and-focused-its", { root: displayRoot ?? root }), "success");
+    return loaded;
+  }
+  if (loaded.kind === "already_current") {
+    pushToast(msg("graph-created-the-graph-at-it-is", { root: graphMeta()?.display_root ?? displayRoot ?? loaded.root }), "success");
+    return loaded;
+  }
+  pushToast(msg("graph-created-and-opened-the-graph-at", { root: graphMeta()?.display_root ?? displayRoot ?? loaded.root }), "success");
+  // Keep demo seeding scoped to the created root, as before; the message
+  // describes the load outcome even when the backend returns a different path.
+  if (loaded.root !== root) return loaded;
+  const loadedOwner = bindingOwner();
+  await seedTodayJournal();
+  if (!loadedOwner()) return { kind: "aborted" };
+  openPage("Welcome to Tine", "page"); // land on the tour, not the empty journal feed
+  return loaded;
+}
+
+/** Give a freshly-created demo graph a friendly today's-journal entry so the
+ *  Journals view isn't empty on first open. The caller awaits this best-effort seed. */
+async function seedTodayJournal(): Promise<void> {
+  const binding = captureBinding();
+  const owner = bindingOwner();
+  try {
+    const title = journalTitle(appNow());
+    const page = await readOwned(owner, backend().getPage(title, "journal"));
+    if (page.kind === "stale") return;
+    const existing = page.value;
+    if (existing && journalHasContent(existing.blocks)) return;
+    const resolution = existing?.id ? null : await readOwned(owner, backend().resolvePage(title, "journal"));
+    if (resolution?.kind === "stale") return;
+    const resolved = resolution?.value ?? null;
+    if (resolved?.kind === "alias") throw new Error("conflict: journal alias");
+    await createPage(title, demoJournalPage(title), {
+      baseRev: null,
+      bindingGeneration: binding.backendGeneration,
+    });
+  } catch {
+    // Best-effort seed; the caller awaited this attempt.
+  }
+}

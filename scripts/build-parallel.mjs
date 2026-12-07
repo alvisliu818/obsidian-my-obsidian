@@ -70,13 +70,15 @@ try {
 	}
 } catch { /* 文件缺失则不跳过 */ }
 
-const [tscCode, esbCode] = await Promise.all([
+const [tscCode, esbCode, webCode] = await Promise.all([
 	run('tsc', 'node node_modules/typescript/lib/tsc.js -noEmit -skipLibCheck -incremental -tsBuildInfoFile .cache/tsc-noemit.tsbuildinfo'),
 	run('esb', `${iconsCmd} && node esbuild.mjs production`),
+	// Tine 大纲编辑器的前端是独立 Vite 产物（不并进 main.js）。
+	run('web', 'cd modules/tine-outline-editor && npm run build'),
 ]);
 const total = ((Date.now() - t0) / 1000).toFixed(1);
-if (tscCode !== 0 || esbCode !== 0) {
-	console.error(`[build] 失败（tsc=${tscCode} esb=${esbCode}），总耗时 ${total}s`);
+if (tscCode !== 0 || esbCode !== 0 || webCode !== 0) {
+	console.error(`[build] 失败（tsc=${tscCode} esb=${esbCode} web=${webCode}），总耗时 ${total}s`);
 	process.exit(1);
 }
 console.log(`[build] 完成 ${total}s`);

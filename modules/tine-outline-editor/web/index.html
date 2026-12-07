@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-color="logseq">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Tine Outline</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--background-primary, #fff);
+      }
+      .startup-shell {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        justify-content: center;
+        height: 100vh;
+        font: 14px/1.5 system-ui, sans-serif;
+        color: #888;
+      }
+    </style>
+  </head>
+  <body class="tine-embed-body">
+    <div id="root">
+      <div class="startup-shell" role="status" aria-live="polite">
+        <span class="startup-shell-mark" aria-hidden="true"></span>
+        <span>正在打开 Tine 大纲编辑器…</span>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

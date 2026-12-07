@@ -1,0 +1,5 @@
+# The Tine runtime is built by this module's own Vite/esbuild toolchain.
+# pnpm 12 blocks dependency build scripts by default; esbuild needs its
+# platform binary at install time.
+allowBuilds:
+  esbuild: true

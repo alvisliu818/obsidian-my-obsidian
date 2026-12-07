@@ -170,6 +170,24 @@ if (!only) {
 	}
 }
 
+// ---- Tine 前端资源 ----
+// 视图是独立 iframe，前端由模块自己的 Vite 构建到 web-dist，再从
+// <manifest.dir>/tine-outline-editor/web-dist 由本地回环 HTTP 服务读取。
+// 这几个文件不进 main.js，漏部署 = 视图提示「前端尚未构建或部署」。
+if (!only || only.includes("tine-web")) {
+	const tineDist = path.join(ROOT, "modules", "tine-outline-editor", "web-dist");
+	const tineTarget = path.join(TARGET, "tine-outline-editor", "web-dist");
+	if (existsSync(path.join(tineDist, "index.html"))) {
+		rmSync(tineTarget, { recursive: true, force: true });
+		cpSync(tineDist, tineTarget, { recursive: true });
+		console.log("  tine-outline-editor/web-dist/");
+	} else {
+		console.warn(
+			"  ! 缺少 modules/tine-outline-editor/web-dist/ —— Tine 大纲编辑器会提示前端未构建"
+		);
+	}
+}
+
 // ---- Monaco 运行时资源 ----
 // logseq 模块现在用 Monaco(开源 VS Code 内核)做代码编辑器。Monaco 的 worker
 // 与 CSS 不能打进 main.js:worker 要经 `new Worker(app:// URL)` 起(且 app://

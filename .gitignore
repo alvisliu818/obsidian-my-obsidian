@@ -98,3 +98,7 @@ dist-release/
 
 # 嵌套独立仓：obsidian-llm-hub 整仓放在 modules/llm-hub（自带 .git 目录），本仓不跟踪
 /modules/llm-hub/
+
+# Tine 大纲编辑器：前端 Vite 产物与独立预览测试截图（构建/测试生成）
+/modules/tine-outline-editor/web-dist/
+/modules/tine-outline-editor/tests/artifacts/

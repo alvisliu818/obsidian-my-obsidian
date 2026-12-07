@@ -119,6 +119,10 @@ import TriagePlugin from "../modules/triage/src/main";
 import TrashPlugin from "../modules/trash/src/main";
 import MaintenancePlugin from "../modules/maintenance/src/main";
 import ObsidianMessagesPlugin from "../modules/obsidian-messages/src/main";
+// Tine 大纲编辑器（2026-12-07 自建）：上游 Tine 0.10 的完整 SolidJS 页面/块
+// 编辑器跑在独立 iframe 里，图的读写经 RPC 落到当前 Vault；只手动打开，
+// 不注册扩展、不抢 .md 默认视图。
+import TineOutlinePlugin from "../modules/tine-outline-editor/src/main";
 // plugin-community（自研，2026-11-23 自 plugin-market 抽出更名）：社区插件页
 // 增强——详情顶部区可选中复制（核心 user-select:none 传导）、备注/标签评价、
 // 按标签筛选、GitHub 链接旁一键克隆插件源码（克隆后按模板复制插件目录）。
@@ -1705,6 +1709,19 @@ export default class MyObsidianPlugin extends Plugin {
 				"维护中心：更新前配置/插件快照、校验与恢复演练、回滚；虚拟树挂载与 Git/Sync Engine 同步体检；库空间与重复附件扫描；每周/每月保养计划；配置包导出与挂载路径迁移；长任务、报错与内存看门狗。",
 			desktopOnly: true,
 			cls: MaintenancePlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// Tine 大纲编辑器（2026-12-07）：vendor/tine 原样收录上游 0.10 的
+			// SolidJS 前端（1089 个文件），只在 mockGraph 这一个边界换成 Vault
+			// 快照 + 写回 RPC。视图是独立 iframe + 127.0.0.1 静态服务，样式与
+			// DOM 完全隔离；不注册 Markdown 扩展，避免抢默认编辑器。
+			id: "tine-outline-editor",
+			name: "Tine 大纲编辑器",
+			manifest: { version: "0.1.0" },
+			summary:
+				"把 Tine 0.10 的整块大纲编辑器原样搬进 Obsidian：块级 Markdown 编辑、折叠/缩放、属性、引用与反链、查询、搜索、多面板与命令面板都复用上游实现；前端跑在隔离 iframe 中，页面读写直接落在当前 Vault 文件上。",
+			desktopOnly: true,
+			cls: TineOutlinePlugin as unknown as ModuleDescriptor["cls"],
 		},
 	];
 
