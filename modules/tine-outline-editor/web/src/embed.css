@@ -33,10 +33,26 @@ html.tine-embed .drawer-workspace {
   height: 100%;
 }
 
-/* The page content already starts with Tine's own page header; a small top
-   inset keeps it clear of the obsidian view header edge. */
+/* Tine's breadcrumb is sticky, but the scroll container's own top inset left a
+   band of page content visible above it — so it never looked pinned to the top
+   of the Obsidian view. Drop the inset and let the sticky crumb sit flush,
+   opaque, with its own hairline: nothing scrolls behind a gap above it. */
 html.tine-embed .main-content {
-  padding-top: 10px;
+  padding-top: 0;
+}
+
+html.tine-embed .page-breadcrumb-sticky {
+  top: 0;
+  margin-top: 0;
+  padding-top: 8px;
+  padding-bottom: 2px;
+  background: var(--background-primary);
+  box-shadow: 0 1px 0 var(--background-modifier-border);
+}
+
+/* Keep the little bit of breathing room the inset used to give the page body. */
+html.tine-embed .main-content-inner {
+  padding-top: 12px;
 }
 
 /* No native window behind this build. */
