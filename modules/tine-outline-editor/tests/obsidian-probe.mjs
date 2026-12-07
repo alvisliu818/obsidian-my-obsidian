@@ -77,6 +77,31 @@ for (let i = 0; i < 120; i++) {
   if (ready) break;
   await sleep(500);
 }
+
+if (process.argv.includes("--inspect")) {
+  await sleep(1500);
+  console.log(
+    "restored views:",
+    await evaluate(`
+(async () => {
+  const leaves = app.workspace.getLeavesOfType("tine-outline-editor-view");
+  for (const leaf of leaves) await app.workspace.revealLeaf(leaf);
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  return leaves.map((leaf) => {
+    const frame = leaf.containerEl.querySelector("iframe");
+    return {
+      state: leaf.view.getState?.(),
+      shown: leaf.containerEl.isShown?.(),
+      width: frame?.clientWidth,
+      height: frame?.clientHeight,
+      src: frame?.src.slice(0, 120),
+    };
+  });
+})()
+`)
+  );
+  process.exit(0);
+}
 if (process.argv.includes("--reload")) {
   console.log("reloading host plugin…");
   await evaluate(`app.plugins.disablePlugin("obsidian-my-obsidian")`);
