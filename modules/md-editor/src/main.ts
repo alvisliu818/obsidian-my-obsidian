@@ -35,6 +35,7 @@ import { initEditorSettingsStore, loadEditorSettings, saveEditorSettings } from 
 import { BlockIndex } from './index/blockIndex';
 import { kernelDbPath } from '../../shared/kernelPaths';
 import { BlockIndexDaemonClient, forwardVaultEvents } from '../../unified-search/src/daemon/daemonClient';
+import { discoveryPath } from '../../unified-search/src/daemon/kernelApi';
 import { PrologQueryBuilderModal } from './features/prologBuilder';
 import { prologTemplate } from './features/prologQuery';
 import { TodoPanelView, VIEW_TYPE_TODO_PANEL } from './panels/todoPanel';
@@ -1344,7 +1345,28 @@ export default class LogseqEditorPlugin extends Plugin {
       const res = await client.exitAll();
       if (res?.ok) return; // 内核已接管：quitApp 广播会回调 quitHostFromKernel
     }
+    // 内核没应答（旧内核、连接已断、或 op 不认识）时菜单语义不能打折：
+    // 直接按 discovery 里的 pid 收掉内核，再退宿主，别把它留在后台。
+    this.killKernelByDiscovery();
     this.quitHostFromKernel();
+  }
+
+  /** 兜底停内核：discovery 文件记着内核 pid（stop 标记为 true 说明已在停）。 */
+  private killKernelByDiscovery(): void {
+    try {
+      const req = (window as unknown as { require?: (m: string) => unknown }).require;
+      const fs = req?.('fs') as { readFileSync?: (p: string, enc: string) => string } | undefined;
+      if (!fs?.readFileSync) return;
+      const raw = fs.readFileSync(discoveryPath(this.sqliteDbPath), 'utf8');
+      const info = JSON.parse(raw) as { pid?: number; stopping?: boolean };
+      if (info.stopping === true) return; // 内核自己已经在收尾
+      const pid = info.pid;
+      if (typeof pid !== 'number' || pid <= 0) return;
+      const kill = (globalThis as { process?: { kill?: (p: number) => void } }).process?.kill;
+      kill?.(pid);
+    } catch {
+      /* 内核可能已退/没有 discovery：交回宿主退出即可 */
+    }
   }
 
   quitHostFromKernel(): void {

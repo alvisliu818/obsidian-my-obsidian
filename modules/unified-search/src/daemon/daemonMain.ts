@@ -1561,7 +1561,20 @@ async function main(): Promise<void> {
   let idleTimer: ReturnType<typeof setInterval> | null = null;
   let tray: TrayHandle | null = null;
   // 停机收敛点：/shutdown、空闲自退、托盘退出共用同一条路径（§6.7 退出语义）。
+  let stopping = false;
   const gracefulStop = async (reason: string): Promise<void> => {
+    // 重入保护：exitAll 与 SSE 断连/空闲自退可能同时进来，重复 close 会互相
+    // 顶住（close 的回调只跑一次）。
+    if (stopping) return;
+    stopping = true;
+    // 硬兜底（2026-12-08 用户：菜单「关闭 Obsidian 和内核」只关了 Obsidian，
+    // 内核留后台）：收尾里 server.close / idx.close 任一挂住，下面的
+    // process.exit 就到不了；这里先排一个强退，停机语义不允许无限等。
+    const hardExit = setTimeout(() => {
+      process.stderr.write(`[MyKernel] forced exit after hang: ${reason}\n`);
+      process.exit(0);
+    }, 3_000);
+    hardExit.unref?.();
     try {
       tray?.killSync(); // 防孤儿图标:先杀 helper
     } catch {
@@ -1598,6 +1611,7 @@ async function main(): Promise<void> {
       /* 已关 */
     }
     process.stderr.write(`[MyKernel] stopped: ${reason}\n`);
+    clearTimeout(hardExit);
     process.exit(0);
   };
   /**
