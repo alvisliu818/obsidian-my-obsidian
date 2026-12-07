@@ -19,6 +19,7 @@ import {
 import { TineOutlineView, VIEW_TYPE_TINE_OUTLINE } from "./view";
 import { stopStaticServer } from "./server";
 import { TineOutlineSettingTab } from "./settings";
+import { TreeLinkService } from "./treeLinks";
 import {
 	editorChoiceFromPageText,
 	editorChoiceFromProps,
@@ -32,10 +33,15 @@ const MARKDOWN = /\.(md|markdown)$/i;
 export interface TinePluginData {
 	/** Vault-relative folders whose Markdown opens in Tine by default. */
 	folders: string[];
+	/** Let `[[...]]` links reach files of the enabled external mounts. */
+	linkMounts: boolean;
 }
 
 export default class TineOutlinePlugin extends Plugin {
-	settings: TinePluginData = { folders: [] };
+	settings: TinePluginData = { folders: [], linkMounts: true };
+
+	/** `[[...]]` targets outside Tine's own graph (attachments, mounts). */
+	readonly treeLinks = new TreeLinkService(this);
 
 	private readonly views = new Set<TineOutlineView>();
 	/** One-shot "let this open go through untouched" leaves (open-as-Markdown). */
@@ -110,11 +116,18 @@ export default class TineOutlinePlugin extends Plugin {
 			this.app.vault.on("rename", (file, oldPath) => {
 				if (!(file instanceof TFile)) return;
 				this.pageChoice.delete(oldPath);
+				this.refreshTreeLinks();
 				for (const view of this.views) view.handleRename(oldPath, file.path);
 			}),
 		);
 		this.registerEvent(this.app.vault.on("modify", (file) => this.pageChoice.delete(file.path)));
-		this.registerEvent(this.app.vault.on("delete", (file) => this.pageChoice.delete(file.path)));
+		this.registerEvent(
+			this.app.vault.on("delete", (file) => {
+				this.pageChoice.delete(file.path);
+				this.refreshTreeLinks();
+			}),
+		);
+		this.registerEvent(this.app.vault.on("create", () => this.refreshTreeLinks()));
 
 		this.patchSetViewState();
 		// Tabs restored from the previous session are already `markdown`; give
@@ -134,15 +147,24 @@ export default class TineOutlinePlugin extends Plugin {
 		this.views.delete(view);
 	}
 
+	/** The vault's file list changed: rebuild the link index in every Tine tab. */
+	private refreshTreeLinks(): void {
+		this.treeLinks.invalidate();
+		for (const view of this.views) view.notifyLinksChanged();
+	}
+
 	// ------------------------------------------------------------ settings
 
 	private async loadSettings(): Promise<void> {
 		const raw = (await this.loadData()) as Partial<TinePluginData> | null;
-		this.settings = { folders: normalizeFolders(raw?.folders) };
+		this.settings = {
+			folders: normalizeFolders(raw?.folders),
+			linkMounts: raw?.linkMounts !== false,
+		};
 	}
 
 	async saveSettings(): Promise<void> {
-		await this.saveData({ folders: this.settings.folders });
+		await this.saveData({ folders: this.settings.folders, linkMounts: this.settings.linkMounts });
 	}
 
 	foldersText(): string {
@@ -195,6 +217,17 @@ export default class TineOutlinePlugin extends Plugin {
 			active: true,
 		});
 		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	/** Navigate one existing leaf to a note in Tine (no new tab, no reuse search). */
+	async openFileIn(leaf: WorkspaceLeaf, file: TFile): Promise<void> {
+		if (!MARKDOWN.test(file.path)) return;
+		await leaf.setViewState({
+			type: VIEW_TYPE_TINE_OUTLINE,
+			state: { file: file.path },
+			active: true,
+		});
+		this.app.workspace.setActiveLeaf(leaf, { focus: true });
 	}
 
 	/** Leave Tine for the note's normal editor, without the routing bouncing it back. */

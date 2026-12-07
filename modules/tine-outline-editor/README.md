@@ -41,10 +41,53 @@
 
 退出走一次性放行，不会被路由规则弹回 Tine。
 
+## 双中括号链接指向虚拟文档树
+
+Tine 自己只认「页面」（也就是库里的 `.md`）。开启「双中括号链接也指向虚拟文档树的库外文件」后，
+`[[...]]` 还能补全、渲染、打开虚拟文档树里的**所有文件**：
+
+- **库内非 Markdown**：pdf、图片、csv、代码等（`app.vault.getFiles()` 里除 `.md` 之外的全部文件）
+- **库外挂载**：`virtual-tree` 模块里已启用的本地挂载（`kind` 为空或 `external`、未禁用、非 `vault`
+  / `merged` 类型）。远端挂载（`github://`、`gitee://`、`bdpan://`、onedrive、imap、weblink、action）
+  不扫描。
+
+库内 Markdown 不进索引，仍由 Tine 当页面处理——这是刻意的：它得继续走 Tine 自己的页面渲染和写回。
+
+**补全**：`[[` 弹出的候选里会出现文件名，最多 8 条，不会挤掉 Tine 自己的页面候选。两种拼写都收：
+`[[report.pdf]]`（真实文件名）和 `[[report]]`（去扩展名，Obsidian 习惯）。`#` 标签补全不受影响。
+
+**渲染**：命中的链接保持 `a.page-ref` 外形（点击区域、括号、历史行为都不变），换成链接色，库外文件
+尾部加一个 `↗`。Tine 认不出的链接仍是它原来的灰色虚线样式。
+
+**打开**：
+
+| 目标 | 落点 |
+| --- | --- |
+| 库内 Markdown | Tine 页面（不接管） |
+| 库内非 md | Obsidian 自己的文件视图（图片、pdf、csv 预览） |
+| 库外 md | `virtual-tree` 的打开链路，跟随 md-editor 的「库外 Markdown 打开方式」设置 |
+| 库外非 md | `virtual-tree` 的打开链路，进 Obsidian 文件视图 |
+
+Cmd/Ctrl+点击、中键会在新标签页打开。
+
+**限制**
+
+- 重名只保留一条：库内优先，其次按挂载顺序。`[[挂载名/相对路径/文件.pdf]]` 也能解析，但补全里
+  只显示一次。
+- `![[...]]` 嵌入不处理（`cleanLinkName` 会去掉前导 `!`，按普通链接对待）。
+- 索引在宿主持有 20 秒缓存；新建/删除/重命名文件会立刻推送刷新，库外挂载新增文件最多等 20 秒。
+
+索引实现见 `src/linkIndex.ts`（纯函数 + 挂载扫描，有单测），运行时见 `src/treeLinks.ts`，
+前端接管逻辑见 `web/src/treeLinks.ts`。
+
 ## 设置
 
-模块设置页（插件设置里每个模块右侧的齿轮）只有一个文件夹清单文本框，输入后 0.5 秒防抖保存到
-宿主 `data.json` 的 `modules["tine-outline-editor"].data.folders`。
+模块设置页（插件设置里每个模块右侧的齿轮）：
+
+- 文件夹清单文本框，输入后 0.5 秒防抖保存
+- 「双中括号链接也指向虚拟文档树的库外文件」开关（默认开）
+
+两项都写进宿主 `data.json` 的 `modules["tine-outline-editor"].data`（`folders` / `linkMounts`）。
 
 ## 结构
 
@@ -52,18 +95,27 @@
   安装、先决策）
 - `src/routing.ts` — 纯函数：解析页面属性、文件夹匹配、最终判定（有单测 `tests/routing.test.ts`）
 - `src/view.ts` — iframe 宿主（`FileView`，因此 `workspace.getActiveFile()` 在 Tine 里也指向当前笔记）
-- `src/bridge.ts` — RPC 协议、Vault 快照、frontmatter 保留、mtime 冲突检测、附件读写
+- `src/bridge.ts` — RPC 协议、Vault 快照、frontmatter 保留、mtime 冲突检测、附件读写、`links.*`
+- `src/linkIndex.ts` — `[[...]]` 目标索引：库内非 md + 库外本地挂载，名字归一化、别名、优先解析
+- `src/treeLinks.ts` — 索引缓存、DTO 下发、点击打开（Obsidian 权威解析 → 自建索引 → virtual-tree）
 - `src/server.ts` — 127.0.0.1 回环静态服务（带 token）
 - `web/` — 前端壳（Vite，`--mode mock`）+ 把 `mockGraph` 换成 `graphRemote`
+  - `web/src/treeLinks.ts` — `[[` 补全合并、`a.page-ref` 点击拦截与着色、索引刷新
 - `vendor/tine/` — 上游源码快照（AGPL-3.0，见 `NOTICE.md`）
 
 ## 测试
 
 ```powershell
 npx vitest run tests/routing.test.ts          # 路由纯函数
+npx vitest run tests/linkIndex.test.ts        # 链接索引：归一化、别名、优先解析、挂载扫描
 pwsh -File tests/obsidian-test-desktop.ps1 -Open
 node tests/routing-probe.mjs                  # 页面属性 / 文件夹 / 退出命令
+node tests/links-probe.mjs                    # 索引 / 补全 / 渲染 / 点击四条链路（CDP）
 node tests/obsidian-probe.mjs --command       # 编辑器渲染 + 真实编辑 + Ctrl+S 写回
 ```
+
+`links-probe.mjs` 会在测试库里造夹具（`_tine-links/` 下的 csv、png、md）和临时库外挂载，跑完自己
+清理。它需要在**获得焦点的窗口**里跑：Chromium 报 `document.hidden` 时 Tine 会虚拟化掉所有块，
+一条 `a.page-ref` 都拿不到，探针因此先发 `Emulation.setFocusEmulationEnabled`。
 
 测试库 `E:\HOME\Local\logseq-e2e-vault`，专用虚拟桌面，CDP 端口 9261。

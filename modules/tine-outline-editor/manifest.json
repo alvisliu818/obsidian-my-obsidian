@@ -1,7 +1,7 @@
 {
   "id": "tine-outline-editor",
   "name": "Tine Outline Editor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "1.13.0",
   "description": "A manually opened Logseq-style outline Markdown editor powered by the Tine SolidJS editor and graph engine.",
   "author": "alvisliu",

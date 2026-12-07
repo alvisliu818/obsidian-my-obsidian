@@ -53,6 +53,21 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 					.setButtonText("用 Tine 打开当前文件")
 					.onClick(() => void this.tine.openActive()),
 			);
+
+		new Setting(containerEl)
+			.setName("双中括号链接也指向虚拟文档树的库外文件")
+			.setDesc(
+				"Tine 里的 [[链接]] 本来只认库内 Markdown。打开后，库内非 md 文件（PDF、图片、代码……）和"
+					+ "「虚拟文档树」里已启用的库外挂载文件都会出现在补全里，点开即用对应编辑器打开；"
+					+ "库内 Markdown 仍然走 Tine 自己的页面。关闭则只保留 Markdown 页面。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.settings.linkMounts !== false).onChange(async (value) => {
+					this.tine.settings.linkMounts = value;
+					this.tine.treeLinks.invalidate();
+					await this.tine.saveSettings();
+				}),
+			);
 	}
 
 	private queueSave(value: string): void {

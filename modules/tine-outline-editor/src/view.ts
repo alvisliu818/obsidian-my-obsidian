@@ -107,6 +107,11 @@ export class TineOutlineView extends FileView {
     this.session = "";
   }
 
+  /** The vault's file list changed: the iframe's `[[...]]` index is stale. */
+  notifyLinksChanged(): void {
+    this.bridge?.notifyLinksChanged();
+  }
+
   /** Keep the path correct when Obsidian renames the open file. */
   handleRename(oldPath: string, newPath: string): void {
     if (this.filePath !== oldPath) return;
@@ -196,6 +201,16 @@ export class TineOutlineView extends FileView {
       origin,
       frame,
       onError: (message) => console.error("Tine outline host:", message),
+      links: {
+        index: () => this.plugin.treeLinks.dto(),
+        open: (name, newTab) =>
+          this.plugin.treeLinks.open(name, {
+            newTab,
+            leaf: this.leaf,
+            sourcePath: this.filePath,
+          }),
+        invalidate: () => this.plugin.treeLinks.invalidate(),
+      },
     });
 
     await new Promise<void>((resolve) => {

@@ -24,6 +24,7 @@ import { installTextareaPrimarySelectionGuard } from "@tine/textareaPrimarySelec
 import { installMiddleClickPasteGuard } from "@tine/middleClickPaste";
 import "@tine/lsShimInstall";
 import { installVaultAssets } from "./vaultAssets";
+import { installTreeLinks } from "./treeLinks";
 
 // Same style layers as Tine's desktop entry, in the same order.
 import "@tine/styles/inter.css";
@@ -100,6 +101,8 @@ void Promise.all([parserSettled, languageReady]).then(
     root.replaceChildren();
     render(() => <App />, root);
     openTargetOnce();
+    // After the app exists: Tine's backend singleton and the parser are both up.
+    installTreeLinks();
   },
   (error) => {
     console.error("Tine outline failed to start", error);

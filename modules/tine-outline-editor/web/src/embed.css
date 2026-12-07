@@ -44,3 +44,27 @@ html.tine-embed .topbar-hover-zone,
 html.tine-embed .focus-exit {
   display: none !important;
 }
+
+/* A `[[link]]` whose target exists in the vault/mounts but not in Tine's own
+   page graph: it opens a real file, so it must read as a normal link instead of
+   the muted dotted "missing page" style. Higher specificity than
+   `[data-missing-page]` and loaded after app.css. */
+html.tine-embed a.page-ref[data-vt-link] {
+  color: var(--link-color);
+  text-decoration: none;
+}
+
+html.tine-embed a.page-ref[data-vt-link]:hover {
+  color: var(--link-color);
+  text-decoration: underline;
+}
+
+/* Files from an external mount open outside the vault, so they get a quiet
+   marker (a PDF or a mount file must not read as a note title). */
+html.tine-embed a.page-ref[data-vt-link][data-vt-source="external"]::after {
+  content: "↗";
+  font-size: 0.75em;
+  vertical-align: super;
+  margin-left: 1px;
+  opacity: 0.6;
+}

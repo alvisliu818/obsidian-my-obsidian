@@ -128,7 +128,15 @@ await evaluate(`
   const file = app.vault.getAbstractFileByPath("_tine-outline-probe.md");
   if (!file) throw new Error("probe file missing");
   for (const leaf of app.workspace.getLeavesOfType("tine-outline-editor-view")) leaf.detach();
-  const markdownLeaf = app.workspace.getLeaf(true);
+  let markdownLeaf = null;
+  try {
+    markdownLeaf = app.workspace.getLeaf(true);
+  } catch {
+    // Empty workspace (no tab group yet): let Obsidian build one first.
+    await app.workspace.openLinkText(file.path, "", false);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    markdownLeaf = app.workspace.getLeaf(true);
+  }
   await markdownLeaf.openFile(file, { active: true });
   app.workspace.setActiveLeaf(markdownLeaf, { focus: true });
   await new Promise((resolve) => setTimeout(resolve, 400));

@@ -18,6 +18,16 @@ export interface BridgeOptions {
   frame: HTMLIFrameElement;
   /** Called for a host-side error that should surface outside the iframe. */
   onError?: (message: string) => void;
+  /** `[[...]]` targets that live outside Tine's graph (see TreeLinkService). */
+  links?: BridgeLinkHost;
+}
+
+/** The host half of `links.*`: the view closes over its own leaf and plugin. */
+export interface BridgeLinkHost {
+  index(): Promise<unknown>;
+  open(name: string, newTab: boolean): Promise<unknown>;
+  /** The vault changed through Tine: drop the index so the next use rebuilds. */
+  invalidate?(): void;
 }
 
 interface RpcRequest {
@@ -116,6 +126,7 @@ export class TineBridge {
   private readonly frame: HTMLIFrameElement;
   private readonly hostWindow: Window;
   private readonly onError?: (message: string) => void;
+  private readonly links?: BridgeLinkHost;
   private readonly times = new Map<string, number>();
   private readonly frontmatter = new Map<string, string>();
   private readonly lastOwnWrite = new Map<string, number>();
@@ -130,6 +141,7 @@ export class TineBridge {
     this.frame = options.frame;
     this.hostWindow = options.frame.ownerDocument.defaultView ?? window;
     this.onError = options.onError;
+    this.links = options.links;
     this.hostWindow.addEventListener("message", this.onMessage);
   }
 
@@ -163,6 +175,15 @@ export class TineBridge {
     );
   }
 
+  /** One-way notice to the iframe (the reply channel is request/response only). */
+  private notify(name: string, payload?: unknown): void {
+    if (this.disposed) return;
+    this.frame.contentWindow?.postMessage(
+      { __tineOutline: "event", session: this.session, name, payload },
+      this.origin
+    );
+  }
+
   private async dispatch(request: RpcRequest): Promise<void> {
     try {
       const result = await this.run(request.method, request.payload);
@@ -191,6 +212,10 @@ export class TineBridge {
         return this.openExternal(payload as { url: string });
       case "open.link":
         return this.openLink(payload as { linktext: string });
+      case "links.index":
+        return this.linkIndex();
+      case "links.open":
+        return this.openTreeLink(payload as { name: string; newTab?: boolean });
       case "ping":
         return "pong";
       default:
@@ -260,6 +285,7 @@ export class TineBridge {
     this.lastOwnWrite.set(path, Date.now());
     const time = (await this.currentTime(path)) ?? Math.floor(Date.now() / 1000);
     this.times.set(path, time);
+    if (!existing) this.invalidateLinks();
     return { path, time };
   }
 
@@ -271,7 +297,14 @@ export class TineBridge {
     this.times.delete(path);
     this.frontmatter.delete(path);
     this.lastOwnWrite.set(path, Date.now());
+    this.invalidateLinks();
     return { path, time: Math.floor(Date.now() / 1000) };
+  }
+
+  /** Tine changed the vault: rebuild link targets on the next request. */
+  private invalidateLinks(): void {
+    this.links?.invalidate?.();
+    this.notify("links.changed");
   }
 
   private async readAsset(payload: { path: string }): Promise<{ path: string; base64: string }> {
@@ -324,5 +357,24 @@ export class TineBridge {
     const linktext = String(payload.linktext ?? "");
     if (!linktext) return;
     await this.app.workspace.openLinkText(linktext, "", true);
+  }
+
+  // ------------------------------------------------- `[[...]]` tree links
+
+  /** The vault changed outside Tine: tell the iframe its link index is stale. */
+  notifyLinksChanged(): void {
+    this.notify("links.changed");
+  }
+
+  private async linkIndex(): Promise<unknown> {
+    if (!this.links) return { entries: [], truncated: false };
+    return this.links.index();
+  }
+
+  private async openTreeLink(payload: { name: string; newTab?: boolean }): Promise<unknown> {
+    const name = String(payload?.name ?? "");
+    if (!name) return { opened: false, reason: "empty" };
+    if (!this.links) return { opened: false, reason: "host-missing" };
+    return this.links.open(name, payload?.newTab === true);
   }
 }
