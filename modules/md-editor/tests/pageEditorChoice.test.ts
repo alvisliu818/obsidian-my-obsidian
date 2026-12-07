@@ -32,6 +32,11 @@ describe('editorChoiceFromProps', () => {
     expect(editorChoiceFromProps({ type: 'native' })).toBeNull();
   });
 
+  it('leaves pages claimed by the Tine outline module to it', () => {
+    expect(editorChoiceFromProps({ editor: 'tine' })).toBe('native');
+    expect(editorChoiceFromProps({ editor: ' Tine ' })).toBe('native');
+  });
+
   it('handles missing and non-string props (frontmatter booleans/numbers)', () => {
     expect(editorChoiceFromProps(undefined)).toBeNull();
     expect(editorChoiceFromProps(null)).toBeNull();

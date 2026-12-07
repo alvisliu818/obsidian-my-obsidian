@@ -660,6 +660,10 @@ function editorChoiceValue(raw: unknown): EditorChoice | null {
   const v = String(raw).trim().toLowerCase();
   if (v === 'logseq') return 'logseq';
   if (v === 'native') return 'native';
+  // `tine` belongs to the Tine outline module. This block editor must not take
+  // the page over, so it reads the value as "leave it alone"; the Tine module's
+  // own routing then decides (and falls back to the native editor if disabled).
+  if (v === 'tine') return 'native';
   return null;
 }
 
@@ -667,8 +671,10 @@ function editorChoiceValue(raw: unknown): EditorChoice | null {
  * The per-page default-editor property: `editor:: logseq|native` (Logseq
  * page properties) or `editor: logseq|native` (frontmatter). Key and value
  * match case-insensitively; any other value (or a missing property) means
- * "no override". Non-string values (Obsidian parses frontmatter numbers /
- * booleans natively) are stringified first.
+ * "no override". `editor: tine` is a third claim, owned by the Tine outline
+ * module: this editor treats it as "not mine" and keeps its hands off. Non-string
+ * values (Obsidian parses frontmatter numbers / booleans natively) are
+ * stringified first.
  */
 export function editorChoiceFromProps(props: Record<string, unknown> | undefined | null): EditorChoice | null {
   if (!props) return null;
