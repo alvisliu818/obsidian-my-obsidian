@@ -60,6 +60,22 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName("预加载并常驻 Tine 编辑器")
+			.setDesc(
+				"整个工作区只用一个 Tine 编辑器实例：启动时在后台先把它拉起来，换笔记、来回切标签页都只换页面，"
+					+ "不再每次重读整个库、重建一次图。代价是常驻一份 Tine 前端的内存。"
+					+ "关闭后每次打开都是全新的编辑器实例，标签页之间也互相独立。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.settings.preloadEditor !== false).onChange(async (value) => {
+					this.tine.settings.preloadEditor = value;
+					if (value) this.tine.editor.preload();
+					else if (!this.tine.editor.current) this.tine.editor.destroy();
+					await this.tine.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
 			.setName("切换当前笔记")
 			.setDesc("已经打开的标签页不会被强制转换；用下面的按钮或命令手动切换。")
 			.addButton((button) =>

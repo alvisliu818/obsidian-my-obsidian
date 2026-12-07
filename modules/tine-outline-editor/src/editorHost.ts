@@ -1,0 +1,419 @@
+/**
+ * One Tine editor for the whole workspace.
+ *
+ * Tine's graph lives in WASM inside the iframe and is built from the entire
+ * vault. Giving every tab its own iframe therefore meant paying a full vault
+ * read and a full parse each time a page was opened. Instead this host owns a
+ * single frame that never moves between documents: it is one child of
+ * `document.body`, laid over whichever view is in front, and shrunk to a
+ * transparent stub (still running) when no view holds it.
+ *
+ * Two ways to put a page on screen:
+ *  - hot: the running frame is asked over RPC to open the page in place, which
+ *    only pushes that note's current text into the existing graph;
+ *  - cold: the frame is rebuilt with `?path=`, used when there is no frame yet
+ *    or the running one cannot answer.
+ */
+import { TFile, type App } from "obsidian";
+import * as path from "node:path";
+import { existsSync } from "node:fs";
+import type TineOutlinePlugin from "./main";
+import { TineBridge } from "./bridge";
+import { ensureStaticServer, serverToken } from "./server";
+import type { TineOutlineView } from "./view";
+
+const MARKDOWN = /\.(md|markdown)$/i;
+
+export type ShowResult = { ok: true } | { ok: false; message: string };
+
+export class TineEditorHost {
+  private readonly plugin: TineOutlinePlugin;
+  private readonly app: App;
+  private frame: HTMLIFrameElement | null = null;
+  private bridge: TineBridge | null = null;
+  private owner: TineOutlineView | null = null;
+  private origin = "";
+  private session = "";
+  private loading: Promise<boolean> | null = null;
+  private showing: { key: string; promise: Promise<ShowResult> } | null = null;
+  private carrier: HTMLElement | null = null;
+  private container: HTMLElement | null = null;
+  private geometryObserver: ResizeObserver | null = null;
+  private readonly onWindowResize = () => this.syncGeometry();
+  private warming = false;
+  private disposed = false;
+  /** Why the last page switch was refused (kept across frame rebuilds). */
+  lastOpenFailure = "";
+
+  constructor(plugin: TineOutlinePlugin) {
+    this.plugin = plugin;
+    this.app = plugin.app;
+    window.addEventListener("resize", this.onWindowResize);
+  }
+
+  /** The view currently holding the editor (its leaf is the one to open links from). */
+  get current(): TineOutlineView | null {
+    return this.owner;
+  }
+
+  /** Whether a live frame exists (preloaded or attached). */
+  get live(): boolean {
+    return !!this.frame && !!this.bridge && !this.disposed;
+  }
+
+  /**
+   * Boot the editor in the background so the first open is already warm.
+   * No page is requested: the app comes up on its own start screen and the
+   * graph is built while the user is still doing something else.
+   */
+  preload(): void {
+    if (this.disposed || this.frame || this.warming) return;
+    this.warming = true;
+    void this.ensureFrame(null)
+      .catch((error) => console.error("Tine outline: preload failed", error))
+      .finally(() => {
+        this.warming = false;
+      });
+  }
+
+  /**
+   * Put `file` on screen inside `container`, taking the editor from its
+   * previous view if needed. Returns the failure message when the frame
+   * cannot be started at all (missing build, server error).
+   *
+   * Calls are de-duplicated by view and path: opening a leaf fires both
+   * `setState` and `active-leaf-change`, and two page requests in flight
+   * would race each other's acknowledgement — the loser would then think the
+   * page was refused and rebuild the frame.
+   */
+  async show(container: HTMLElement, view: TineOutlineView, file: TFile): Promise<ShowResult> {
+    const key = `${view.path}\u0000${file.path}`;
+    if (this.showing?.key === key) return this.showing.promise;
+    const promise = this.doShow(container, view, file);
+    this.showing = { key, promise };
+    try {
+      return await promise;
+    } finally {
+      if (this.showing?.promise === promise) this.showing = null;
+    }
+  }
+
+  private async doShow(container: HTMLElement, view: TineOutlineView, file: TFile): Promise<ShowResult> {
+    if (!MARKDOWN.test(file.path)) {
+      return { ok: false, message: `无法用 Tine 打开：${file.path} 不是 Markdown 文件` };
+    }
+
+    // A first open (or a frame dropped by the setting) boots with the page in
+    // the URL, so the app opens it itself and there is no home screen flash.
+    let openedByUrl = false;
+    if (!this.live) {
+      const mounted = await this.coldMount(file);
+      if (!mounted.ok) return mounted;
+      openedByUrl = true;
+    } else if (this.frame && !this.frame.isConnected) {
+      this.park();
+    }
+
+    this.adopt(view, container);
+    if (openedByUrl) {
+      await this.bridge!.waitReady(15_000);
+      return { ok: true };
+    }
+
+    // A preloaded frame may still be building its graph; wait for the front
+    // end to say it is mounted before asking it to switch pages.
+    if (!(await this.bridge!.waitReady(20_000))) {
+      const mounted = await this.coldMount(file);
+      if (!mounted.ok) return mounted;
+      this.adopt(view, container);
+      return { ok: true };
+    }
+
+    // A parked frame the browser froze would swallow the request and only cost
+    // the ack timeout; ask whether it is awake before sending the page.
+    if (!(await this.bridge!.probe(2000))) {
+      this.lastOpenFailure = "the parked editor stopped answering";
+      console.warn(`Tine outline: parked editor is unresponsive, rebuilding for ${file.path}`);
+      const mounted = await this.coldMount(file);
+      if (!mounted.ok) return mounted;
+      this.adopt(view, container);
+      return { ok: true };
+    }
+
+    let answered = false;
+    try {
+      answered = await this.bridge!.openPage(file, file.basename);
+    } catch (error) {
+      console.error("Tine outline: page switch failed", error);
+    }
+    if (answered) return { ok: true };
+
+    // The graph does not know this page (created while parked, or a rename):
+    // rebuild with the page in the URL, which the app opens on its own.
+    console.warn(
+      `Tine outline: rebuilding the frame for ${file.path} (${this.lastOpenFailure || "no answer"})`
+    );
+    const mounted = await this.coldMount(file);
+    if (!mounted.ok) return mounted;
+    this.adopt(view, container);
+    return { ok: true };
+  }
+
+  /** This view is done with the editor: park it, or drop it if not kept warm. */
+  release(view: TineOutlineView): void {
+    if (this.owner !== view) return;
+    this.owner = null;
+    if (this.plugin.settings.preloadEditor === false) {
+      this.destroy();
+      return;
+    }
+    this.park();
+  }
+
+  /** Another leaf became active: if it is a Tine view, move the editor there. */
+  focus(view: TineOutlineView): void {
+    if (this.disposed) return;
+    if (this.owner === view) {
+      // Same tab shown again (its group came forward): just re-place it.
+      view.revealEditor();
+      return;
+    }
+    // Its own open is already under way; asking again would race that request.
+    if (this.showing?.key.startsWith(`${view.path}\u0000`)) return;
+    if (!this.live) return;
+    void view.claimEditor();
+  }
+
+  notifyLinksChanged(): void {
+    this.bridge?.notifyLinksChanged();
+  }
+
+  destroy(): void {
+    if (this.owner) {
+      const owner = this.owner;
+      this.owner = null;
+      owner.lostEditor();
+    }
+    this.bridge?.dispose();
+    this.bridge = null;
+    this.frame?.remove();
+    this.frame = null;
+    this.container = null;
+    this.geometryObserver?.disconnect();
+    this.geometryObserver = null;
+    this.carrier?.remove();
+    this.carrier = null;
+    this.session = "";
+  }
+
+  // ------------------------------------------------------------- internals
+
+  private adopt(view: TineOutlineView, container: HTMLElement): void {
+    if (this.owner && this.owner !== view) this.owner.lostEditor();
+    this.owner = view;
+    view.takeEditor();
+    this.attach(container);
+  }
+
+  /**
+   * Point the (never moved) frame at this view's content element.
+   *
+   * The iframe lives for the whole session as one child of `document.body`:
+   * re-parenting an iframe re-creates its document in Chromium, which would
+   * reload Tine and rebuild the graph — the very cost this host exists to
+   * avoid. Instead the carrier is a fixed overlay whose rectangle follows the
+   * view it belongs to.
+   */
+  private attach(container: HTMLElement): void {
+    if (!this.frame) return;
+    this.mountCarrier();
+    this.container = container;
+    if (!this.geometryObserver) {
+      this.geometryObserver = new ResizeObserver(() => this.syncGeometry());
+    }
+    this.geometryObserver.disconnect();
+    this.geometryObserver.observe(container);
+    this.syncGeometry();
+  }
+
+  /** Re-place the overlay after the workspace changed (tab shown, panes moved). */
+  reveal(view: TineOutlineView, container: HTMLElement): void {
+    if (this.owner !== view) return;
+    this.attach(container);
+  }
+
+  /** Keep the overlay exactly over the view's content element. */
+  private syncGeometry(): void {
+    const carrier = this.carrier;
+    if (!carrier || !this.container?.isConnected) {
+      this.park();
+      return;
+    }
+    const rect = this.container.getBoundingClientRect();
+    if (rect.width < 40 || rect.height < 40) {
+      // The leaf's tab group is hidden: stop covering the screen.
+      this.park();
+      return;
+    }
+    carrier.style.left = `${rect.left}px`;
+    carrier.style.top = `${rect.top}px`;
+    carrier.style.width = `${rect.width}px`;
+    carrier.style.height = `${rect.height}px`;
+    carrier.style.opacity = "1";
+    carrier.style.pointerEvents = "auto";
+  }
+
+  private mountCarrier(): void {
+    if (!this.carrier) {
+      const carrier = document.createElement("div");
+      carrier.className = "tine-outline-parking";
+      // Fixed overlay, deliberately never `visibility:hidden` and never
+      // off-screen: a document the browser considers unseen can be frozen, and
+      // a frozen frame stops answering page requests.
+      carrier.style.cssText =
+        "position:fixed;top:0;left:0;width:1200px;height:800px;overflow:hidden;" +
+        "opacity:0;pointer-events:none;z-index:20;contain:layout;";
+      this.carrier = carrier;
+    }
+    if (!this.carrier.isConnected) document.body.appendChild(this.carrier);
+    if (this.frame && this.frame.parentElement !== this.carrier) this.carrier.appendChild(this.frame);
+  }
+
+  /** Stop covering anything, but stay laid out so the app keeps running. */
+  private park(): void {
+    if (!this.frame) return;
+    this.mountCarrier();
+    this.container = null;
+    this.geometryObserver?.disconnect();
+    const carrier = this.carrier!;
+    carrier.style.left = "0px";
+    carrier.style.top = "0px";
+    carrier.style.width = "1200px";
+    carrier.style.height = "800px";
+    carrier.style.opacity = "0";
+    carrier.style.pointerEvents = "none";
+  }
+
+  private async coldMount(file: TFile | null): Promise<ShowResult> {
+    const started = await this.ensureFrame(file);
+    if (!started) {
+      return {
+        ok: false,
+        message:
+          "Tine 前端尚未构建或部署。请在本插件目录下运行模块构建（modules/tine-outline-editor）并重新部署。",
+      };
+    }
+    return { ok: true };
+  }
+
+  /**
+   * Create (or rebuild) the frame. `file` puts that page in the URL; null
+   * boots the app with no page, which is what preloading and page switches
+   * want. Concurrent callers share one boot.
+   */
+  private async ensureFrame(file: TFile | null): Promise<boolean> {
+    if (this.disposed) return false;
+    if (this.frame && !file) return true;
+    if (this.loading) await this.loading;
+    if (this.frame && !file) return true;
+
+    const root = this.assetRoot();
+    if (!root) return false;
+
+    let port = 0;
+    try {
+      port = await ensureStaticServer(root);
+    } catch (error) {
+      console.error("Tine outline: static server failed", error);
+      return false;
+    }
+
+    this.destroy();
+    this.origin = `http://127.0.0.1:${port}`;
+    this.session = crypto.randomUUID();
+
+    const src = new URL(`${this.origin}/index.html`);
+    src.searchParams.set("session", this.session);
+    src.searchParams.set("token", serverToken());
+    if (file) {
+      src.searchParams.set("path", file.path);
+      src.searchParams.set("name", file.basename);
+    }
+
+    const frame = document.createElement("iframe");
+    frame.className = "tine-outline-frame";
+    frame.style.cssText =
+      "position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:var(--background-primary);";
+    frame.setAttribute(
+      "sandbox",
+      "allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
+    );
+    frame.setAttribute("allow", "clipboard-read; clipboard-write");
+    frame.src = src.toString();
+    this.frame = frame;
+    // A frame that is not in a document never boots, so it parks first and a
+    // view moves it into place later.
+    this.park();
+
+    this.bridge = new TineBridge({
+      app: this.app,
+      session: this.session,
+      token: serverToken(),
+      origin: this.origin,
+      frame,
+      onError: (message) => console.error("Tine outline host:", message),
+      onOpenFailure: (reason) => {
+        this.lastOpenFailure = reason;
+      },
+      syncProperties: () => this.plugin.settings.syncProperties !== false,
+      links: {
+        index: () => this.plugin.treeLinks.dto(),
+        open: (name, newTab) => {
+          const owner = this.owner;
+          return this.plugin.treeLinks.open(name, {
+            newTab,
+            leaf: owner?.leaf,
+            sourcePath: owner?.path ?? "",
+          });
+        },
+        invalidate: () => this.plugin.treeLinks.invalidate(),
+      },
+    });
+
+    this.loading = new Promise<boolean>((resolve) => {
+      const timer = window.setTimeout(() => resolve(false), 15_000);
+      frame.addEventListener(
+        "load",
+        () => {
+          window.clearTimeout(timer);
+          resolve(true);
+        },
+        { once: true }
+      );
+    });
+    try {
+      return await this.loading;
+    } finally {
+      this.loading = null;
+    }
+  }
+
+  private assetRoot(): string | null {
+    const manifestDir = this.plugin.manifest.dir;
+    if (!manifestDir) return null;
+    // Obsidian's manifest.dir is vault-relative; existsSync would resolve it
+    // against the app's process CWD instead of the vault.
+    const base = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
+    const absoluteManifestDir = path.isAbsolute(manifestDir)
+      ? manifestDir
+      : path.join(base, manifestDir);
+    const candidates = [
+      path.join(absoluteManifestDir, "tine-outline-editor", "web-dist"),
+      path.join(absoluteManifestDir, "web-dist"),
+    ];
+    for (const candidate of candidates) {
+      if (existsSync(path.join(candidate, "index.html"))) return candidate;
+    }
+    return null;
+  }
+}

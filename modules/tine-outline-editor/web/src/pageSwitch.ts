@@ -1,0 +1,81 @@
+/**
+ * Host-driven page switch.
+ *
+ * Opening another note in the same Obsidian tab must not reload this frame:
+ * a fresh frame rebuilds Tine's graph from the whole vault, which is the slow
+ * part of opening a page. The host sends the note's name and current text; the
+ * page is refreshed in the graph (no write back) and opened in place.
+ */
+import { firstLoadDone } from "@tine/graphSession";
+import { mainPaneRouter } from "@tine/router";
+import { graphSession } from "./graphRemote";
+import { onHostEvent, rpc } from "./rpc";
+
+interface OpenRequest {
+  id?: number;
+  path?: string;
+  name?: string;
+  text?: string;
+}
+
+/** The app's router only knows pages once its first graph load has landed. */
+async function waitForFirstLoad(timeoutMs = 20_000): Promise<boolean> {
+  const started = Date.now();
+  while (!firstLoadDone() && Date.now() - started < timeoutMs) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return firstLoadDone();
+}
+
+export function installPageSwitch(): void {
+  onHostEvent((name, payload) => {
+    if (name === "page.ping") {
+      // A parked frame can be frozen by the browser; the host asks first and
+      // rebuilds at once instead of waiting out a page request that will never
+      // be read.
+      void rpc("page.pong", { nonce: (payload as { nonce?: number })?.nonce }).catch(
+        () => undefined
+      );
+      return;
+    }
+    if (name !== "page.open") return;
+    const request = (payload ?? {}) as OpenRequest;
+    const path = typeof request.path === "string" ? request.path : "";
+    if (!path) return;
+    void (async () => {
+      let ok = false;
+      let reason = "";
+      try {
+        await waitForFirstLoad();
+        const session = graphSession();
+        if (!session) {
+          reason = "graph session is not open";
+        } else {
+          // A page the graph has never seen (a note written after this frame
+          // was built) is injected from the text the host sends, rather than
+          // making the host rebuild the frame and re-parse the whole vault.
+          if (typeof request.text === "string") await session.refresh(path, request.text);
+          const known = (await session.page(path)).page;
+          if (!known) {
+            reason = "the graph has no page at this path";
+          } else {
+            await mainPaneRouter.openFile(path, request.name || "Untitled", "page", {
+              inPlace: true,
+            });
+            ok = true;
+          }
+        }
+      } catch (error) {
+        reason = (error as Error)?.message ?? String(error);
+        console.error("Tine outline: could not switch to", path, error);
+      }
+      await rpc("page.opened", { id: request.id, ok, reason }).catch(() => undefined);
+    })();
+  });
+  // The host waits for this before asking for a page: a frame that is still
+  // booting, or has not finished its first graph load, would drop the request.
+  void (async () => {
+    await waitForFirstLoad();
+    await rpc("page.ready").catch(() => undefined);
+  })();
+}

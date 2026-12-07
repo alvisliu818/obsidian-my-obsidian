@@ -17,6 +17,7 @@ import {
 	type ViewState,
 } from "obsidian";
 import { TineOutlineView, VIEW_TYPE_TINE_OUTLINE } from "./view";
+import { TineEditorHost } from "./editorHost";
 import { stopStaticServer } from "./server";
 import { TineOutlineSettingTab } from "./settings";
 import { TreeLinkService } from "./treeLinks";
@@ -37,13 +38,22 @@ export interface TinePluginData {
 	linkMounts: boolean;
 	/** Show YAML frontmatter as page properties and write edits back to it. */
 	syncProperties: boolean;
+	/** Keep one editor frame alive in the background (preload + reuse). */
+	preloadEditor: boolean;
 }
 
 export default class TineOutlinePlugin extends Plugin {
-	settings: TinePluginData = { folders: [], linkMounts: true, syncProperties: true };
+	settings: TinePluginData = {
+		folders: [],
+		linkMounts: true,
+		syncProperties: true,
+		preloadEditor: true,
+	};
 
 	/** `[[...]]` targets outside Tine's own graph (attachments, mounts). */
 	readonly treeLinks = new TreeLinkService(this);
+	/** The one Tine editor every tab shares. */
+	readonly editor = new TineEditorHost(this);
 
 	private readonly views = new Set<TineOutlineView>();
 	/** One-shot "let this open go through untouched" leaves (open-as-Markdown). */
@@ -132,9 +142,23 @@ export default class TineOutlinePlugin extends Plugin {
 		this.registerEvent(this.app.vault.on("create", () => this.refreshTreeLinks()));
 
 		this.patchSetViewState();
+		// Moving between two Tine tabs moves the shared editor with the user.
+		this.registerEvent(
+			this.app.workspace.on("active-leaf-change", (leaf) => {
+				const view = leaf?.view;
+				if (view instanceof TineOutlineView) this.editor.focus(view);
+			}),
+		);
 		// Tabs restored from the previous session are already `markdown`; give
 		// them the same routing a fresh open would get.
-		this.app.workspace.onLayoutReady(() => void this.convertOpenMarkdownLeaves());
+		this.app.workspace.onLayoutReady(() => {
+			void this.convertOpenMarkdownLeaves();
+			// Warm the editor once the workspace is idle: the first Tine open
+			// then has the frame and the graph already built.
+			if (this.settings.preloadEditor !== false) {
+				window.setTimeout(() => this.editor.preload(), 800);
+			}
+		});
 	}
 
 	onunload(): void {
@@ -142,6 +166,7 @@ export default class TineOutlinePlugin extends Plugin {
 		// it); it stops deciding anything once `routing` is off.
 		this.routing = false;
 		this.views.clear();
+		this.editor.destroy();
 		void stopStaticServer();
 	}
 
@@ -149,10 +174,10 @@ export default class TineOutlinePlugin extends Plugin {
 		this.views.delete(view);
 	}
 
-	/** The vault's file list changed: rebuild the link index in every Tine tab. */
+	/** The vault's file list changed: rebuild the link index in the editor. */
 	private refreshTreeLinks(): void {
 		this.treeLinks.invalidate();
-		for (const view of this.views) view.notifyLinksChanged();
+		this.editor.notifyLinksChanged();
 	}
 
 	// ------------------------------------------------------------ settings
@@ -163,6 +188,7 @@ export default class TineOutlinePlugin extends Plugin {
 			folders: normalizeFolders(raw?.folders),
 			linkMounts: raw?.linkMounts !== false,
 			syncProperties: raw?.syncProperties !== false,
+			preloadEditor: raw?.preloadEditor !== false,
 		};
 	}
 
@@ -171,6 +197,7 @@ export default class TineOutlinePlugin extends Plugin {
 			folders: this.settings.folders,
 			linkMounts: this.settings.linkMounts,
 			syncProperties: this.settings.syncProperties,
+			preloadEditor: this.settings.preloadEditor,
 		});
 	}
 
@@ -217,7 +244,14 @@ export default class TineOutlinePlugin extends Plugin {
 				}
 			}
 		}
-		const leaf = this.app.workspace.getLeaf(forceNew ? "tab" : false);
+		let leaf: WorkspaceLeaf;
+		try {
+			leaf = this.app.workspace.getLeaf(forceNew ? "tab" : false);
+		} catch {
+			// A workspace with no tab group yet cannot make a tab leaf; let
+			// Obsidian pick one rather than throwing an unhandled rejection.
+			leaf = this.app.workspace.getLeaf(false);
+		}
 		await leaf.setViewState({
 			type: VIEW_TYPE_TINE_OUTLINE,
 			state: { file: file.path },

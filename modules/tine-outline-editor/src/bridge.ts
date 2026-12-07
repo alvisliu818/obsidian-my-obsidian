@@ -23,6 +23,8 @@ export interface BridgeOptions {
   links?: BridgeLinkHost;
   /** Whether frontmatter and page properties are kept in sync (default yes). */
   syncProperties?: () => boolean;
+  /** Called when a page switch is refused, with the front end's own reason. */
+  onOpenFailure?: (reason: string) => void;
 }
 
 /** The host half of `links.*`: the view closes over its own leaf and plugin. */
@@ -86,26 +88,66 @@ export async function readVaultSnapshot(app: App): Promise<SnapshotEntry[]> {
     .getFiles()
     .filter((file) => isGraphFile(file.path))
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+
+  // Text of a file that has not changed since the last open is reused: the
+  // graph needs the whole vault, but re-reading it on every tab is wasted IO.
+  const cache = snapshotCacheFor(app);
   const entries: SnapshotEntry[] = new Array(files.length);
+  const stale: { index: number; file: TFile; mtime: number }[] = [];
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const mtime = Math.floor(file.stat.mtime);
+    const hit = cache.get(file.path);
+    if (hit && hit.mtime === mtime) {
+      entries[i] = { path: hit.path, text: hit.text, time: hit.time };
+      continue;
+    }
+    stale.push({ index: i, file, mtime });
+  }
+
   let next = 0;
   const worker = async () => {
-    while (next < files.length) {
-      const index = next++;
-      const file = files[index];
+    while (next < stale.length) {
+      const { index, file } = stale[next++];
+      const time = Math.floor(file.stat.mtime / 1000);
       try {
         const text = await app.vault.cachedRead(file);
-        entries[index] = {
-          path: file.path,
-          text,
-          time: Math.floor(file.stat.mtime / 1000),
-        };
+        entries[index] = { path: file.path, text, time };
       } catch {
-        entries[index] = { path: file.path, text: "", time: Math.floor(file.stat.mtime / 1000) };
+        entries[index] = { path: file.path, text: "", time };
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(8, files.length) }, () => worker()));
+  await Promise.all(Array.from({ length: Math.min(8, stale.length) }, () => worker()));
+
+  const mtimeByPath = new Map(files.map((file) => [file.path, Math.floor(file.stat.mtime)]));
+  for (const path of [...cache.keys()]) if (!mtimeByPath.has(path)) cache.delete(path);
+  for (const entry of entries) {
+    if (!entry) continue;
+    cache.set(entry.path, {
+      path: entry.path,
+      text: entry.text,
+      time: entry.time,
+      mtime: mtimeByPath.get(entry.path) ?? 0,
+    });
+  }
   return entries.filter(Boolean);
+}
+
+interface CachedSnapshotEntry extends SnapshotEntry {
+  /** Milliseconds, so an edit inside the same second still counts as stale. */
+  mtime: number;
+}
+
+const snapshotCaches = new WeakMap<App, Map<string, CachedSnapshotEntry>>();
+
+function snapshotCacheFor(app: App): Map<string, CachedSnapshotEntry> {
+  let cache = snapshotCaches.get(app);
+  if (!cache) {
+    cache = new Map();
+    snapshotCaches.set(app, cache);
+  }
+  return cache;
 }
 
 export class TineBridge {
@@ -123,6 +165,15 @@ export class TineBridge {
   private readonly lastOwnWrite = new Map<string, number>();
   private disposed = false;
   private snapshotPromise: Promise<SnapshotEntry[]> | null = null;
+  private openSeq = 0;
+  private openWaiter: { id: number; settle: (ok: boolean) => void } | null = null;
+  private pingSeq = 0;
+  private pongWaiter: { nonce: number; settle: () => void } | null = null;
+  private ready = false;
+  private readyWaiters = new Set<(ready: boolean) => void>();
+  /** Why the last page switch was refused; read by the host for diagnostics. */
+  lastOpenFailure = "";
+  private readonly onOpenFailure?: (reason: string) => void;
 
   constructor(options: BridgeOptions) {
     this.app = options.app;
@@ -134,12 +185,139 @@ export class TineBridge {
     this.onError = options.onError;
     this.links = options.links;
     this.syncProperties = options.syncProperties ?? (() => true);
+    this.onOpenFailure = options.onOpenFailure;
     this.hostWindow.addEventListener("message", this.onMessage);
+  }
+
+  /**
+   * Resolve once the front end is mounted and can switch pages. A preloaded
+   * frame boots on its own schedule, so a page request waits for this instead
+   * of racing the app and falling back to a full reload.
+   */
+  waitReady(timeoutMs = 20_000): Promise<boolean> {
+    if (this.ready) return Promise.resolve(true);
+    if (this.disposed) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        this.readyWaiters.delete(settle);
+        resolve(false);
+      }, timeoutMs);
+      const settle = (ready: boolean) => {
+        window.clearTimeout(timer);
+        this.readyWaiters.delete(settle);
+        resolve(ready);
+      };
+      this.readyWaiters.add(settle);
+    });
+  }
+
+  get pageReady(): boolean {
+    return this.ready;
+  }
+
+  /**
+   * Whether the front end is awake enough to answer at all.
+   *
+   * A frame parked for a while can be frozen by the browser, and a frozen
+   * document silently drops the page request that follows. Asking first turns
+   * a 15-second ack wait into a two-second check.
+   */
+  async probe(timeoutMs = 2000): Promise<boolean> {
+    if (this.disposed || !this.frame?.contentWindow) return false;
+    const nonce = ++this.pingSeq;
+    const answer = new Promise<boolean>((resolve) => {
+      const timer = window.setTimeout(() => {
+        if (this.pongWaiter?.nonce === nonce) this.pongWaiter = null;
+        resolve(false);
+      }, timeoutMs);
+      this.pongWaiter = {
+        nonce,
+        settle: () => {
+          window.clearTimeout(timer);
+          resolve(true);
+        },
+      };
+    });
+    this.notify("page.ping", { nonce });
+    return answer;
+  }
+
+  private pageReadySignal(): void {
+    if (this.ready) return;
+    this.ready = true;
+    for (const settle of [...this.readyWaiters]) settle(true);
   }
 
   dispose(): void {
     this.disposed = true;
+    this.openWaiter?.settle(false);
+    this.openWaiter = null;
+    for (const settle of [...this.readyWaiters]) settle(false);
+    this.readyWaiters.clear();
     this.hostWindow.removeEventListener("message", this.onMessage);
+  }
+
+  /**
+   * Show another note in the running editor instead of loading a fresh one.
+   *
+   * Rebuilding the iframe would make Tine parse the whole vault again — the
+   * single slowest step of opening a page — so the graph is kept and only the
+   * requested page's current text is pushed into it. Returns false when the
+   * front end did not acknowledge, so the view can fall back to a cold mount.
+   */
+  async openPage(file: TFile, displayName: string): Promise<boolean> {
+    if (this.disposed) return false;
+    this.lastOpenFailure = "";
+    let text: string;
+    try {
+      text = await this.app.vault.cachedRead(file);
+    } catch {
+      return false;
+    }
+    const parts = splitFrontmatter(text);
+    this.frontmatter.set(file.path, parts.raw);
+    this.times.set(file.path, Math.floor(file.stat.mtime / 1000));
+
+    const id = ++this.openSeq;
+    const answer = new Promise<boolean>((resolve) => {
+      // The front end may still be refreshing the page's text and re-rendering,
+      // so the ack window is generous; the host waits for `page.ready` first.
+      // A superseded request still resolves: its caller must not hang.
+      const timer = window.setTimeout(() => {
+        const mine = this.openWaiter?.id === id;
+        if (mine) {
+          this.openWaiter = null;
+          this.lastOpenFailure = "the front end did not answer within 5s";
+          this.onOpenFailure?.(this.lastOpenFailure);
+        }
+        resolve(false);
+      }, 5_000);
+      this.openWaiter = {
+        id,
+        settle: (ok) => {
+          window.clearTimeout(timer);
+          resolve(ok);
+        },
+      };
+    });
+    this.notify("page.open", {
+      id,
+      path: file.path,
+      name: displayName,
+      text: this.syncProperties() ? pageTextForTine(parts.raw, parts.body) : parts.body,
+    });
+    return answer;
+  }
+
+  private pageOpened(payload: { id?: number; ok?: boolean; reason?: string }): void {
+    const waiter = this.openWaiter;
+    if (!waiter || waiter.id !== payload?.id) return;
+    this.openWaiter = null;
+    if (payload.ok !== true) {
+      this.lastOpenFailure = payload.reason || "the front end did not acknowledge";
+      this.onOpenFailure?.(this.lastOpenFailure);
+    }
+    waiter.settle(payload.ok === true);
   }
 
   private readonly onMessage = (event: MessageEvent): void => {
@@ -208,6 +386,21 @@ export class TineBridge {
         return this.linkIndex();
       case "links.open":
         return this.openTreeLink(payload as { name: string; newTab?: boolean });
+      case "page.opened":
+        this.pageOpened(payload as { id?: number; ok?: boolean; reason?: string });
+        return true;
+      case "page.pong": {
+        const waiter = this.pongWaiter;
+        const nonce = (payload as { nonce?: number })?.nonce;
+        if (waiter && waiter.nonce === nonce) {
+          this.pongWaiter = null;
+          waiter.settle();
+        }
+        return true;
+      }
+      case "page.ready":
+        this.pageReadySignal();
+        return true;
       case "ping":
         return "pong";
       default:
@@ -219,18 +412,22 @@ export class TineBridge {
     this.snapshotPromise ??= readVaultSnapshot(this.app);
     const entries = await this.snapshotPromise;
     const times: Record<string, number> = {};
+    const paths: string[] = [];
+    const texts: string[] = [];
     for (const entry of entries) {
       const parts = splitFrontmatter(entry.text);
       if (parts.raw) this.frontmatter.set(entry.path, parts.raw);
       // Tine has no YAML: show the header as its own `key:: value` page
       // properties, so the note's properties are visible and editable there.
-      entry.text = this.syncProperties() ? pageTextForTine(parts.raw, parts.body) : parts.body;
+      // The cached entry keeps the bytes from disk, so convert into a copy.
+      paths.push(entry.path);
+      texts.push(this.syncProperties() ? pageTextForTine(parts.raw, parts.body) : parts.body);
       times[entry.path] = entry.time;
       this.times.set(entry.path, entry.time);
     }
     return {
-      paths: entries.map((entry) => entry.path),
-      texts: entries.map((entry) => entry.text),
+      paths,
+      texts,
       times,
       root: (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "",
     };
@@ -252,8 +449,15 @@ export class TineBridge {
     if (typeof payload.text !== "string") {
       throw Object.assign(new Error("Invalid page text"), { code: "invalid-text" });
     }
-    // Fold the page properties Tine shows back into the YAML header.
-    const original = this.frontmatter.get(path) ?? "";
+    // Fold the page properties Tine shows back into the YAML header. The
+    // header of a page opened after the first snapshot is not in memory yet,
+    // so read it from disk rather than treating the note as header-less.
+    let original = this.frontmatter.get(path);
+    if (original === undefined) {
+      const known = this.app.vault.getAbstractFileByPath(path);
+      original = known instanceof TFileClass ? splitFrontmatter(await this.app.vault.cachedRead(known)).raw : "";
+      this.frontmatter.set(path, original);
+    }
     let text: string;
     if (this.syncProperties()) {
       const merged = mergeProperties(original, payload.text);

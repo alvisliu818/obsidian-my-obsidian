@@ -33,14 +33,37 @@ export function mockGraphFiles(_search?: string): Map<string, string> {
   return new Map();
 }
 
+/**
+ * The session the running editor is on, for the host's page switch: the graph
+ * is expensive to build, so switching notes reuses it instead of reloading.
+ *
+ * It is published on the frame's global as well as kept in this module: the
+ * app reaches the graph through a lazily imported chunk, so a second copy of
+ * this module must still see the one session that actually holds the graph.
+ */
+let latestSession: ReturnType<typeof openSession> | null = null;
+
+const published = globalThis as { __tineOutlineGraphSession?: ReturnType<typeof openSession> };
+
+function publish(session: ReturnType<typeof openSession>) {
+  latestSession = session;
+  published.__tineOutlineGraphSession = session;
+}
+
+export function graphSession(): ReturnType<typeof openSession> | null {
+  return published.__tineOutlineGraphSession ?? latestSession;
+}
+
 export function openMockGraph(_files: Map<string, string>) {
   let current = openSession(1);
+  publish(current);
   return {
     read: ((call) => current.read(call)) as GraphRead,
     current: () => current,
     reset() {
       current.retire();
       current = openSession(current.session + 1);
+      publish(current);
     },
   };
 }
@@ -138,6 +161,11 @@ function openSession(session: number) {
       use(async (graph) => {
         graph.replace_files([path], [text === null ? null : encoder.encode(text)]);
         await persist(path, text);
+      }),
+    /** Put the file's current text into the graph without writing it back. */
+    refresh: (path: string, text: string) =>
+      use((graph) => {
+        graph.replace_files([path], [encoder.encode(text)]);
       }),
     retire() {
       retired = true;
