@@ -120,8 +120,8 @@ import TrashPlugin from "../modules/trash/src/main";
 import MaintenancePlugin from "../modules/maintenance/src/main";
 import ObsidianMessagesPlugin from "../modules/obsidian-messages/src/main";
 // Tine 大纲编辑器（2026-12-07 自建）：上游 Tine 0.10 的完整 SolidJS 页面/块
-// 编辑器跑在独立 iframe 里，图的读写经 RPC 落到当前 Vault；只手动打开，
-// 不注册扩展、不抢 .md 默认视图。
+// 编辑器跑在独立 iframe 里，图的读写经 RPC 落到当前 Vault；默认只手动打开，
+// 需要时可按页面属性（editor: tine）或文件夹清单接管 Markdown 打开。
 import TineOutlinePlugin from "../modules/tine-outline-editor/src/main";
 // plugin-community（自研，2026-11-23 自 plugin-market 抽出更名）：社区插件页
 // 增强——详情顶部区可选中复制（核心 user-select:none 传导）、备注/标签评价、
@@ -1714,12 +1714,13 @@ export default class MyObsidianPlugin extends Plugin {
 			// Tine 大纲编辑器（2026-12-07）：vendor/tine 原样收录上游 0.10 的
 			// SolidJS 前端（1089 个文件），只在 mockGraph 这一个边界换成 Vault
 			// 快照 + 写回 RPC。视图是独立 iframe + 127.0.0.1 静态服务，样式与
-			// DOM 完全隔离；不注册 Markdown 扩展，避免抢默认编辑器。
+			// DOM 完全隔离；路由是可选加入的（页面属性 editor: tine / 文件夹
+			// 清单），不注册扩展、不抢全库 .md 默认视图。
 			id: "tine-outline-editor",
 			name: "Tine 大纲编辑器",
-			manifest: { version: "0.1.0" },
+			manifest: { version: "0.1.1" },
 			summary:
-				"把 Tine 0.10 的整块大纲编辑器原样搬进 Obsidian：块级 Markdown 编辑、折叠/缩放、属性、引用与反链、查询、搜索、多面板与命令面板都复用上游实现；前端跑在隔离 iframe 中，页面读写直接落在当前 Vault 文件上。",
+				"把 Tine 0.10 的整块大纲编辑器原样搬进 Obsidian：块级 Markdown 编辑、折叠/缩放、属性、引用与反链、查询、搜索、多面板与命令面板都复用上游实现；前端跑在隔离 iframe 中，页面读写直接落在当前 Vault 文件上。可按页面属性 editor: tine 或文件夹清单让普通打开直接进 Tine。",
 			desktopOnly: true,
 			cls: TineOutlinePlugin as unknown as ModuleDescriptor["cls"],
 		},

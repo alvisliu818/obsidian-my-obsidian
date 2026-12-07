@@ -1,4 +1,4 @@
-import { ItemView, TFile, WorkspaceLeaf, type ViewStateResult } from "obsidian";
+import { FileView, TFile, WorkspaceLeaf, type ViewStateResult } from "obsidian";
 import * as path from "node:path";
 import { existsSync } from "node:fs";
 import type TineOutlinePlugin from "./main";
@@ -11,7 +11,7 @@ interface TineViewState {
   file?: string;
 }
 
-export class TineOutlineView extends ItemView {
+export class TineOutlineView extends FileView {
   private readonly plugin: TineOutlinePlugin;
   private filePath = "";
   private iframe: HTMLIFrameElement | null = null;
@@ -19,11 +19,20 @@ export class TineOutlineView extends ItemView {
   private session = "";
   private loadError: HTMLElement | null = null;
   private opened = false;
+  private headerActionAdded = false;
 
   constructor(leaf: WorkspaceLeaf, plugin: TineOutlinePlugin) {
     super(leaf);
     this.plugin = plugin;
     this.navigation = true;
+    // The leaf is created before its state arrives, so there is a moment with
+    // no file at all; that must be allowed rather than treated as an error.
+    this.allowNoFile = true;
+  }
+
+  /** Path of the note on screen; `this.file` is kept in sync for Obsidian. */
+  get path(): string {
+    return this.filePath;
   }
 
   getViewType(): string {
@@ -49,6 +58,10 @@ export class TineOutlineView extends ItemView {
     // never let it wipe a path that is already mounted.
     this.filePath =
       typeof state?.file === "string" && state.file ? state.file : previous;
+    // Keep the base class's `file` current so `workspace.getActiveFile()` and
+    // link/history handling see the note while Tine is in front.
+    const file = this.filePath ? this.app.vault.getAbstractFileByPath(this.filePath) : null;
+    this.file = file instanceof TFile ? file : null;
     const changed = this.opened && previous !== this.filePath;
     // Never block Obsidian's state/layout pass on the iframe boot: the tab
     // title and history entry must settle before the editor finishes loading.
@@ -65,8 +78,23 @@ export class TineOutlineView extends ItemView {
     this.opened = true;
     this.contentEl.empty();
     this.contentEl.addClass("tine-outline-root");
+    this.ensureHeaderAction();
     // setState is applied right after onOpen, so stay blank until then.
     if (this.filePath) await this.mountEditor();
+  }
+
+  /** Header button: hand the note back to its normal editor. */
+  private ensureHeaderAction(): void {
+    if (this.headerActionAdded) return;
+    this.headerActionAdded = true;
+    this.addAction("file-text", "用 Obsidian 编辑器打开", () => void this.openAsMarkdown());
+  }
+
+  private async openAsMarkdown(): Promise<void> {
+    if (!this.filePath) return;
+    const path = this.filePath;
+    this.plugin.bypassOnce(this.leaf);
+    await this.leaf.setViewState({ type: "markdown", state: { file: path } });
   }
 
   async onClose(): Promise<void> {
@@ -83,6 +111,8 @@ export class TineOutlineView extends ItemView {
   handleRename(oldPath: string, newPath: string): void {
     if (this.filePath !== oldPath) return;
     this.filePath = newPath;
+    const file = this.app.vault.getAbstractFileByPath(newPath);
+    this.file = file instanceof TFile ? file : null;
     if (this.opened) void this.mountEditor();
     this.app.workspace.requestSaveLayout();
   }

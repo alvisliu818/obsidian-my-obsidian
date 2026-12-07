@@ -1,112 +1,322 @@
 /**
  * Tine outline editor module for the merged Obsidian plugin.
  *
- * Deliberately not an extension handler: it never claims `.md`, never
- * replaces MD Editor, and opens only from its command, ribbon icon or file
- * context menu. Each view is an isolated iframe running the upstream Tine
- * Solid app.
+ * The upstream Tine Solid app runs in its own iframe view. This file owns the
+ * Obsidian-side integration: the view registration, the manual entry points
+ * (command, ribbon, file menu) and — when the user asks for it — the routing
+ * that sends ordinary Markdown opens to Tine instead of the note's usual
+ * editor. Routing is opt-in per folder (settings) or per note (`editor: tine`
+ * page property); nothing here claims `.md` globally.
  */
-import { Menu, Notice, Plugin, TFile } from "obsidian";
+import {
+	Menu,
+	Notice,
+	Plugin,
+	TFile,
+	WorkspaceLeaf,
+	type ViewState,
+} from "obsidian";
 import { TineOutlineView, VIEW_TYPE_TINE_OUTLINE } from "./view";
 import { stopStaticServer } from "./server";
+import { TineOutlineSettingTab } from "./settings";
+import {
+	editorChoiceFromPageText,
+	editorChoiceFromProps,
+	inFolders,
+	normalizeFolders,
+	type EditorChoice,
+} from "./routing";
 
 const MARKDOWN = /\.(md|markdown)$/i;
 
+export interface TinePluginData {
+	/** Vault-relative folders whose Markdown opens in Tine by default. */
+	folders: string[];
+}
+
 export default class TineOutlinePlugin extends Plugin {
-  private readonly views = new Set<TineOutlineView>();
+	settings: TinePluginData = { folders: [] };
 
-  async onload(): Promise<void> {
-    this.registerView(VIEW_TYPE_TINE_OUTLINE, (leaf) => {
-      const view = new TineOutlineView(leaf, this);
-      this.views.add(view);
-      return view;
-    });
+	private readonly views = new Set<TineOutlineView>();
+	/** One-shot "let this open go through untouched" leaves (open-as-Markdown). */
+	private readonly skipNext = new WeakSet<WorkspaceLeaf>();
+	/** Page-property lookups keyed by path, valid for the mtime they were read at. */
+	private readonly pageChoice = new Map<string, { mtime: number; choice: EditorChoice }>();
+	private originalSetViewState: WorkspaceLeaf["setViewState"] | null = null;
+	private routing = false;
 
-    this.addRibbonIcon("list-tree", "用 Tine 大纲编辑器打开当前文件", () => {
-      void this.openActive();
-    });
+	async onload(): Promise<void> {
+		await this.loadSettings();
 
-    this.addCommand({
-      id: "open-current-in-tine-outline",
-      name: "用 Tine 大纲编辑器打开当前文件",
-      checkCallback: (checking) => {
-        const file = this.app.workspace.getActiveFile();
-        if (!file || !MARKDOWN.test(file.path)) return false;
-        if (!checking) void this.openFile(file);
-        return true;
-      },
-    });
+		this.registerView(VIEW_TYPE_TINE_OUTLINE, (leaf) => {
+			const view = new TineOutlineView(leaf, this);
+			this.views.add(view);
+			return view;
+		});
 
-    this.addCommand({
-      id: "open-in-tine-outline",
-      name: "在新标签页用 Tine 大纲编辑器打开…",
-      checkCallback: (checking) => {
-        const file = this.app.workspace.getActiveFile();
-        if (!file || !MARKDOWN.test(file.path)) return false;
-        if (!checking) void this.openFile(file, true);
-        return true;
-      },
-    });
+		this.addSettingTab(new TineOutlineSettingTab(this.app, this));
 
-    this.registerEvent(
-      this.app.workspace.on("file-menu", (menu: Menu, file) => {
-        if (!(file instanceof TFile) || !MARKDOWN.test(file.path)) return;
-        menu.addItem((item) =>
-          item
-            .setTitle("用 Tine 大纲编辑器打开")
-            .setIcon("list-tree")
-            .setSection("open")
-            .onClick(() => void this.openFile(file))
-        );
-      })
-    );
+		this.addRibbonIcon("list-tree", "用 Tine 大纲编辑器打开当前文件", () => {
+			void this.openActive();
+		});
 
-    this.registerEvent(
-      this.app.vault.on("rename", (file, oldPath) => {
-        if (!(file instanceof TFile)) return;
-        for (const view of this.views) view.handleRename(oldPath, file.path);
-      })
-    );
-  }
+		this.addCommand({
+			id: "open-current-in-tine-outline",
+			name: "用 Tine 大纲编辑器打开当前文件",
+			checkCallback: (checking) => {
+				const file = this.activeMarkdownFile();
+				if (!file) return false;
+				if (!checking) void this.openFile(file);
+				return true;
+			},
+		});
 
-  onunload(): void {
-    this.views.clear();
-    void stopStaticServer();
-  }
+		this.addCommand({
+			id: "open-in-tine-outline",
+			name: "在新标签页用 Tine 大纲编辑器打开…",
+			checkCallback: (checking) => {
+				const file = this.activeMarkdownFile();
+				if (!file) return false;
+				if (!checking) void this.openFile(file, true);
+				return true;
+			},
+		});
 
-  forget(view: TineOutlineView): void {
-    this.views.delete(view);
-  }
+		this.addCommand({
+			id: "open-current-as-markdown",
+			name: "用 Obsidian 编辑器打开当前文件（退出 Tine）",
+			checkCallback: (checking) => {
+				const path = this.activeMarkdownPath();
+				if (!path) return false;
+				if (!checking) void this.reopenAsMarkdown(path);
+				return true;
+			},
+		});
 
-  private async openActive(): Promise<void> {
-    const file = this.app.workspace.getActiveFile();
-    if (!file || !MARKDOWN.test(file.path)) {
-      new Notice("当前文件不是 Markdown 文件");
-      return;
-    }
-    await this.openFile(file);
-  }
+		this.registerEvent(
+			this.app.workspace.on("file-menu", (menu: Menu, file) => {
+				if (!(file instanceof TFile) || !MARKDOWN.test(file.path)) return;
+				menu.addItem((item) =>
+					item
+						.setTitle("用 Tine 大纲编辑器打开")
+						.setIcon("list-tree")
+						.setSection("open")
+						.onClick(() => void this.openFile(file)),
+				);
+			}),
+		);
 
-  private async openFile(file: TFile, forceNew = false): Promise<void> {
-    if (!MARKDOWN.test(file.path)) {
-      new Notice("Tine 大纲编辑器只支持 Markdown 文件");
-      return;
-    }
-    if (!forceNew) {
-      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)) {
-        const state = leaf.view.getState() as { file?: string };
-        if (state.file === file.path) {
-          await this.app.workspace.revealLeaf(leaf);
-          return;
-        }
-      }
-    }
-    const leaf = this.app.workspace.getLeaf(forceNew ? "tab" : false);
-    await leaf.setViewState({
-      type: VIEW_TYPE_TINE_OUTLINE,
-      state: { file: file.path },
-      active: true,
-    });
-    await this.app.workspace.revealLeaf(leaf);
-  }
+		this.registerEvent(
+			this.app.vault.on("rename", (file, oldPath) => {
+				if (!(file instanceof TFile)) return;
+				this.pageChoice.delete(oldPath);
+				for (const view of this.views) view.handleRename(oldPath, file.path);
+			}),
+		);
+		this.registerEvent(this.app.vault.on("modify", (file) => this.pageChoice.delete(file.path)));
+		this.registerEvent(this.app.vault.on("delete", (file) => this.pageChoice.delete(file.path)));
+
+		this.patchSetViewState();
+		// Tabs restored from the previous session are already `markdown`; give
+		// them the same routing a fresh open would get.
+		this.app.workspace.onLayoutReady(() => void this.convertOpenMarkdownLeaves());
+	}
+
+	onunload(): void {
+		// The prototype wrapper stays installed (another module may sit inside
+		// it); it stops deciding anything once `routing` is off.
+		this.routing = false;
+		this.views.clear();
+		void stopStaticServer();
+	}
+
+	forget(view: TineOutlineView): void {
+		this.views.delete(view);
+	}
+
+	// ------------------------------------------------------------ settings
+
+	private async loadSettings(): Promise<void> {
+		const raw = (await this.loadData()) as Partial<TinePluginData> | null;
+		this.settings = { folders: normalizeFolders(raw?.folders) };
+	}
+
+	async saveSettings(): Promise<void> {
+		await this.saveData({ folders: this.settings.folders });
+	}
+
+	foldersText(): string {
+		return this.settings.folders.join("\n");
+	}
+
+	// ------------------------------------------------------------ open paths
+
+	/** The Markdown file the user is looking at, in Tine or in any other view. */
+	activeMarkdownFile(): TFile | null {
+		const path = this.activeMarkdownPath();
+		const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
+		return file instanceof TFile ? file : null;
+	}
+
+	activeMarkdownPath(): string | null {
+		const view = this.app.workspace.activeLeaf?.view;
+		if (view instanceof TineOutlineView && view.path) return view.path;
+		const file = this.app.workspace.getActiveFile();
+		return file && MARKDOWN.test(file.path) ? file.path : null;
+	}
+
+	async openActive(): Promise<void> {
+		const file = this.activeMarkdownFile();
+		if (!file) {
+			new Notice("当前文件不是 Markdown 文件");
+			return;
+		}
+		await this.openFile(file);
+	}
+
+	async openFile(file: TFile, forceNew = false): Promise<void> {
+		if (!MARKDOWN.test(file.path)) {
+			new Notice("Tine 大纲编辑器只支持 Markdown 文件");
+			return;
+		}
+		if (!forceNew) {
+			for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)) {
+				const state = leaf.view.getState() as { file?: string };
+				if (state.file === file.path) {
+					await this.app.workspace.revealLeaf(leaf);
+					return;
+				}
+			}
+		}
+		const leaf = this.app.workspace.getLeaf(forceNew ? "tab" : false);
+		await leaf.setViewState({
+			type: VIEW_TYPE_TINE_OUTLINE,
+			state: { file: file.path },
+			active: true,
+		});
+		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	/** Leave Tine for the note's normal editor, without the routing bouncing it back. */
+	async reopenAsMarkdown(path: string): Promise<void> {
+		let target: WorkspaceLeaf | null = null;
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)) {
+			const state = leaf.view.getState() as { file?: string };
+			if (state.file === path) {
+				target = leaf;
+				break;
+			}
+		}
+		target ??= this.app.workspace.getLeaf(false);
+		this.skipNext.add(target);
+		await target.setViewState({ type: "markdown", state: { file: path } });
+	}
+
+	/** One open that must not be routed to Tine (used by the view's own switch). */
+	bypassOnce(leaf: WorkspaceLeaf): void {
+		this.skipNext.add(leaf);
+	}
+
+	// ------------------------------------------------------------ routing
+
+	/**
+	 * Wrap `WorkspaceLeaf.setViewState` so a `markdown` open for a page that
+	 * opts in becomes a Tine open. This is the same hook the block editor uses;
+	 * installed last, it decides first, so an explicit `editor: logseq|native`
+	 * here still falls through to the other module's rules.
+	 */
+	private patchSetViewState(): void {
+		const proto = WorkspaceLeaf.prototype as unknown as {
+			setViewState: WorkspaceLeaf["setViewState"];
+		};
+		this.originalSetViewState = proto.setViewState;
+		this.routing = true;
+		const plugin = this;
+		proto.setViewState = async function patchedSetViewState(
+			this: WorkspaceLeaf,
+			state: ViewState,
+			eState?: unknown,
+		): Promise<void> {
+			const original = plugin.originalSetViewState;
+			if (!original) return;
+			if (plugin.skipNext.has(this)) {
+				plugin.skipNext.delete(this);
+				return original.call(this, state, eState);
+			}
+			const path =
+				state?.type === "markdown"
+					? (state.state as { file?: string } | undefined)?.file
+					: undefined;
+			if (plugin.routing && path && isMainRegion(this)) {
+				const file = plugin.app.vault.getAbstractFileByPath(path);
+				if (file instanceof TFile && MARKDOWN.test(file.path)) {
+					if (await plugin.routesToTine(file)) {
+						return original.call(
+							this,
+							{
+								...state,
+								type: VIEW_TYPE_TINE_OUTLINE,
+								state: { file: file.path },
+							},
+							eState,
+						);
+					}
+				}
+			}
+			return original.call(this, state, eState);
+		};
+	}
+
+	/** Page property first (most specific), then the folder list. */
+	private async routesToTine(file: TFile): Promise<boolean> {
+		const frontmatter = this.app.metadataCache.getCache(file.path)?.frontmatter as
+			| Record<string, unknown>
+			| undefined;
+		const fromFrontmatter = editorChoiceFromProps(frontmatter);
+		if (fromFrontmatter) return fromFrontmatter === "tine";
+		const fromPage = await this.pageEditorChoice(file);
+		if (fromPage) return fromPage === "tine";
+		return inFolders(file.path, this.settings.folders);
+	}
+
+	/** Logseq-style `editor::` property block at the top of the file (mtime-cached). */
+	private async pageEditorChoice(file: TFile): Promise<EditorChoice> {
+		const cached = this.pageChoice.get(file.path);
+		if (cached && cached.mtime === file.stat.mtime) return cached.choice;
+		let choice: EditorChoice = null;
+		try {
+			choice = editorChoiceFromPageText(await this.app.vault.cachedRead(file));
+		} catch {
+			choice = null;
+		}
+		this.pageChoice.set(file.path, { mtime: file.stat.mtime, choice });
+		return choice;
+	}
+
+	private async convertOpenMarkdownLeaves(): Promise<void> {
+		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+			const state = leaf.getViewState();
+			const path = (state.state as { file?: string } | undefined)?.file;
+			if (!path || !isMainRegion(leaf)) continue;
+			const file = this.app.vault.getAbstractFileByPath(path);
+			if (!(file instanceof TFile) || !MARKDOWN.test(file.path)) continue;
+			if (!(await this.routesToTine(file))) continue;
+			await leaf.setViewState({
+				...state,
+				type: VIEW_TYPE_TINE_OUTLINE,
+				state: { file: file.path },
+			});
+		}
+	}
+}
+
+/**
+ * Only the tab area converts. A sidebar leaf still being laid out has no
+ * region yet, so an unattached leaf is allowed through rather than silently
+ * losing its routing.
+ */
+function isMainRegion(leaf: WorkspaceLeaf): boolean {
+	const el = leaf.containerEl;
+	if (!el || !el.isConnected) return true;
+	return !!el.closest(".mod-root");
 }
