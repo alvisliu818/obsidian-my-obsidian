@@ -582,6 +582,14 @@ export class TineBridge {
     const time = (await this.currentTime(path)) ?? Math.floor(Date.now() / 1000);
     this.times.set(path, time);
     if (!existing) this.invalidateLinks();
+    // 图在常驻内核里：写完后让内核重读，否则反链/清单还是旧内容。
+    if (this.kernelGraph?.()) {
+      void kernelCall("reload", { path }).then(
+        () => this.timing(`kernel reload path=${path}`),
+        (error) =>
+          this.timing(`kernel reload failed path=${path} ${String((error as Error)?.message ?? error)}`),
+      );
+    }
     return { path, time };
   }
 
