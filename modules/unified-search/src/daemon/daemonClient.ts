@@ -22,7 +22,7 @@ import type { CardEntry, IndexedBlock } from '../../../md-editor/src/index/block
 import type { SupertagDef } from '../../../md-editor/src/features/supertags';
 import type { KernelEvent } from './kernelApi';
 import { createDiscoveryIO } from './kernelApi';
-import { HttpTransport } from './httpTransport';
+import { HttpTransport, KernelAlreadyRunningError } from './httpTransport';
 import { EMPTY_INDEX_IGNORE, type IndexIgnoreConfig } from '../../../shared/indexIgnore';
 
 interface DaemonChild {
@@ -52,6 +52,8 @@ export interface DaemonClientOptions {
   spawnImpl?: SpawnFn;
   /** 传输选择（R1b 默认 http：discovery 复用 + spawn --http；失败回落 stdio）。 */
   transport?: 'http' | 'stdio';
+  /** 索引内核实现：rust = 同目录 tine-kernel.exe（缺失时回落 node）。 */
+  kernelEngine?: 'node' | 'rust' | 'auto';
   /** R2a 常驻内核：dispose 只断连不杀（默认开；空闲自退兜底孤儿）。 */
   kernelResident?: boolean;
   /** R2c 内核托盘：spawn 带 --tray 且关闭空闲自退（互斥）。默认关。 */
@@ -122,6 +124,11 @@ export class BlockIndexDaemonClient {
     const base = vaultBase(this.opts.app).replace(/[\\/]+$/, '');
     const rel = this.opts.pluginDir.replace(/^\/+|\/+$/g, '');
     const script = `${base}/${rel}/MyKernel.cjs`;
+    const kernelExe = `${base}/${rel}/tine-kernel.exe`;
+    const useRust =
+      this.opts.kernelEngine === 'rust' ||
+      (this.opts.kernelEngine !== 'node' && fsExists(kernelExe));
+    const transportScript = useRust ? kernelExe : script;
     const vault = vaultBase(this.opts.app);
     const ignore = this.opts.ignore?.() ?? EMPTY_INDEX_IGNORE;
     const extra: string[] = ['--index-ignore', JSON.stringify(ignore)];
@@ -136,7 +143,8 @@ export class BlockIndexDaemonClient {
       try {
         const http = new HttpTransport({
           dbPath: this.opts.dbPath,
-          scriptPath: script,
+          scriptPath: transportScript,
+          engine: useRust ? 'rust' : 'node',
           vault,
           extraArgs: extra,
           obsidianExe: this.opts.obsidianExe,
@@ -160,6 +168,12 @@ export class BlockIndexDaemonClient {
         return;
       } catch (e) {
         // 回落 stdio——失败原因必须留痕（2026-11-06：静默吞掉导致 stdio 困局无法诊断）
+        if (e instanceof KernelAlreadyRunningError) {
+          // 已有内核进程活着只是 HTTP 不可达：再走 stdio 会起第二份内核，
+          // 宁可本次启动失败，等下一次重试复用。
+          console.warn('[daemon-client] kernel already running, refuse stdio duplicate:', e.message);
+          throw e;
+        }
         console.warn('[daemon-client] http transport start failed, fallback to stdio:', e);
         this.http = null;
       }
@@ -773,6 +787,19 @@ export class BlockIndexDaemonClient {
 function vaultBase(app: App): string {
   const adapter = app.vault.adapter as unknown as { basePath?: string; getBasePath?: () => string };
   return (typeof adapter.getBasePath === 'function' ? adapter.getBasePath() : adapter.basePath) ?? '';
+}
+
+/** 插件目录里是否有 Rust 内核；缺 fs 时按“没有”处理，回落 Node 内核。 */
+function fsExists(path: string): boolean {
+  try {
+    const req =
+      (globalThis as { require?: (m: string) => unknown }).require ??
+      (window as unknown as { require?: (m: string) => unknown }).require;
+    const fs = req?.('fs') as { existsSync?: (p: string) => boolean } | undefined;
+    return fs?.existsSync?.(path) === true;
+  } catch {
+    return false;
+  }
 }
 
 /** vault 路径 → 规范页名（basename 小写,去 .md）——与 fileFacts 的 page 同式。 */

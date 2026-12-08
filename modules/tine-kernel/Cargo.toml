@@ -12,6 +12,9 @@ tine-core = { path = "vendor/tine/crates/tine-core" }
 tine-graph-features = { path = "vendor/tine/crates/tine-graph-features" }
 serde = "1"
 serde_json = "1"
+# 旧索引内核（MyKernel.cjs）的 .db 直接复用：同一份 schema、同一个文件，
+# 纹理不迁移。bundled 自带 SQLite，不依赖系统 sqlite3.dll。
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.58"

@@ -50,11 +50,13 @@ interface KernelCompatSettings {
 	indexIgnoreWhitelist?: unknown;
 	kernelResident?: unknown;
 	kernelTray?: unknown;
+	kernelEngine?: unknown;
 }
 
 export interface KernelConnectConfig {
 	dbPath: string;
 	scriptPath: string;
+	engine: 'node' | 'rust';
 	vault: string;
 	extraArgs: string[];
 	ignore: IndexIgnoreConfig;
@@ -85,6 +87,16 @@ function vaultBase(app: App): string {
 	return adapter.getBasePath?.() ?? '';
 }
 
+function fsExists(path: string): boolean {
+	try {
+		// eslint-disable-next-line @typescript-eslint/no-var-requires
+		const fs = eval('require')('fs') as { existsSync(p: string): boolean };
+		return fs.existsSync(path);
+	} catch {
+		return false;
+	}
+}
+
 /** 解析连接参数（导出给单测；不启动任何进程）。 */
 export function resolveKernelConnectConfig(app: App, manifestDir: string | undefined): KernelConnectConfig {
 	const rawBase = vaultBase(app);
@@ -101,12 +113,15 @@ export function resolveKernelConnectConfig(app: App, manifestDir: string | undef
 	const tray = settings.kernelTray === true;
 	const extraArgs = ['--index-ignore', JSON.stringify(ignore)];
 	if (tray) extraArgs.push('--tray', '--idle-exit-ms', '0');
+	const rustKernel = `${base}/${dir}/tine-kernel.exe`;
+	const useRust = settings.kernelEngine !== 'node' && fsExists(rustKernel);
 
 	return {
 		// 与 md-editor 的 vaultSlugOf(base) 用同一个原始 base（不额外 trim），
 		// 尾斜杠差异会导致哈希不同 → 各自拉起一个内核。
 		dbPath: kernelDbPath(rawBase, settings.sqliteDbDir),
-		scriptPath: `${base}/${dir}/MyKernel.cjs`,
+		scriptPath: useRust ? rustKernel : `${base}/${dir}/MyKernel.cjs`,
+		engine: useRust ? 'rust' : 'node',
 		vault: base,
 		extraArgs,
 		ignore,
@@ -162,6 +177,7 @@ export class KernelPropsClient implements FilePropsDaemon {
 		const transport = new HttpTransport({
 			dbPath: cfg.dbPath,
 			scriptPath: cfg.scriptPath,
+			engine: cfg.engine,
 			vault: cfg.vault,
 			extraArgs: cfg.extraArgs,
 			obsidianExe: process.execPath,

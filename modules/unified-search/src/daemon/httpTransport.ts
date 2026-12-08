@@ -24,14 +24,21 @@ export interface HttpChild {
 
 export type HttpSpawnFn = (cmd: string, args: string[]) => HttpChild;
 
-/** 同库并发 start() 串行化（模块级）：防止同一 Obsidian 里两个消费者各起一个内核。 */
-const startingByDb = new Map<string, Promise<void>>();
+/** 同库并发 start() 串行化：挂在 globalThis 上，跨模块 bundle 共享。各模块
+ *  各自打包一份本文件，模块级 Map 只能拦住自己，md-editor / file-props 仍会
+ *  各起一个内核（2026-12-08 实测双内核）。 */
+const startingByDb: Map<string, Promise<void>> =
+  ((globalThis as { __tineKernelStartingByDb?: Map<string, Promise<void>> })
+    .__tineKernelStartingByDb ??= new Map());
 
 export interface HttpTransportOptions {
   /** discovery 锚点 = dbPath（§3）。 */
   dbPath: string;
   /** MyKernel.cjs 绝对路径（spawn 用；必须绝对——2026-10-25 教训）。 */
   scriptPath: string;
+  /** `rust` = scriptPath 是 tine-kernel.exe，spawn 时补 `--index`；
+   *  `node`/缺省 = 旧 MyKernel.cjs。 */
+  engine?: 'node' | 'rust';
   /** vault 根绝对路径（探活匹配 + --vault）。 */
   vault: string;
   /** 附加 daemon 参数（--index-ignore <json> 等；--http 由本层自动追加）。 */
@@ -56,6 +63,14 @@ export interface HttpTransportOptions {
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** 已有内核进程活着、但 HTTP 暂时不可达：上层不得回落 stdio，否则会起第二份。 */
+export class KernelAlreadyRunningError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'KernelAlreadyRunningError';
+  }
+}
 
 export class HttpTransport {
   private port = 0;
@@ -137,7 +152,7 @@ export class HttpTransport {
     // 同一库的并发启动去重（2026-12-08 用户：启动 Obsidian 冒出两个内核）：
     // md-editor 与别的消费者各自 new client 时，两边 probe 都失败会各起一个
     // 内核。按 dbPath 串行，后来者等前一个起来后直接复用。
-    const key = this.opts.dbPath;
+    const key = this.opts.dbPath.replace(/\\/g, '/').toLowerCase();
     const inflight = startingByDb.get(key);
     if (inflight) await inflight;
     if (await this.probeOnce()) {
@@ -157,21 +172,30 @@ export class HttpTransport {
     }
   }
 
-  /** 探活失败后、起新内核前：把 discovery 里那个连不上的旧 pid 收掉，避免
-   *  「旧内核还在 + 新内核又来」两个内核并存。 */
-  private killStaleKernel(): void {
+  /** 探活失败后、起新内核前：discovery 里的 pid 还活着但 ping 不通时，绝不再
+   *  起第二个内核（2026-12-08 双内核根因：旧 discovery 端口被新内核覆盖前，
+   *  另一个模块拿陈旧端口探活超时，直接 spawn 了第二份）。 */
+  private existingKernelAlive(): boolean {
+    const d = this.io.read(this.opts.dbPath);
+    if (!d?.pid || d.stopping) return false;
+    const proc = (globalThis as { process?: { kill?: (pid: number, sig?: number | string) => boolean } }).process;
+    if (!proc?.kill) return true; // 没有 process.kill 时宁可等待，也不冒险起第二份
+    try {
+      proc.kill(d.pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** 清掉死内核留下的 discovery，避免下一个客户端再拿陈旧端口去 ping。 */
+  private removeDiscovery(): void {
     try {
       const req = (globalThis as { require?: (m: string) => unknown }).require;
-      const fs = req?.('fs') as { readFileSync?: (p: string, enc: string) => string } | undefined;
-      if (!fs?.readFileSync) return;
-      const raw = fs.readFileSync(discoveryPath(this.opts.dbPath), 'utf8');
-      const info = JSON.parse(raw) as { pid?: number; stopping?: boolean };
-      if (info.stopping === true) return; // 自己正在收尾，等它退
-      const pid = info.pid;
-      if (typeof pid !== 'number' || pid <= 0) return;
-      (globalThis as { process?: { kill?: (p: number) => void } }).process?.kill?.(pid);
+      const fs = req?.('fs') as { unlinkSync?: (p: string) => void } | undefined;
+      fs?.unlinkSync?.(discoveryPath(this.opts.dbPath));
     } catch {
-      /* 无 discovery / 已退：正常起新内核 */
+      /* 文件不存在 */
     }
   }
 
@@ -190,7 +214,7 @@ export class HttpTransport {
         }
         await sleep(200);
       }
-      throw new Error("another starter holds the kernel spawn lock");
+      throw new KernelAlreadyRunningError('another starter holds the kernel spawn lock');
     }
     // 抢到锁这一刻再探一次：等锁期间别人可能已经把内核起好了。
     if (await this.probeOnce()) {
@@ -198,7 +222,22 @@ export class HttpTransport {
       this.openEvents();
       return;
     }
-    this.killStaleKernel();
+    if (this.existingKernelAlive()) {
+      // 内核进程还在（可能刚启动还没开 HTTP，或端口刚被别的内核覆盖）：等它
+      // 就绪，绝不再 spawn 一份。等不到就放弃，交给上层回落 stdio。
+      const deadline = Date.now() + 10_000;
+      while (Date.now() < deadline) {
+        if (await this.probeOnce()) {
+          this.releaseSpawnLock(lockPath, lock);
+          this.openEvents();
+          return;
+        }
+        await sleep(200);
+      }
+      this.releaseSpawnLock(lockPath, lock);
+      throw new KernelAlreadyRunningError('existing kernel alive but not responding');
+    }
+    this.removeDiscovery();
     try {
       await this.spawnInner();
     } finally {
@@ -251,19 +290,31 @@ export class HttpTransport {
   }
 
   private async spawnInner(): Promise<void> {
-    const node = await this.opts.findNode();
-    if (!node) throw new Error('system node not found for MyKernel');
-    const args = [
-      this.opts.scriptPath,
-      '--db',
-      this.opts.dbPath,
-      '--vault',
-      this.opts.vault,
-      ...(this.opts.extraArgs ?? []),
-      '--http',
-      ...(this.opts.obsidianExe ? ['--obsidian-exe', this.opts.obsidianExe] : []),
-    ];
-    const child = this.spawnImpl(node, args);
+    const node = this.opts.engine === 'rust' ? 'rust' : await this.opts.findNode();
+    if (this.opts.engine !== 'rust' && !node) throw new Error('system node not found for MyKernel');
+    const args = this.opts.engine === 'rust'
+      ? [
+          '--index',
+          '--db',
+          this.opts.dbPath,
+          '--vault',
+          this.opts.vault,
+          ...(this.opts.extraArgs ?? []),
+          '--http',
+          ...(this.opts.obsidianExe ? ['--obsidian-exe', this.opts.obsidianExe] : []),
+        ]
+      : [
+          this.opts.scriptPath,
+          '--db',
+          this.opts.dbPath,
+          '--vault',
+          this.opts.vault,
+          ...(this.opts.extraArgs ?? []),
+          '--http',
+          ...(this.opts.obsidianExe ? ['--obsidian-exe', this.opts.obsidianExe] : []),
+        ];
+    const cmd = this.opts.engine === 'rust' ? this.opts.scriptPath : (node ?? 'node');
+    const child = this.spawnImpl(cmd, args);
     this.child = child;
     child.on('exit', () => {
       if (!this.stopped) this.opts.onExit();
@@ -367,6 +418,13 @@ export class HttpTransport {
       // 就没有 discovery，走 debug 不进 warn（避免控制台刷「错误」）。
       if ((this.probeLogs = (this.probeLogs ?? 0) + 1) <= 3) {
         console.debug(`[http-transport] probe: discovery missing/bad (attempt ${this.probeLogs})`);
+      }
+      return false;
+    }
+    // 已显式停机（托盘退出/停用）的 discovery 不能再复用：否则「内核无法关闭」。
+    if (d.stopping === true) {
+      if ((this.probeLogs = (this.probeLogs ?? 0) + 1) <= 3) {
+        console.debug(`[http-transport] probe: discovery stopping (port ${d.port})`);
       }
       return false;
     }

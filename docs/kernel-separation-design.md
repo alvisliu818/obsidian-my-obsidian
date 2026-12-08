@@ -61,8 +61,11 @@ discovery 文件探活复用 + detached 常驻 + 空闲自退；消费方 API �
 
 ## 3. discovery 协议
 
-**文件**：`<dbPath 所在目录>/kernel-<vault-slug>.json`
-（vault-slug 复用统一索引设计的 sanitize 函数；多 vault 各自独立互不踩）
+**文件**：`<dbPath 所在目录>/kernel-<clean>-<hash8>.json`
+（`clean` = db 文件名去扩展并净化，`hash8` = 全 dbPath 的 FNV-1a32；多 vault
+即使共用同一 dbDir、库文件同名也各自独立。实现见 `kernelApi.ts#kernelSlug`，
+Rust `tine-kernel` 的 `kernel_slug` 必须逐字对齐——只取文件名会让客户端读不到
+discovery，误判内核没起来，从而回落到第二个 stdio 内核。）
 
 ```json
 {

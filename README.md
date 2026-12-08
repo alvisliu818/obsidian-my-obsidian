@@ -133,6 +133,13 @@ GPL-3 是强 copyleft——衍生作品必须整体以 GPL-3 分发，这不是�
 - 除 CSS Editor 与 Excalidraw 外，这些第三方模块的源码未作功能性修改，仅为主仓的构建与装载方式做了适配；
   如需同步上游更新，可在各自目录用 `git subtree pull`。
 
+## 索引内核
+
+统一索引已迁到 Rust 常驻内核 `modules/tine-kernel`（`tine-kernel.exe --index`）：
+HTTP RPC + SSE + discovery、SQLite 查询/文件属性/Dataview 读面由 Rust 原生处理，
+Logseq 解析与索引写入暂由隐藏的 `MyKernel.cjs` 子进程过渡。协议、discovery
+文件名规则、已迁移范围与剩余项见 `docs/kernel-rust-migration.md`。
+
 ## 构建
 
 项目使用 pnpm（`packageManager: pnpm@12.6.0`，依赖以 `pnpm-lock.yaml` 为准）。

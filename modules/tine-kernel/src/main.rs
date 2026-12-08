@@ -16,6 +16,11 @@ use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+mod index_db;
+mod http_index;
+mod index_engine;
+use index_db::IndexDb;
+
 #[cfg(windows)]
 mod tray;
 use std::time::Instant;
@@ -153,8 +158,13 @@ fn main() {
         return;
     }
 
+    if first == "--index" {
+        run_index_mode(args.collect());
+        return;
+    }
+
     if first.is_empty() {
-        eprintln!("usage: tine-kernel <graph-dir> [--keep] | --stdio");
+        eprintln!("usage: tine-kernel <graph-dir> [--keep] | --stdio | --index --db <file> --vault <dir> [--http]");
         std::process::exit(2);
     }
     let keep = args.any(|a| a == "--keep");
@@ -189,6 +199,69 @@ fn main() {
     }
 }
 
+fn run_index_mode(args: Vec<String>) {
+    let mut db = String::new();
+    let mut vault = String::new();
+    let mut idle_exit_ms = 600_000u64;
+    let mut http = false;
+    let mut tray_enabled = false;
+    let mut obsidian_exe = String::new();
+    let mut index_ignore: Option<String> = None;
+    let mut index_explicit = false;
+    let mut cursor = 0;
+    while cursor < args.len() {
+        match args[cursor].as_str() {
+            "--db" => {
+                cursor += 1;
+                db = args.get(cursor).cloned().unwrap_or_default();
+            }
+            "--vault" => {
+                cursor += 1;
+                vault = args.get(cursor).cloned().unwrap_or_default();
+            }
+            "--idle-exit-ms" => {
+                cursor += 1;
+                idle_exit_ms = args
+                    .get(cursor)
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .unwrap_or(600_000);
+            }
+            "--http" => http = true,
+            "--tray" => tray_enabled = true,
+            "--obsidian-exe" => {
+                cursor += 1;
+                obsidian_exe = args.get(cursor).cloned().unwrap_or_default();
+            }
+            "--index-ignore" => {
+                cursor += 1;
+                index_ignore = args.get(cursor).cloned();
+            }
+            "--index" => index_explicit = true,
+            other => eprintln!("[tine-kernel] ignoring unknown index arg: {other}"),
+        }
+        cursor += 1;
+    }
+    if db.is_empty() || vault.is_empty() {
+        eprintln!("usage: tine-kernel --index --db <file> --vault <dir> [--http] [--tray]");
+        std::process::exit(2);
+    }
+    if !http && !index_explicit {
+        eprintln!("[tine-kernel] index mode requires --http");
+        std::process::exit(2);
+    }
+    if let Err(error) = http_index::run_index_http(
+        &db,
+        &vault,
+        index_ignore,
+        idle_exit_ms,
+        tray_enabled,
+        &obsidian_exe,
+    ) {
+        eprintln!("[tine-kernel] index kernel failed: {error}");
+        std::process::exit(1);
+    }
+}
+
 fn run_stdio() {
     #[cfg(windows)]
     if std::env::args().any(|argument| argument == "--tray") {
@@ -206,6 +279,9 @@ fn run_stdio() {
     // 原生页面宿主：图内容只有一个写方。host 是 Some 时，页面读写全部走
     // tine-store 的 PageHost；内核自己的 Store 只做读（反链/清单/page）。
     let mut host: Option<PageHost> = None;
+    // 旧索引内核的 SQLite 查询面：同一个 .db，schema 不迁移。索引写入仍在
+    // MyKernel.cjs，Rust 侧先把读路径和属性/DV 直通接过来。
+    let mut index: Option<IndexDb> = None;
     // 打开时核心里那份 GraphMeta（序列化后原样留给前端），meta 改动后随重开刷新。
     let mut meta_json: Option<String> = None;
     let mut vault_path: Option<String> = None;
@@ -218,6 +294,169 @@ fn run_stdio() {
         let op = field(trimmed, "op").unwrap_or_default();
         let reply = match op.as_str() {
             "ping" => "{\"ok\":true,\"pong\":true,\"protocol\":1}".to_string(),
+            // ---- 旧索引内核（MyKernel.cjs）的读面：同一份 .db，schema 不迁移 ----
+            "index.open" => {
+                let request = request_json(trimmed);
+                let db = json_string(&request, "db")
+                    .or_else(|| json_string(&request, "path"))
+                    .unwrap_or_default();
+                if db.is_empty() {
+                    "{\"ok\":false,\"error\":\"index db missing\"}".to_string()
+                } else {
+                    match IndexDb::open(Path::new(&db)) {
+                        Ok(opened) => {
+                            let stats = opened.stats().unwrap_or(serde_json::Value::Null);
+                            index = Some(opened);
+                            #[cfg(windows)]
+                            tray::set_status(format!("索引库已连接 · {}", db));
+                            format!(
+                                "{{\"ok\":true,\"db\":\"{}\",\"stats\":{}}}",
+                                db.replace('\\', "/").replace('"', "'"),
+                                serde_json::to_string(&stats)
+                                    .unwrap_or_else(|_| "null".into())
+                            )
+                        }
+                        Err(error) => format!(
+                            "{{\"ok\":false,\"error\":\"{}\"}}",
+                            error.replace('"', "'")
+                        ),
+                    }
+                }
+            }
+            "index.status" => format!(
+                "{{\"ok\":true,\"open\":{}}}",
+                if index.is_some() { "true" } else { "false" }
+            ),
+            "index.close" => {
+                index = None;
+                "{\"ok\":true}".to_string()
+            }
+            "stats" => match index.as_ref() {
+                Some(db) => match db.stats() {
+                    Ok(stats) => format!(
+                        "{{\"ok\":true,\"data\":{}}}",
+                        serde_json::to_string(&stats).unwrap_or_else(|_| "null".into())
+                    ),
+                    Err(error) => format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        error.replace('"', "'")
+                    ),
+                },
+                None => "{\"ok\":false,\"error\":\"index not open\"}".to_string(),
+            },
+            "query" => match index.as_ref() {
+                Some(db) => {
+                    let request = request_json(trimmed);
+                    let name = json_string(&request, "q")
+                        .or_else(|| json_string(&request, "name"))
+                        .unwrap_or_default();
+                    let args = request
+                        .get("args")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::Value::Object(Default::default()));
+                    match db.query(&name, &args) {
+                        Ok(data) => format!(
+                            "{{\"ok\":true,\"data\":{}}}",
+                            serde_json::to_string(&data).unwrap_or_else(|_| "null".into())
+                        ),
+                        Err(error) => format!(
+                            "{{\"ok\":false,\"error\":\"{}\"}}",
+                            error.replace('"', "'")
+                        ),
+                    }
+                }
+                None => "{\"ok\":false,\"error\":\"index not open\"}".to_string(),
+            },
+            "propsSet" | "propsDelete" | "propsList" | "propsQuery" => match index.as_ref() {
+                Some(db) => {
+                    let request = request_json(trimmed);
+                    let result = match op.as_str() {
+                        "propsSet" => db.props_set(
+                            json_string(&request, "path").unwrap_or_default().as_str(),
+                            json_string(&request, "key").unwrap_or_default().as_str(),
+                            json_string(&request, "value").unwrap_or_default().as_str(),
+                            request.get("isDir").and_then(serde_json::Value::as_bool).unwrap_or(false),
+                        ),
+                        "propsDelete" => db.props_delete(
+                            json_string(&request, "path").unwrap_or_default().as_str(),
+                            json_string(&request, "key").unwrap_or_default().as_str(),
+                        ),
+                        "propsList" => db.props_list(
+                            json_string(&request, "path").unwrap_or_default().as_str(),
+                        ),
+                        _ => db.props_query(
+                            &request
+                                .get("query")
+                                .cloned()
+                                .unwrap_or_else(|| serde_json::Value::Object(Default::default())),
+                        ),
+                    };
+                    match result {
+                        Ok(data) => format!(
+                            "{{\"ok\":true,\"data\":{}}}",
+                            serde_json::to_string(&data).unwrap_or_else(|_| "null".into())
+                        ),
+                        Err(error) => format!(
+                            "{{\"ok\":false,\"error\":\"{}\"}}",
+                            error.replace('"', "'")
+                        ),
+                    }
+                }
+                None => "{\"ok\":false,\"error\":\"index not open\"}".to_string(),
+            },
+            "dvPages" => match index.as_ref() {
+                Some(db) => match db.dv_pages() {
+                    Ok(data) => format!(
+                        "{{\"ok\":true,\"data\":{}}}",
+                        serde_json::to_string(&data).unwrap_or_else(|_| "null".into())
+                    ),
+                    Err(error) => format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        error.replace('"', "'")
+                    ),
+                },
+                None => "{\"ok\":false,\"error\":\"index not open\"}".to_string(),
+            },
+            "dvPrune" => match index.as_ref() {
+                Some(db) => {
+                    let request = request_json(trimmed);
+                    let keep = request
+                        .get("paths")
+                        .and_then(serde_json::Value::as_array)
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(serde_json::Value::as_str)
+                                .map(str::to_string)
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    match db.dv_prune(&keep) {
+                        Ok(data) => format!(
+                            "{{\"ok\":true,\"data\":{}}}",
+                            serde_json::to_string(&data).unwrap_or_else(|_| "null".into())
+                        ),
+                        Err(error) => format!(
+                            "{{\"ok\":false,\"error\":\"{}\"}}",
+                            error.replace('"', "'")
+                        ),
+                    }
+                }
+                None => "{\"ok\":false,\"error\":\"index not open\"}".to_string(),
+            },
+            "dvRecreate" => match index.as_ref() {
+                Some(db) => match db.dv_recreate() {
+                    Ok(data) => format!(
+                        "{{\"ok\":true,\"data\":{}}}",
+                        serde_json::to_string(&data).unwrap_or_else(|_| "null".into())
+                    ),
+                    Err(error) => format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        error.replace('"', "'")
+                    ),
+                },
+                None => "{\"ok\":false,\"error\":\"index not open\"}".to_string(),
+            },
             "open" => {
                 let vault = field(trimmed, "vault").unwrap_or_default();
                 let app_data = field(trimmed, "appData")
