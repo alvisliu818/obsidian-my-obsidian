@@ -33,21 +33,28 @@ html.tine-embed .drawer-workspace {
   height: 100%;
 }
 
-/* Tine's breadcrumb is sticky, but the scroll container's own top inset left a
-   band of page content visible above it — so it never looked pinned to the top
-   of the Obsidian view. Drop the inset and let the sticky crumb sit flush,
-   opaque, with its own hairline: nothing scrolls behind a gap above it. */
+/* 面包屑与固定祖先块（sticky-ancestor）都按 Tine 自己的两个变量定位：
+   `--breadcrumb-sticky-height`（面包屑占位，Tine 给 30px）+ `--seen-header-height`
+   （页标题吸附条高度，SeenHeader 会把它**内联写在滚动容器上**）。
+   嵌入模式里没有宿主页眉条，这个内联值量出来是错的，固定祖先块就被推下去
+   压在正文上；`!important` 的声明优先于内联普通声明，这里钉成 0。面包屑占位
+   沿用 Tine 的 30px（实测行高 29，正好对齐），不再自己编一个数。 */
 html.tine-embed .main-content {
   padding-top: 0;
+  --seen-header-height: 0px !important;
 }
 
+/* 背景必须用 Tine 自己的主题变量：`--background-primary` 是 Obsidian 的变量，
+   在 iframe 里不存在，背景就成了 transparent —— 滚动时正文从面包屑 /
+   固定祖先块里透出来，看着像浮在内容中间。 */
 html.tine-embed .page-breadcrumb-sticky {
   top: 0;
-  margin-top: 0;
-  padding-top: 8px;
-  padding-bottom: 2px;
-  background: var(--background-primary);
-  box-shadow: 0 1px 0 var(--background-modifier-border);
+  background: var(--bg-primary);
+  box-shadow: 0 1px 0 var(--border-color);
+}
+
+html.tine-embed .sticky-ancestor {
+  background: var(--bg-primary);
 }
 
 /* Keep the little bit of breathing room the inset used to give the page body. */
