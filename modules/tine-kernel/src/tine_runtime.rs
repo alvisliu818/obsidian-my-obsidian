@@ -23,6 +23,7 @@ pub struct TineRuntime {
     store: Option<Arc<Store>>,
     graph: Option<WholeGraph>,
     graph_wait: Option<GraphWait>,
+    warm_started: bool,
     host: Option<PageHost>,
     meta_json: Option<String>,
     sink: Option<EventSink>,
@@ -35,6 +36,7 @@ impl TineRuntime {
             store: None,
             graph: None,
             graph_wait: None,
+            warm_started: false,
             host: None,
             meta_json: None,
             sink: None,
@@ -166,6 +168,7 @@ impl TineRuntime {
             "backlinks" => self.backlinks(body),
             "unlinked" => self.unlinked(body),
             "inventory" => self.inventory(),
+            "warm" => self.warm(),
             "reload" => self.reload(),
             "host.windowReloaded" => self.host_window_reloaded(),
             "host.open" => self.host_open(body),
@@ -183,6 +186,7 @@ impl TineRuntime {
                 self.host = None;
                 self.graph = None;
                 self.graph_wait = None;
+                self.warm_started = false;
                 self.store = None;
                 json!({"ok": true})
             }
@@ -216,6 +220,24 @@ impl TineRuntime {
             }
         }
         self.graph.as_ref().ok_or_else(|| json!({"ok": false, "error": "graph not open"}))
+    }
+
+    /// Finish the launch diff in the background so the first page opens from a
+    /// reconciled graph instead of waiting when the user clicks. This must
+    /// never hold the runtime lock: page requests keep serving the checkpoint
+    /// while the diff runs.
+    fn warm(&mut self) -> Value {
+        if self.warm_started {
+            return json!({"ok": true, "warm": true, "started": false});
+        }
+        let Some(store) = self.store.clone() else {
+            return json!({"ok": false, "error": "store not open"});
+        };
+        self.warm_started = true;
+        std::thread::spawn(move || {
+            let _ = store.whole_graph_reconciled();
+        });
+        json!({"ok": true, "warm": true, "started": true})
     }
 
     fn page(&self, body: &Value) -> Value {

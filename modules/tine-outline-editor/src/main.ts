@@ -544,6 +544,14 @@ export default class TineOutlinePlugin extends Plugin {
 			this.kernelLog(
 				`open=${String(opened.ms)}ms build=${String(opened.warmMs)}ms checkpoint=${String(opened.checkpoint === true)} 常驻 transport=${String(ping.transport ?? "http")}`,
 			);
+			// Open returns as soon as the store is up; finish the launch diff
+			// in the background so the first page click does not pay it.
+			void kernel
+				.call("warm", {}, 60_000)
+				.then((warmed) =>
+					this.kernelLog(`warm=${String(warmed.ms)}ms ok=${String(warmed.ok === true)}`),
+				)
+				.catch((error: unknown) => this.kernelLog(`warm failed ${String(error)}`));
 			this.kernelHost = kernel;
 			return kernel;
 		})();
