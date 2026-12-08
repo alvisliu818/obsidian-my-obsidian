@@ -69,6 +69,10 @@ export default class VaultLogPlugin extends Plugin {
 
 	private recordTimer: number | null = null;
 	private saveTimer: number | null = null;
+	/** The baseline snapshot is ~5 MB per file on the main vault. Loading it
+	 *  inline blocked the tail of the module boot queue (including Tine) for
+	 *  seconds; read it after the UI is up and refresh the consumers. */
+	private dayBaselineLoading: Promise<void> | null = null;
 
 	// ---- 编辑期对比(record 基线)-----------------------------
 	private editorDiffRegistry = new Map<string, { diff: LineDiff }>();
@@ -81,7 +85,6 @@ export default class VaultLogPlugin extends Plugin {
 	async onload(): Promise<void> {
 		this.data = sanitizeVaultLogData(await this.loadData());
 		this.addSettingTab(new VaultLogSettingTab(this.app, this));
-		this.dayBaseline = await this.resolveStartupDayBaseline();
 
 		this.registerView(VIEW_LIFE_VAULTLOG, (leaf) => new VaultLogPanelView(leaf, this));
 		this.registerView(VIEW_LIFE_DIFF, (leaf) => new VaultLogDiffView(leaf, this));
@@ -108,6 +111,10 @@ export default class VaultLogPlugin extends Plugin {
 				window.setTimeout(() => void this.buildVaultShadowBaseline(), 3000);
 			}
 		});
+
+		// Do not hold the module queue (and the Tine module behind it) on the
+		// multi-megabyte baseline read. Its consumers refresh once it lands.
+		window.setTimeout(() => void this.loadStartupDayBaseline(), 0);
 
 		// 30s 一查：0 点补打 / 每日时间点 / 固定周期。
 		this.recordTimer = window.setInterval(() => void this.tick(), 30000);
@@ -628,6 +635,24 @@ export default class VaultLogPlugin extends Plugin {
 
 	private async saveDayBaseline(snap: VaultLogSnapshotFile): Promise<void> {
 		await this.writeSnapshotFile(this.dayBaselinePath(), snap);
+	}
+
+	/**
+	 * Load the baseline outside module boot. The snapshot is a few megabytes
+	 * on the main vault and reading it inline delayed every later module by
+	 * several seconds; once it arrives, HOME and the panel can repaint.
+	 */
+	private async loadStartupDayBaseline(): Promise<void> {
+		if (this.dayBaselineLoading) return this.dayBaselineLoading;
+		this.dayBaselineLoading = (async () => {
+			try {
+				this.dayBaseline = await this.resolveStartupDayBaseline();
+				this.refreshViews();
+			} catch (e) {
+				console.warn('[vault-log] 启动基线读取失败', e);
+			}
+		})();
+		return this.dayBaselineLoading;
 	}
 
 	/**

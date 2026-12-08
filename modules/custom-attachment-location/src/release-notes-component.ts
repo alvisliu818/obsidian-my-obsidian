@@ -66,9 +66,15 @@ export function createReleaseNotesComponent(params: CreateReleaseNotesComponentP
       }
 
       previousVersion = storedVersion;
-      await pluginSettingsComponent.editAndSave((settings) => {
-        settings.version = pluginVersion;
-      });
+      // `editAndSave` writes the whole 8 MB plugin data.json. It used to run
+      // on every start even when the version had not changed, which cost
+      // seconds on the main vault (and blocked the rest of the boot queue).
+      // Only write when there is something new to record.
+      if (storedVersion !== pluginVersion) {
+        await pluginSettingsComponent.editAndSave((settings) => {
+          settings.version = pluginVersion;
+        });
+      }
       return true;
     }
   });
