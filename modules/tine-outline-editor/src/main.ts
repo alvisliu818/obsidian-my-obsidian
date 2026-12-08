@@ -17,6 +17,7 @@ import {
 	type ViewState,
 } from "obsidian";
 import { TineOutlineView, VIEW_TYPE_TINE_OUTLINE } from "./view";
+import { TineKernel } from "./kernel";
 import { TineEditorHost } from "./editorHost";
 import { stopStaticServer } from "./server";
 import { TineOutlineSettingTab } from "./settings";
@@ -109,6 +110,12 @@ export default class TineOutlinePlugin extends Plugin {
 				if (!checking) void this.reopenAsMarkdown(path);
 				return true;
 			},
+		});
+
+		this.addCommand({
+			id: "kernel-selftest",
+			name: "Tine 内核（Rust）自检",
+			callback: () => void this.kernelSelfTest(),
 		});
 
 		this.registerEvent(
@@ -269,6 +276,29 @@ export default class TineOutlinePlugin extends Plugin {
 			active: true,
 		});
 		this.app.workspace.setActiveLeaf(leaf, { focus: true });
+	}
+
+	/** Rust 内核自检：拉起进程 → 打开当前库 → 取页面清单，只报耗时与规模。 */
+	async kernelSelfTest(): Promise<void> {
+		const binary = `${this.manifest.dir ?? ""}/tine-kernel.exe`;
+		const vaultRoot = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
+		const kernel = new TineKernel(binary);
+		try {
+			kernel.start();
+			const opened = await kernel.call("open", { vault: vaultRoot.replace(/\\/g, "/") }, 60_000);
+			if (!opened.ok) throw new Error(String(opened.error ?? "open failed"));
+			const inventory = await kernel.call("inventory", {}, 60_000);
+			new Notice(
+				`Rust 内核：打开 ${String(opened.ms)}ms（建图 ${String(opened.warmMs)}ms），清单 ${String(inventory.bytes)} 字节`,
+				8000,
+			);
+			console.log("[tine-kernel] selftest", opened, inventory, kernel.stderr);
+		} catch (error) {
+			new Notice(`Rust 内核自检失败：${(error as Error)?.message ?? String(error)}`, 8000);
+			console.error("[tine-kernel] selftest failed", error, kernel.stderr);
+		} finally {
+			kernel.stop();
+		}
 	}
 
 	/** Leave Tine for the note's normal editor, without the routing bouncing it back. */

@@ -1,0 +1,107 @@
+/**
+ * Rust 内核客户端（第一版，最小面）。
+ *
+ * 协议是这个进程自己的 stdout/stdin 一行一个 JSON：写一行 op，读一行结果。
+ * 只用于「自检」这条路——真正的图数据切换要等 load-probe 在 rust 模式下跑通。
+ *
+ * 进程用 `window.require` 拿 child_process：主 bundle 是 browser 平台，直接
+ * import node 内建会被打包器处理掉（unified-search 那边同款先例）。
+ */
+export interface KernelReply {
+  ok: boolean;
+  [key: string]: unknown;
+}
+
+type RequireFn = (module: string) => unknown;
+
+interface ChildLike {
+  stdout: { on(event: "data", cb: (chunk: Buffer | string) => void): void } | null;
+  stderr: { on(event: "data", cb: (chunk: Buffer | string) => void): void } | null;
+  stdin: { write(data: string): void; end(): void } | null;
+  on(event: "exit", cb: (code: number | null) => void): void;
+  kill(): void;
+}
+
+export class TineKernel {
+  private child: ChildLike | null = null;
+  private pending: Array<(line: string) => void> = [];
+  private buffer = "";
+  private stderrTail = "";
+
+  constructor(private readonly binaryPath: string) {}
+
+  start(): boolean {
+    const requireFn = (window as unknown as { require?: RequireFn }).require;
+    const cp = requireFn?.("child_process") as
+      | { spawn: (file: string, args: string[], opts: object) => ChildLike }
+      | undefined;
+    if (!cp?.spawn) throw new Error("child_process 不可用");
+    const child = cp.spawn(this.binaryPath, ["--stdio"], { windowsHide: true });
+    this.child = child;
+    child.stdout?.on("data", (chunk) => this.onData(chunk));
+    child.stderr?.on("data", (chunk) => {
+      this.stderrTail = (this.stderrTail + String(chunk)).slice(-400);
+    });
+    child.on("exit", () => {
+      this.child = null;
+      this.pending.splice(0).forEach((resolve) => resolve(""));
+    });
+    return true;
+  }
+
+  private onData(chunk: Buffer | string): void {
+    this.buffer += String(chunk);
+    let index = this.buffer.indexOf("\n");
+    while (index >= 0) {
+      const line = this.buffer.slice(0, index).trim();
+      this.buffer = this.buffer.slice(index + 1);
+      if (line) {
+        const resolve = this.pending.shift();
+        resolve?.(line);
+      }
+      index = this.buffer.indexOf("\n");
+    }
+  }
+
+  call(op: string, args: Record<string, string> = {}, timeoutMs = 10_000): Promise<KernelReply> {
+    const child = this.child;
+    if (!child?.stdin) return Promise.reject(new Error("内核未启动"));
+    return new Promise<KernelReply>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const index = this.pending.indexOf(handler);
+        if (index >= 0) this.pending.splice(index, 1);
+        reject(new Error(`内核无响应：${op}`));
+      }, timeoutMs);
+      const handler = (line: string): void => {
+        clearTimeout(timer);
+        if (!line) {
+          reject(new Error("内核进程已退出"));
+          return;
+        }
+        try {
+          resolve(JSON.parse(line) as KernelReply);
+        } catch (error) {
+          reject(new Error(`内核回包不是 JSON：${String(error)}`));
+        }
+      };
+      this.pending.push(handler);
+      child.stdin.write(`${JSON.stringify({ op, ...args })}\n`);
+    });
+  }
+
+  get stderr(): string {
+    return this.stderrTail;
+  }
+
+  stop(): void {
+    const child = this.child;
+    this.child = null;
+    this.pending.splice(0).forEach((resolve) => resolve(""));
+    try {
+      child?.stdin?.end();
+      child?.kill();
+    } catch {
+      /* 已退 */
+    }
+  }
+}
