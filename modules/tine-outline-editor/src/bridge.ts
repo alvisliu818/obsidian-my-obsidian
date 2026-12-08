@@ -408,8 +408,19 @@ export class TineBridge {
         return kernelCall("unlinked", { name: (payload as { name?: string })?.name ?? "" }).then(
           (reply) => reply.json ?? [],
         );
-      case "graph.inventory":
-        return kernelCall("inventory", {}).then((reply) => reply.json ?? { rev: "0", entries: [], unreadable: [] });
+      case "graph.inventory": {
+        // 图刚 open 完就取，会拿到 rev=0 的不完整清单（warm 期）。
+        // 等一次再取；稳定态的 rev 为 "1"。
+        const read = async () => (await kernelCall("inventory", {})) as {
+          json?: { rev?: string };
+        };
+        let reply = await read();
+        if (!reply.json || reply.json.rev === "0") {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          reply = await read();
+        }
+        return reply.json ?? { rev: "0", entries: [], unreadable: [] };
+      }
       case "graph.backlinks":
         return kernelCall("backlinks", { name: (payload as { name?: string })?.name ?? "" }).then(
           (reply) => reply.json ?? [],
