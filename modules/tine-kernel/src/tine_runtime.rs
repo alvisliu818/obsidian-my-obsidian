@@ -1,8 +1,8 @@
-//! Tine PageHost 的 HTTP 运行态：把 `--stdio` 里的图/页面宿主搬进常驻内核。
+//! Tine PageHost 的 HTTP 运行态：常驻索引内核里的图/页面宿主。
 //!
 //! 索引内核（`--index`）与 Tine 前端共用同一个进程：Tine 客户端通过
-//! `/api/tine.*` 调这里，PageHost 的 page-mail 走 SSE。stdio 模式保留为旧
-//! 客户端/无索引内核时的回落。
+//! `/api/tine.*` 调这里，PageHost 的 page-mail 走 SSE。旧的 `--stdio`
+//! 子进程与回落已删除。
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

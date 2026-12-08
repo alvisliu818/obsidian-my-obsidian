@@ -207,8 +207,8 @@ fn dispatch_index(
     op: &str,
     body: &Value,
 ) -> Result<(Value, Option<Value>), String> {
-    // Tine PageHost 的 HTTP 面：同一个进程内持有 Store/PageHost，前端不再
-    // spawn 第二个 --stdio 内核。前缀隔离，避免和索引 op（open 等）撞名。
+    // Tine PageHost 的 HTTP 面：同一个进程内持有 Store/PageHost，Tine 前端
+    // 不再有第二个内核。前缀隔离，避免和索引 op（open 等）撞名。
     if let Some(name) = op.strip_prefix("tine.") {
         let mut runtime = tine
             .0
@@ -361,8 +361,8 @@ fn dispatch_index(
         return result;
     }
 
-    // 已经是 Rust 原生实现的读面/属性面先走本地；未迁移的生命周期 op
-    // （open/hostQuit/exitAll 等）仍回落到旧引擎，直到删除旧内核。
+    // 已经是 Rust 原生实现的读面/属性面先走本地；真正未实现的 op 报错，
+    // 不再回落到旧引擎（旧内核已删除）。
     let native: Option<Result<(Value, Option<Value>), String>> = match op {
         "stats" => Some({
             let db = db.lock().map_err(|_| "index db poisoned".to_string())?;

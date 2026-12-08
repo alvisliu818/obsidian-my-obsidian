@@ -1,9 +1,9 @@
 /**
- * 索引内核（MyKernel）的库文件路径约定。
+ * 索引内核（tine-kernel）的库文件路径约定。
  *
  * 内核是独立进程，数据库按「vault 路径 slug + 短哈希」命名；渲染端多个
- * 消费方（md-editor / file-props）必须解析出**同一个** dbPath，否则会各自
- * 拉起一个内核。这里只放纯函数，不 import obsidian / fs / node:sqlite。
+ * 消费方（md-editor / file-props / Tine）必须解析出**同一个** dbPath，否则
+ * 会各自拉起一个内核。这里只放纯函数，不 import obsidian / fs / node:sqlite。
  */
 
 /** 默认库目录（用户可在 md-editor 设置里改 sqliteDbDir）。 */

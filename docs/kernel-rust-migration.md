@@ -39,6 +39,9 @@ tine-kernel.exe --index
   `$$` math、`#tag`、`[[wiki]]`、Markdown 内联/引用式链接、HTML `src/href`、
   `((uuid))`、`#card`、Canvas 节点、`bkeyOf`、UTF-16 code unit FNV-1a。
 - **文件属性**（`file_props` 权威表）：`propsSet/Delete/List/Query`。
+- **Tine 全量 HTTP**：`TineRuntime` 在索引内核进程内提供 `/api/tine.*`
+  （open/page/backlinks/host.* 等全部前端 op），PageHost 事件走 SSE；`TineKernel`
+  已删除 `--stdio` 子进程与回落，`main.rs` 的旧 stdio 服务端整体移除。
 - **Dataview**：Rust `dvPage` 返回 null、`dvPages` 返回空表，让
   `src/dataviewBridge.ts` 始终回落上游 dataview worker，避免旧缓存 stale。
 - **ext 域**：`setExt` 落 `meta.ext_list`、`sync_ext` 按 mtime/size 门控写
@@ -71,6 +74,8 @@ Rust 侧必须用 **UTF-16 code unit** 跑同一个 FNV-1a（路径含中文时�
 ## 4. 复现测试
 
 ```powershell
+node tests\tine-kernel-smoke.mjs "E:\HOME\Local\logseq-e2e-vault"
+
 modules\tine-kernel\target\release\tine-kernel.exe --index --http `
   --db "E:\HOME\Runtime\unified-index\E__HOME_Local_logseq-e2e-vault-c9833d.sqlite" `
   --vault "E:\HOME\Local\logseq-e2e-vault" --idle-exit-ms 0

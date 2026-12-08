@@ -95,8 +95,8 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("内核随 Obsidian 启动")
 			.setDesc(
-				"打开后 Obsidian 一启动就在后台拉起常驻内核并打开当前库，托盘图标随即出现；"
-					+ "首次打开 Tine 时省掉 spawn 与建图等待。失败只在插件日志里记录，不会弹窗。",
+				"打开后 Obsidian 一启动就在后台拉起常驻内核并打开当前库；"
+					+ "首次打开 Tine 时省掉启动与建图等待。失败只在插件日志里记录，不会弹窗。",
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.tine.settings.kernelAutostart === true).onChange(async (value) => {

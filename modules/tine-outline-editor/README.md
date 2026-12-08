@@ -160,7 +160,7 @@ JSON 值直传（布尔 / 字符串 / 数组 / null / 数字），分别落到 `
 - `src/routing.ts` — 纯函数：解析页面属性、文件夹匹配、最终判定（有单测 `tests/routing.test.ts`）
 - `src/view.ts` — iframe 宿主（`FileView`，因此 `workspace.getActiveFile()` 在 Tine 里也指向当前笔记）
 - `src/bridge.ts` — RPC 协议、Vault 快照、frontmatter 保留、mtime 冲突检测、附件读写、`links.*`
-- `src/kernel.ts` — 常驻内核行协议客户端：请求/回包、`page-mail` 等事件分派
+- `src/kernel.ts` — 常驻索引内核 HTTP 客户端：`/api/tine.*` 请求、SSE `page-mail` 等事件分派
 - `src/kernelRegistry.ts` — 内核事件总线（`onKernelEvent` / `emitKernelEvent`）
 - `src/linkIndex.ts` — `[[...]]` 目标索引：库内非 md + 库外本地挂载，名字归一化、别名、优先解析
 - `src/properties.ts` — YAML frontmatter ⇄ Tine 页面属性行级映射（纯函数，有单测）

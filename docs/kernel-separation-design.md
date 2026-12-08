@@ -234,10 +234,10 @@ spawn），不再直接 respawn 固定命令行。
 | 文件 | 改动 |
 |---|---|
 | `modules/unified-search/src/daemon/kernelApi.ts` | **新增**：类型 + discovery 读写 + slug/token 工具 |
-| `modules/unified-search/src/daemon/httpServer.ts` | **新增**：node:http + SSE，绑现 `handle()` |
-| `modules/unified-search/src/daemon/daemonMain.ts` | 守护模式默认起 httpServer（`--stdio` 逃生口）；`write()` 事件改道 SSE 广播；`close`→`shutdown` |
-| `modules/unified-search/src/daemon/daemonClient.ts` | Transport 抽象：StdioTransport（现逻辑收编）+ HttpTransport（fetch/SSE + discovery）；spawn detached；dispose 不 kill |
-| `modules/md-editor/src/main.ts` | `startDaemonIndex` 传参；onunload 分支按 `kernelResident` 分流（**外科手术，仅此两处**） |
+| `modules/unified-search/src/daemon/httpServer.ts` | **历史文件**：旧 node:http 实现已不在运行路径，现仅测试/协议参考；运行面见 `modules/tine-kernel/src/http_index.rs` |
+| `modules/unified-search/src/daemon/daemonMain.ts` | **已删除**：旧 Node 守护已由 `tine-kernel --index` 取代，不再保留 `--stdio` 逃生口 |
+| `modules/unified-search/src/daemon/daemonClient.ts` | 当前为 HTTP-only：只连 `tine-kernel --index`，无 stdio 回落；dispose 不 kill |
+| `modules/md-editor/src/main.ts` | `startDaemonIndex` 传参；onunload 分支按 `kernelResident` 分流 |
 | `modules/md-editor/src/settings/tab.ts` | 守护区加「常驻内核」开关 + 「停用内核」按钮；「内核托盘」开关（R2c） |
 | `package.json` + deploy 边车 | systray2 依赖（external）+ `tray_windows_release.exe` + `assets/kernel.ico`（R2c） |
 | `esbuild.mjs` | **不动**（platform:node 自动 external node:http） |

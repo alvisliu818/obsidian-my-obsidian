@@ -84,7 +84,7 @@ export interface TinePluginData {
 	/** Route 2: the graph lives in the resident Rust kernel; no whole-vault
 	 *  snapshot is pushed into the frame. Default off until verified. */
 	kernelGraph?: boolean;
-	/** 随 Obsidian 启动就把常驻内核拉起来（托盘图标先出现，首次打开 Tine 不再等 spawn）。 */
+	/** 随 Obsidian 启动就把常驻内核拉起来（首次打开 Tine 不再等启动/建图）。 */
 	kernelAutostart?: boolean;
 	/** Tine 编辑器偏好（拼写检查、预览延迟、复制/补全行为等）。 */
 	tineEditor?: Partial<TineEditorPrefs>;
@@ -499,7 +499,7 @@ export default class TineOutlinePlugin extends Plugin {
 				kernel.stop();
 				throw new Error(String(opened.error ?? "open failed"));
 			}
-			this.kernelLog(`open=${String(opened.ms)}ms build=${String(opened.warmMs)}ms 常驻 transport=${String(ping.transport ?? "stdio")}`);
+			this.kernelLog(`open=${String(opened.ms)}ms build=${String(opened.warmMs)}ms 常驻 transport=${String(ping.transport ?? "http")}`);
 			this.kernelHost = kernel;
 			return kernel;
 		})();
