@@ -62,16 +62,10 @@ export function installPageHost(): void {
   b.getPageLastChanged = (path: string, currentText: string) =>
     rpc("page.lastChanged", { path, currentText });
 
-  b.pageOpen = (
-    session: number,
-    id: number,
-    page: { name: string; kind: "journal" | "page"; path: string | null },
-  ) =>
-    rpc<{ key: string; baselineEntry: boolean } | PageRefusal>("page.open", {
-      session,
-      id,
-      page,
-    });
+  // pageOpen is intentionally not replaced: Tine's backend batches back-to-back
+  // opens through its ordered lane (`page_open {pages:[...]}`). Bypassing that
+  // lane let a fast second click deliver an out-of-order id, which the host
+  // refused as "already open with unsaved content".
 
   b.pageSubmit = (
     session: number,
