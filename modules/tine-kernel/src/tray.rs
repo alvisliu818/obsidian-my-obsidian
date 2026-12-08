@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM, HINSTANCE};
 use windows::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
@@ -44,10 +44,29 @@ static VAULT: OnceLock<Mutex<String>> = OnceLock::new();
 
 /// 打开库时记录路径：托盘里的盘点/往返检查靠它复用自己的完整 op 面。
 pub fn set_vault(dir: impl Into<String>) {
+    let dir: String = dir.into();
     let slot = VAULT.get_or_init(|| Mutex::new(String::new()));
     if let Ok(mut guard) = slot.lock() {
-        *guard = dir.into();
+        *guard = dir.clone();
     }
+    // 托盘名字带上库标识：同时开两个库时能一眼看出这个内核属于哪个。
+    let vault_name = vault_label(&dir);
+    let hwnd = TRAY_HWND.load(Ordering::Relaxed);
+    if hwnd != 0 {
+        let tip = format!("Tine 内核 · {vault_name}");
+        let handle: HWND = unsafe { std::mem::transmute::<u64, HWND>(hwnd) };
+        unsafe { set_tip(handle, &tip) };
+    }
+}
+
+fn vault_label(dir: &str) -> String {
+    let trimmed = dir.trim_end_matches(['/', '\\']);
+    trimmed
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or("未命名库")
+        .to_string()
 }
 
 fn vault_dir() -> String {
@@ -104,6 +123,18 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+unsafe fn set_tip(hwnd: HWND, text: &str) {
+    let mut data: NOTIFYICONDATAW = std::mem::zeroed();
+    data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+    data.hWnd = hwnd;
+    data.uID = TRAY_ID;
+    data.uFlags = NIF_TIP;
+    let tip = wide(text);
+    let len = tip.len().min(data.szTip.len());
+    data.szTip[..len].copy_from_slice(&tip[..len]);
+    let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
+}
+
 unsafe fn add_icon(hwnd: HWND) {
     let mut data: NOTIFYICONDATAW = std::mem::zeroed();
     data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
@@ -112,14 +143,17 @@ unsafe fn add_icon(hwnd: HWND) {
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.uCallbackMessage = WM_APP + 1;
     data.hIcon = LoadIconW(None, IDI_APPLICATION).unwrap_or_default();
-    let tip: Vec<u16> = wide(TIP);
+    let tip_text = match VAULT.get().and_then(|slot| slot.lock().ok().map(|guard| guard.clone())) {
+        Some(dir) if !dir.is_empty() => format!("Tine 内核 · {}", vault_label(&dir)),
+        _ => TIP.to_string(),
+    };
+    let tip: Vec<u16> = wide(&tip_text);
     let len = tip.len().min(data.szTip.len());
     data.szTip[..len].copy_from_slice(&tip[..len]);
     let _ = Shell_NotifyIconW(NIM_ADD, &data);
 }
 
-unsafe fn remove_icon(hwnd: HWND) {
-    let mut data: NOTIFYICONDATAW = std::mem::zeroed();
+unsafe fn remove_icon(hwnd: HWND) {    let mut data: NOTIFYICONDATAW = std::mem::zeroed();
     data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
     data.hWnd = hwnd;
     data.uID = TRAY_ID;
