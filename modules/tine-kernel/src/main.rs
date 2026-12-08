@@ -113,6 +113,10 @@ fn run_stdio() {
                     ),
                 }
             }
+            "meta" => format!(
+                "{{\"ok\":true,\"root\":\"{}\"}}",
+                vault_path.clone().unwrap_or_default().replace('\\', "/")
+            ),
             "status" => format!(
                 "{{\"ok\":true,\"open\":{}}}",
                 if opened.is_some() { "true" } else { "false" }

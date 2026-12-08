@@ -134,6 +134,12 @@ export default class TineOutlinePlugin extends Plugin {
 			callback: () => void this.kernelPageProbe(),
 		});
 
+		this.addCommand({
+			id: "kernel-graph-probe",
+			name: "Tine 内核（Rust）图自证",
+			callback: () => void this.kernelGraphProbe(),
+		});
+
 		this.registerEvent(
 			this.app.workspace.on("file-menu", (menu: Menu, file) => {
 				if (!(file instanceof TFile) || !MARKDOWN.test(file.path)) return;
@@ -359,6 +365,23 @@ export default class TineOutlinePlugin extends Plugin {
 			new Notice(`内核读页：${name} blocks=${String(json?.blocks?.length ?? -1)}`, 6000);
 		} catch (error) {
 			this.kernelLog(`page FAILED ${(error as Error)?.message ?? String(error)}`);
+		}
+	}
+
+	/** 内核图自证：打开的根路径 + 反链条数，用来核对是否读到了同一个库。 */
+	async kernelGraphProbe(): Promise<void> {
+		const active = this.app.workspace.getActiveFile();
+		const name = active ? active.basename : "vault-note";
+		try {
+			const meta = await kernelCall("meta", {});
+			const backlinks = await kernelCall("backlinks", { name });
+			const groups = Array.isArray(backlinks.json) ? (backlinks.json as unknown[]).length : -1;
+			this.kernelLog(
+				`graph root=${String(meta.root)} backlinks(${name})=${String(groups)}`,
+			);
+			new Notice(`内核库 ${String(meta.root)}｜${name} 反链 ${String(groups)} 组`, 8000);
+		} catch (error) {
+			this.kernelLog(`graph FAILED ${(error as Error)?.message ?? String(error)}`);
 		}
 	}
 
