@@ -190,8 +190,13 @@ export default class TineOutlinePlugin extends Plugin {
 		});
 	}
 
-	onunload(): void {
-		// The prototype wrapper stays installed (another module may sit inside
+	/** 宿主「关闭 Obsidian 和内核」用：立刻停掉常驻内核（含托盘进程）。 */
+	stopKernelNow(): void {
+		this.kernelHost?.stop();
+		this.kernelHost = null;
+	}
+
+	onunload(): void {		// The prototype wrapper stays installed (another module may sit inside
 		// it); it stops deciding anything once `routing` is off.
 		this.routing = false;
 		this.views.clear();

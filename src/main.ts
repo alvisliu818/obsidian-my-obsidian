@@ -2667,6 +2667,16 @@ export default class MyObsidianPlugin extends Plugin {
 
 	/** 关闭 Obsidian 和内核（顶栏菜单项 + 命令面板共用）。 */
 	private closeHostAndKernel(): void {
+		// 先把 Tine 的常驻内核停掉：宿主 quit 时插件 onunload 不保证执行，
+		// 只退窗口会留下内核进程和托盘图标。
+		const tine = this.moduleInstance("tine-outline-editor") as
+			| { stopKernelNow?: () => void }
+			| undefined;
+		try {
+			tine?.stopKernelNow?.();
+		} catch (error) {
+			console.error("[my-obsidian] failed to stop the tine kernel", error);
+		}
 		const md = this.moduleInstance("md-editor") as
 			| (SubPluginLike & { closeHostAndKernel?: () => Promise<void> })
 			| undefined;
