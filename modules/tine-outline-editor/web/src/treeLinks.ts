@@ -215,6 +215,10 @@ function onClick(event: MouseEvent): void {
 	const anchor = anchorOf(event.target);
 	if (!anchor) return;
 	const target = targetOf(anchor);
+	// 点击诊断：判定拦截是否生效、锚点长什么样。
+	void rpc("page.diag", {
+		line: `click class=${anchor.className.slice(0, 40)} target=${target ? target.name : "none"} html=${anchor.outerHTML.slice(0, 60)}`,
+	}).catch(() => undefined);
 	if (!target) return;
 	if (!claimable(anchor) && !pageRefOf(anchor)) return;
 	event.preventDefault();
