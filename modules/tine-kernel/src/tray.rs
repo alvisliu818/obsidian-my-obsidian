@@ -29,6 +29,7 @@ const CMD_ROUNDTRIP: usize = 3;
 const CMD_RELOAD: usize = 4;
 const CMD_EXIT: usize = 9;
 const CMD_QUIT_OBSIDIAN: usize = 10;
+const CMD_QUIT_BOTH: usize = 11;
 const TIP: &str = "Tine 内核 · 常驻";
 
 static STATUS: OnceLock<Mutex<String>> = OnceLock::new();
@@ -141,6 +142,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
                     let _ = AppendMenuW(menu, MF_STRING, CMD_EXIT, PCWSTR(wide("退出内核").as_ptr()));
                     let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT_OBSIDIAN, PCWSTR(wide("退出 Obsidian").as_ptr()));
+                    let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT_BOTH, PCWSTR(wide("退出 Obsidian 和内核").as_ptr()));
                     let mut point = windows::Win32::Foundation::POINT::default();
                     let _ = GetCursorPos(&mut point);
                     let _ = SetForegroundWindow(hwnd);
@@ -177,7 +179,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                             PostQuitMessage(0);
                         }
                         CMD_QUIT_OBSIDIAN => {
-                            // 不带 /F：给 Obsidian 一个正常关闭（保存布局）的机会。
+                            // 只关 Obsidian：不带 /F，让它自己保存布局；内核的 stdin 随宿主关闭而结束。
+                            let pid = PARENT_PID.load(Ordering::Relaxed);
+                            if pid != 0 {
+                                let _ = std::process::Command::new("taskkill")
+                                    .args(["/PID", &pid.to_string()])
+                                    .spawn();
+                            }
+                        }
+                        CMD_QUIT_BOTH => {
+                            // 先让 Obsidian 正常退出，再摘掉自己的托盘图标并结束内核。
                             let pid = PARENT_PID.load(Ordering::Relaxed);
                             if pid != 0 {
                                 let _ = std::process::Command::new("taskkill")
