@@ -444,15 +444,27 @@ export class TineBridge {
       case "page.openTab": {
         // 库内页链接不在帧内跳转：开一个**新的** Obsidian 标签页。
         const name = String((payload as { name?: string })?.name ?? "");
-        if (!name) return { opened: false };
-        const file =
-          this.app.metadataCache.getFirstLinkpathDest(name, "") ??
-          this.app.vault.getMarkdownFiles().find((candidate) => candidate.basename === name);
-        if (!file) return { opened: false };
-        this.timing(`page.openTab name=${name} tab`);
-        const leaf = this.app.workspace.getLeaf("tab");
-        await leaf.openFile(file);
-        return { opened: true };
+        this.timing(`page.openTab enter name=${name}`);
+        try {
+          if (!name) return { opened: false };
+          const byLink = this.app.metadataCache.getFirstLinkpathDest(name, "");
+          const byName = this.app.vault.getMarkdownFiles().find((candidate) => candidate.basename === name);
+          const file = byLink ?? byName ?? null;
+          if (!file) {
+            this.timing(`page.openTab MISS name=${name}`);
+            return { opened: false };
+          }
+          this.timing(`page.openTab name=${name} file=${file.path} via=${byLink ? "link" : "basename"} tab`);
+          const leaf = this.app.workspace.getLeaf("tab");
+          // 新标签直接挂 Tine 视图：用户要的是「用 Tine 打开」，而不是 Markdown 预览。
+          await leaf.setViewState({ type: "tine-outline-editor-view", state: { file: file.path } });
+          this.app.workspace.setActiveLeaf(leaf, { focus: true });
+          this.app.workspace.revealLeaf(leaf);
+          return { opened: true };
+        } catch (error) {
+          this.timing(`page.openTab FAILED ${String((error as Error)?.message ?? error)}`);
+          return { opened: false };
+        }
       }
       case "page.diag": {
         const line = String((payload as { line?: unknown })?.line ?? "");

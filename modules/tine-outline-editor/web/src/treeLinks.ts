@@ -168,7 +168,7 @@ function patchQuickSwitch(): void {
 function anchorOf(node: EventTarget | null): HTMLElement | null {
 	const element = node instanceof Element ? node : node instanceof Node ? node.parentElement : null;
 	// Tine 的页链接不一定是 <a>：放宽到带 data-ref 或 page-ref 的任何元素。
-	const host = element?.closest?.("[data-ref], .page-ref") ?? null;
+	const host = element?.closest?.("[data-ref], .page-ref, .reference-page") ?? null;
 	return host instanceof HTMLElement ? host : null;
 }
 
@@ -191,7 +191,13 @@ function claimable(anchor: HTMLElement): boolean {
 
 /** 库内页链接也归宿主：点它开 Obsidian 标签页，不在帧内跳转。 */
 function pageRefOf(anchor: HTMLElement): boolean {
-	return anchor.classList.contains("page-ref") || anchor.hasAttribute("data-ref");
+	// Tine 的三种页链接形态：正文 `a.page-ref`、带 `data-ref` 的元素、
+	// 以及「未链接引用」面板里渲染的 `button.reference-page`。
+	return (
+		anchor.classList.contains("page-ref") ||
+		anchor.classList.contains("reference-page") ||
+		anchor.hasAttribute("data-ref")
+	);
 }
 
 async function openTreeTarget(target: TreeTarget, newTab: boolean): Promise<void> {
@@ -199,8 +205,8 @@ async function openTreeTarget(target: TreeTarget, newTab: boolean): Promise<void
 	try {
 		const opened = await rpc<{ opened?: boolean }>("page.openTab", { name: target.name, newTab: true });
 		if (opened?.opened) return;
-	} catch {
-		/* fall through */
+	} catch (error) {
+		void rpc("page.diag", { line: `page.openTab rejected ${String((error as Error)?.message ?? error)}` }).catch(() => undefined);
 	}
 	try {
 		const result = await rpc<{ opened?: boolean }>("links.open", { name: target.name, newTab });
@@ -213,6 +219,11 @@ async function openTreeTarget(target: TreeTarget, newTab: boolean): Promise<void
 }
 
 function onClick(event: MouseEvent): void {
+	// 无条件记录一次点击落点：坐标是否命中链接、链接长什么样，靠这条判定。
+	const raw = event.target instanceof Element ? event.target : event.target instanceof Node ? event.target.parentElement : null;
+	void rpc("page.diag", {
+		line: `rawclick tag=${raw ? raw.tagName : "none"} cls=${raw ? String(raw.className).slice(0, 40) : ""} html=${raw ? raw.outerHTML.slice(0, 70) : ""}`,
+	}).catch(() => undefined);
 	const anchor = anchorOf(event.target);
 	if (!anchor) return;
 	const target = targetOf(anchor);
