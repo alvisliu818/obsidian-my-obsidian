@@ -16,9 +16,6 @@ Tine 的 Rust 图内核：把 `tine-store` 的 `WholeGraph` 放进一个常驻�
 - 版本：`v0.10.0-beta.2`
 - commit：`1ea923cec4a43e4aeaec9e15bd8482d5278dbf08`（与 `vendor/tine/UPSTREAM.md` 一致）
 
-$new
-```
-
 不采用的历史方案（留档）：
 
 1. vendor 进仓库（把 `crates/tine-store`、`crates/tine-core`、`crates/tine-graph-features` 复制到 `vendor/`，`Cargo.toml` 改相对路径）；
@@ -52,7 +49,8 @@ tine-kernel.exe --stdio [--tray]
 | `ping` | — | 判活 |
 | `open` | `vault` | 打开库并建图，返回 `ms` / `warmMs` |
 | `status` | — | 是否已打开 |
-| `meta` | — | 返回库根路径 |
+| `meta` | — | 完整 `GraphMeta`（`json` 字段），含全部由 `config.edn` 读出的图配置 |
+| `config.set` | `key` + `value`（JSON 任意值）/ 布尔键也接受 `enabled` | 调用 `tine_graph_features::config` 的原生 setter 写 `logseq/config.edn`，重开库后返回新 `meta` 与 `result` |
 | `backlinks` | `name` | 完整 `RefGroup[]`（`json` 字段） |
 | `unlinked` | `name` | 未链接引用 |
 | `page` | `name`,`kind` | 单页正文（`PageSource::View`） |
@@ -63,6 +61,13 @@ tine-kernel.exe --stdio [--tray]
 | `exit` | — | 退出 |
 
 错误统一 `{"ok":false,"error":"..."}`，内部错误用 `Debug` 格式化（`StoreError` 没有 `Display`）。
+
+`config.set` 的 `key` 覆盖 Tine 前端 `backend.ts` 的全部图配置写入面：
+
+`favorites`（可带 `page`）、`default_home`、`preferred_workflow`、`timetracking_enabled`、
+`show_brackets`、`enable_tooltip`、`doc_mode_enter_for_new_block`、`logical_outdenting`、
+`guide_announced`、`preferred_format`（`md` / `org`）、`journal_title_format`、`default_journal_template`、
+`default_page_template`、`start_of_week`。
 
 ## 托盘菜单
 
@@ -84,7 +89,7 @@ tine-kernel.exe --stdio [--tray]
 - **图改由常驻 Rust 内核提供（实验）**：`kernelGraph`，打开后 `snapshot` 返回空图，页面/反链/未链接引用/清单改走内核 RPC；
 - **内核随 Obsidian 启动**：`kernelAutostart`，打开后在 `onLayoutReady` 后 1.5s 静默拉起内核并打开当前库。
 
-写回仍是 `Tine 前端 → file.write → vault.modify`，宿主是唯一落盘方；写完会调内核 `reload`，让反链和清单立刻跟上。内核不直接改 Markdown 文件。
+写回仍是 `Tine 前端 → file.write → vault.modify`，宿主是唯一落盘方；写完会调内核 `reload`，让反链和清单立刻跟上。内核不直接改 Markdown 文件；它只写 `logseq/config.edn`（图配置）并重开自己的 `Store`。
 
 ## 许可
 
