@@ -280,8 +280,12 @@ export default class TineOutlinePlugin extends Plugin {
 
 	/** Rust 内核自检：拉起进程 → 打开当前库 → 取页面清单，只报耗时与规模。 */
 	async kernelSelfTest(): Promise<void> {
-		const binary = `${this.manifest.dir ?? ""}/tine-kernel.exe`;
-		const vaultRoot = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
+		const basePath = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
+		// manifest.dir 在部分宿主版本会被剥离；缺失时按插件目录规则兜底，
+		// 否则拼出来是 "/tine-kernel.exe"，spawn 只会 ENOENT。
+		const pluginDir = this.manifest.dir ?? `${basePath}/.obsidian/plugins/${this.manifest.id}`;
+		const binary = `${pluginDir}/tine-kernel.exe`;
+		const vaultRoot = basePath;
 		const kernel = new TineKernel(binary);
 		try {
 			kernel.start();
