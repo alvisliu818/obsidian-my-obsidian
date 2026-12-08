@@ -143,6 +143,12 @@ export default class TineOutlinePlugin extends Plugin {
 			callback: () => void this.kernelGraphProbe(),
 		});
 
+		this.addCommand({
+			id: "toggle-kernel-graph",
+			name: "Tine 切换内核图模式（重启 Tine 生效）",
+			callback: () => void this.toggleKernelGraph(),
+		});
+
 		this.registerEvent(
 			this.app.workspace.on("file-menu", (menu: Menu, file) => {
 				if (!(file instanceof TFile) || !MARKDOWN.test(file.path)) return;
@@ -202,6 +208,14 @@ export default class TineOutlinePlugin extends Plugin {
 				);
 			}
 		});
+	}
+
+	/** 命令面板入口：切换内核图模式，销毁常驻实例让下次打开走新路径。 */
+	async toggleKernelGraph(): Promise<void> {
+		this.settings.kernelGraph = this.settings.kernelGraph !== true;
+		await this.saveSettings();
+		this.editor.destroy();
+		new Notice(`内核图模式：${this.settings.kernelGraph ? "开" : "关"}（重新打开 Tine 生效）`);
 	}
 
 	/** 宿主「关闭 Obsidian 和内核」用：立刻停掉常驻内核（含托盘进程）。 */
