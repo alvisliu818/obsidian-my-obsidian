@@ -105,7 +105,7 @@ export function installPageHost(): void {
 
   b.pageDraftsRetry = () => rpc<null>("page.draftsRetry");
 
-  b.onPageMail = (callback: (mail: PageMail) => void) => {
+  b.onPageMail = async (callback: (mail: PageMail) => void) => {
     const off = onHostEvent((name, payload) => {
       if (name === "page.mail") callback(payload as PageMail);
     });
@@ -115,7 +115,8 @@ export function installPageHost(): void {
   };
 
   // 原生桌面在别的窗口/另一实例持有图时才有这两条；嵌入里没有第二写方，
-  // 图打开不会被 owner 等待，返回空订阅保持接口形状。
-  b.onGraphOpenWaiting = () => () => {};
-  b.onGraphOpenOwnerWaiting = () => () => {};
+  // 图打开不会被 owner 等待，返回空订阅保持接口形状。接口要求 Promise：
+  // graph.ts 会直接 `.catch()`，同步返回裸函数会抛 not a function。
+  b.onGraphOpenWaiting = async () => () => {};
+  b.onGraphOpenOwnerWaiting = async () => () => {};
 }
