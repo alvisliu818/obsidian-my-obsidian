@@ -110,6 +110,27 @@ for (const f of ["main.js", "manifest.json", "styles.css"]) {
 	atomicWriteFile(src, path.join(TARGET, f));
 }
 
+// Tine 常驻内核二进制：模块自己 cargo build 的产物，没编内核的机器可以没有。
+// 内容相同就跳过（运行中的内核会锁住 exe），复制失败只警告不中断部署。
+if (wanted("tine-kernel.exe")) {
+	const kernelSrc = path.join(ROOT, "modules", "tine-kernel", "target", "release", "tine-kernel.exe");
+	const kernelDst = path.join(TARGET, "tine-kernel.exe");
+	if (existsSync(kernelSrc)) {
+		try {
+			const bytes = readFileSync(kernelSrc);
+			const same = existsSync(kernelDst) && readFileSync(kernelDst).equals(bytes);
+			if (same) {
+				console.log("  tine-kernel.exe  (unchanged)");
+			} else {
+				copyFileSync(kernelSrc, kernelDst);
+				console.log(`  tine-kernel.exe  (sha256 ${createHash("sha256").update(bytes).digest("hex").slice(0, 8)})`);
+			}
+		} catch (error) {
+			console.warn(`  tine-kernel.exe skipped: ${error.message}`);
+		}
+	}
+}
+
 // ---- Blue Topaz 主题资源 ----
 // 主题不是插件，theme.css 不打进 main.js：模块设置页按需读取
 // <插件目录>/blue-topaz/theme.css，再写入 .obsidian/themes/Blue Topaz/。
