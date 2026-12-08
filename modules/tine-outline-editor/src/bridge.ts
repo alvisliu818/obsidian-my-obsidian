@@ -24,6 +24,8 @@ export interface BridgeOptions {
   links?: BridgeLinkHost;
   /** Whether frontmatter and page properties are kept in sync (default yes). */
   syncProperties?: () => boolean;
+  /** Route 2: the graph lives in the resident kernel; no whole-vault snapshot. */
+  kernelGraph?: () => boolean;
   /** Called when a page switch is refused, with the front end's own reason. */
   onOpenFailure?: (reason: string) => void;
 }
@@ -161,6 +163,8 @@ export class TineBridge {
   private readonly onError?: (message: string) => void;
   private readonly links?: BridgeLinkHost;
   private readonly syncProperties: () => boolean;
+  /** 路线二开关：true 时宿主不灌整库快照，图由常驻内核按需提供。 */
+  private readonly kernelGraph?: () => boolean;
   private readonly times = new Map<string, number>();
   private readonly frontmatter = new Map<string, string>();
   private readonly lastOwnWrite = new Map<string, number>();
@@ -197,6 +201,7 @@ export class TineBridge {
     this.onError = options.onError;
     this.links = options.links;
     this.syncProperties = options.syncProperties ?? (() => true);
+    this.kernelGraph = options.kernelGraph;
     this.onOpenFailure = options.onOpenFailure;
     this.hostWindow.addEventListener("message", this.onMessage);
   }
@@ -444,6 +449,12 @@ export class TineBridge {
   }
 
   private async snapshot(): Promise<{ paths: string[]; texts: string[]; times: Record<string, number>; root: string }> {
+    if (this.kernelGraph?.()) {
+      // 路线二：图在后端。宿主不再灌整库快照，帧起来就是空图，
+      // 每页按需注入（page.open 的 text 已经带着这一页）。
+      this.timing("snapshot=empty kernelGraph");
+      return { paths: [], texts: [], times: {}, root: this.app.vault.getName() };
+    }
     this.snapshotPromise ??= readVaultSnapshot(this.app);
     const entries = await this.snapshotPromise;
     const times: Record<string, number> = {};

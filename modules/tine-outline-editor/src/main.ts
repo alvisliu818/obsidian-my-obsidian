@@ -42,6 +42,9 @@ export interface TinePluginData {
 	syncProperties: boolean;
 	/** Keep one editor frame alive in the background (preload + reuse). */
 	preloadEditor: boolean;
+	/** Route 2: the graph lives in the resident Rust kernel; no whole-vault
+	 *  snapshot is pushed into the frame. Default off until verified. */
+	kernelGraph?: boolean;
 }
 
 export default class TineOutlinePlugin extends Plugin {
@@ -50,6 +53,7 @@ export default class TineOutlinePlugin extends Plugin {
 		linkMounts: true,
 		syncProperties: true,
 		preloadEditor: true,
+		kernelGraph: false,
 	};
 
 	/** `[[...]]` targets outside Tine's own graph (attachments, mounts). */
@@ -210,6 +214,7 @@ export default class TineOutlinePlugin extends Plugin {
 			linkMounts: raw?.linkMounts !== false,
 			syncProperties: raw?.syncProperties !== false,
 			preloadEditor: raw?.preloadEditor !== false,
+			kernelGraph: raw?.kernelGraph === true,
 		};
 	}
 
@@ -219,6 +224,7 @@ export default class TineOutlinePlugin extends Plugin {
 			linkMounts: this.settings.linkMounts,
 			syncProperties: this.settings.syncProperties,
 			preloadEditor: this.settings.preloadEditor,
+			kernelGraph: this.settings.kernelGraph === true,
 		});
 	}
 

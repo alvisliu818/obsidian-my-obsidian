@@ -366,6 +366,7 @@ export class TineEditorHost {
         this.lastOpenFailure = reason;
       },
       syncProperties: () => this.plugin.settings.syncProperties !== false,
+      kernelGraph: () => this.plugin.settings.kernelGraph === true,
       links: {
         index: () => this.plugin.treeLinks.dto(),
         open: (name, newTab) => {
