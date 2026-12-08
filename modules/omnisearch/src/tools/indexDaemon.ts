@@ -1,9 +1,9 @@
 /**
- * 统一索引守护进程的查询桥（合并新增）。
+ * 统一索引内核的查询桥（合并新增）。
  *
- * 守护进程由 logseq 模块拉起（BlockIndexDaemonClient：better-sqlite3 +
- * FTS5 trigram，独立 node 进程），本文件让 omnisearch 成为它的又一个
- * **只读**查询方：把 omnisearch 的 Query 翻译成 daemon 的 tokens/exclude，
+ * 内核由 logseq 模块拉起（BlockIndexDaemonClient → tine-kernel.exe，Rust +
+ * FTS5 trigram），本文件让 omnisearch 成为它的又一个
+ * **只读**查询方：把 omnisearch 的 Query 翻译成内核的 tokens/exclude，
  * 拿回 vault 块命中（blocks_fts）与 ext 域命中（ext_fts，挂载库外文件），
  * 转成 ResultNote 去重后并进 minisearch 结果。
  *

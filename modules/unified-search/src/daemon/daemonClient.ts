@@ -1,9 +1,10 @@
 /**
- * 渲染进程侧的守护进程客户端（档位 2 的另一半）。
+ * 渲染进程侧的索引内核客户端。
  *
  * 职责：
- *  - 生命周期：spawn 系统 node 跑 MyKernel.cjs（崩溃退避重启），unload 收尾
- *  - 协议：stdio JSON 行的请求/应答/事件（与 daemonMain 的协议一一对应）
+ *  - 生命周期：spawn 同目录 `tine-kernel.exe --index --http`（崩溃退避重启），
+ *    通过 HTTP/SSE 与常驻内核通信
+ *  - HTTP 协议：`/ping`、`/api/:op`、`/events`，与 Rust `http_index.rs` 对应
  *  - BlockIndex 兼容 API：小常驻缓存保住**同步**方法（byId 池 / 标签 / 卡片 /
  *    超标签 / 当前文件的块），重查询（backlinksTo / refsToBlock / scan / blocksByPath）
  *    走异步——消费方只需把这几个调用点改成 await（清单见 WIP 文档第三节）。
@@ -22,38 +23,19 @@ import type { CardEntry, IndexedBlock } from '../../../md-editor/src/index/block
 import type { SupertagDef } from '../../../md-editor/src/features/supertags';
 import type { KernelEvent } from './kernelApi';
 import { createDiscoveryIO } from './kernelApi';
-import { HttpTransport, KernelAlreadyRunningError } from './httpTransport';
+import { HttpTransport } from './httpTransport';
 import { EMPTY_INDEX_IGNORE, type IndexIgnoreConfig } from '../../../shared/indexIgnore';
-
-interface DaemonChild {
-  pid: number | undefined;
-  kill(): void;
-  stdout: NodeJS.ReadableStream & { setEncoding(e: string): unknown };
-  stderr: NodeJS.ReadableStream;
-  stdin: NodeJS.WritableStream & { write(s: string): boolean };
-  on(ev: 'exit', cb: (code: number | null) => void): unknown;
-  once(ev: string, cb: (...a: unknown[]) => void): unknown;
-  removeAllListeners(ev: string): unknown;
-}
-
-type SpawnFn = (cmd: string, args: string[]) => DaemonChild;
 
 export interface DaemonClientOptions {
   app: App;
-  /** 插件数据目录（MyKernel.cjs 与 node_modules 边车所在）。 */
+  /** 插件数据目录（tine-kernel.exe 所在）。 */
   pluginDir: string;
   /** SQLite 库文件绝对路径。 */
   dbPath: string;
-  /** 找系统 node.exe（terminal/ptyClient 的 findNodeExe 同源问题）。 */
+  /** 兼容旧调用点；Rust 内核不需要系统 node。 */
   findNode: () => Promise<string | null>;
   /** 索引忽略（黑名单/白名单正则；热改后调 setIndexIgnore 推送并 sync）。 */
   ignore?: () => IndexIgnoreConfig;
-  /** spawn 注入点（测试用）；生产用 require('child_process').spawn。 */
-  spawnImpl?: SpawnFn;
-  /** 传输选择（R1b 默认 http：discovery 复用 + spawn --http；失败回落 stdio）。 */
-  transport?: 'http' | 'stdio';
-  /** 索引内核实现：rust = 同目录 tine-kernel.exe（缺失时回落 node）。 */
-  kernelEngine?: 'node' | 'rust' | 'auto';
   /** R2a 常驻内核：dispose 只断连不杀（默认开；空闲自退兜底孤儿）。 */
   kernelResident?: boolean;
   /** R2c 内核托盘：spawn 带 --tray 且关闭空闲自退（互斥）。默认关。 */
@@ -74,18 +56,14 @@ const RESTART_BACKOFF_MS = [500, 2000, 10000];
 
 export class BlockIndexDaemonClient {
   version = 0;
-  private child: DaemonChild | null = null;
-  private nextId = 1;
   private readonly pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
-  private buf = '';
   private restarts = 0;
   private restarting = false;
-  private readonly spawnImpl: SpawnFn;
   private readonly opts: DaemonClientOptions;
   /** 狂暴模式进度回调(turbo 重建/增量期间的 progress 事件)。 */
   onTurboProgress: ((done: number, total: number) => void) | null = null;
   private disposed = false;
-  /** HTTP 传输（R1b）；null = 当前走 stdio。 */
+  /** HTTP 传输；null = 尚未连接。 */
   private http: HttpTransport | null = null;
   /** 上次 quitApp 处置时刻（去抖：重连/重复帧不重复弹退出提示）。 */
   private quitHandledAt = 0;
@@ -99,15 +77,6 @@ export class BlockIndexDaemonClient {
 
   constructor(opts: DaemonClientOptions) {
     this.opts = opts;
-    // spawn 惰性 require（移动端无 child_process，类根本不会被实例化——
-    // 调用方保证桌面端才走这里，但仍保持防御）。
-    this.spawnImpl =
-      opts.spawnImpl ??
-      (() => {
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
-        const cp = eval('require')('child_process') as { spawn: SpawnFn };
-        return cp.spawn;
-      })();
   }
 
   // ------------------------------------------------------------------
@@ -116,100 +85,30 @@ export class BlockIndexDaemonClient {
 
   async start(): Promise<void> {
     if (!Platform.isDesktopApp) throw new Error('daemon client is desktop-only');
-    const node = await this.opts.findNode();
-    if (!node) throw new Error('system node not found for MyKernel');
-    // spawn 的 cwd 是插件目录——manifest.dir 是 vault 相对路径,必须拼绝对路径
-    // (实测:相对路径在异 cwd 下解析到不存在的位置,node 报 Cannot find module,
-    // 客户端静默回落内存索引,2026-10-25)。
     const base = vaultBase(this.opts.app).replace(/[\\/]+$/, '');
     const rel = this.opts.pluginDir.replace(/^\/+|\/+$/g, '');
-    const script = `${base}/${rel}/MyKernel.cjs`;
     const kernelExe = `${base}/${rel}/tine-kernel.exe`;
-    const useRust =
-      this.opts.kernelEngine === 'rust' ||
-      (this.opts.kernelEngine !== 'node' && fsExists(kernelExe));
-    const transportScript = useRust ? kernelExe : script;
+    if (!fsExists(kernelExe)) throw new Error(`tine-kernel.exe not found: ${kernelExe}`);
     const vault = vaultBase(this.opts.app);
     const ignore = this.opts.ignore?.() ?? EMPTY_INDEX_IGNORE;
     const extra: string[] = ['--index-ignore', JSON.stringify(ignore)];
     if (this.opts.kernelTray === true) extra.push('--tray', '--idle-exit-ms', '0');
-    // --obsidian-exe 不在这里推：httpTransport 自带同款追加（opts.obsidianExe
-    // 单独传了），两边都推会出现重复 flag（2026-11-06 实测,无害但脏）。
 
-    // R1b：HTTP 传输优先（discovery 探活复用 + spawn --http）。失败回落 stdio——
-    // 部署偏斜场景（盘上还是旧 daemon.cjs：parseArgs 忽略未知 flag 走 stdio
-    // 模式）HTTP 等不到内核就绪超时，这里兜住（§10 R1b）。
-    if (this.opts.transport !== 'stdio') {
-      try {
-        const http = new HttpTransport({
-          dbPath: this.opts.dbPath,
-          scriptPath: transportScript,
-          engine: useRust ? 'rust' : 'node',
-          vault,
-          extraArgs: extra,
-          obsidianExe: this.opts.obsidianExe,
-          findNode: this.opts.findNode,
-          onEvent: (ev) => this.handleEvent(ev),
-          onExit: () => void this.onDaemonExit(),
-          resident: this.opts.kernelResident !== false,
-        });
-        await http.start();
-        this.http = http;
-        await this.call('ping');
-        // R2d 运行时配置推送：HTTP 内核可被探活复用，也可能由旧构建/外部脚本
-        // 拉起——argv 里的 --obsidian-exe 不保证在（2026-11-05 实测：旧内核缺
-        // 该 flag，托盘「打开 Obsidian」回落 explorer 打开了资源管理器）。连上
-        // 就补送，派发不依赖内核的出生参数。库名同批推送：app.vault.getName()
-        // 是注册表显示名（用户改过库名时与路径 basename 不一致），内核用它构
-        // 建「打开 Obsidian」的 URL 并更新托盘提示名。fire-and-forget：失败不
-        // 碰索引主链路。
-        void this.pushRuntimeConfig().catch(() => {});
-        void this.turboSync().catch(() => {});
-        return;
-      } catch (e) {
-        // 回落 stdio——失败原因必须留痕（2026-11-06：静默吞掉导致 stdio 困局无法诊断）
-        if (e instanceof KernelAlreadyRunningError) {
-          // 已有内核进程活着只是 HTTP 不可达：再走 stdio 会起第二份内核，
-          // 宁可本次启动失败，等下一次重试复用。
-          console.warn('[daemon-client] kernel already running, refuse stdio duplicate:', e.message);
-          throw e;
-        }
-        console.warn('[daemon-client] http transport start failed, fallback to stdio:', e);
-        this.http = null;
-      }
-    }
-
-    this.spawnDaemon(node, [
-      script,
-      '--db',
-      this.opts.dbPath,
-      '--vault',
+    const http = new HttpTransport({
+      dbPath: this.opts.dbPath,
+      scriptPath: kernelExe,
       vault,
-      '--index-ignore',
-      JSON.stringify(ignore),
-    ]);
-    await this.call('ping');
-    // stdio 兜底路径同样推送运行时配置（obsidianExe/vaultName）——--tray 可随
-    // extra 走 stdio spawn，托盘的「打开 Obsidian」与提示名同样依赖它。
-    void this.pushRuntimeConfig().catch(() => {});
-    // 启动同步放后台：等它必撞 60s 超时 → daemon 明明活着却被误回落
-    // 内存索引。走 turboSync（并发读池 + 流式写批,2026-11-04）：旧串行
-    // idx.sync() 逐文件读+解析,单核满转可达小时级,且把事件循环按住——
-    // 统一索引模式下 omnisearch 的搜索也过这条 stdio,ping 都能延迟秒级。
-    // turbo 的异步读 + 每文件小批写让查询能穿插;完成后广播 changed,缓存自预热。
-    void this.turboSync().catch(() => {});
-  }
-
-  private spawnDaemon(node: string, args: string[]): void {
-    if (this.disposed) return;
-    const child = this.spawnImpl(node, args);
-    this.child = child;
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => this.onStdout(chunk));
-    child.stderr.on('data', () => {
-      /* daemon 的 stderr 是诊断信息,不进 UI */
+      extraArgs: extra,
+      obsidianExe: this.opts.obsidianExe,
+      onEvent: (ev) => this.handleEvent(ev),
+      onExit: () => void this.onDaemonExit(),
+      resident: this.opts.kernelResident !== false,
     });
-    child.on('exit', () => void this.onDaemonExit());
+    await http.start();
+    this.http = http;
+    await this.call('ping');
+    void this.pushRuntimeConfig().catch(() => {});
+    void this.turboSync().catch(() => {});
   }
 
   private async onDaemonExit(): Promise<void> {
@@ -223,14 +122,14 @@ export class BlockIndexDaemonClient {
       const fsLike = eval('require')('fs') as Parameters<typeof createDiscoveryIO>[0];
       if (createDiscoveryIO(fsLike).read(this.opts.dbPath)?.stopping === true) {
         this.disposed = true;
-        this.rejectAllPending(new Error('MyKernel stopped by user'));
+        this.rejectAllPending(new Error('tine-kernel stopped by user'));
         return;
       }
     } catch {
       /* 探测失败按崩溃处理 */
     }
     this.restarting = true;
-    this.rejectAllPending(new Error('MyKernel exited'));
+    this.rejectAllPending(new Error('tine-kernel exited'));
     const wait = RESTART_BACKOFF_MS[Math.min(this.restarts, RESTART_BACKOFF_MS.length - 1)];
     this.restarts++;
     await new Promise((r) => setTimeout(r, wait));
@@ -257,12 +156,6 @@ export class BlockIndexDaemonClient {
       this.http = null;
       return;
     }
-    try {
-      this.child?.kill();
-    } catch {
-      /* 已死 */
-    }
-    this.child = null;
   }
 
   /** 显式停内核（设置页「停用内核」）：无论 resident 与否都优雅停机。 */
@@ -273,45 +166,13 @@ export class BlockIndexDaemonClient {
     this.http = null;
     if (http) {
       await http.stop().catch(() => {});
-      return;
     }
-    try {
-      this.child?.kill();
-    } catch {
-      /* 已死 */
-    }
-    this.child = null;
   }
 
   // ------------------------------------------------------------------
   // 协议
   // ------------------------------------------------------------------
 
-  private onStdout(chunk: string): void {
-    this.buf += chunk;
-    let nl: number;
-    while ((nl = this.buf.indexOf('\n')) >= 0) {
-      const line = this.buf.slice(0, nl).trim();
-      this.buf = this.buf.slice(nl + 1);
-      if (!line) continue;
-      let msg: { id?: number; ok?: boolean; data?: unknown; ev?: string; version?: number; done?: number; total?: number };
-      try {
-        msg = JSON.parse(line) as typeof msg;
-      } catch {
-        continue;
-      }
-      if (msg.ev) {
-        this.handleEvent(msg as unknown as KernelEvent);
-        continue;
-      }
-      if (typeof msg.id === 'number' && this.pending.has(msg.id)) {
-        const p = this.pending.get(msg.id)!;
-        this.pending.delete(msg.id);
-        if (msg.ok) p.resolve(msg.data);
-        else p.reject(new Error(String(msg.data ?? 'daemon error')));
-      }
-    }
-  }
 
   private rejectAllPending(e: Error): void {
     for (const p of this.pending.values()) p.reject(e);
@@ -348,24 +209,10 @@ export class BlockIndexDaemonClient {
     // hello/fts 暂不消费（与旧行为一致）
   }
 
-  private call<T = unknown>(op: string, extra: Record<string, unknown> = {}, timeoutMs = 60000): Promise<T> {
-    if (this.http) return this.http.call<T>(op, extra);
-    return new Promise<T>((resolve, reject) => {
-      const child = this.child;
-      if (!child || this.disposed) {
-        reject(new Error('daemon not running'));
-        return;
-      }
-      const id = this.nextId++;
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-      child.stdin.write(JSON.stringify({ id, op, ...extra }) + '\n');
-      setTimeout(() => {
-        if (this.pending.has(id)) {
-          this.pending.delete(id);
-          reject(new Error(`daemon call timeout: ${op}`));
-        }
-      }, timeoutMs);
-    });
+  private call<T = unknown>(op: string, extra: Record<string, unknown> = {}, _timeoutMs = 60000): Promise<T> {
+    const http = this.http;
+    if (!http) return Promise.reject(new Error('daemon not running'));
+    return http.call<T>(op, extra);
   }
 
   /** 完整「退出内核并退出 Obsidian」（顶栏退出菜单 2026-11-29）：内核广播

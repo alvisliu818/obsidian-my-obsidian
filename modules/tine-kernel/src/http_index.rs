@@ -7,7 +7,7 @@
 //! hyper/axum 更省依赖，也便于把 `Connection: close` 语义钉死。
 
 use crate::index_db::IndexDb;
-use crate::index_engine::IndexEngine;
+use crate::index_write::IndexWriter;
 use crate::tine_runtime::RuntimeSlot;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -18,7 +18,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub type Handler = Arc<dyn Fn(&str, &Value) -> Result<Value, String> + Send + Sync>;
+pub type Handler =
+    Arc<dyn Fn(&str, &Value) -> Result<(Value, Option<Value>), String> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct KernelInfo {
@@ -50,8 +51,8 @@ pub struct HttpServer {
 impl HttpServer {
     pub fn start(
         db: Arc<Mutex<IndexDb>>,
+        writer: Arc<Mutex<IndexWriter>>,
         info: KernelInfo,
-        engine: Arc<Mutex<Option<Arc<IndexEngine>>>>,
         tine: Arc<RuntimeSlot>,
     ) -> Result<Self, String> {
         let token = make_token();
@@ -67,9 +68,12 @@ impl HttpServer {
 
         let handler: Handler = {
             let db = Arc::clone(&db);
-            let engine = Arc::clone(&engine);
+            let writer = Arc::clone(&writer);
             let tine = Arc::clone(&tine);
-            Arc::new(move |op: &str, body: &Value| dispatch_index(&db, &engine, &tine, op, body))
+            let clients = Arc::clone(&clients);
+            Arc::new(move |op: &str, body: &Value| {
+                dispatch_index(&db, &writer, &tine, &clients, op, body)
+            })
         };
 
         {
@@ -187,13 +191,22 @@ pub fn write_discovery(
     std::fs::rename(&tmp, &file).map_err(|error| format!("discovery rename: {error}"))
 }
 
+fn changed_event(version: u64, paths: Option<Vec<String>>) -> Value {
+    let mut event = json!({ "ev": "changed", "version": version });
+    if let (Some(object), Some(paths)) = (event.as_object_mut(), paths) {
+        object.insert("paths".into(), json!(paths));
+    }
+    event
+}
+
 fn dispatch_index(
     db: &Arc<Mutex<IndexDb>>,
-    engine: &Arc<Mutex<Option<Arc<IndexEngine>>>>,
+    writer: &Arc<Mutex<IndexWriter>>,
     tine: &Arc<RuntimeSlot>,
+    clients: &Arc<Mutex<Vec<TcpStream>>>,
     op: &str,
     body: &Value,
-) -> Result<Value, String> {
+) -> Result<(Value, Option<Value>), String> {
     // Tine PageHost 的 HTTP 面：同一个进程内持有 Store/PageHost，前端不再
     // spawn 第二个 --stdio 内核。前缀隔离，避免和索引 op（open 等）撞名。
     if let Some(name) = op.strip_prefix("tine.") {
@@ -201,57 +214,43 @@ fn dispatch_index(
             .0
             .lock()
             .map_err(|_| "tine runtime poisoned".to_string())?;
-        return Ok(runtime.handle(name, body));
+        return Ok((runtime.handle(name, body), None));
     }
-    // 已经是 Rust 原生实现的读面/属性面先走本地，剩下的写面与生命周期 op
-    // 在索引写入迁移完成前交给旧引擎；客户端拿到的协议与结果不变。
-    let native = match op {
-        "stats" => Some({
-            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
-            db.stats()
-        }),
-        "query" => Some({
-            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
-            let name = body
-                .get("q")
-                .and_then(Value::as_str)
-                .or_else(|| body.get("name").and_then(Value::as_str))
-                .unwrap_or_default();
-            let args = body.get("args").cloned().unwrap_or_else(|| json!({}));
-            db.query(name, &args)
-        }),
-        "propsSet" => Some({
-            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
-            db.props_set(
-                body.get("path").and_then(Value::as_str).unwrap_or_default(),
-                body.get("key").and_then(Value::as_str).unwrap_or_default(),
-                body.get("value").and_then(Value::as_str).unwrap_or_default(),
-                body.get("isDir").and_then(Value::as_bool).unwrap_or(false),
-            )
-        }),
-        "propsDelete" => Some({
-            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
-            db.props_delete(
-                body.get("path").and_then(Value::as_str).unwrap_or_default(),
-                body.get("key").and_then(Value::as_str).unwrap_or_default(),
-            )
-        }),
-        "propsList" => Some({
-            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
-            db.props_list(body.get("path").and_then(Value::as_str).unwrap_or_default())
-        }),
-        "propsQuery" => Some({
-            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
-            let query = body.get("query").cloned().unwrap_or_else(|| json!({}));
-            db.props_query(&query)
-        }),
-        "dvPages" => Some({
-            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
-            db.dv_pages()
-        }),
-        "dvPrune" => Some({
-            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
-            let keep = body
+
+    let write_result: Option<Result<(Value, Option<Value>), String>> = match op {
+        "sync" => {
+            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let outcome = guard.sync()?;
+            guard.bump_version();
+            let version = guard.version();
+            Some(Ok((
+                outcome.data,
+                Some(changed_event(version, outcome.changed_paths)),
+            )))
+        }
+        "rebuild" => {
+            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let outcome = guard.rebuild()?;
+            guard.bump_version();
+            let version = guard.version();
+            Some(Ok((
+                outcome.data,
+                Some(changed_event(version, outcome.changed_paths)),
+            )))
+        }
+        "turbo" => {
+            let mode = body.get("mode").and_then(Value::as_str).unwrap_or("rebuild");
+            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let outcome = guard.turbo(mode)?;
+            guard.bump_version();
+            let version = guard.version();
+            Some(Ok((
+                outcome.data,
+                Some(changed_event(version, outcome.changed_paths)),
+            )))
+        }
+        "upsert" => {
+            let paths = body
                 .get("paths")
                 .and_then(Value::as_array)
                 .map(|items| {
@@ -262,35 +261,187 @@ fn dispatch_index(
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
-            db.dv_prune(&keep)
-        }),
-        "dvRecreate" => Some({
+            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let outcome = guard.upsert(&paths)?;
+            guard.bump_version();
+            let version = guard.version();
+            Some(Ok((
+                outcome.data,
+                Some(changed_event(version, outcome.changed_paths)),
+            )))
+        }
+        "delete" => {
+            let paths = body
+                .get("paths")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let outcome = guard.delete(&paths)?;
+            guard.bump_version();
+            let version = guard.version();
+            Some(Ok((
+                outcome.data,
+                Some(changed_event(version, outcome.changed_paths)),
+            )))
+        }
+        "setExt" => {
+            let files = body.get("files").cloned().unwrap_or_else(|| json!([]));
+            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let outcome = guard.set_ext(&files)?;
+            guard.bump_version();
+            let version = guard.version();
+            Some(Ok((
+                outcome.data,
+                Some(changed_event(version, outcome.changed_paths)),
+            )))
+        }
+        "extSearch" => {
+            let tokens = body
+                .get("tokens")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let not = body
+                .get("not")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let limit = body
+                .get("limit")
+                .and_then(Value::as_u64)
+                .unwrap_or(30) as usize;
+            let guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            Some(guard.ext_search(&tokens, &not, limit).map(|data| (data, None)))
+        }
+        "setConfig" => {
+            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            Some(Ok((guard.set_config(body).data, None)))
+        }
+        "open" => {
+            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            Some(Ok((guard.open_host().data, None)))
+        }
+        "vacuum" => {
+            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let outcome = guard.vacuum()?;
+            guard.bump_version();
+            let version = guard.version();
+            Some(Ok((
+                outcome.data,
+                Some(changed_event(version, outcome.changed_paths)),
+            )))
+        }
+        "dvPage" => {
+            let path = body.get("path").and_then(Value::as_str).unwrap_or_default();
+            let guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            Some(guard.dv_page(path).map(|data| (data, None)))
+        }
+        _ => None,
+    };
+    if let Some(result) = write_result {
+        return result;
+    }
+
+    // 已经是 Rust 原生实现的读面/属性面先走本地；未迁移的生命周期 op
+    // （open/hostQuit/exitAll 等）仍回落到旧引擎，直到删除旧内核。
+    let native: Option<Result<(Value, Option<Value>), String>> = match op {
+        "stats" => Some({
             let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
-            db.dv_recreate()
+            db.stats().map(|data| (data, None))
         }),
-        "ping" => Some(Ok(json!({ "pong": true, "protocol": 2 }))),
-        "close" | "shutdown" => Some(Ok(json!({ "closing": true }))),
+        "query" => Some({
+            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
+            let name = body
+                .get("q")
+                .and_then(Value::as_str)
+                .or_else(|| body.get("name").and_then(Value::as_str))
+                .unwrap_or_default();
+            let args = body.get("args").cloned().unwrap_or_else(|| json!({}));
+            db.query(name, &args).map(|data| (data, None))
+        }),
+        "propsSet" => Some({
+            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
+            db.props_set(
+                body.get("path").and_then(Value::as_str).unwrap_or_default(),
+                body.get("key").and_then(Value::as_str).unwrap_or_default(),
+                body.get("value").and_then(Value::as_str).unwrap_or_default(),
+                body.get("isDir").and_then(Value::as_bool).unwrap_or(false),
+            )
+            .map(|data| (data, None))
+        }),
+        "propsDelete" => Some({
+            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
+            db.props_delete(
+                body.get("path").and_then(Value::as_str).unwrap_or_default(),
+                body.get("key").and_then(Value::as_str).unwrap_or_default(),
+            )
+            .map(|data| (data, None))
+        }),
+        "propsList" => Some({
+            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
+            db.props_list(body.get("path").and_then(Value::as_str).unwrap_or_default())
+                .map(|data| (data, None))
+        }),
+        "propsQuery" => Some({
+            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
+            let query = body.get("query").cloned().unwrap_or_else(|| json!({}));
+            db.props_query(&query).map(|data| (data, None))
+        }),
+        "dvPages" => Some(Ok((json!({ "rows": [] }), None))),
+        "dvPrune" => Some(Ok((json!({ "dropped": 0 }), None))),
+        "dvRecreate" => Some(Ok((json!({ "ok": true }), None))),
+        "ping" => Some(Ok((json!({ "pong": true, "protocol": 2 }), None))),
+        "hostQuit" => {
+            let frame = format!(
+                "data: {}\n\n",
+                serde_json::to_string(&IndexWriter::host_quit_event())
+                    .unwrap_or_else(|_| "{}".into())
+            );
+            let before = clients.lock().map(|guard| guard.len()).unwrap_or(0);
+            broadcast_raw(clients, frame.as_bytes());
+            Some(Ok((json!({ "ok": true, "clients": before }), None)))
+        }
+        "exitAll" => {
+            let frame = format!(
+                "data: {}\n\n",
+                serde_json::to_string(&IndexWriter::host_quit_event())
+                    .unwrap_or_else(|_| "{}".into())
+            );
+            let before = clients.lock().map(|guard| guard.len()).unwrap_or(0);
+            broadcast_raw(clients, frame.as_bytes());
+            std::thread::spawn(|| {
+                std::thread::sleep(Duration::from_secs(10));
+                std::process::exit(0);
+            });
+            Some(Ok((json!({ "ok": true, "clients": before }), None)))
+        }
+        "close" | "shutdown" => Some(Ok((json!({ "closing": true }), None))),
         _ => None,
     };
     if let Some(result) = native {
         return result;
     }
 
-    let guard = engine.lock().map_err(|_| "index engine slot poisoned".to_string())?;
-    let Some(engine) = guard.as_ref() else {
-        return Err(format!(
-            "op {op} not available: index engine is not running"
-        ));
-    };
-    let timeout = if matches!(
-        op,
-        "sync" | "rebuild" | "turbo" | "upsert" | "delete" | "setExt" | "extSearch" | "vacuum"
-    ) {
-        Duration::from_secs(120)
-    } else {
-        Duration::from_secs(30)
-    };
-    engine.request(op, body, timeout)
+    Err(format!("op {op} not available: index kernel has no handler"))
 }
 
 fn serve_connection(
@@ -373,7 +524,20 @@ fn serve_connection(
                 );
             }
             match handler(&op, &body) {
-                Ok(data) => respond_json(&mut stream, 200, &json!({"ok": true, "data": data})),
+                Ok((data, event)) => {
+                    respond_json(&mut stream, 200, &json!({"ok": true, "data": data}))?;
+                    if let Some(event) = event {
+                        broadcast_raw(
+                            clients,
+                            format!(
+                                "data: {}\n\n",
+                                serde_json::to_string(&event).unwrap_or_else(|_| "null".into())
+                            )
+                            .as_bytes(),
+                        );
+                    }
+                    Ok(())
+                }
                 Err(error) => respond_json(&mut stream, 200, &json!({"ok": false, "error": error})),
             }
         }
@@ -507,7 +671,7 @@ fn respond_empty(stream: &mut TcpStream, status: u16) -> Result<(), String> {
     Ok(())
 }
 
-fn broadcast_raw(clients: &Arc<Mutex<Vec<TcpStream>>>, bytes: &[u8]) {
+pub(crate) fn broadcast_raw(clients: &Arc<Mutex<Vec<TcpStream>>>, bytes: &[u8]) {
     if let Ok(mut clients) = clients.lock() {
         let mut dead = Vec::new();
         for (index, stream) in clients.iter_mut().enumerate() {
@@ -626,7 +790,17 @@ pub fn run_index_http(
     obsidian_exe: &str,
 ) -> Result<(), String> {
     let db = Arc::new(Mutex::new(IndexDb::open(Path::new(db_path))?));
-    let engine_slot: Arc<Mutex<Option<Arc<IndexEngine>>>> = Arc::new(Mutex::new(None));
+    let writer = Arc::new(Mutex::new(IndexWriter::open(
+        db_path,
+        vault,
+        index_ignore.as_deref(),
+        true,
+    )?));
+    if !obsidian_exe.trim().is_empty() {
+        if let Ok(mut writer) = writer.lock() {
+            writer.set_open_exe(obsidian_exe);
+        }
+    }
     let tine = RuntimeSlot::new(vault);
     let started_at = now_ms();
     let info = KernelInfo {
@@ -636,10 +810,27 @@ pub fn run_index_http(
     };
     let server = HttpServer::start(
         Arc::clone(&db),
+        Arc::clone(&writer),
         info,
-        Arc::clone(&engine_slot),
         Arc::clone(&tine),
     )?;
+    {
+        let clients = server.clients_handle();
+        if let Ok(mut writer) = writer.lock() {
+            writer.set_progress_hook(Arc::new(move |done, total| {
+                let frame = format!(
+                    "data: {}\n\n",
+                    serde_json::to_string(&json!({
+                        "ev": "progress",
+                        "done": done,
+                        "total": total,
+                    }))
+                    .unwrap_or_else(|_| "null".into())
+                );
+                broadcast_raw(&clients, frame.as_bytes());
+            }));
+        }
+    }
     {
         let clients = server.clients_handle();
         if let Ok(mut runtime) = tine.0.lock() {
@@ -652,29 +843,25 @@ pub fn run_index_http(
             }));
         }
     }
-
-    match IndexEngine::spawn(db_path, vault, index_ignore.as_deref()) {
-        Ok((engine, events)) => {
-            *engine_slot.lock().map_err(|_| "index engine slot poisoned")? =
-                Some(Arc::new(engine));
-            let clients = server.clients_handle();
-            std::thread::spawn(move || {
-                for event in events {
-                    if event.get("ev").and_then(Value::as_str) == Some("hello") {
-                        continue;
+    {
+        let writer = Arc::clone(&writer);
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(30 * 60));
+            if let Ok(mut writer) = writer.lock() {
+                match writer.sync_ext() {
+                    Ok((known, updated, removed)) => {
+                        if updated > 0 || removed > 0 {
+                            eprintln!(
+                                "[tine-kernel] periodic ext sync: known {known}, updated {updated}, removed {removed}"
+                            );
+                        }
                     }
-                    let frame = format!(
-                        "data: {}\n\n",
-                        serde_json::to_string(&event).unwrap_or_else(|_| "null".into())
-                    );
-                    broadcast_raw(&clients, frame.as_bytes());
+                    Err(error) => eprintln!("[tine-kernel] periodic ext sync failed: {error}"),
                 }
-            });
-        }
-        Err(error) => {
-            eprintln!("[tine-kernel] index engine unavailable: {error}");
-        }
+            }
+        });
     }
+
     write_discovery(
         db_path,
         server.port,
@@ -687,14 +874,13 @@ pub fn run_index_http(
     #[cfg(windows)]
     {
         if tray {
-            // 索引托盘尚未迁移：旧 tray.rs 是 Tine 页面菜单，套到 --index 上会
-            // 打开 Tine 页面清单、甚至另起一个 --stdio 内核（双内核）。这里先
-            // 不建托盘，等旧内核托盘能力移植后再打开。
-            eprintln!("[tine-kernel] index tray not migrated yet; running headless");
+            crate::tray::spawn_index(
+                Arc::clone(&writer),
+                server.clients_handle(),
+                vault.to_string(),
+            );
         }
     }
-    let _ = obsidian_exe;
-
     eprintln!(
         "[tine-kernel] index kernel on 127.0.0.1:{} (proto 2, db {})",
         server.port, db_path

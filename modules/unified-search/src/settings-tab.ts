@@ -51,7 +51,7 @@ export class UnifiedSearchSettingTab extends PluginSettingTab {
 		containerEl.empty();
 		containerEl.createEl("h2", { text: "my Unified Search" });
 		containerEl.createEl("p", {
-			text: "统一搜索 = 索引守护进程（logseq 模块拉起,better-sqlite3 + FTS5,库文件在 E:\\HOME\\Runtime\\unified-index）。守护进程没运行时无本地结果。语法：词与词 AND、\"短语\"、-排除、tag:/path:/ext:/backlink: 过滤。本地索引的重建/开关在 logseq 模块设置里。",
+			text: "统一搜索 = 索引内核（tine-kernel.exe，Rust + FTS5，库文件在 E:\\HOME\\Runtime\\unified-index）。内核没运行时无本地结果。语法：词与词 AND、\"短语\"、-排除、tag:/path:/ext:/backlink: 过滤。本地索引的重建/开关在 logseq 模块设置里。",
 			cls: "setting-item-description",
 		});
 

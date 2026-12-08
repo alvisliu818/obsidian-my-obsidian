@@ -1502,6 +1502,8 @@ dependencies = [
 name = "tine-kernel"
 version = "0.1.0"
 dependencies = [
+ "percent-encoding",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",

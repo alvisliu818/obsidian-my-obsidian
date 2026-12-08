@@ -1114,9 +1114,9 @@ export class LogseqEditorSettingTab extends PluginSettingTab {
 
       const d = this.plugin.daemonIndex;
       const detail = d
-        ? '索引守护进程运行中（独立 node 进程,库文件在 unified-index）。'
-        : '索引守护进程未运行——daemon-only 模式下没有索引（反链/标签/搜索不可用）。';
-      const actions = new Setting(containerEl).setName('索引守护进程').setDesc(detail);
+        ? '索引内核运行中（tine-kernel.exe，库文件在 unified-index）。'
+        : '索引内核未运行——daemon-only 模式下没有索引（反链/标签/搜索不可用）。';
+      const actions = new Setting(containerEl).setName('索引内核').setDesc(detail);
       actions.addButton((b) =>
         b.setButtonText('同步').onClick(async () => {
           if (!this.plugin.daemonIndex) return;

@@ -38,7 +38,7 @@ if (!VAULT) {
 }
 
 // --only main.js,styles.css —— 增量部署:只替换列出的单文件,跳过所有
-// 目录段(basedpyright/pty-helper/monaco-workers/better-sqlite3)。主库日常
+// 目录段(basedpyright/pty-helper/monaco-workers/node_modules)。主库日常
 // 更新用:那些大目录早就在位且不随功能改动,网盘上重写它们只有风险没收益。
 const onlyFlag = args.indexOf("--only");
 const only = onlyFlag >= 0
@@ -100,6 +100,19 @@ const TARGET = path.join(VAULT, ".obsidian", "plugins", "obsidian-my-obsidian");
 
 if (!existsSync(TARGET)) mkdirSync(TARGET, { recursive: true });
 
+// 旧 Node 索引内核退场：清掉旧产物/边车，避免用户目录里还留着可执行脚本。
+for (const rel of ["MyKernel.cjs", "node_modules", "traybin"]) {
+	const old = path.join(TARGET, rel);
+	if (existsSync(old)) {
+		try {
+			rmSync(old, { recursive: true, force: true });
+			console.log(`  - 清理旧内核产物 ${rel}`);
+		} catch (error) {
+			console.warn(`  ! 清理 ${rel} 失败: ${error.message}`);
+		}
+	}
+}
+
 for (const f of ["main.js", "manifest.json", "styles.css"]) {
 	if (!wanted(f)) continue;
 	const src = path.join(ROOT, f);
@@ -122,6 +135,9 @@ if (wanted("tine-kernel.exe")) {
 			if (same) {
 				console.log("  tine-kernel.exe  (unchanged)");
 			} else {
+				// Windows 会锁住正在运行的 exe：先让 discovery 对应的内核优雅停机，
+				// 再复制；客户端下次连接会拉起新内核。
+				await shutdownDeployedKernels();
 				copyFileSync(kernelSrc, kernelDst);
 				console.log(`  tine-kernel.exe  (sha256 ${createHash("sha256").update(bytes).digest("hex").slice(0, 8)})`);
 			}
@@ -313,13 +329,11 @@ if (!only) {
 	}
 }
 
-// ---- MyKernel(内核) + better-sqlite3 边车 ----
-// 守护进程是独立 node 进程,无 PnP——better-sqlite3(原生模块,FTS5 预编译)
-// 以传统 node_modules 布局放插件目录,从 unplugged 取(构建产物不进 git)。
+// ---- 内核换血钩子 ----
 
 /**
  * 内核换血（R2b,kernel-separation-design.md §6.6）:常驻内核持有的是**已加载
- * 进内存的旧代码**——部署新 index-daemon.cjs 后主动停掉它,下次 Obsidian
+ * 进内存的旧代码**——部署新 tine-kernel.exe 后主动停掉它,下次 Obsidian
  * 启动（或运行中的客户端退避重启）自动 spawn 新版。发现文件在
  * <dbDir>/kernel-*.json（dbDir 取 data.json 的 sqliteDbDir,缺省 =
  * unified-index 默认目录）;vault 不匹配的内核不动（别库的）。运行中的
@@ -374,71 +388,8 @@ async function shutdownDeployedKernels() {
 	return stopped;
 }
 
-if (wanted("MyKernel.cjs")) {
-	const kernelJs = path.join(ROOT, "MyKernel.cjs");
-	if (existsSync(kernelJs)) {
-		const ok = atomicWriteFile(kernelJs, path.join(TARGET, "MyKernel.cjs"));
-		if (ok) await shutdownDeployedKernels();
-	} else {
-		console.warn("  ! 缺少 MyKernel.cjs(先 yarn node esbuild.mjs production)");
-	}
-}
-
-// ---- 托盘 helper（R2c）:systray2 JS 已打进 index-daemon.cjs,这里只补平台
-// 二进制。helper 经 __dirname/traybin 解析=bundle 所在插件目录。
+// ---- 托盘图标（Rust 内核托盘）----
 if (!only) {
-	const binName =
-		process.platform === "win32"
-			? "tray_windows_release.exe"
-			: process.platform === "darwin"
-				? "tray_darwin_release"
-				: "tray_linux_release";
-	let trayBinSrc = null;
-	try {
-		// pnpm（2026-11-23 迁移）：直连依赖 node_modules/systray2 常规解析。
-		trayBinSrc = path.join(
-			path.dirname(createRequire(path.join(ROOT, "package.json")).resolve("systray2/package.json")),
-			"traybin",
-			binName,
-		);
-	} catch { /* 解析不到就报缺 */ }
-	// 复制守则（2026-11-05 实测）：换血钩子停旧内核后,运行中 Obsidian 的客户端
-	// 会在 ~1s 内 respawn 新内核+helper 并**重新锁住 exe**——直接 copyFileSync
-	// 会 EBUSY 且炸掉整个部署。守则：内容相同即跳过（二进制基本不变）+ EBUSY
-	// 退避重试 + 失败只警告不中断（图标等后续步骤必须继续跑）。
-	const copyExeSafe = (src, dst, label) => {
-		try {
-			if (
-				existsSync(dst) &&
-				createHash("sha256").update(readFileSync(dst)).digest("hex") ===
-					createHash("sha256").update(readFileSync(src)).digest("hex")
-			) {
-				console.log(`  ${label}  (unchanged, skip)`);
-				return true;
-			}
-		} catch { /* 读不了就强制试复制 */ }
-		const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-		for (let attempt = 1; attempt <= 3; attempt++) {
-			try {
-				copyFileSync(src, dst);
-				console.log(`  ${label}`);
-				return true;
-			} catch (e) {
-				if (attempt < 3) wait(1200);
-				else {
-					console.warn(`  ! ${label} 复制失败(被运行中的 helper/内核锁定,本次跳过): ${e?.message || e}`);
-					return false;
-				}
-			}
-		}
-		return false;
-	};
-	if (trayBinSrc && existsSync(trayBinSrc)) {
-		mkdirSync(path.join(TARGET, "traybin"), { recursive: true });
-		copyExeSafe(trayBinSrc, path.join(TARGET, "traybin", binName), `traybin/${binName}`);
-	} else {
-		console.warn("  ! systray2 托盘二进制未找到（托盘不可用,内核无头继续）——先 pnpm add systray2");
-	}
 	// 托盘图标（R2c）:kernelTray.ts 从 <bundle 目录>/assets/kernel.ico 读——
 	// 漏了它托盘静默禁用（icon missing → null,2026-11-05 实测教训）。
 	const iconSrc = path.join(ROOT, "assets", "kernel.ico");
@@ -503,115 +454,6 @@ if (wanted("lazy")) {
 	if (existsSync(lazyDir)) {
 		cpSync(lazyDir, path.join(TARGET, "lazy"), { recursive: true });
 		console.log("  lazy/");
-	}
-}
-
-if (!only) {
-	// pnpm（2026-11-23 迁移）：better-sqlite3 直连依赖，node_modules 常规解析
-	//（require.resolve 返回 .pnpm 真实目录），旧 unplugged 目录猜测整段删除。
-	let bs3Dir = null;
-	try {
-		bs3Dir = path.dirname(
-			createRequire(path.join(ROOT, "package.json")).resolve("better-sqlite3/package.json"),
-		);
-	} catch { /* 依赖缺失,走目录猜测 */ }
-	if (bs3Dir && existsSync(bs3Dir)) {
-	const src = bs3Dir;
-	const dst = path.join(TARGET, "node_modules", "better-sqlite3");
-	// 换血竞态守则（copyExeSafe 同款,2026-11-05 第二次踩实）：部署钩子停旧内核
-	// 后,运行中 Obsidian 的旧客户端 ~1s 内 respawn 新内核,**重新锁住
-	// better_sqlite3.node** → rmSync EPERM 直接炸掉整个 deploy。而边车内容几乎
-	// 从不变——.node 哈希一致就整段跳过;真要升级且被锁:警告不中断（本次沿用
-	// 旧边车跑,下轮部署内核自然解锁后补齐;rm 可能已删部分 JS 文件,cpSync 会
-	// 尽力补回,极端情况下新旧混杂——重跑一次部署即收敛）。
-	const bs3Node = path.join("build", "Release", "better_sqlite3.node");
-	const shaOf = (p) => {
-		try {
-			return createHash("sha256").update(readFileSync(p)).digest("hex");
-		} catch {
-			return null;
-		}
-	};
-	const srcNode = shaOf(path.join(src, bs3Node));
-	// 完整性哨兵（2026-11-07）：.node 哈希一致但 bindings/file-uri-to-path 缺
-	// 入口文件 = 历史某次部署中途残缺——skip 会把残缺状态永久固化（内核每次
-	// spawn 都静默降级 node:sqlite 无 FTS5）。有缺件就不 skip,走重装补齐。
-	const sidecarComplete = (relDir) => {
-		for (const f of ["index.js", "package.json"]) {
-			if (!existsSync(path.join(dst, relDir, f))) return false;
-		}
-		return true;
-	};
-	const complete =
-		srcNode !== null &&
-		srcNode === shaOf(path.join(dst, bs3Node)) &&
-		sidecarComplete(path.join("bindings")) &&
-		sidecarComplete(path.join("file-uri-to-path"));
-	if (complete) {
-		console.log("  node_modules/better-sqlite3  (unchanged, skip)");
-	} else {
-		try {
-			rmSync(dst, { recursive: true, force: true });
-		} catch (e) {
-			console.warn(`  ! better-sqlite3 边车被运行中内核锁定,rm 不完整(继续尽力覆盖): ${e?.message || e}`);
-		}
-		try {
-			cpSync(src, dst, {
-				recursive: true,
-				// 只带运行时需要的:lib/index/package.json + 编译产物。prebuild-install
-				// 是装包期工具,deps/** 是 sqlite 源码(几 MB),都不要。
-				filter: (f) => {
-					const rel = path.relative(src, f).split(path.sep).join("/");
-					return (
-						rel === "" ||
-						rel === "package.json" ||
-						rel === "index.js" ||
-						rel === "LICENSE" ||
-						rel === "lib" ||
-						rel === "build" ||
-						rel.startsWith("lib/") ||
-						rel.startsWith("build/") ||
-						rel.startsWith("deps/license")
-					);
-				},
-			});
-			console.log("  node_modules/better-sqlite3");
-		} catch (e) {
-			console.warn(`  ! better-sqlite3 边车复制失败(内核锁着旧 .node,本次沿用旧边车,稍后重跑部署收敛): ${e?.message || e}`);
-		}
-	}
-	// better-sqlite3 的运行时依赖 bindings(定位 .node)与 file-uri-to-path——
-	// pnpm（2026-11-23 迁移）：从 better-sqlite3 自己的 package.json 解析
-	//（.pnpm 虚拟 store 内互查），不再读 yarn cache zip。
-	let bindingsDir = null;
-	try {
-		bindingsDir = path.dirname(
-			createRequire(path.join(src, "package.json")).resolve("bindings/package.json"),
-		);
-	} catch { /* 解析不到=未安装 */ }
-	if (bindingsDir && existsSync(bindingsDir)) {
-		const bDst = path.join(TARGET, "node_modules", "bindings");
-		rmSync(bDst, { recursive: true, force: true });
-		cpSync(bindingsDir, bDst, { recursive: true });
-		// bindings 的运行时依赖 file-uri-to-path(纯 JS)——从 bindings 自己的
-		// package.json 解析（.pnpm 内互查）。
-		let f2pDir = null;
-		try {
-			f2pDir = path.dirname(
-				createRequire(path.join(bindingsDir, "package.json")).resolve("file-uri-to-path/package.json"),
-			);
-		} catch { /* 找不到就报缺 */ }
-		if (f2pDir && existsSync(f2pDir)) {
-			const fDst = path.join(TARGET, "node_modules", "file-uri-to-path");
-			rmSync(fDst, { recursive: true, force: true });
-			cpSync(f2pDir, fDst, { recursive: true });
-		}
-		console.log("  node_modules/better-sqlite3 + bindings  (FTS5)");
-	} else {
-		console.warn("  ! bindings 未找到(better-sqlite3 运行时定位 .node 需要)");
-	}
-	} else {
-		console.warn("  ! better-sqlite3 未安装(守护进程将回落 node:sqlite,无 FTS5)");
 	}
 }
 

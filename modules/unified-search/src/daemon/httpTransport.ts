@@ -1,7 +1,7 @@
 /**
  * HTTP/SSE 客户端传输（R1b，docs/kernel-separation-design.md §5/§6.1）。
  *
- * 与 daemonMain --http 模式（proto 2）配对。启动序（§6.1）：
+ * 与 `tine-kernel.exe --index --http`（proto 2）配对。启动序（§6.1）：
  *   读 discovery → /ping 探活 → 活：复用（跳过 spawn）→ 开 SSE
  *                              → 死：spawn --http → 轮询至活 → 开 SSE
  * 缓存/version/重启退避不属于本层——那是 BlockIndexDaemonClient 的职责；
@@ -34,18 +34,16 @@ const startingByDb: Map<string, Promise<void>> =
 export interface HttpTransportOptions {
   /** discovery 锚点 = dbPath（§3）。 */
   dbPath: string;
-  /** MyKernel.cjs 绝对路径（spawn 用；必须绝对——2026-10-25 教训）。 */
+  /** tine-kernel.exe 绝对路径（spawn 用；必须绝对——2026-10-25 教训）。 */
   scriptPath: string;
-  /** `rust` = scriptPath 是 tine-kernel.exe，spawn 时补 `--index`；
-   *  `node`/缺省 = 旧 MyKernel.cjs。 */
-  engine?: 'node' | 'rust';
   /** vault 根绝对路径（探活匹配 + --vault）。 */
   vault: string;
   /** 附加 daemon 参数（--index-ignore <json> 等；--http 由本层自动追加）。 */
   extraArgs?: string[];
   /** Obsidian.exe 绝对路径（托盘「打开」动作直派协议 URL 用，R2c）。 */
   obsidianExe?: string;
-  findNode: () => Promise<string | null>;
+  /** 兼容旧测试注入；Rust 内核不再需要系统 node。 */
+  findNode?: () => Promise<string | null>;
   onEvent: (ev: KernelEvent) => void;
   /** SSE 流断开（= 内核退出/失联）；重启退避由上层管。 */
   onExit: () => void;
@@ -290,31 +288,17 @@ export class HttpTransport {
   }
 
   private async spawnInner(): Promise<void> {
-    const node = this.opts.engine === 'rust' ? 'rust' : await this.opts.findNode();
-    if (this.opts.engine !== 'rust' && !node) throw new Error('system node not found for MyKernel');
-    const args = this.opts.engine === 'rust'
-      ? [
-          '--index',
-          '--db',
-          this.opts.dbPath,
-          '--vault',
-          this.opts.vault,
-          ...(this.opts.extraArgs ?? []),
-          '--http',
-          ...(this.opts.obsidianExe ? ['--obsidian-exe', this.opts.obsidianExe] : []),
-        ]
-      : [
-          this.opts.scriptPath,
-          '--db',
-          this.opts.dbPath,
-          '--vault',
-          this.opts.vault,
-          ...(this.opts.extraArgs ?? []),
-          '--http',
-          ...(this.opts.obsidianExe ? ['--obsidian-exe', this.opts.obsidianExe] : []),
-        ];
-    const cmd = this.opts.engine === 'rust' ? this.opts.scriptPath : (node ?? 'node');
-    const child = this.spawnImpl(cmd, args);
+    const args = [
+      '--index',
+      '--db',
+      this.opts.dbPath,
+      '--vault',
+      this.opts.vault,
+      ...(this.opts.extraArgs ?? []),
+      '--http',
+      ...(this.opts.obsidianExe ? ['--obsidian-exe', this.opts.obsidianExe] : []),
+    ];
+    const child = this.spawnImpl(this.opts.scriptPath, args);
     this.child = child;
     child.on('exit', () => {
       if (!this.stopped) this.opts.onExit();

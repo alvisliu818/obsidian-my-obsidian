@@ -159,7 +159,7 @@ export class UnifiedSearchModal extends SuggestModal<Suggestion> {
           kind: "hit",
           path: "",
           blockId: null,
-          text: "索引守护进程未运行——在 logseq 模块设置里开启 SQLite 索引并重启 Obsidian。",
+          text: "索引内核未运行——在 logseq 模块设置里开启 SQLite 索引并重启 Obsidian。",
         },
       ];
     }

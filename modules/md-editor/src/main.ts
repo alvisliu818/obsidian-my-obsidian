@@ -373,9 +373,9 @@ export default class LogseqEditorPlugin extends Plugin {
     // 备份/参考资料不吃索引内存(~99 万块 ≈ 250-300MB),反链面板也没有副本噪音。
     // 谓词直读设置(每次调用现取),设置热改后即时推送守护进程。
     //
-    // 档位 2(2026-10-25):桌面 + sqliteIndexEnabled 时改走守护进程——
-    // 独立 node 进程独占 SQLite(better-sqlite3,FTS5),渲染进程只留小常驻
-    // 缓存(byId 池 ~90 块/标签/卡片),JS 堆 -160~190MB。失败自动回落内存索引。
+    // 档位 2(2026-10-25):桌面 + sqliteIndexEnabled 时改走常驻内核——
+    // tine-kernel.exe 独占 SQLite(FTS5),渲染进程只留小常驻缓存
+    // (byId 池 ~90 块/标签/卡片),JS 堆 -160~190MB。
     const daemonMode = Platform.isDesktopApp && this.settings.sqliteIndexEnabled;
     if (daemonMode) {
       phase('pre-daemon');
@@ -618,7 +618,7 @@ export default class LogseqEditorPlugin extends Plugin {
         if (this.daemonIndex) {
           void this.daemonIndex.rebuild().then(() => new Notice('Block index rebuilt (daemon).'));
         } else {
-          new Notice('索引守护进程未运行(daemon-only,无索引可重建)。');
+          new Notice('索引内核未运行(daemon-only,无索引可重建)。');
         }
       },
     });

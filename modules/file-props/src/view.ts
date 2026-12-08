@@ -41,7 +41,7 @@ export class FilePropsView extends ItemView {
 		if (!this.plugin.getDaemon()) {
 			root.createDiv({
 				cls: 'lgp-fp-unavailable',
-				text: '索引内核不可用——文件属性保存在 MyKernel 的 SQLite 中（仅桌面端支持）。当前无法读写。',
+				text: '索引内核不可用——文件属性保存在 tine-kernel 的 SQLite 中（仅桌面端支持）。当前无法读写。',
 			});
 			return;
 		}

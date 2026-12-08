@@ -2,12 +2,12 @@
  * file-props —— 用户自定义文件属性。
  *
  * 给**任意文件和文件夹**（含虚拟文档树挂载的库外文件）添加 key/value 属性，
- * 权威数据存在索引守护进程的 SQLite（file_props 表，全量重建不清——见
- * md-editor/src/index/sqliteSchema.ts）。MyKernel 提供 CRUD 通道
- * （propsSet/propsDelete/propsList/propsQuery，daemonMain op）。
+ * 权威数据存在索引内核的 SQLite（file_props 表，全量重建不清——见
+ * md-editor/src/index/sqliteSchema.ts）。tine-kernel 提供 CRUD 通道
+ * （propsSet/propsDelete/propsList/propsQuery，HTTP op）。
  *
  * 与 md-editor **生命周期解耦**（2026-12-06）：本模块不再从 md-editor 实例借
- * `daemonIndex`，而是经 `kernel.ts` 按需连接 discovery / 拉起 MyKernel。md-editor
+ * `daemonIndex`，而是经 `kernel.ts` 按需连接 discovery / 拉起 tine-kernel。md-editor
  * 关着也能读写文件属性；md-editor 开着则复用同一个内核（同一 dbPath）。
  *
  * UI 两块：

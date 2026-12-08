@@ -6,9 +6,9 @@
  *   例:node scripts/pack-release-extras.mjs "E:/HOME/Local/logseq-e2e-vault/.obsidian/plugins/obsidian-my-obsidian-full-backup" "E:/HOME/Code/obsidian/obsidian-my-obsidian/dist-release"
  *
  * 产物:
- *   extras.zip — lazy/ monaco-workers/ monaco.css MyKernel.cjs assets/
+ *   extras.zip — lazy/ monaco-workers/ monaco.css tine-kernel.exe assets/
  *                syfe-kernel.py community-catalog.json media-kinds.json
- *                tiny-preload.js pty-helper/ traybin/ node_modules/
+ *                tiny-preload.js pty-helper/ node_modules/
  *   lsp.zip    — basedpyright/
  */
 import { readFileSync, writeFileSync, mkdirSync, statSync, readdirSync } from 'node:fs';
@@ -49,7 +49,7 @@ const extras = collect([
 	'lazy',
 	'monaco-workers',
 	'monaco.css',
-	'MyKernel.cjs',
+	'tine-kernel.exe',
 	'assets',
 	'embedded-editor.html',
 	'syfe-kernel.py',
@@ -57,7 +57,6 @@ const extras = collect([
 	'media-kinds.json',
 	'tiny-preload.js',
 	'pty-helper',
-	'traybin',
 	'node_modules',
 ]);
 const lsp = collect(['basedpyright']);

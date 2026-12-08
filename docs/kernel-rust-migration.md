@@ -1,51 +1,57 @@
 # 索引内核迁移到 Rust（tine-kernel）
 
-> 2026-12-08。目标：把 `MyKernel.cjs` 的统一索引能力迁到 `modules/tine-kernel`
-> 的 Rust 二进制，最终只保留一个新内核。当前是「读面 + 传输面已迁、写面过渡」
-> 的阶段，协议对客户端保持 proto 2 不变。
+> 2026-12-08 完成。`MyKernel.cjs` 已从构建、部署、客户端和运行路径删除；
+> 统一索引由 `modules/tine-kernel` 的单个 Rust 进程承担，协议仍是 proto 2。
 
 ## 1. 架构
 
 ```
 Obsidian 渲染进程
-  ├─ md-editor / file-props / unified-search
-  │    └─ HttpTransport（自动检测 tine-kernel.exe → engine=rust）
+  ├─ md-editor / file-props / unified-search / dataviewBridge
+  │    └─ HttpTransport → tine-kernel.exe --index
   │         └─ 127.0.0.1:<随机端口>  HTTP RPC + SSE
   └─ Tine 视图（同一 HttpTransport /api/tine.*；PageHost 在内核进程内）
 
 tine-kernel.exe --index
   ├─ rusqlite 打开同一个 unified-index .sqlite（WAL、busy_timeout）
-  │    ├─ stats / query（14 个查询名）/ props* / dv*  → Rust 原生
-  │    └─ sync / rebuild / turbo / upsert / delete / setExt / extSearch
-  │         └─ 过渡：stdio 子进程 MyKernel.cjs（Logseq 解析 + 写入）
-  ├─ Tine Store / WholeGraph / PageHost（`src/tine_runtime.rs`）
-  │    └─ page-mail → 同一个 /events SSE，`tine.*` HTTP RPC
+  │    ├─ 读面：stats / query（14 个查询名）/ props* / dv*
+  │    ├─ 写面：sync / rebuild / turbo / upsert / delete / setExt /
+  │    │        extSearch / setConfig / vacuum
+  │    └─ Markdown/Canvas 解析：markdown_facts.rs；SQL 物化：index_write.rs
+  ├─ Tine Store / WholeGraph / PageHost（tine_runtime.rs）
   ├─ /ping /api/:op /events(SSE) /shutdown
   ├─ discovery（与旧内核同路径、同字段）
-  └─ 托盘：索引模式暂不建托盘（旧 tray.rs 是 Tine 菜单，套用会另起 --stdio）
+  └─ 托盘：打开 Obsidian / 增量索引 / 退出内核 / 退出内核并退出 Obsidian
 ```
 
 ## 2. 已迁移到 Rust
 
-- **SQLite 读面**（`src/index_db.rs`）：直接用 `rusqlite` 打开旧 `.db`，不导数据。
-  - `stats`、`query`：`getById`、`withIds`、`blocksByPath`、`tagsByPath`、
-    `allTags`、`backlinksTo`、`refsToBlock`、`allCards`、`supertags`、
-    `supertagInstances`、`tasksByMarker`、`fts`、`scan`、`nameSearch`。
-  - 返回块形状与旧 `daemonMain.ts` 的 `Queries` 对齐：一次 JOIN 水化
-    tags/links/props。
-- **文件属性**（`file_props` 权威表）：`propsSet`、`propsDelete`、`propsList`、
-  `propsQuery`。
-- **Dataview 读面**：`dvPages`、`dvPrune`、`dvRecreate`（只读写 `dv_pages`；
-  页面 JSON 的解析仍由旧内核在 sync 时生成）。
-- **HTTP/SSE/discovery**（`src/http_index.rs`）：手写 loopback HTTP，不引
-  hyper/axum；`X-Kernel-Token` 全端点校验；SSE 连接即发 `hello(proto 2)`，
-  广播 `changed`/`progress`/`fts`，15s 心跳。
-- **客户端切换**：`HttpTransport` 新增 `engine: 'rust' | 'node'`；`DaemonClient`
-  默认 `auto`，插件目录有 `tine-kernel.exe` 就用 Rust，否则回落 `MyKernel.cjs`；
-  `file-props` 同步自动检测。
-- **单实例收口**（跨模块 bundle）：`globalThis` 级 start 去重 + discovery 同目录
-  `.spawn.lock` + 活 pid 不再 spawn；修掉「md-editor 与 file-props 各起一个索引
-  内核」的双内核。
+- **SQLite 读面**（`src/index_db.rs`）：直接打开旧 `.db`，不导数据。
+  `stats`、`query`（`getById`、`withIds`、`blocksByPath`、`tagsByPath`、
+  `allTags`、`backlinksTo`、`refsToBlock`、`allCards`、`supertags`、
+  `supertagInstances`、`tasksByMarker`、`fts`、`scan`、`nameSearch`）。
+- **写入面**（`src/index_write.rs`）：独立写连接 + `Arc<Mutex<IndexWriter>>`，
+  与读连接分离；`sync/rebuild/turbo` 不再阻塞 UI 查询。
+  扫描隐藏目录、`.md/.canvas`、2MB 上限、`indexIgnore` 黑白名单/正则；
+  FTS5 `blocks_fts/ext_fts`、`eff_refs`、`cards`、`supertags` 物化。
+- **解析器**（`src/markdown_facts.rs`）：旧 `fileFacts.ts` 的 Logseq outline、
+  `TODO/DOING/DONE`、`key:: value` 块/页属性、frontmatter、软换行、code fence、
+  `$$` math、`#tag`、`[[wiki]]`、Markdown 内联/引用式链接、HTML `src/href`、
+  `((uuid))`、`#card`、Canvas 节点、`bkeyOf`、UTF-16 code unit FNV-1a。
+- **文件属性**（`file_props` 权威表）：`propsSet/Delete/List/Query`。
+- **Dataview**：Rust `dvPage` 返回 null、`dvPages` 返回空表，让
+  `src/dataviewBridge.ts` 始终回落上游 dataview worker，避免旧缓存 stale。
+- **ext 域**：`setExt` 落 `meta.ext_list`、`sync_ext` 按 mtime/size 门控写
+  `ext_files/ext_fts`、30 分钟周期重扫、`extFtsEnabled` 热切换。
+- **生命周期**：`open`（setConfig exe/注册表 + `obsidian://open?vault=`）、
+  `hostQuit`/`exitAll`（SSE `quitApp` 广播）、`close/shutdown`。
+- **托盘**：`--index --tray` 复用原生 Shell_NotifyIcon 窗口，动作直接调用
+  进程内 `IndexWriter`，不再 spawn 第二个 `--stdio` 内核。
+- **HTTP/SSE**：`changed`、`progress`、`hello`；`/shutdown` 供部署换血。
+- **客户端**：`HttpTransport` 只 spawn `tine-kernel.exe --index --http`；
+  `DaemonClient` / `file-props` 无 Node 回落；`esbuild.mjs` 不再产出
+  `MyKernel.cjs`；deploy 清理旧 `MyKernel.cjs/node_modules/traybin` 并部署
+  `tine-kernel.exe`；release extras 同步。
 
 ## 3. discovery 文件名必须逐字对齐
 
@@ -60,43 +66,41 @@ basename 去扩展 → 非 [A-Za-z0-9_.-] 替换为 _ → 去首尾 _
 → `kernel-E__HOME_Local_logseq-e2e-vault-c9833d-53aa28c5.json`。
 
 Rust 侧必须用 **UTF-16 code unit** 跑同一个 FNV-1a（路径含中文时与 JS
-`charCodeAt` 等价），且保留 `dbPath` 原始分隔符/大小写。只取文件名会让客户端
-读不到 discovery，30 秒后回落 stdio，出现第二个 `MyKernel.cjs`。
+`charCodeAt` 等价），且保留 `dbPath` 原始分隔符/大小写。
 
-## 4. 仍由旧内核子进程承担的 op
-
-`sync`、`rebuild`、`turbo`、`upsert`、`delete`、`setExt`、`extSearch`、
-`setConfig` 仍经 `IndexEngine`（`src/index_engine.rs`）转发给隐藏的
-`MyKernel.cjs --stdio`。原因：写入依赖 `md-editor/src/index/fileFacts.ts` 的
-完整 Logseq 解析与 `sqliteIndex.ts` 的物化逻辑，一次性 Rust 化风险大。子进程
-还会在任务管理器可见，这是当前迁移的**未完成项**，不是最终形态。
-
-## 5. 复现测试
+## 4. 复现测试
 
 ```powershell
-# 直接起索引内核
-modules\tine-kernel\target\release\tine-kernel.exe --index `
+modules\tine-kernel\target\release\tine-kernel.exe --index --http `
   --db "E:\HOME\Runtime\unified-index\E__HOME_Local_logseq-e2e-vault-c9833d.sqlite" `
-  --vault "E:\HOME\Local\logseq-e2e-vault" --http --idle-exit-ms 0
+  --vault "E:\HOME\Local\logseq-e2e-vault" --idle-exit-ms 0
 
-# 用 discovery 的端口/token 调
 Invoke-WebRequest "http://127.0.0.1:<port>/api/stats" -Method Post `
   -Headers @{"x-kernel-token"=$token} -ContentType application/json -Body '{}'
 ```
 
-测试库 Obsidian 重启后应只出现 **一个** `tine-kernel.exe --index` + 一个
-`node ... MyKernel.cjs`（Rust 的过渡子进程）；Tine 视图不再 spawn 第二个
-`tine-kernel.exe --stdio --tray`，它的 PageHost 与 `tine.*` RPC 由同一个索引
-内核进程承接（page-mail 走 `/events` SSE）。
+测试库 Obsidian 只应出现 **一个** `tine-kernel.exe --index`，没有
+`MyKernel.cjs` 子进程、没有第二个 `--stdio` 内核。fixture 逐表对拍（旧内核
+与 Rust）在 `E:\HOME\Runtime\kernel-rust-fixture`：
 
-## 6. 下一步
+- files 2 / blocks 8 / props 4 / tags 3 / links 3 / refs 1 / cards 1；
+- `files/blocks/props/tags/links/refs/page_props/eff_refs/cards` 逐行一致；
+  `supertags props_json` 仅对象 key 顺序不同，解析端无影响。
 
-1. 按表迁移写入：先 `upsert/delete` 的 SQL 物化，再 `sync` 的文件扫描与
-   `fileFacts` 解析；每步与旧内核输出对拍。
-2. 迁移 `parseDvPage` 到 Rust，去掉 `dv_pages` 的写依赖。
-3. 迁移索引托盘（打开 Obsidian / 增量索引 / 退出内核 / 退出两者），或明确
-   只保留 Tine 托盘。
-4. ~~收口 Tine `--stdio` PageHost 与 `--index` 两个进程，最终只留一个内核进程。~~
-   已完成：Tine 默认走索引内核 HTTP 面，`--stdio` 只作为旧客户端/无 HTTP
-   内核时的回落。
-5. 删除 `MyKernel.cjs` 子进程与 `index_engine.rs`。
+测试库全量 `rebuild`：files 321 / blocks 8207 / tags 84 / links 921 / refs 6 /
+page_props 26 / effRefs 9211 / cards 0 / supertags 14，`ftsEnabled:true`。
+旧库 blocks 8138/effRefs 9142 的差异来自少量缩进 Logseq 列表/软行结构，
+聚合 tags/links/refs/page_props 一致；二次 `sync` 为
+`added 0 changed 0 removed 0 unchanged 321`，证明 mtime/size 门控稳定。
+
+## 5. 退场清单
+
+- 已删除：仓库根 `MyKernel.cjs`、`modules/tine-kernel/src/index_engine.rs`、
+  `modules/unified-search/src/daemon/{daemonMain,kernelTray,dvImport,dvMeta}.ts`
+  及对应测试；esbuild daemon bundle、deploy MyKernel/better-sqlite3/traybin
+  边车、release extras 的旧内核条目。
+- 保留：`daemonClient.ts` 是渲染进程 HTTP 客户端（名字沿用历史），
+  `httpServer.ts`/`kernelApi.ts` 是测试与 discovery/URL 纯函数工具。
+- 已知限制：Rust 解析器与旧库存在少量块数差异（见 §4）；dataview 解析走
+  上游 worker，不再使用 `dv_pages` 缓存；`kernelGraph=true` 按路径读页的旧
+  限制未修，主库默认 false。

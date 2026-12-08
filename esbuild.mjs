@@ -786,29 +786,6 @@ const context = await esbuild.context({
   minify: prod,
 });
 
-// ---- 索引守护进程(档位 2):独立 Node 进程独占 logseq-index.sqlite。
-// 裸 node 运行(无 Electron/无 PnP)——bundle 必须自包含:obsidian 不可达
-// (依赖链已验证纯净:fileFacts/parser/serializer/types 均无 obsidian import),
-// wa-sqlite 经 __WA_SQLITE_WASM_B64__ define 内联(同主 bundle),node builtin
-// 由 platform:'node' 自动 external。
-const daemon = await esbuild.context({
-  entryPoints: ["modules/unified-search/src/daemon/daemonMain.ts"],
-  bundle: true,
-  platform: "node",
-  // dataview 解析链（dvImport require 桥）的 util/* 裸导入同样要拦内建撞车。
-  plugins: [dataviewUtilResolver],
-  // 原生模块不可 bundle:运行时从插件目录 node_modules 解析(deploy 边车)
-  external: ["better-sqlite3"],
-  format: "cjs",
-  target: "node22",
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  define: { __WA_SQLITE_WASM_B64__: JSON.stringify(WA_SQLITE_WASM_B64) },
-  logLevel: "info",
-  sourcemap: false,
-  outfile: "MyKernel.cjs",
-  minify: prod,
-});
-
 // ---- 懒加载分包:重依赖模块的次要入口。运行时经动态 require(插件目录绝对
 // 路径)首次触碰才解析执行——主 bundle 不再携带这些字节(源码 ×2 驻留同额省回)。
 // 每个懒包自包含(共享依赖随包重复,但各懒包使用面互不重叠,重复可忽略)。
@@ -852,8 +829,7 @@ for (const lb of LAZY_BUNDLES) {
 
 if (prod) {
   if (isMobileBuild) {
-    // 移动端包只产主 bundle：daemon / lazy 分包是桌面 Node 专属，
-    // 移动端不加载，也不该覆盖仓库根的 MyKernel.cjs / lazy/*。
+    // 移动端包只产主 bundle：lazy 分包是桌面专属，移动端不加载。
     await context.rebuild();
     process.exit(0);
   }
@@ -861,7 +837,6 @@ if (prod) {
   // 5-8s（lazy ×4 + daemon 各 1-2s 的等待被 main 的 8-9s 遮不住）。
   const results = await Promise.all([
     context.rebuild(),
-    daemon.rebuild(),
     ...lazyContexts.map((lc) => lc.rebuild()),
   ]);
   const r = results[0];
@@ -873,6 +848,5 @@ if (prod) {
   process.exit(0);
 } else {
   await context.watch();
-  await daemon.watch();
   for (const lc of lazyContexts) await lc.watch();
 }

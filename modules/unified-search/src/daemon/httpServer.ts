@@ -8,7 +8,8 @@
  * CORS 头才能读到响应）。
  *
  * 端点：GET /ping · GET /events(SSE) · POST /api/:op · POST /shutdown（§5 表）。
- * 本文件只服务 daemon bundle（platform:node）——不要从渲染进程侧 import。
+ * 旧 TypeScript 实现，运行路径已由 Rust `modules/tine-kernel/src/http_index.rs`
+ * 接管；本文件仅供测试与协议参考，不要从渲染进程侧 import。
  */
 
 import * as http from 'http';

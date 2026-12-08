@@ -17,8 +17,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 mod index_db;
+mod index_write;
+mod markdown_facts;
 mod http_index;
-mod index_engine;
 mod tine_runtime;
 use index_db::IndexDb;
 
@@ -209,6 +210,8 @@ fn run_index_mode(args: Vec<String>) {
     let mut obsidian_exe = String::new();
     let mut index_ignore: Option<String> = None;
     let mut index_explicit = false;
+    let mut one_shot = String::new();
+    let mut query_text = String::new();
     let mut cursor = 0;
     while cursor < args.len() {
         match args[cursor].as_str() {
@@ -238,6 +241,13 @@ fn run_index_mode(args: Vec<String>) {
                 index_ignore = args.get(cursor).cloned();
             }
             "--index" => index_explicit = true,
+            "--rebuild" => one_shot = "rebuild".into(),
+            "--sync" => one_shot = "sync".into(),
+            "--query" => {
+                cursor += 1;
+                one_shot = "query".into();
+                query_text = args.get(cursor).cloned().unwrap_or_default();
+            }
             other => eprintln!("[tine-kernel] ignoring unknown index arg: {other}"),
         }
         cursor += 1;
@@ -245,6 +255,59 @@ fn run_index_mode(args: Vec<String>) {
     if db.is_empty() || vault.is_empty() {
         eprintln!("usage: tine-kernel --index --db <file> --vault <dir> [--http] [--tray]");
         std::process::exit(2);
+    }
+    if !one_shot.is_empty() {
+        let result = match one_shot.as_str() {
+            "rebuild" => crate::index_write::IndexWriter::open(
+                &db,
+                &vault,
+                index_ignore.as_deref(),
+                true,
+            )
+            .and_then(|mut writer| writer.rebuild()),
+            "sync" => crate::index_write::IndexWriter::open(
+                &db,
+                &vault,
+                index_ignore.as_deref(),
+                true,
+            )
+            .and_then(|mut writer| writer.sync()),
+            _ => {
+                let value: serde_json::Value =
+                    serde_json::from_str(&query_text).unwrap_or_else(|_| serde_json::json!({}));
+                let db = crate::index_db::IndexDb::open(std::path::Path::new(&db));
+                db.and_then(|db| {
+                    let name = value
+                        .get("q")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default();
+                    let args = value
+                        .get("args")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!({}));
+                    db.query(name, &args)
+                        .map(|data| crate::index_write::WriteOutcome {
+                            data,
+                            changed_paths: None,
+                            version: 0,
+                        })
+                })
+            }
+        };
+        match result {
+            Ok(outcome) => {
+                println!(
+                    "{}",
+                    serde_json::to_string(&serde_json::json!({"ok": true, "data": outcome.data}))
+                        .unwrap_or_else(|_| "{}".into())
+                );
+                return;
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
     }
     if !http && !index_explicit {
         eprintln!("[tine-kernel] index mode requires --http");

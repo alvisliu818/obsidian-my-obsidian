@@ -1,13 +1,13 @@
 /**
  * file-props 的内核连接（与 md-editor 模块生命周期解耦）。
  *
- * 背景：文件属性的权威数据一直在 MyKernel 的 SQLite `file_props` 表里，
- * 但旧实现只从宿主 live map 的 `md-editor.daemonIndex` 借客户端——md-editor
+ * 背景：文件属性的权威数据在 tine-kernel 的 SQLite `file_props` 表里。
+ * 旧实现只从宿主 live map 的 `md-editor.daemonIndex` 借客户端——md-editor
  * 模块一关，内核即使能跑也没人拉起，浏览器就报「索引内核未运行」。
  *
  * 现在改成 **按需连接/拉起**：
  *   1. 先用 discovery 探活：本库已有内核（无论谁拉起的）→ 直接复用；
- *   2. 没有内核 → 用与 md-editor 相同的 dbPath 配置 spawn `MyKernel.cjs`；
+ *   2. 没有内核 → 用与 md-editor 相同的 dbPath 配置 spawn `tine-kernel.exe --index`；
  *   3. 只走 HTTP transport 的 props* op，不触发块索引 `turboSync`——
  *      文件属性不需要 blocks/fts 表，md-editor 关闭时也不该顺带全量建索引；
  *   4. 桌面端才可用；移动端返回 null，UI 保留降级提示。
@@ -19,7 +19,6 @@
  */
 
 import type { App } from 'obsidian';
-import { findNodeExe } from '../../code-editor/src/terminal/ptyClient';
 import { normalizeIgnoreConfig, type IndexIgnoreConfig } from '../../shared/indexIgnore';
 import { kernelDbPath } from '../../shared/kernelPaths';
 import { HttpTransport } from '../../unified-search/src/daemon/httpTransport';
@@ -50,13 +49,11 @@ interface KernelCompatSettings {
 	indexIgnoreWhitelist?: unknown;
 	kernelResident?: unknown;
 	kernelTray?: unknown;
-	kernelEngine?: unknown;
 }
 
 export interface KernelConnectConfig {
 	dbPath: string;
 	scriptPath: string;
-	engine: 'node' | 'rust';
 	vault: string;
 	extraArgs: string[];
 	ignore: IndexIgnoreConfig;
@@ -114,14 +111,13 @@ export function resolveKernelConnectConfig(app: App, manifestDir: string | undef
 	const extraArgs = ['--index-ignore', JSON.stringify(ignore)];
 	if (tray) extraArgs.push('--tray', '--idle-exit-ms', '0');
 	const rustKernel = `${base}/${dir}/tine-kernel.exe`;
-	const useRust = settings.kernelEngine !== 'node' && fsExists(rustKernel);
+	if (!fsExists(rustKernel)) throw new Error(`tine-kernel.exe 不存在：${rustKernel}`);
 
 	return {
 		// 与 md-editor 的 vaultSlugOf(base) 用同一个原始 base（不额外 trim），
 		// 尾斜杠差异会导致哈希不同 → 各自拉起一个内核。
 		dbPath: kernelDbPath(rawBase, settings.sqliteDbDir),
-		scriptPath: useRust ? rustKernel : `${base}/${dir}/MyKernel.cjs`,
-		engine: useRust ? 'rust' : 'node',
+		scriptPath: rustKernel,
 		vault: base,
 		extraArgs,
 		ignore,
@@ -165,23 +161,12 @@ export class KernelPropsClient implements FilePropsDaemon {
 	private async start(): Promise<void> {
 		const cfg = resolveKernelConnectConfig(this.app, this.manifestDir);
 		this.resident = cfg.resident;
-		// 缺 MyKernel.cjs 时直接给可诊断错误，别让 HttpTransport 等 30s 超时。
-		try {
-			// eslint-disable-next-line @typescript-eslint/no-var-requires
-			const fs = eval('require')('fs') as { existsSync(p: string): boolean };
-			if (!fs.existsSync(cfg.scriptPath)) throw new Error(`MyKernel.cjs 不存在：${cfg.scriptPath}`);
-		} catch (e) {
-			this.fail(e);
-		}
-
 		const transport = new HttpTransport({
 			dbPath: cfg.dbPath,
 			scriptPath: cfg.scriptPath,
-			engine: cfg.engine,
 			vault: cfg.vault,
 			extraArgs: cfg.extraArgs,
 			obsidianExe: process.execPath,
-			findNode: findNodeExe,
 			onEvent: () => {
 				/* 文件属性不消费索引事件 */
 			},

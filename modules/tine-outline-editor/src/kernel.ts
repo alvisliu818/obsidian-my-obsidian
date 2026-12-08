@@ -86,10 +86,8 @@ export class TineKernel {
     const http = new HttpTransport({
       dbPath,
       scriptPath: this.binaryPath,
-      engine: 'rust',
       vault,
       extraArgs: ['--idle-exit-ms', '600000'],
-      findNode: async () => null,
       onEvent: (event) => this.onKernelEvent(event as Record<string, unknown>),
       onExit: () => {
         if (this.http === http) this.http = null;

@@ -65,7 +65,7 @@ export type KernelEvent =
    *  保存拦截照常生效）。 */
   | { ev: 'quitApp' };
 
-/** 与现 stdio 协议 op 面一一对应（daemonMain.handle 的 switch）。 */
+/** 索引内核 op 面（HTTP `/api/:op`）。 */
 export type KernelOp =
   | { op: 'ping' }
   | { op: 'stats' }
@@ -96,9 +96,9 @@ export type KernelOp =
   /** 完整「退出内核并退出 Obsidian」（2026-11-29 顶栏退出菜单）：等价于托盘
    *  第 5 项——先广播 quitApp 请宿主正常退出，等宿主断连（10s 上限）后停内核。 */
   | { op: 'exitAll' }
-  /** dataview 页面缓存直通 op（2026-11-23 收编）：dv_pages 表（parsePage 产物
-   *  权威存储，全量重建不清）。渲染端 dataviewBridge 经 daemonClient 的 dv*
-   *  方法调用；dvPage 命中新鲜行直接回，否则现解析并落库。 */
+  /** dataview 缓存 op（2026-11-23 收编；2026-12-08 Rust 内核退化为直通）：
+   *  Rust 不维护 dv_pages 新鲜度，dvPage 返回 null、dvPages 返回空表，
+   *  渲染端 dataviewBridge 回落上游 dataview worker 解析。 */
   | { op: 'dvPage'; path: string; version?: string }
   | { op: 'dvPages' }
   | { op: 'dvPrune'; paths?: string[] }
@@ -163,7 +163,7 @@ export function discoveryPath(dbPath: string): string {
 }
 
 // ----------------------------------------------------------------------
-// 「打开 Obsidian」URL 构建（纯函数,daemonMain 托盘/open op 共用）
+// 「打开 Obsidian」URL 构建（纯函数,内核托盘/open op 共用）
 // ----------------------------------------------------------------------
 
 /**

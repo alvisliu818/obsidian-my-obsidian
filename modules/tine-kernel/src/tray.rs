@@ -6,8 +6,16 @@
 
 #![cfg(windows)]
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::http_index::broadcast_raw;
+use crate::index_write::IndexWriter;
+
+const CMD_INDEX_OPEN: usize = 21;
+const CMD_INDEX_SYNC: usize = 22;
+const CMD_INDEX_EXIT: usize = 23;
+const CMD_INDEX_EXIT_ALL: usize = 24;
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM, HINSTANCE};
@@ -35,6 +43,9 @@ const TIP: &str = "Tine 内核 · 常驻";
 static STATUS: OnceLock<Mutex<String>> = OnceLock::new();
 static TRAY_HWND: AtomicU64 = AtomicU64::new(0);
 static PARENT_PID: AtomicU64 = AtomicU64::new(0);
+static INDEX_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static INDEX_WRITER: OnceLock<Mutex<Arc<Mutex<IndexWriter>>>> = OnceLock::new();
+static INDEX_CLIENTS: OnceLock<Arc<Mutex<Vec<std::net::TcpStream>>>> = OnceLock::new();
 
 /// 宿主（Obsidian）的进程号；托盘里的「退出 Obsidian」用它，避免误杀别的实例。
 pub fn set_parent(pid: u32) {
@@ -50,12 +61,15 @@ pub fn set_vault(dir: impl Into<String>) {
         *guard = dir.clone();
     }
     // 托盘名字带上库标识：同时开两个库时能一眼看出这个内核属于哪个。
-    let vault_name = vault_label(&dir);
     let hwnd = TRAY_HWND.load(Ordering::Relaxed);
     if hwnd != 0 {
-        let tip = format!("Tine 内核 · {vault_name}");
+        let tip_text = if INDEX_MODE.load(Ordering::Relaxed) {
+            format!("索引内核 · {}", vault_label(&dir))
+        } else {
+            format!("Tine 内核 · {}", vault_label(&dir))
+        };
         let handle: HWND = unsafe { std::mem::transmute::<u64, HWND>(hwnd) };
-        unsafe { set_tip(handle, &tip) };
+        unsafe { set_tip(handle, &tip_text) };
     }
 }
 
@@ -157,7 +171,14 @@ unsafe fn add_icon(hwnd: HWND) {
     data.uCallbackMessage = WM_APP + 1;
     data.hIcon = LoadIconW(None, IDI_APPLICATION).unwrap_or_default();
     let tip_text = match VAULT.get().and_then(|slot| slot.lock().ok().map(|guard| guard.clone())) {
-        Some(dir) if !dir.is_empty() => format!("Tine 内核 · {}", vault_label(&dir)),
+        Some(dir) if !dir.is_empty() => {
+            let label = if INDEX_MODE.load(Ordering::Relaxed) {
+                "索引内核"
+            } else {
+                "Tine 内核"
+            };
+            format!("{label} · {}", vault_label(&dir))
+        }
         _ => TIP.to_string(),
     };
     let tip: Vec<u16> = wide(&tip_text);
@@ -178,6 +199,96 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         m if m == WM_APP + 1 => {
             match lparam.0 as u32 {
                 WM_LBUTTONUP | WM_RBUTTONUP => {
+                    if INDEX_MODE.load(Ordering::Relaxed) {
+                        let menu = match CreatePopupMenu() {
+                            Ok(menu) => menu,
+                            Err(_) => return LRESULT(0),
+                        };
+                        let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_OPEN, PCWSTR(wide("打开 Obsidian").as_ptr()));
+                        let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_SYNC, PCWSTR(wide("增量索引").as_ptr()));
+                        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+                        let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_EXIT, PCWSTR(wide("退出内核").as_ptr()));
+                        let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_EXIT_ALL, PCWSTR(wide("退出内核并退出 Obsidian").as_ptr()));
+                        let mut point = windows::Win32::Foundation::POINT::default();
+                        let _ = GetCursorPos(&mut point);
+                        let _ = SetForegroundWindow(hwnd);
+                        let picked = TrackPopupMenu(
+                            menu,
+                            TPM_RETURNCMD,
+                            point.x,
+                            point.y,
+                            0,
+                            hwnd,
+                            None,
+                        );
+                        let _ = DestroyMenu(menu);
+                        let writer = INDEX_WRITER
+                            .get()
+                            .and_then(|slot| slot.lock().ok().map(|guard| Arc::clone(&guard)));
+                        match picked.0 as usize {
+                            CMD_INDEX_OPEN => {
+                                if let Some(writer) = writer {
+                                    if let Ok(mut writer) = writer.lock() {
+                                        let result = writer.open_host();
+                                        eprintln!("[tine-kernel] tray open: {}", result.data);
+                                    }
+                                }
+                            }
+                            CMD_INDEX_SYNC => {
+                                if let Some(writer) = writer {
+                                    if let Ok(mut writer) = writer.lock() {
+                                        match writer.sync() {
+                                            Ok(outcome) => {
+                                                writer.bump_version();
+                                                let version = writer.version();
+                                                if let (Some(clients), Some(paths)) =
+                                                    (INDEX_CLIENTS.get(), outcome.changed_paths)
+                                                {
+                                                    let event = serde_json::json!({
+                                                        "ev": "changed",
+                                                        "version": version,
+                                                        "paths": paths,
+                                                    });
+                                                    let frame = format!(
+                                                        "data: {}\n\n",
+                                                        serde_json::to_string(&event)
+                                                            .unwrap_or_else(|_| "null".into())
+                                                    );
+                                                    broadcast_raw(clients, frame.as_bytes());
+                                                }
+                                                eprintln!("[tine-kernel] tray sync done");
+                                            }
+                                            Err(error) => {
+                                                eprintln!("[tine-kernel] tray sync failed: {error}")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            CMD_INDEX_EXIT => {
+                                remove_icon(hwnd);
+                                std::process::exit(0);
+                            }
+                            CMD_INDEX_EXIT_ALL => {
+                                if let Some(clients) = INDEX_CLIENTS.get() {
+                                    let event = IndexWriter::host_quit_event();
+                                    let frame = format!(
+                                        "data: {}\n\n",
+                                        serde_json::to_string(&event)
+                                            .unwrap_or_else(|_| "null".into())
+                                    );
+                                    broadcast_raw(clients, frame.as_bytes());
+                                }
+                                remove_icon(hwnd);
+                                std::thread::spawn(|| {
+                                    std::thread::sleep(std::time::Duration::from_secs(10));
+                                    std::process::exit(0);
+                                });
+                            }
+                            _ => {}
+                        }
+                        return LRESULT(0);
+                    }
                     let menu = match CreatePopupMenu() {
                         Ok(menu) => menu,
                         Err(_) => return LRESULT(0),
@@ -316,4 +427,18 @@ pub fn spawn() {
         // 托盘选了「退出内核」：结束整个进程，宿主会按需重新拉起。
         std::process::exit(0);
     });
+}
+
+/// 索引内核托盘（`--index --tray`）：菜单复用同一套原生窗口，动作走
+/// `IndexWriter`，不再 spawn 第二个 stdio 内核。
+pub fn spawn_index(
+    writer: Arc<Mutex<IndexWriter>>,
+    clients: Arc<Mutex<Vec<std::net::TcpStream>>>,
+    vault: impl Into<String>,
+) {
+    INDEX_MODE.store(true, Ordering::Relaxed);
+    let _ = INDEX_WRITER.set(Mutex::new(writer));
+    let _ = INDEX_CLIENTS.set(clients);
+    set_vault(vault);
+    spawn();
 }
