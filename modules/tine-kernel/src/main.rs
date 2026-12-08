@@ -11,12 +11,12 @@
 
 use std::path::Path;
 
+mod dataview;
+mod http_index;
 mod index_db;
 mod index_write;
 mod markdown_facts;
-mod http_index;
 mod tine_runtime;
-use index_db::IndexDb;
 
 #[cfg(windows)]
 mod tray;
@@ -33,8 +33,43 @@ fn main() {
         return;
     }
 
+    if first == "--dv-dump" {
+        let Some(path) = args.next() else {
+            eprintln!("usage: tine-kernel --dv-dump <file>");
+            std::process::exit(2);
+        };
+        match dump_dv_page(&path) {
+            Ok(json) => println!("{json}"),
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+
+    if first == "--dv-dump-batch" {
+        let Some(list) = args.next() else {
+            eprintln!("usage: tine-kernel --dv-dump-batch <file-list>");
+            std::process::exit(2);
+        };
+        let files = std::fs::read_to_string(&list).unwrap_or_default();
+        let mut out = serde_json::Map::new();
+        for path in files.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            if let Ok(json) = dump_dv_page(path) {
+                if let Ok(value) = serde_json::from_str::<serde_json::Value>(&json) {
+                    out.insert(path.to_string(), value);
+                }
+            }
+        }
+        println!("{}", serde_json::Value::Object(out));
+        return;
+    }
+
     if first.is_empty() {
-        eprintln!("usage: tine-kernel <graph-dir> [--keep] | --index --db <file> --vault <dir> [--http]");
+        eprintln!(
+            "usage: tine-kernel <graph-dir> [--keep] | --index --db <file> --vault <dir> [--http]"
+        );
         std::process::exit(2);
     }
     let keep = args.any(|a| a == "--keep");
@@ -63,10 +98,27 @@ fn main() {
             }
         }
         Err(error) => {
-            println!("open failed after {} ms: {}", t0.elapsed().as_millis(), error);
+            println!(
+                "open failed after {} ms: {}",
+                t0.elapsed().as_millis(),
+                error
+            );
             std::process::exit(1);
         }
     }
+}
+
+fn dump_dv_page(path: &str) -> Result<String, String> {
+    let content = std::fs::read_to_string(path).map_err(|error| format!("read {path}: {error}"))?;
+    let stat = std::fs::metadata(path).map_err(|error| format!("stat {path}: {error}"))?;
+    let mtime = stat
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0);
+    let size = stat.len() as i64;
+    dataview::page_json(path, &content, mtime, mtime, size)
 }
 
 fn run_index_mode(args: Vec<String>) {
@@ -126,20 +178,14 @@ fn run_index_mode(args: Vec<String>) {
     }
     if !one_shot.is_empty() {
         let result = match one_shot.as_str() {
-            "rebuild" => crate::index_write::IndexWriter::open(
-                &db,
-                &vault,
-                index_ignore.as_deref(),
-                true,
-            )
-            .and_then(|mut writer| writer.rebuild()),
-            "sync" => crate::index_write::IndexWriter::open(
-                &db,
-                &vault,
-                index_ignore.as_deref(),
-                true,
-            )
-            .and_then(|mut writer| writer.sync()),
+            "rebuild" => {
+                crate::index_write::IndexWriter::open(&db, &vault, index_ignore.as_deref(), true)
+                    .and_then(|mut writer| writer.rebuild())
+            }
+            "sync" => {
+                crate::index_write::IndexWriter::open(&db, &vault, index_ignore.as_deref(), true)
+                    .and_then(|mut writer| writer.sync())
+            }
             _ => {
                 let value: serde_json::Value =
                     serde_json::from_str(&query_text).unwrap_or_else(|_| serde_json::json!({}));

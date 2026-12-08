@@ -11,7 +11,9 @@ tine-store = { path = "vendor/tine/crates/tine-store" }
 tine-core = { path = "vendor/tine/crates/tine-core" }
 tine-graph-features = { path = "vendor/tine/crates/tine-graph-features" }
 serde = "1"
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml = "0.9"
+chrono = "0.4"
 regex = "1"
 percent-encoding = "2"
 # 旧索引内核（MyKernel.cjs）的 .db 直接复用：同一份 schema、同一个文件，

@@ -4,13 +4,13 @@
  * dataview 渲染端的解析/缓存两条链路在这里被接管，宿主源码零改动：
  *
  *  1. **解析**：`FileImporter.prototype.reload`（上游 = 2 个 web worker 读盘
- *     + parsePage）改经 daemon `dvPage` op 取现成页面数据——daemon 在
- *     sync/turbo 时已用 dataview 自家 parsePage（dvImport.ts require 桥）把
- *     全库解析进 dv_pages 表，这里是取数不是解析。命中失败/daemon 不可达
- *     （移动端、内核停机、排除目录）→ 逐文件回落上游 worker 路径。
+ *     + parsePage）改经内核 `dvPage` op 取现成页面数据——内核在
+ *     sync/rebuild/upsert 时已用 Rust `dataview.rs` 把全库解析进
+ *     `dv_pages` 表，这里是取数不是解析。命中失败/内核不可达（移动端、
+ *     停机、排除目录）→ 逐文件回落上游 worker 路径。
  *  2. **缓存**：`LocalStorageCache.prototype.*`（上游 = localforage IndexedDB）
- *     改走 daemon dv_pages：冷启动一次性 `dvPages` 拉全量快照（loadFile 变
- *     纯内存查找），写回/清扫/recreate 转发 daemon；daemon 不可达时回落
+ *     改走内核 dv_pages：冷启动一次性 `dvPages` 拉全量快照（loadFile 变
+ *     纯内存查找），写回/清扫/recreate 转发内核；内核不可达时回落
  *     IndexedDB。
  *
  * 数据保真：dv_pages 行 = Transferable.transferable(parsePage(...)) 的
@@ -77,7 +77,7 @@ const Transferable = transferableMod.Transferable;
 
 interface BridgeState {
 	app: App;
-	/** descriptor 的 manifest.version（dvPage 落库盖章用，须与 daemon 的
+	/** descriptor 的 manifest.version（dvPage 落库盖章用，须与内核的
 	 *  DV_PARSE_VERSION 一致才能命中快照行；不一致自愈为逐文件重解析）。 */
 	version: string;
 	clientWait: Promise<BlockIndexDaemonClient | null> | null;

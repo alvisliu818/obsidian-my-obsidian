@@ -23,22 +23,20 @@ tsc 程序 → require 桥：`require("../modules/dataview/src/main").default`�
 （`yarn tsc -p modules/dataview/tsconfig.json --noEmit`，已清零，见下）。
 
 **解析归一（与其它收编模块的关键差异）**：dataview 的解析/缓存两条链路上收
-到统一索引 daemon——
+到统一索引内核（Rust）——
 
-1. **daemon 侧**（modules/unified-search/src/daemon/dvMeta.ts + dvImport.ts）：
-   dvMeta 复刻 dataview parsePage 消费的 CachedMetadata 形状（frontmatter/
-   headings/links/embeds/tags/sections/listItems），随后调 **dataview 自家
-   parsePage**（require 桥进 MyKernel.cjs；parsimmon 文法/luxon 类型化与上游
-   一字不差，obsidian 仅类型引用擦除后 daemon 无依赖）→ Transferable +
-   Map/Set JSON 标记层（shared/dvSerialize）→ daemon 库 `dv_pages` 表
-   （不进 TABLE_NAMES，全量重建不清，同 file_props 判例）。sync/turbo/
-   upsert 管线随主索引同批写；`dvPage`/`dvPages`/`dvPrune`/`dvRecreate`
-   直通 op 供渲染端取数。
+1. **内核侧**（`modules/tine-kernel/src/dataview.rs`）：原生复刻
+   `parsePage` 消费的 `CachedMetadata` 形状（frontmatter/headings/links/
+   embeds/tags/sections/listItems）与 `parsePage` 本身，直接产出
+   Transferable + Map/Set JSON 标记层（`shared/dvSerialize` 同形）→ 内核库
+   `dv_pages` 表。sync/rebuild/upsert 管线随主索引同批写；`dvPage`/
+   `dvPages`/`dvPrune`/`dvRecreate` 直通 op 供渲染端取数。`dv_pages` 已进
+   `TABLE_NAMES`，全量重建时 drop/recreate。
 2. **渲染端**（src/dataviewBridge.ts，宿主 onload 前装原型垫片）：
-   - `FileImporter.prototype.reload` → daemon `dvPage` 取现成页面数据
+   - `FileImporter.prototype.reload` → 内核 `dvPage` 取现成页面数据
      （miss/失败/排除目录逐文件回落上游 worker 路径）；
    - `LocalStorageCache.prototype.*`（上游 localforage/IndexedDB）→
-     `dvPages` 冷启动快照 + daemon 转发，daemon 不可达回落 IndexedDB。
+     `dvPages` 冷启动快照 + 内核转发，内核不可达回落 IndexedDB。
    - 客户端发现：md-editor 模块实例的 `daemonIndex`（启动窗轮询 5s）。
    dataview 渲染端从此零解析、零 worker 工作、零 IndexedDB；链接解析仍在
    finish()→canonicalize() 用渲染端 metadataCache（正确性不变）。
@@ -68,31 +66,39 @@ Changes relative to upstream（全部类型层，零运行时语义变化）
 4. `src/typings/window-cm5.d.ts` 新增：window.CodeMirror（CM5 全局）形状。
 5. 模块 tsconfig：`skipLibCheck: true`（parse5 等三方 lib 的模块解析噪音）
    + `exclude: src/test/**`（上游 jest 套件不搬运：@types/jest/rollup-jest
-   依赖链不随收编引入；语义保真由 vitest 的 dvMeta/dvImport round-trip 测试
-   承担，37 例全绿——frontmatter 日期类型化、任务勾选态/块 id、括号内联
-   字段、链接 display、embed 分流均经 JSON 往返验证）。
+   依赖链不随收编引入；语义保真由内核 `dataview.rs` 单测 + 旧 daemon 全量
+   对拍承担——890 个 md 文件（含备份）字段级 0 差异，覆盖 frontmatter 日期
+   类型化、任务勾选态/块 id、括号内联字段、链接 display、embed 分流）。
 
-已修复的上游 dvMeta 对齐点（不是上游改动，是我们形状层的验收结论）
------------------------------------------------------------------
+已修复的旧 daemon 对齐点（不是上游改动，是我们形状层的验收结论）
+----------------------------------------------------------------
 - 页面级 `fields` 只收 frontmatter + 非任务列表项的上升字段；任务行的
   `[due:: …]` 留在任务项自己的 fields（parseLists Pass 2 上游语义）；
 - 裸中段 `key:: value` 不是字段（extractInlineFields 只认括号包裹与整行）。
 
-已知的形状近似（daemon 侧 dvMeta 对 Obsidian metadataCache 的偏差清单）
------------------------------------------------------------------------
-- YAML 用 js-yaml CORE_SCHEMA（YAML 1.2 core：日期保持字符串、无 1.1 的
-  yes/no 布尔），对齐 Obsidian 的 yaml 包行为；破损 YAML → 无 frontmatter；
+已知的形状近似（Rust `dataview.rs` 对 Obsidian metadataCache 的偏差清单）
+------------------------------------------------------------------------
+- frontmatter 用 serde_yaml（YAML 1.2 core 语义），对齐 Obsidian 的 yaml
+  包行为；破损 YAML → 无 frontmatter；
 - 列表项续行按缩进近似，flush-left lazy continuation 会切成新段落；
 - setext 标题（文字下一行 ---）按 ruling 处理；
 - 引用块内列表产出 listItems 但 section 归 quote（containingListId 落 -1）；
-- turbo 全量解析时 file.ctime 用 mtime 兜底（`dvPage` 按需取数用真实
-  birthtime；单文件被 dvPage 重解析后自动修正）。
+- 旧 daemon 的解析器在 CRLF 文件上会因 `$` 锚点漏掉列表项；Rust 按 LF
+  语义正常识别，因此 CRLF 文件的 `lists` 会比旧 daemon 多（这是修正，不是
+  回归）；
+- Rust 侧不按 `Date` 对象自动推断时区，仅 `Z`/显式 offset/zone 写
+  `options.zone`；
+- 旧库的 `dv_pages` 行即使 `version` 相同，只要没有 `meta.dv_impl=rust-v1`
+  标记，内核仍视为 stale：首轮 `sync` 全量重写，重写完成前 `dvPage`/
+  `dvPages` 返回 miss，bridge 逐文件回落 worker。`dvRecreate` 只清旧行，
+  不会把当前 Rust 行清空。
 
 版本配对约定
 ------------
-descriptor 的 `manifest.version`（0.5.70）必须与 daemon 侧 dvImport.ts 的
-`DV_PARSE_VERSION` 一致——dv_pages 行按 (version, mtime, size) 判新鲜；
-漂移不会坏数据，只会自愈为逐文件重解析。升级上游时改两处 + 本 NOTICE。
+descriptor 的 `manifest.version`（0.5.70）必须与内核
+`dataview::DV_PARSE_VERSION` 一致——dv_pages 行按 (version, mtime, size)
+判新鲜；漂移不会坏数据，只会自愈为逐文件重解析。升级上游时改两处 + 本
+NOTICE。
 
 宿主构建适配（根 esbuild.mjs + 模块 tsconfig，2026-11-23 实测三个坑）
 -------------------------------------------------------------------

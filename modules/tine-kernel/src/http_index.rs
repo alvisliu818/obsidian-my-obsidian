@@ -137,7 +137,10 @@ impl HttpServer {
     }
 
     pub fn client_count(&self) -> usize {
-        self.clients.lock().map(|clients| clients.len()).unwrap_or(0)
+        self.clients
+            .lock()
+            .map(|clients| clients.len())
+            .unwrap_or(0)
     }
 
     pub fn clients_handle(&self) -> Arc<Mutex<Vec<TcpStream>>> {
@@ -185,7 +188,8 @@ pub fn write_discovery(
         "startedAt": started_at,
         "stopping": stopping,
     });
-    let text = serde_json::to_string(&payload).map_err(|error| format!("discovery json: {error}"))?;
+    let text =
+        serde_json::to_string(&payload).map_err(|error| format!("discovery json: {error}"))?;
     let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
     std::fs::write(&tmp, text).map_err(|error| format!("discovery write: {error}"))?;
     std::fs::rename(&tmp, &file).map_err(|error| format!("discovery rename: {error}"))
@@ -219,7 +223,9 @@ fn dispatch_index(
 
     let write_result: Option<Result<(Value, Option<Value>), String>> = match op {
         "sync" => {
-            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let mut guard = writer
+                .lock()
+                .map_err(|_| "index writer poisoned".to_string())?;
             let outcome = guard.sync()?;
             guard.bump_version();
             let version = guard.version();
@@ -229,7 +235,9 @@ fn dispatch_index(
             )))
         }
         "rebuild" => {
-            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let mut guard = writer
+                .lock()
+                .map_err(|_| "index writer poisoned".to_string())?;
             let outcome = guard.rebuild()?;
             guard.bump_version();
             let version = guard.version();
@@ -239,8 +247,13 @@ fn dispatch_index(
             )))
         }
         "turbo" => {
-            let mode = body.get("mode").and_then(Value::as_str).unwrap_or("rebuild");
-            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let mode = body
+                .get("mode")
+                .and_then(Value::as_str)
+                .unwrap_or("rebuild");
+            let mut guard = writer
+                .lock()
+                .map_err(|_| "index writer poisoned".to_string())?;
             let outcome = guard.turbo(mode)?;
             guard.bump_version();
             let version = guard.version();
@@ -261,7 +274,9 @@ fn dispatch_index(
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
-            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let mut guard = writer
+                .lock()
+                .map_err(|_| "index writer poisoned".to_string())?;
             let outcome = guard.upsert(&paths)?;
             guard.bump_version();
             let version = guard.version();
@@ -282,7 +297,9 @@ fn dispatch_index(
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
-            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let mut guard = writer
+                .lock()
+                .map_err(|_| "index writer poisoned".to_string())?;
             let outcome = guard.delete(&paths)?;
             guard.bump_version();
             let version = guard.version();
@@ -293,7 +310,9 @@ fn dispatch_index(
         }
         "setExt" => {
             let files = body.get("files").cloned().unwrap_or_else(|| json!([]));
-            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let mut guard = writer
+                .lock()
+                .map_err(|_| "index writer poisoned".to_string())?;
             let outcome = guard.set_ext(&files)?;
             guard.bump_version();
             let version = guard.version();
@@ -325,23 +344,32 @@ fn dispatch_index(
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
-            let limit = body
-                .get("limit")
-                .and_then(Value::as_u64)
-                .unwrap_or(30) as usize;
-            let guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
-            Some(guard.ext_search(&tokens, &not, limit).map(|data| (data, None)))
+            let limit = body.get("limit").and_then(Value::as_u64).unwrap_or(30) as usize;
+            let guard = writer
+                .lock()
+                .map_err(|_| "index writer poisoned".to_string())?;
+            Some(
+                guard
+                    .ext_search(&tokens, &not, limit)
+                    .map(|data| (data, None)),
+            )
         }
         "setConfig" => {
-            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let mut guard = writer
+                .lock()
+                .map_err(|_| "index writer poisoned".to_string())?;
             Some(Ok((guard.set_config(body).data, None)))
         }
         "open" => {
-            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let mut guard = writer
+                .lock()
+                .map_err(|_| "index writer poisoned".to_string())?;
             Some(Ok((guard.open_host().data, None)))
         }
         "vacuum" => {
-            let mut guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
+            let mut guard = writer
+                .lock()
+                .map_err(|_| "index writer poisoned".to_string())?;
             let outcome = guard.vacuum()?;
             guard.bump_version();
             let version = guard.version();
@@ -352,8 +380,14 @@ fn dispatch_index(
         }
         "dvPage" => {
             let path = body.get("path").and_then(Value::as_str).unwrap_or_default();
-            let guard = writer.lock().map_err(|_| "index writer poisoned".to_string())?;
-            Some(guard.dv_page(path).map(|data| (data, None)))
+            let version = body
+                .get("version")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let guard = writer
+                .lock()
+                .map_err(|_| "index writer poisoned".to_string())?;
+            Some(guard.dv_page(path, version).map(|data| (data, None)))
         }
         _ => None,
     };
@@ -383,7 +417,9 @@ fn dispatch_index(
             db.props_set(
                 body.get("path").and_then(Value::as_str).unwrap_or_default(),
                 body.get("key").and_then(Value::as_str).unwrap_or_default(),
-                body.get("value").and_then(Value::as_str).unwrap_or_default(),
+                body.get("value")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
                 body.get("isDir").and_then(Value::as_bool).unwrap_or(false),
             )
             .map(|data| (data, None))
@@ -406,9 +442,29 @@ fn dispatch_index(
             let query = body.get("query").cloned().unwrap_or_else(|| json!({}));
             db.props_query(&query).map(|data| (data, None))
         }),
-        "dvPages" => Some(Ok((json!({ "rows": [] }), None))),
-        "dvPrune" => Some(Ok((json!({ "dropped": 0 }), None))),
-        "dvRecreate" => Some(Ok((json!({ "ok": true }), None))),
+        "dvPages" => Some({
+            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
+            db.dv_pages().map(|data| (data, None))
+        }),
+        "dvPrune" => Some({
+            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
+            let paths = body
+                .get("paths")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            db.dv_prune(&paths).map(|data| (data, None))
+        }),
+        "dvRecreate" => Some({
+            let db = db.lock().map_err(|_| "index db poisoned".to_string())?;
+            db.dv_recreate().map(|data| (data, None))
+        }),
         "ping" => Some(Ok((json!({ "pong": true, "protocol": 2 }), None))),
         "hostQuit" => {
             let frame = format!(
@@ -441,7 +497,9 @@ fn dispatch_index(
         return result;
     }
 
-    Err(format!("op {op} not available: index kernel has no handler"))
+    Err(format!(
+        "op {op} not available: index kernel has no handler"
+    ))
 }
 
 fn serve_connection(
@@ -454,7 +512,11 @@ fn serve_connection(
     last_activity: &Arc<AtomicU64>,
 ) -> Result<(), String> {
     last_activity.store(now_ms(), Ordering::SeqCst);
-    let mut reader = BufReader::new(stream.try_clone().map_err(|error| format!("clone: {error}"))?);
+    let mut reader = BufReader::new(
+        stream
+            .try_clone()
+            .map_err(|error| format!("clone: {error}"))?,
+    );
     let mut request_line = String::new();
     reader
         .read_line(&mut request_line)
@@ -482,7 +544,11 @@ fn serve_connection(
         return respond_empty(&mut stream, 204);
     }
     if headers.get("x-kernel-token").map(String::as_str) != Some(token) {
-        return respond_json(&mut stream, 401, &json!({"ok": false, "error": "unauthorized"}));
+        return respond_json(
+            &mut stream,
+            401,
+            &json!({"ok": false, "error": "unauthorized"}),
+        );
     }
 
     let path_only = path.split('?').next().unwrap_or("/").trim_end_matches('/');
@@ -490,13 +556,20 @@ fn serve_connection(
         ("GET", "/ping") => {
             let mut payload = info.json();
             if let Some(object) = payload.as_object_mut() {
-                object.insert("uptimeMs".into(), json!(now_ms().saturating_sub(info.started_at)));
+                object.insert(
+                    "uptimeMs".into(),
+                    json!(now_ms().saturating_sub(info.started_at)),
+                );
             }
             respond_json(&mut stream, 200, &payload)
         }
         ("GET", "/events") => open_sse(stream, clients, info),
         ("POST", "/shutdown") => {
-            respond_json(&mut stream, 200, &json!({"ok": true, "data": {"closing": true}}))?;
+            respond_json(
+                &mut stream,
+                200,
+                &json!({"ok": true, "data": {"closing": true}}),
+            )?;
             shutdown.store(true, Ordering::SeqCst);
             Ok(())
         }
@@ -541,7 +614,11 @@ fn serve_connection(
                 Err(error) => respond_json(&mut stream, 200, &json!({"ok": false, "error": error})),
             }
         }
-        _ => respond_json(&mut stream, 404, &json!({"ok": false, "error": "not found"})),
+        _ => respond_json(
+            &mut stream,
+            404,
+            &json!({"ok": false, "error": "not found"}),
+        ),
     }
 }
 
@@ -561,14 +638,18 @@ fn open_sse(
               \r\n",
         )
         .map_err(|error| format!("sse header: {error}"))?;
-    let hello = format!("data: {}\n\n", serde_json::to_string(&json!({
-        "ev": "hello",
-        "proto": 2,
-        "pid": std::process::id(),
-        "vault": info.vault,
-        "dbPath": info.db_path,
-        "startedAt": info.started_at,
-    })).unwrap_or_else(|_| "null".into()));
+    let hello = format!(
+        "data: {}\n\n",
+        serde_json::to_string(&json!({
+            "ev": "hello",
+            "proto": 2,
+            "pid": std::process::id(),
+            "vault": info.vault,
+            "dbPath": info.db_path,
+            "startedAt": info.started_at,
+        }))
+        .unwrap_or_else(|_| "null".into())
+    );
     write_chunk(&mut stream, hello.as_bytes())?;
     stream.flush().ok();
     clients
@@ -578,7 +659,10 @@ fn open_sse(
     Ok(())
 }
 
-fn read_body(reader: &mut BufReader<TcpStream>, headers: &HashMap<String, String>) -> Result<String, String> {
+fn read_body(
+    reader: &mut BufReader<TcpStream>,
+    headers: &HashMap<String, String>,
+) -> Result<String, String> {
     if headers
         .get("transfer-encoding")
         .map(|value| value.to_ascii_lowercase().contains("chunked"))
@@ -710,7 +794,9 @@ fn make_token() -> String {
     let mut seed = nanos ^ (u128::from(std::process::id()) << 64);
     let mut out = String::with_capacity(48);
     for _ in 0..6 {
-        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         out.push_str(&format!("{:08x}", (seed >> 32) as u32));
     }
     out
@@ -903,15 +989,7 @@ pub fn run_index_http(
         }
     }
 
-    write_discovery(
-        db_path,
-        server.port,
-        &server.token,
-        vault,
-        started_at,
-        true,
-    )
-    .ok();
+    write_discovery(db_path, server.port, &server.token, vault, started_at, true).ok();
     server.shutdown();
     Ok(())
 }

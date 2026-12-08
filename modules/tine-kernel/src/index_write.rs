@@ -19,6 +19,11 @@ use std::sync::{Arc, OnceLock};
 pub const SCHEMA_VERSION: &str = "4";
 pub const META_SCHEMA_KEY: &str = "schema_version";
 pub const META_BUILT_KEY: &str = "built_at";
+pub const META_DV_IMPL_KEY: &str = "dv_impl";
+/// 旧 daemon 与 Rust 的 `DV_PARSE_VERSION` 相同（都是宿主版本号），
+/// 单靠 `dv_pages.version` 区分不了实现。这个 meta 标记只在 Rust 全量
+/// 回填/重建成功后写入；没有它的旧行一律视为 stale。
+pub const DV_IMPL_RUST: &str = "rust-v1";
 pub const EXT_LIST_KEY: &str = "ext_list";
 pub const MAX_FILE_BYTES: u64 = 2_000_000;
 pub const EXT_MAX_BYTES: u64 = 2_000_000;
@@ -174,7 +179,10 @@ fn compile_pattern(raw: &str) -> Option<PatternSpec> {
 }
 
 fn compile_pattern_list(items: &[String]) -> Vec<PatternSpec> {
-    items.iter().filter_map(|item| compile_pattern(item)).collect()
+    items
+        .iter()
+        .filter_map(|item| compile_pattern(item))
+        .collect()
 }
 
 impl IgnoreRules {
@@ -479,10 +487,7 @@ impl IndexWriter {
         };
         let url = format!(
             "obsidian://open?vault={}",
-            percent_encoding::utf8_percent_encode(
-                &name,
-                percent_encoding::NON_ALPHANUMERIC
-            )
+            percent_encoding::utf8_percent_encode(&name, percent_encoding::NON_ALPHANUMERIC)
         );
         let spawned = open_detached(&exe, &url);
         WriteOutcome {
@@ -680,6 +685,7 @@ impl IndexWriter {
         meta: &MetaEntry,
         hash: u32,
         fts: bool,
+        dv_json: Option<&str>,
     ) -> rusqlite::Result<()> {
         for block in &facts.blocks {
             tx.execute(
@@ -801,10 +807,29 @@ impl IndexWriter {
                 facts.blocks.len() as i64
             ],
         )?;
+        if let Some(data) = dv_json {
+            tx.execute(
+                "INSERT OR REPLACE INTO dv_pages (path, mtime, size, version, time, data) VALUES (?, ?, ?, ?, ?, ?)",
+                params![
+                    facts.path,
+                    meta.mtime,
+                    meta.size,
+                    crate::dataview::DV_PARSE_VERSION,
+                    now_ms(),
+                    data
+                ],
+            )?;
+        }
         Ok(())
     }
 
-    fn write_file(&mut self, facts: &FileFacts, meta: &MetaEntry, hash: u32) -> Result<(), String> {
+    fn write_file(
+        &mut self,
+        facts: &FileFacts,
+        meta: &MetaEntry,
+        hash: u32,
+        dv_json: Option<&str>,
+    ) -> Result<(), String> {
         let fts = self.fts;
         let tx = self
             .conn
@@ -812,7 +837,7 @@ impl IndexWriter {
             .map_err(|error| format!("begin write tx: {error}"))?;
         Self::delete_file_in_tx(&tx, &facts.path, fts)
             .map_err(|error| format!("delete rows {}: {error}", facts.path))?;
-        Self::insert_file_in_tx(&tx, facts, meta, hash, fts)
+        Self::insert_file_in_tx(&tx, facts, meta, hash, fts, dv_json)
             .map_err(|error| format!("insert rows {}: {error}", facts.path))?;
         tx.commit()
             .map_err(|error| format!("commit {}: {error}", facts.path))
@@ -828,7 +853,8 @@ impl IndexWriter {
             .map_err(|error| format!("delete rows {path}: {error}"))?;
         tx.execute("DELETE FROM dv_pages WHERE path = ?", params![path])
             .map_err(|error| format!("delete dv {path}: {error}"))?;
-        tx.commit().map_err(|error| format!("commit delete {path}: {error}"))
+        tx.commit()
+            .map_err(|error| format!("commit delete {path}: {error}"))
     }
 
     fn read_and_write(&mut self, meta: &MetaEntry) -> Result<bool, String> {
@@ -839,7 +865,12 @@ impl IndexWriter {
             return Ok(false);
         };
         let facts = extract_file(&meta.path, &content);
-        self.write_file(&facts, meta, hash_text(&content))?;
+        let dv_json = if meta.path.to_ascii_lowercase().ends_with(".md") {
+            crate::dataview::page_json(&meta.path, &content, meta.mtime, meta.mtime, meta.size).ok()
+        } else {
+            None
+        };
+        self.write_file(&facts, meta, hash_text(&content), dv_json.as_deref())?;
         Ok(true)
     }
 
@@ -897,18 +928,114 @@ impl IndexWriter {
         base
     }
 
+    /// 已有文件的 dv_pages 新鲜度表（只认当前 DV_PARSE_VERSION 且由
+    /// Rust 写入的行）。
+    fn dv_rows_current(&self) -> HashMap<String, (i64, i64)> {
+        let mut out = HashMap::new();
+        let rust_impl = self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                params![META_DV_IMPL_KEY],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some(DV_IMPL_RUST);
+        if !rust_impl {
+            return out;
+        }
+        let Ok(mut stmt) = self
+            .conn
+            .prepare("SELECT path, mtime, size FROM dv_pages WHERE version = ?1")
+        else {
+            return out;
+        };
+        let Ok(rows) = stmt.query_map(params![crate::dataview::DV_PARSE_VERSION], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                (row.get::<_, i64>(1)?, row.get::<_, i64>(2)?),
+            ))
+        }) else {
+            return out;
+        };
+        for row in rows.flatten() {
+            out.insert(row.0, row.1);
+        }
+        out
+    }
+
+    /// 升级到 Rust 原生 Dataview 后，存量文件不会走 `read_and_write`；
+    /// 这里只为「块索引未变但 dv_pages 缺失/过期」的 md 批量补页。
+    fn backfill_dv_batch(&mut self, files: &[MetaEntry]) -> Result<(usize, Vec<String>), String> {
+        let tx = self
+            .conn
+            .transaction()
+            .map_err(|error| format!("begin dv backfill tx: {error}"))?;
+        let mut written = 0usize;
+        let mut paths = Vec::new();
+        let mut skipped: Vec<String> = Vec::new();
+        for meta in files {
+            if !meta.path.to_ascii_lowercase().ends_with(".md") || meta.size as u64 > MAX_FILE_BYTES
+            {
+                continue;
+            }
+            let Some(content) = read_text(&self.vault.join(&meta.path)) else {
+                skipped.push(meta.path.clone());
+                continue;
+            };
+            let data = match crate::dataview::page_json(
+                &meta.path, &content, meta.mtime, meta.mtime, meta.size,
+            ) {
+                Ok(data) => data,
+                Err(error) => {
+                    eprintln!("[tine-kernel] dv backfill {}: {error}", meta.path);
+                    skipped.push(meta.path.clone());
+                    continue;
+                }
+            };
+            tx.execute(
+                "INSERT OR REPLACE INTO dv_pages (path, mtime, size, version, time, data) VALUES (?, ?, ?, ?, ?, ?)",
+                params![
+                    meta.path,
+                    meta.mtime,
+                    meta.size,
+                    crate::dataview::DV_PARSE_VERSION,
+                    now_ms(),
+                    data
+                ],
+            )
+            .map_err(|error| format!("write dv backfill {}: {error}", meta.path))?;
+            written += 1;
+            paths.push(meta.path.clone());
+        }
+        tx.commit()
+            .map_err(|error| format!("commit dv backfill: {error}"))?;
+        for path in &skipped {
+            eprintln!("[tine-kernel] dv backfill skipped {path}");
+        }
+        Ok((written, paths))
+    }
+
     pub fn sync(&mut self) -> Result<WriteOutcome, String> {
         let started = now_ms();
         let files = self.list_files();
         let indexed = self.indexed_rows();
-        let by_path: HashMap<String, MetaEntry> =
-            files.iter().map(|file| (file.path.clone(), file.clone())).collect();
+        let by_path: HashMap<String, MetaEntry> = files
+            .iter()
+            .map(|file| (file.path.clone(), file.clone()))
+            .collect();
         let mut added = 0i64;
         let mut changed = 0i64;
         let mut removed = 0i64;
         let mut unchanged = 0i64;
+        let mut dv_backfilled = 0i64;
+        let mut dv_backfill: Vec<MetaEntry> = Vec::new();
         let mut skipped: Vec<String> = Vec::new();
         let mut changed_paths: Vec<String> = Vec::new();
+        let dv_current = self.dv_rows_current();
         let pending_total = files
             .iter()
             .filter(|file| {
@@ -929,11 +1056,19 @@ impl IndexWriter {
         }
         for file in &files {
             let row = indexed.get(&file.path);
-            if let Some(row) = row {
-                if row.mtime == file.mtime && row.size == file.size {
-                    unchanged += 1;
-                    continue;
+            let block_same = row
+                .map(|row| row.mtime == file.mtime && row.size == file.size)
+                .unwrap_or(false);
+            let dv_missing = file.path.to_ascii_lowercase().ends_with(".md")
+                && dv_current.get(&file.path) != Some(&(file.mtime, file.size));
+            if block_same {
+                unchanged += 1;
+                if dv_missing {
+                    dv_backfill.push(file.clone());
                 }
+                continue;
+            }
+            if row.is_some() {
                 changed += 1;
             } else {
                 added += 1;
@@ -951,7 +1086,27 @@ impl IndexWriter {
                 self.emit_progress(processed, pending_total);
             }
         }
-        if added + changed + removed > 0 {
+        for chunk in dv_backfill.chunks(200) {
+            match self.backfill_dv_batch(chunk) {
+                Ok((written, paths)) => {
+                    dv_backfilled += written as i64;
+                    changed_paths.extend(paths);
+                }
+                Err(error) => {
+                    for file in chunk {
+                        skipped.push(file.path.clone());
+                    }
+                    eprintln!("[tine-kernel] sync dv backfill: {error}");
+                }
+            }
+        }
+        // 全部文件都已过一遍（缺失的 dv 页已批量补齐），从这一轮起
+        // dv_pages 的当前版本行可以当权威缓存用。
+        let _ = self.conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+            params![META_DV_IMPL_KEY, DV_IMPL_RUST],
+        );
+        if added + changed + removed + dv_backfilled > 0 {
             let _ = self.conn.execute(
                 "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
                 params![META_BUILT_KEY, now_ms().to_string()],
@@ -967,6 +1122,7 @@ impl IndexWriter {
             "changed": changed,
             "removed": removed,
             "unchanged": unchanged,
+            "dvBackfilled": dv_backfilled,
             "fullRebuild": false,
             "skipped": skipped,
             "changedPaths": changed_paths.clone(),
@@ -1011,6 +1167,10 @@ impl IndexWriter {
         }
         let _ = self.conn.execute(
             "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+            params![META_DV_IMPL_KEY, DV_IMPL_RUST],
+        );
+        let _ = self.conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
             params![META_BUILT_KEY, now_ms().to_string()],
         );
         let extra = json!({
@@ -1050,6 +1210,7 @@ impl IndexWriter {
             meta: MetaEntry,
             facts: FileFacts,
             hash: u32,
+            dv_json: Option<String>,
         }
         let mut pending = Vec::new();
         let indexed = self.indexed_rows();
@@ -1075,10 +1236,16 @@ impl IndexWriter {
                 continue;
             };
             let facts = extract_file(&path, &content);
+            let dv_json = if path.to_ascii_lowercase().ends_with(".md") {
+                crate::dataview::page_json(&path, &content, meta.mtime, meta.mtime, meta.size).ok()
+            } else {
+                None
+            };
             pending.push(Pending {
                 meta,
                 facts,
                 hash: hash_text(&content),
+                dv_json,
             });
         }
 
@@ -1096,8 +1263,15 @@ impl IndexWriter {
         for item in &pending {
             Self::delete_file_in_tx(&tx, &item.facts.path, fts)
                 .map_err(|error| format!("upsert delete {}: {error}", item.facts.path))?;
-            Self::insert_file_in_tx(&tx, &item.facts, &item.meta, item.hash, fts)
-                .map_err(|error| format!("upsert insert {}: {error}", item.facts.path))?;
+            Self::insert_file_in_tx(
+                &tx,
+                &item.facts,
+                &item.meta,
+                item.hash,
+                fts,
+                item.dv_json.as_deref(),
+            )
+            .map_err(|error| format!("upsert insert {}: {error}", item.facts.path))?;
             written.push(item.facts.path.clone());
         }
         tx.commit()
@@ -1212,7 +1386,10 @@ impl IndexWriter {
         self.conn
             .execute(
                 "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
-                params![EXT_LIST_KEY, serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())],
+                params![
+                    EXT_LIST_KEY,
+                    serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+                ],
             )
             .map_err(|error| format!("store ext list: {error}"))?;
         let (files, updated, removed) = self.sync_ext()?;
@@ -1243,10 +1420,7 @@ impl IndexWriter {
             .map(|entry| (entry.path.clone(), entry.clone()))
             .collect();
         let mut known: HashMap<String, (i64, i64)> = HashMap::new();
-        if let Ok(mut stmt) = self
-            .conn
-            .prepare("SELECT path, mtime, size FROM ext_files")
-        {
+        if let Ok(mut stmt) = self.conn.prepare("SELECT path, mtime, size FROM ext_files") {
             if let Ok(rows) = stmt.query_map([], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -1316,7 +1490,12 @@ impl IndexWriter {
         Ok((known.len(), updated, removed))
     }
 
-    pub fn ext_search(&self, tokens: &[String], not: &[String], limit: usize) -> Result<Value, String> {
+    pub fn ext_search(
+        &self,
+        tokens: &[String],
+        not: &[String],
+        limit: usize,
+    ) -> Result<Value, String> {
         let limit = limit.clamp(1, 200);
         if !self.ext_fts_enabled || !self.fts {
             return self.ext_search_fallback(tokens, not, limit);
@@ -1374,10 +1553,7 @@ impl IndexWriter {
                 return Ok(json!([]));
             }
         }
-        let mut rows: Vec<(String, String)> = base
-            .unwrap_or_default()
-            .into_values()
-            .collect();
+        let mut rows: Vec<(String, String)> = base.unwrap_or_default().into_values().collect();
         for excluded in not {
             let lower = excluded.to_lowercase();
             rows.retain(|(_, text)| !text.to_lowercase().contains(&lower));
@@ -1402,7 +1578,10 @@ impl IndexWriter {
         if lower.is_empty() {
             return Ok(json!([]));
         }
-        let not_lower = not.iter().map(|item| item.to_lowercase()).collect::<Vec<_>>();
+        let not_lower = not
+            .iter()
+            .map(|item| item.to_lowercase())
+            .collect::<Vec<_>>();
         let mut out = Vec::new();
         for cand in self.ext_candidates() {
             let Ok(meta) = fs::metadata(&cand.path) else {
@@ -1429,11 +1608,26 @@ impl IndexWriter {
         Ok(json!(out))
     }
 
-    pub fn dv_page(&self, _path: &str) -> Result<Value, String> {
-        // Dataview 的 CachedMetadata/Transferable 解析链仍由宿主侧的 dataview
-        // bridge 回落到上游 worker；Rust 侧不维护 dv_pages 新鲜度，返回 null
-        // 让 bridge 走正确路径，避免读到旧内核留下的 stale 行。
-        Ok(Value::Null)
+    pub fn dv_page(&self, path: &str, version: &str) -> Result<Value, String> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT d.version, d.time, d.data FROM dv_pages d \
+                 JOIN files f ON f.path = d.path \
+                 WHERE d.path = ?1 AND d.version = ?2 AND d.mtime = f.mtime AND d.size = f.size \
+                   AND EXISTS (SELECT 1 FROM meta WHERE key = ?3 AND value = ?4)",
+                params![path, version, META_DV_IMPL_KEY, DV_IMPL_RUST],
+                |row| {
+                    Ok(json!({
+                        "version": row.get::<_, String>(0)?,
+                        "time": row.get::<_, i64>(1)?,
+                        "data": row.get::<_, String>(2)?,
+                    }))
+                },
+            )
+            .optional()
+            .map_err(|error| format!("dv page {path}: {error}"))?;
+        Ok(row.unwrap_or(Value::Null))
     }
 
     pub fn stats(&self) -> Value {

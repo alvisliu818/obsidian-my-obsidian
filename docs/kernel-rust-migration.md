@@ -42,8 +42,15 @@ tine-kernel.exe --index
 - **Tine 全量 HTTP**：`TineRuntime` 在索引内核进程内提供 `/api/tine.*`
   （open/page/backlinks/host.* 等全部前端 op），PageHost 事件走 SSE；`TineKernel`
   已删除 `--stdio` 子进程与回落，`main.rs` 的旧 stdio 服务端整体移除。
-- **Dataview**：Rust `dvPage` 返回 null、`dvPages` 返回空表，让
-  `src/dataviewBridge.ts` 始终回落上游 dataview worker，避免旧缓存 stale。
+- **Dataview**：`modules/tine-kernel/src/dataview.rs` 原生复刻
+  `CachedMetadata` + `parsePage`，写路径随主索引同事务生成 `dv_pages`；
+  `dvPage` 按 `(version, mtime, size)` 校验新鲜度，`dvPages`/`dvPrune`/
+  `dvRecreate` 全部走 Rust，不再调用 dataview JS worker。版本戳
+  `DV_PARSE_VERSION = "0.5.70"`。`sync` 会为块索引未变但 `dv_pages`
+  缺失/过期的存量 md 批量补页（升级后首轮一次性回填，之后按 mtime/size
+  增量）。旧 daemon 的行虽然 `version` 相同，但没有 `meta.dv_impl=rust-v1`
+  标记，`sync` 会视为 stale 重写；`dvRecreate` 只清旧版本/旧实现的行，
+  保留当前 Rust 行，避免 `reinitialize` 把全部页面重新落回 worker。
 - **ext 域**：`setExt` 落 `meta.ext_list`、`sync_ext` 按 mtime/size 门控写
   `ext_files/ext_fts`、30 分钟周期重扫、`extFtsEnabled` 热切换。
 - **生命周期**：`open`（setConfig exe/注册表 + `obsidian://open?vault=`）、
@@ -101,6 +108,14 @@ page_props 26 / effRefs 9213 / cards 0 / supertags 14，`ftsEnabled:true`。
 tags/links/refs/page_props 与旧库一致；二次 `sync` 为
 `added 0 changed 0 removed 0 unchanged 321`，证明 mtime/size 门控稳定。
 
+Dataview 原生解析对拍：旧 daemon 的 `CachedMetadata + parsePage` 输出为
+oracle，Rust `dataview.rs` 逐页比较 frontmatter/headings/sections/listItems/
+links/embeds/tags/fields/day 等全部字段。890 个 md 文件（测试库全量 321 +
+`.logseq-editor`/ops-backups/node_modules 备份）字段级 **0 差异**。对拍时旧
+解析器按 LF 语义运行——它在 CRLF 文件上会漏列表项，Rust 的行为是修正。
+`cargo test` 7 passed；`pnpm test:kernel` 19 passed；`pnpm test:index-core`
+66 passed。
+
 ## 5. 退场清单
 
 - 已删除：仓库根 `MyKernel.cjs`、`modules/tine-kernel/src/index_engine.rs`、
@@ -110,6 +125,6 @@ tags/links/refs/page_props 与旧库一致；二次 `sync` 为
 - 保留：`daemonClient.ts` 是渲染进程 HTTP 客户端（名字沿用历史），
   `httpServer.ts`/`kernelApi.ts` 是测试与 discovery/URL 纯函数工具。
 - 已知限制：旧库 8138 是旧解析器丢正文后的下界，不是块数基线；Rust
-  8209 才是完整结果（差异逐文件见 §4）；dataview 解析走上游 worker，
-  `dv_pages` 表只保留 schema/清理旧行，不再读写；`kernelGraph=true`
-  按路径读页的旧限制未修，主库默认 false。
+  8209 才是完整结果（差异逐文件见 §4）；Dataview 解析已原生化，边缘语义
+  近似见 `modules/dataview/NOTICE.md`；`kernelGraph=true` 按路径读页的旧
+  限制未修，主库默认 false。

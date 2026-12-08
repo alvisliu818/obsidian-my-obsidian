@@ -718,19 +718,28 @@ impl IndexDb {
     pub fn dv_pages(&self) -> Result<Value, String> {
         let mut stmt = self
             .conn
-            .prepare("SELECT path, version, time, mtime, size, data FROM dv_pages")
+            .prepare(
+                "SELECT path, version, time, mtime, size, data FROM dv_pages \
+                 WHERE EXISTS (SELECT 1 FROM meta WHERE key = ?1 AND value = ?2)",
+            )
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([], |row| {
-                Ok(json!({
-                    "path": text(row, 0)?,
-                    "version": text(row, 1)?,
-                    "time": row.get::<_, i64>(2)?,
-                    "mtime": row.get::<_, i64>(3)?,
-                    "size": row.get::<_, i64>(4)?,
-                    "data": text(row, 5)?,
-                }))
-            })
+            .query_map(
+                params![
+                    crate::index_write::META_DV_IMPL_KEY,
+                    crate::index_write::DV_IMPL_RUST
+                ],
+                |row| {
+                    Ok(json!({
+                        "path": text(row, 0)?,
+                        "version": text(row, 1)?,
+                        "time": row.get::<_, i64>(2)?,
+                        "mtime": row.get::<_, i64>(3)?,
+                        "size": row.get::<_, i64>(4)?,
+                        "data": text(row, 5)?,
+                    }))
+                },
+            )
             .map_err(|e| e.to_string())?;
         let mut out = Vec::new();
         for row in rows {
@@ -762,9 +771,31 @@ impl IndexDb {
     }
 
     pub fn dv_recreate(&self) -> Result<Value, String> {
-        self.conn
-            .execute("DELETE FROM dv_pages", [])
-            .map_err(|e| e.to_string())?;
-        Ok(json!({ "ok": true }))
+        // 原生行是权威缓存；只清掉旧解析版本/旧实现的 stale 行，保留当前
+        // Rust 行，否则 bridge 的 `reinitialize` 会把所有页面重新落回 worker。
+        let rust_impl = self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                params![crate::index_write::META_DV_IMPL_KEY],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .as_deref()
+            == Some(crate::index_write::DV_IMPL_RUST);
+        let removed = if rust_impl {
+            self.conn
+                .execute(
+                    "DELETE FROM dv_pages WHERE version <> ?1",
+                    params![crate::dataview::DV_PARSE_VERSION],
+                )
+                .map_err(|e| e.to_string())?
+        } else {
+            self.conn
+                .execute("DELETE FROM dv_pages", [])
+                .map_err(|e| e.to_string())?
+        };
+        Ok(json!({ "ok": true, "cleared": removed }))
     }
 }
