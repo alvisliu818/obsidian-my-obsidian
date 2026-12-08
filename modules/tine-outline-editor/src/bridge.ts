@@ -28,6 +28,8 @@ export interface BridgeOptions {
   kernelGraph?: () => boolean;
   /** Called when a page switch is refused, with the front end's own reason. */
   onOpenFailure?: (reason: string) => void;
+  /** The kernel's GraphMeta changed (read or written); the plugin caches it. */
+  onCoreMeta?: (meta: unknown) => void;
 }
 
 /** The host half of `links.*`: the view closes over its own leaf and plugin. */
@@ -190,6 +192,7 @@ export class TineBridge {
   /** Why the last page switch was refused; read by the host for diagnostics. */
   lastOpenFailure = "";
   private readonly onOpenFailure?: (reason: string) => void;
+  private readonly onCoreMeta?: (meta: unknown) => void;
 
   constructor(options: BridgeOptions) {
     this.app = options.app;
@@ -203,6 +206,7 @@ export class TineBridge {
     this.syncProperties = options.syncProperties ?? (() => true);
     this.kernelGraph = options.kernelGraph;
     this.onOpenFailure = options.onOpenFailure;
+    this.onCoreMeta = options.onCoreMeta;
     this.hostWindow.addEventListener("message", this.onMessage);
   }
 
@@ -425,6 +429,15 @@ export class TineBridge {
         return kernelCall("backlinks", { name: (payload as { name?: string })?.name ?? "" }).then(
           (reply) => reply.json ?? [],
         );
+      case "graph.meta":
+        // 核心里那份 GraphMeta（含 logical_outdenting / enable_tooltip 这类
+        // 「活在核心里」的设置）原样交给前端，替代浏览器 mock 的空默认。
+        return this.readCoreMeta();
+      case "graph.config": {
+        // 写 config.edn 由内核做；写完它会重开一次库，回传新的 meta。
+        const flags = payload as { key?: string; enabled?: boolean };
+        return this.writeCoreFlag(flags.key ?? "", flags.enabled === true);
+      }
       case "file.write":
         return this.writeFile(payload as { path: string; text: string | null });
       case "file.delete":
@@ -673,6 +686,33 @@ export class TineBridge {
   /** 设置页改了编辑器偏好：走事件通道推给前端，由前端调 Tine 自己的 setter。 */
   applyEditorPrefs(prefs: unknown): void {
     this.notify("editor.prefs", prefs);
+  }
+
+  /** 内核里那份 GraphMeta：插件设置页用它显示「逻辑取消缩进 / 引用悬浮预览」。 */
+  async readCoreMeta(): Promise<unknown> {
+    const meta = (await kernelCall("meta", {})).json ?? null;
+    if (meta) this.onCoreMeta?.(meta);
+    return meta;
+  }
+
+  /** 写 config.edn（内核重开库后回传新 meta），并把新 meta 推给正在跑的 iframe。 */
+  async writeCoreFlag(key: string, enabled: boolean): Promise<unknown> {
+    const reply = await kernelCall("config.set", {
+      key,
+      enabled: enabled ? "true" : "false",
+    });
+    this.timing(`graph.config key=${key} enabled=${enabled}`);
+    const meta = reply.json ?? null;
+    if (meta) {
+      this.onCoreMeta?.(meta);
+      this.notify("graph.meta", meta);
+    }
+    return meta;
+  }
+
+  /** 内核 meta 被别处刷新（例如插件设置页读到新值）时，让前端跟上。 */
+  applyGraphMeta(meta: unknown): void {
+    if (meta) this.notify("graph.meta", meta);
   }
 
   private async linkIndex(): Promise<unknown> {

@@ -27,6 +27,7 @@ import { installVaultAssets } from "./vaultAssets";
 import { installTreeLinks } from "./treeLinks";
 import { installPageSwitch } from "./pageSwitch";
 import { installEditorPrefs } from "./editorPrefs";
+import { installGraphCore } from "./graphCore";
 
 // Same style layers as Tine's desktop entry, in the same order.
 import "@tine/styles/inter.css";
@@ -107,6 +108,7 @@ void Promise.all([parserSettled, languageReady]).then(
     installTreeLinks();
     installPageSwitch();
     installEditorPrefs();
+    installGraphCore();
   },
   (error) => {
     console.error("Tine outline failed to start", error);

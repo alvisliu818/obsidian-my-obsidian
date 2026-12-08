@@ -193,6 +193,21 @@ export class TineEditorHost {
     this.bridge?.applyEditorPrefs(this.plugin.editorPrefs());
   }
 
+  /** 读内核 GraphMeta；没有活着的 iframe 时返回 null（内核可能还没起来）。 */
+  async readCoreMeta(): Promise<unknown> {
+    return this.bridge ? this.bridge.readCoreMeta() : null;
+  }
+
+  /** 写内核 config.edn 里的图形开关；返回重开库后的新 meta。 */
+  async writeCoreFlag(key: string, enabled: boolean): Promise<unknown> {
+    return this.bridge ? this.bridge.writeCoreFlag(key, enabled) : null;
+  }
+
+  /** 插件设置页写盘后把新 meta 推给运行中的 iframe。 */
+  applyGraphMeta(meta: unknown): void {
+    this.bridge?.applyGraphMeta(meta);
+  }
+
   destroy(): void {
     if (this.owner) {
       const owner = this.owner;
@@ -374,6 +389,7 @@ export class TineEditorHost {
       },
       syncProperties: () => this.plugin.settings.syncProperties !== false,
       kernelGraph: () => this.plugin.settings.kernelGraph === true,
+      onCoreMeta: (meta) => this.plugin.rememberCoreMeta(meta),
       links: {
         index: () => this.plugin.treeLinks.dto(),
         open: (name, newTab) => {

@@ -1,5 +1,6 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type TineOutlinePlugin from "./main";
+import type { TineCoreFlag } from "./main";
 import { normalizeFolders } from "./routing";
 
 /**
@@ -178,6 +179,25 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 				}),
 			);
 
+		// 下面两个不住在 iframe 里，而是 Tine 内核的 GraphMeta + config.edn：
+		// 内核把值写进 logseq/config.edn，重开库后回传新 meta，前端与 Tine
+		// 自带设置页读的是同一份。
+		this.coreToggle(
+			containerEl,
+			"逻辑取消缩进",
+			"对应内核的 :editor/logical-outdenting?。关闭时（Tine 默认），取消缩进的同级块成为被移动块的子块；打开则留在原处。",
+			"logical_outdenting",
+			false,
+		);
+
+		this.coreToggle(
+			containerEl,
+			"引用悬浮预览",
+			"对应内核的 :editor/enable-tooltip?。控制鼠标悬停时是否弹出引用预览；延迟由上面的「悬浮预览延迟」决定。",
+			"enable_tooltip",
+			true,
+		);
+
 		new Setting(containerEl)
 			.setName("切换当前笔记")
 			.setDesc("已经打开的标签页不会被强制转换；用下面的按钮或命令手动切换。")
@@ -201,6 +221,28 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 					await this.tine.saveSettings();
 				}),
 			);
+	}
+
+	/**
+	 * 内核图形开关：值不在 data.json，而是 config.edn。当前值来自 bridge 读到的
+	 * GraphMeta（iframe 启动时缓存）；改动直接写内核，写完用回传的 meta 校正 UI。
+	 */
+	private coreToggle(
+		containerEl: HTMLElement,
+		name: string,
+		desc: string,
+		key: TineCoreFlag,
+		fallback: boolean,
+	): void {
+		new Setting(containerEl)
+			.setName(name)
+			.setDesc(desc)
+			.addToggle((toggle) => {
+				toggle.setValue(this.tine.coreFlag(key, fallback)).onChange(async (value) => {
+					const actual = await this.tine.setCoreFlag(key, value);
+					toggle.setValue(actual);
+				});
+			});
 	}
 
 	private queueSave(value: string): void {

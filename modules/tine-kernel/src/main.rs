@@ -88,6 +88,8 @@ fn run_stdio() {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     let mut opened: Option<(Store, tine_store::WholeGraph)> = None;
+    // 打开时核心里那份 GraphMeta（序列化后原样留给前端），meta 改动后随重开刷新。
+    let mut meta_json: Option<String> = None;
     let mut vault_path: Option<String> = None;
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
@@ -102,10 +104,11 @@ fn run_stdio() {
                 let vault = field(trimmed, "vault").unwrap_or_default();
                 let t0 = Instant::now();
                 match Store::open(Path::new(&vault), Default::default()) {
-                    Ok((store, _meta, _config)) => {
+                    Ok((store, meta, _config)) => {
                         let ready = Instant::now();
                         match store.whole_graph() {
                             Ok(graph) => {
+                                meta_json = serde_json::to_string(&meta).ok();
                                 opened = Some((store, graph));
                                 vault_path = Some(vault.clone());
                                 #[cfg(windows)]
@@ -133,10 +136,72 @@ fn run_stdio() {
                     ),
                 }
             }
-            "meta" => format!(
-                "{{\"ok\":true,\"root\":\"{}\"}}",
-                vault_path.clone().unwrap_or_default().replace('\\', "/")
-            ),
+            "meta" => match opened.as_ref() {
+                // 核心里那份 GraphMeta 原样交出去：前端的 graphMeta 信号直接吃它，
+                // 于是 logical_outdenting / enable_tooltip 这类「活在核心里」的设置
+                // 在 embed 里也有真值，而不是假的默认。
+                Some(_) => format!(
+                    "{{\"ok\":true,\"root\":\"{}\",\"json\":{}}}",
+                    vault_path.clone().unwrap_or_default().replace('\\', "/"),
+                    meta_json.clone().unwrap_or_else(|| "null".into())
+                ),
+                None => format!(
+                    "{{\"ok\":true,\"root\":\"{}\"}}",
+                    vault_path.clone().unwrap_or_default().replace('\\', "/")
+                ),
+            },
+            "config.set" => match (opened.as_ref(), vault_path.as_ref()) {
+                (Some((store, _graph)), Some(root)) => {
+                    let key = field(trimmed, "key").unwrap_or_default();
+                    let enabled = field(trimmed, "enabled").as_deref() == Some("true");
+                    let written = match key.as_str() {
+                        "logical_outdenting" => {
+                            tine_graph_features::config::set_logical_outdenting(store, enabled)
+                        }
+                        "enable_tooltip" => {
+                            tine_graph_features::config::set_enable_tooltip(store, enabled)
+                        }
+                        _ => Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            format!("unknown config key: {key}"),
+                        )),
+                    };
+                    match written {
+                        Ok(()) => {
+                            // config.edn 写完后重新打开一次，meta 才是新值；开库约 150ms。
+                            let t0 = Instant::now();
+                            match Store::open(std::path::Path::new(root), Default::default()) {
+                                Ok((store, meta, _config)) => match store.whole_graph() {
+                                    Ok(graph) => {
+                                        meta_json = serde_json::to_string(&meta).ok();
+                                        opened = Some((store, graph));
+                                        format!(
+                                            "{{\"ok\":true,\"key\":\"{}\",\"enabled\":{},\"ms\":{},\"json\":{}}}",
+                                            key,
+                                            enabled,
+                                            t0.elapsed().as_millis(),
+                                            meta_json.clone().unwrap_or_else(|| "null".into())
+                                        )
+                                    }
+                                    Err(error) => format!(
+                                        "{{\"ok\":false,\"error\":\"whole_graph: {:?}\"}}",
+                                        error
+                                    ),
+                                },
+                                Err(error) => format!(
+                                    "{{\"ok\":false,\"error\":\"{}\"}}",
+                                    error.to_string().replace('"', "'")
+                                ),
+                            }
+                        }
+                        Err(error) => format!(
+                            "{{\"ok\":false,\"error\":\"{}\"}}",
+                            error.to_string().replace('"', "'")
+                        ),
+                    }
+                }
+                _ => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
+            },
             "status" => format!(
                 "{{\"ok\":true,\"open\":{}}}",
                 if opened.is_some() { "true" } else { "false" }
@@ -378,8 +443,9 @@ fn run_stdio() {
                 Some(root) => {
                     let t0 = Instant::now();
                     match Store::open(std::path::Path::new(root), Default::default()) {
-                        Ok((store, _meta, _config)) => match store.whole_graph() {
+                        Ok((store, meta, _config)) => match store.whole_graph() {
                             Ok(graph) => {
+                                meta_json = serde_json::to_string(&meta).ok();
                                 opened = Some((store, graph));
                                 format!(
                                     "{{\"ok\":true,\"ms\":{},\"warmMs\":{}}}",

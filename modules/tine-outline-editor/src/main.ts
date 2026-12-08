@@ -62,6 +62,16 @@ export const DEFAULT_TINE_EDITOR: TineEditorPrefs = {
 	refClickZoom: false,
 };
 
+/** 核心里 `GraphMeta` 的两个图形开关：值存在 config.edn，不在插件 data.json。 */
+export type TineCoreFlag = "logical_outdenting" | "enable_tooltip";
+
+export interface TineCoreMeta {
+	logical_outdenting?: boolean;
+	enable_tooltip?: boolean;
+	root?: string;
+	[key: string]: unknown;
+}
+
 export interface TinePluginData {
 	/** Vault-relative folders whose Markdown opens in Tine by default. */
 	folders: string[];
@@ -100,6 +110,8 @@ export default class TineOutlinePlugin extends Plugin {
 	/** 常驻 Rust 内核：图活在它进程里，跨换页/重开复用。 */
 	private kernelHost: TineKernel | null = null;
 	private kernelOpening: Promise<TineKernel> | null = null;
+	/** 内核最近一次给出的 GraphMeta（设置页显示、写盘后刷新）。 */
+	private coreMeta: TineCoreMeta | null = null;
 	/** One-shot "let this open go through untouched" leaves (open-as-Markdown). */
 	private readonly skipNext = new WeakSet<WorkspaceLeaf>();
 	/** Page-property lookups keyed by path, valid for the mtime they were read at. */
@@ -327,6 +339,44 @@ export default class TineOutlinePlugin extends Plugin {
 		this.settings.tineEditor = { ...this.editorPrefs(), ...patch };
 		await this.saveSettings();
 		this.editor.syncEditorPrefs();
+	}
+
+	/** 内核回传的 GraphMeta：bridge 读/写 config.edn 后都会送一份过来。 */
+	rememberCoreMeta(meta: unknown): void {
+		if (meta && typeof meta === "object") this.coreMeta = meta as TineCoreMeta;
+	}
+
+	/** 内核图形开关的当前值（没有 meta 时用 Tine 的默认）。 */
+	coreFlag(key: TineCoreFlag, fallback: boolean): boolean {
+		const value = this.coreMeta?.[key];
+		return typeof value === "boolean" ? value : fallback;
+	}
+
+	/** 主动向内核要一次 meta；编辑器没起来时返回 null。 */
+	async refreshCoreMeta(): Promise<TineCoreMeta | null> {
+		const meta = await this.editor.readCoreMeta().catch(() => null);
+		if (meta && typeof meta === "object") this.coreMeta = meta as TineCoreMeta;
+		return this.coreMeta;
+	}
+
+	/** 写 config.edn：真正落在核心里，刷新 meta 并推给运行中的 iframe。 */
+	async setCoreFlag(key: TineCoreFlag, enabled: boolean): Promise<boolean> {
+		try {
+			// 不经过 iframe：内核没起会顺手拉起并打开库，设置页因此不依赖 Tine 视图。
+			const reply = await kernelCall("config.set", {
+				key,
+				enabled: enabled ? "true" : "false",
+			}, 60_000);
+			const meta = reply.json;
+			if (meta && typeof meta === "object") {
+				this.coreMeta = meta as TineCoreMeta;
+				this.editor.applyGraphMeta(meta);
+			}
+		} catch (error) {
+			this.kernelLog(`config.set ${key}=${enabled} failed ${String(error)}`);
+			new Notice("内核写入失败：看插件日志（tine-kernel.log）");
+		}
+		return this.coreFlag(key, enabled);
 	}
 
 	foldersText(): string {

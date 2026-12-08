@@ -125,6 +125,11 @@ Abstract Folder 的 `graph.parentToChildren` 里也真的出现了这条边。
 活不过重启，所以持久的一侧放在插件数据里：新建 iframe 时随 `?prefs=` 下发，设置页改动则通过
 `editor.prefs` 事件实时推给正在运行的编辑器，由前端调用 Tine 自己的 setter 生效——无需重开视图。
 
+「逻辑取消缩进」「引用悬浮预览」不在这份设备数据里：它们属于图的 `GraphMeta`，Tine 原生写在
+`logseq/config.edn`（`tine_graph_features::config`）。插件设置页的这两个开关直接调常驻内核的
+`config.set`，由内核写盘并重开图，回传的新 meta 同时更新 iframe（`graph.meta` 事件）——
+和 Tine 自带设置页操作的是同一份值。
+
 ## 结构
 
 - `src/main.ts` — 视图注册、命令、`setViewState` 路由补丁（与 `md-editor` 的补丁叠加，本模块最后
@@ -138,6 +143,8 @@ Abstract Folder 的 `graph.parentToChildren` 里也真的出现了这条边。
 - `src/server.ts` — 127.0.0.1 回环静态服务（带 token）
 - `web/` — 前端壳（Vite，`--mode mock`）+ 把 `mockGraph` 换成 `graphRemote`
   - `web/src/treeLinks.ts` — `[[` 补全合并、`a.page-ref` 点击拦截与着色、索引刷新
+  - `web/src/graphCore.ts` — 把内核 `GraphMeta` 灌进 `graphMeta()` 信号，并把
+    `setLogicalOutdenting` / `setEnableTooltip` 改写成内核 `config.set`
 - `vendor/tine/` — 上游源码快照（AGPL-3.0，见 `NOTICE.md`）
 
 ## 测试
