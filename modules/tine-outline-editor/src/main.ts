@@ -238,7 +238,12 @@ export default class TineOutlinePlugin extends Plugin {
 			// Warm the editor once the workspace is idle: the first Tine open
 			// then has the frame and the graph already built.
 			if (this.settings.preloadEditor !== false) {
-				window.setTimeout(() => this.editor.preload(), 800);
+				window.setTimeout(() => {
+					void this.ensureKernel().catch((error: unknown) =>
+						this.kernelLog(`preload failed ${String(error)}`),
+					);
+					this.editor.preload();
+				}, 100);
 			}
 			// 内核随 Obsidian 启动：后台拉起并打开库，托盘图标先挂上；
 			// 失败只写日志，不弹任何 UI（下次打开 Tine 会再试）。
