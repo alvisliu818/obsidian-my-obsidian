@@ -283,21 +283,38 @@ export default class TineOutlinePlugin extends Plugin {
 		const basePath = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
 		// manifest.dir 在部分宿主版本会被剥离；缺失时按插件目录规则兜底，
 		// 否则拼出来是 "/tine-kernel.exe"，spawn 只会 ENOENT。
-		const pluginDir = this.manifest.dir ?? `${basePath}/.obsidian/plugins/${this.manifest.id}`;
+		// manifest.dir 往往是**相对库根**的路径（".obsidian/plugins/<id>"），
+		// 直接拼出来交给 spawn，会相对进程 CWD 解析 → 必然 ENOENT。
+		const rawDir = this.manifest.dir ?? `.obsidian/plugins/${this.manifest.id}`;
+		const pluginDir = /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(rawDir) ? rawDir : `${basePath}/${rawDir}`.replace(/\\/g, "/");
 		const binary = `${pluginDir}/tine-kernel.exe`;
 		const vaultRoot = basePath;
 		const kernel = new TineKernel(binary);
+		// 自检结果写文件：CDP 里覆写 console 抓不到插件包内的日志，Notice 也读不到，
+		// 所以留一份可判定的落盘证据。
+		const log = (line: string) => {
+			try {
+				const fs = (window as unknown as { require: (id: string) => { appendFileSync: (p: string, d: string) => void } }).require("fs");
+				fs.appendFileSync(`${pluginDir}/kernel-selftest.log`, `${new Date().toISOString()} ${line}\n`);
+			} catch {
+				/* 落盘失败不影响自检本身 */
+			}
+		};
 		try {
-			kernel.start();
+			const started = kernel.start();
+			log(`start=${String(started)} binary=${binary}`);
+			if (!started) throw new Error(kernel.stderr || "内核进程未启动");
 			const opened = await kernel.call("open", { vault: vaultRoot.replace(/\\/g, "/") }, 60_000);
 			if (!opened.ok) throw new Error(String(opened.error ?? "open failed"));
 			const inventory = await kernel.call("inventory", {}, 60_000);
+			log(`open=${String(opened.ms)}ms build=${String(opened.warmMs)}ms bytes=${String(inventory.bytes)} stderr=${kernel.stderr}`);
 			new Notice(
 				`Rust 内核：打开 ${String(opened.ms)}ms（建图 ${String(opened.warmMs)}ms），清单 ${String(inventory.bytes)} 字节`,
 				8000,
 			);
 			console.log("[tine-kernel] selftest", opened, inventory, kernel.stderr);
 		} catch (error) {
+			log(`FAILED ${(error as Error)?.message ?? String(error)} stderr=${kernel.stderr}`);
 			new Notice(`Rust 内核自检失败：${(error as Error)?.message ?? String(error)}`, 8000);
 			console.error("[tine-kernel] selftest failed", error, kernel.stderr);
 		} finally {

@@ -94,7 +94,9 @@ export class TineKernel {
         }
       };
       this.pending.push(handler);
-      child.stdin.write(`${JSON.stringify({ op, ...args })}\n`);
+      const stdin = child.stdin;
+      if (!stdin) return Promise.reject(new Error("内核 stdin 不可用"));
+      stdin.write(`${JSON.stringify({ op, ...args })}\n`);
     });
   }
 
