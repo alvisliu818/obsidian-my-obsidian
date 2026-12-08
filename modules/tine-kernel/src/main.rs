@@ -241,6 +241,44 @@ fn run_stdio() {
                     )
                 }
             },
+            "save" => match vault_path.as_ref() {
+                // 写链路的地基验证：读一篇 → 内核按「格式保持」序列化 → 原子写回。
+                // 只用于探针；正式路径里落盘由宿主的 vault.process 执行。
+                None => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
+                Some(root) => {
+                    let rel = field(trimmed, "path").unwrap_or_default();
+                    let full = std::path::Path::new(root).join(&rel);
+                    match std::fs::read_to_string(&full) {
+                        Err(error) => format!(
+                            "{{\"ok\":false,\"error\":\"read: {}\"}}",
+                            error.to_string().replace('"', "'")
+                        ),
+                        Ok(content) => {
+                            let t0 = Instant::now();
+                            let parsed = tine_core::doc::parse(&content);
+                            let out = tine_core::doc::serialize_with(
+                                &parsed,
+                                &tine_core::doc::SerializeOpts::detect(Some(&content)),
+                            );
+                            let identical = out == content;
+                            let written = std::fs::write(&full, &out);
+                            match written {
+                                Ok(()) => format!(
+                                    "{{\"ok\":true,\"ms\":{},\"before\":{},\"after\":{},\"identical\":{}}}",
+                                    t0.elapsed().as_millis(),
+                                    content.len(),
+                                    out.len(),
+                                    identical
+                                ),
+                                Err(error) => format!(
+                                    "{{\"ok\":false,\"error\":\"write: {}\"}}",
+                                    error.to_string().replace('"', "'")
+                                ),
+                            }
+                        }
+                    }
+                }
+            },
             "exit" => {
                 let _ = writeln!(stdout, "{{\"ok\":true}}");
                 let _ = stdout.flush();
