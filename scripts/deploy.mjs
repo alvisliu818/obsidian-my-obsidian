@@ -225,6 +225,20 @@ if (!only || only.includes("tine-web")) {
 	}
 }
 
+// ---- Tine 原生块级 git 归因 helper ----
+// Tine 的 bullet-history 需要原生 owner::seen 的结构化 diff。源码在 Tine fork
+// tools/tine-seen，构建产物由这里随插件部署；缺失时悬停只显示 Unknown，不影响编辑。
+if (!only || only.includes("tine-seen")) {
+	const helper = process.env.TINE_SEEN_EXE
+		|| path.join(ROOT, "modules", "tine-kernel", "tools", "tine-seen.exe");
+	if (existsSync(helper)) {
+		atomicWriteFile(helper, path.join(TARGET, "tine-seen.exe"));
+		console.log("  tine-seen.exe  (native block history)");
+	} else {
+		console.warn("  ! 缺少 tine-seen.exe —— 块级 git 归因不可用");
+	}
+}
+
 // ---- Monaco 运行时资源 ----
 // logseq 模块现在用 Monaco(开源 VS Code 内核)做代码编辑器。Monaco 的 worker
 // 与 CSS 不能打进 main.js:worker 要经 `new Worker(app:// URL)` 起(且 app://

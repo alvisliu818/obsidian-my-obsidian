@@ -198,6 +198,7 @@ export class TineBridge {
   private ready = false;
   private readyWaiters = new Set<(ready: boolean) => void>();
   private readonly blockDateCache = new Map<string, unknown[]>();
+  private windowReloadedResult: { session: number; nextId: number } | null = null;
 
   /**
    * Tine's native bullet history walk, compiled as `tine-seen.exe` from the
@@ -574,9 +575,17 @@ export class TineBridge {
         return reply;
       }
       case "page.windowReloaded": {
-        const reply = await kernelCall("host.windowReloaded", {}, 60_000);
-        this.timing(`page.windowReloaded session=${String((reply.json as { session?: number })?.session)}`);
-        return reply.json;
+        // window_reloaded rotates the host session. The front end retries this
+        // bind on a flaky first paint, and rotating twice would leave the page
+        // already opened under the previous session: a fast second open then
+        // looks like "opened with unsaved content". One bridge lifetime maps
+        // to one host window session; late retries reuse the answer.
+        if (!this.windowReloadedResult) {
+          const reply = await kernelCall("host.windowReloaded", {}, 60_000);
+          this.windowReloadedResult = reply.json as { session: number; nextId: number };
+          this.timing(`page.windowReloaded session=${String(this.windowReloadedResult?.session)}`);
+        }
+        return this.windowReloadedResult;
       }
       case "page.lastChanged":
         return this.pageLastChanged(payload as { path?: string; currentText?: string });

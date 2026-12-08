@@ -105,3 +105,6 @@ dist-release/
 
 # 上游 tine 用本地 junction（不随仓库分发）
 modules/tine-kernel/vendor/tine
+
+# Tine 原生块级归因 helper 的本地构建产物（源码在 Tine fork tools/tine-seen）
+modules/tine-kernel/tools/*.exe
