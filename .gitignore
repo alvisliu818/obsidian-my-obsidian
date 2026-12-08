@@ -102,3 +102,6 @@ dist-release/
 # Tine 大纲编辑器：前端 Vite 产物与独立预览测试截图（构建/测试生成）
 /modules/tine-outline-editor/web-dist/
 /modules/tine-outline-editor/tests/artifacts/
+
+# 上游 tine 用本地 junction（不随仓库分发）
+modules/tine-kernel/vendor/tine
