@@ -16,7 +16,13 @@ Tine 的 Rust 图内核：把 `tine-store` 的 `WholeGraph` 放进一个常驻�
 - 版本：`v0.10.0-beta.2`
 - commit：`1ea923cec4a43e4aeaec9e15bd8482d5278dbf08`（与 `vendor/tine/UPSTREAM.md` 一致）
 
-**当前 `Cargo.toml` 用绝对路径依赖上述三个 crate**，只在开发机上可编译。正式发布前需要二选一：
+**依赖已改为 submodule**：`modules/tine-kernel/vendor/tine` 指向 fork `ssh://git@ssh.github.com:443/alvisliu818/tine.git`，pin 在 `1ea923ce`；`Cargo.toml` 用相对路径 `vendor/tine/crates/...`。新机器检出后先跑：
+
+```powershell
+git submodule update --init --recursive
+```
+
+不采用的历史方案（留档）：
 
 1. vendor 进仓库（把 `crates/tine-store`、`crates/tine-core`、`crates/tine-graph-features` 复制到 `vendor/`，`Cargo.toml` 改相对路径）；
 2. 改成 git submodule 指向上游 commit。

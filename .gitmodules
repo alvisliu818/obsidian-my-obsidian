@@ -1,0 +1,3 @@
+[submodule "modules/tine-kernel/vendor/tine"]
+	path = modules/tine-kernel/vendor/tine
+	url = ssh://git@ssh.github.com:443/alvisliu818/tine.git
