@@ -75,6 +75,7 @@ fn run_stdio() {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     let mut opened: Option<(Store, tine_store::WholeGraph)> = None;
+    let mut vault_path: Option<String> = None;
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
         let trimmed = line.trim();
@@ -93,6 +94,7 @@ fn run_stdio() {
                         match store.whole_graph() {
                             Ok(graph) => {
                                 opened = Some((store, graph));
+                                vault_path = Some(vault.clone());
                                 format!(
                                     "{{\"ok\":true,\"ms\":{},\"warm\":true,\"warmMs\":{}}}",
                                     t0.elapsed().as_millis(),
@@ -191,6 +193,54 @@ fn run_stdio() {
                     }
                 }
             }
+            "roundtrip" => match vault_path.as_ref() {
+                None => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
+                Some(root) => {
+                    let t0 = Instant::now();
+                    let mut total = 0usize;
+                    let mut identical = 0usize;
+                    let mut canonical = 0usize;
+                    let mut structural = 0usize;
+                    let mut stack = vec![std::path::PathBuf::from(root)];
+                    while let Some(dir) = stack.pop() {
+                        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+                        for entry in entries.flatten() {
+                            let path = entry.path();
+                            if path.is_dir() {
+                                let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                                if matches!(name, ".obsidian" | ".trash" | "node_modules" | ".git") {
+                                    continue;
+                                }
+                                stack.push(path);
+                            } else if path.extension().and_then(|s| s.to_str()) == Some("md") {
+                                let Ok(content) = std::fs::read_to_string(&path) else { continue };
+                                total += 1;
+                                let parsed = tine_core::doc::parse(&content);
+                                let out = tine_core::doc::serialize_with(
+                                    &parsed,
+                                    &tine_core::doc::SerializeOpts::detect(Some(&content)),
+                                );
+                                let reparsed = tine_core::doc::parse(&out);
+                                if reparsed != parsed {
+                                    structural += 1;
+                                } else if out != content {
+                                    canonical += 1;
+                                } else {
+                                    identical += 1;
+                                }
+                            }
+                        }
+                    }
+                    format!(
+                        "{{\"ok\":true,\"ms\":{},\"total\":{},\"identical\":{},\"canonical\":{},\"structural\":{}}}",
+                        t0.elapsed().as_millis(),
+                        total,
+                        identical,
+                        canonical,
+                        structural
+                    )
+                }
+            },
             "exit" => {
                 let _ = writeln!(stdout, "{{\"ok\":true}}");
                 let _ = stdout.flush();
