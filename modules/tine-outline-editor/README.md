@@ -130,6 +130,12 @@ Abstract Folder 的 `graph.parentToChildren` 里也真的出现了这条边。
 `config.set`，由内核写盘并重开图，回传的新 meta 同时更新 iframe（`graph.meta` 事件）——
 和 Tine 自带设置页操作的是同一份值。
 
+内核的 `config.set` 覆盖 Tine 前端 `backend.ts` 的**全部**图配置 setter，而不只是这两个开关：
+收藏与收藏页、默认主页、默认工作流（now/todo）、时间追踪、显示方括号、悬浮提示、文档模式回车、
+逻辑取消缩进、引导已读、首选格式（md/org）、日记标题格式、日记/普通页模板、每周起始日。参数以
+JSON 值直传（布尔 / 字符串 / 数组 / null / 数字），分别落到 `tine_graph_features::config` 对应的
+原生 setter；每次写完重开 `Store`，把新的 `GraphMeta` 回给调用方并广播给 iframe。
+
 ## 结构
 
 - `src/main.ts` — 视图注册、命令、`setViewState` 路由补丁（与 `md-editor` 的补丁叠加，本模块最后
@@ -143,8 +149,9 @@ Abstract Folder 的 `graph.parentToChildren` 里也真的出现了这条边。
 - `src/server.ts` — 127.0.0.1 回环静态服务（带 token）
 - `web/` — 前端壳（Vite，`--mode mock`）+ 把 `mockGraph` 换成 `graphRemote`
   - `web/src/treeLinks.ts` — `[[` 补全合并、`a.page-ref` 点击拦截与着色、索引刷新
-  - `web/src/graphCore.ts` — 把内核 `GraphMeta` 灌进 `graphMeta()` 信号，并把
-    `setLogicalOutdenting` / `setEnableTooltip` 改写成内核 `config.set`
+  - `web/src/graphCore.ts` — 把内核 `GraphMeta` 灌进 `graphMeta()` 信号，并把 Tine 前端的
+    全部图配置 setter（收藏、主页、工作流、时间追踪、方括号、悬浮提示、文档模式、逻辑取消缩进、
+    引导、格式、日记标题格式、模板、每周起始日）改写成内核 `config.set`
 - `vendor/tine/` — 上游源码快照（AGPL-3.0，见 `NOTICE.md`）
 
 ## 测试

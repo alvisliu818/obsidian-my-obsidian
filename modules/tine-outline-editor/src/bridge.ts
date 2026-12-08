@@ -435,8 +435,20 @@ export class TineBridge {
         return this.readCoreMeta();
       case "graph.config": {
         // 写 config.edn 由内核做；写完它会重开一次库，回传新的 meta。
-        const flags = payload as { key?: string; enabled?: boolean };
-        return this.writeCoreFlag(flags.key ?? "", flags.enabled === true);
+        // 这里把任意 JSON value 直传：Tine 的整个图配置面都走这一个口。
+        const flags = payload as { key?: string; value?: unknown; page?: string; enabled?: boolean };
+        const args: Record<string, unknown> = { key: flags.key ?? "" };
+        if ("value" in flags) args.value = flags.value;
+        else args.enabled = flags.enabled === true ? "true" : "false";
+        if (typeof flags.page === "string") args.page = flags.page;
+        const reply = await kernelCall("config.set", args, 60_000);
+        this.timing(`graph.config key=${flags.key} enabled=${String(flags.enabled)}`);
+        const meta = reply.json ?? null;
+        if (meta) {
+          this.onCoreMeta?.(meta);
+          this.notify("graph.meta", meta);
+        }
+        return reply;
       }
       case "file.write":
         return this.writeFile(payload as { path: string; text: string | null });

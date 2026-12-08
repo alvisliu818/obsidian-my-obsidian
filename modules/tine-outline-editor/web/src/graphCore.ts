@@ -2,22 +2,22 @@
  * Bring Tine's Rust core settings into the embed.
  *
  * The browser mock has no graph config: `graphMeta()` stays null, so every
- * setting that lives in the core (`logical_outdenting`, `enable_tooltip`) was
- * silently stuck at its default. The resident kernel opens the same vault with
- * `tine-store`, so its `GraphMeta` is the real one — this module pulls it in,
- * and routes the two toggles back to the kernel, which writes `logseq/config.edn`
+ * setting that lives in the core was silently stuck at its default. The
+ * resident kernel opens the same vault with `tine-store`, so its `GraphMeta` is
+ * the real one — this module pulls it in, and routes Tine's *entire* config
+ * surface back to `tine_graph_features::config`, which writes `logseq/config.edn`
  * exactly like the desktop app.
  *
- * Everything else in meta (journal formats, favorites, workflows …) rides along
- * for free, which is what makes the rest of Tine's settings page show true
- * values instead of defaults.
+ * That is the whole setter list in `src/backend.ts`: favorites, home page,
+ * workflow, timetracking, brackets, tooltip, doc mode, logical outdenting,
+ * guide, preferred format, journal title format, both templates, start of week.
  */
 import { backend } from "@tine/backend";
 import { setGraphMeta } from "@tine/graphSession";
 import type { GraphMeta } from "@tine/types";
 import { onHostEvent, rpc } from "./rpc";
 
-type CoreMetaReply = { json?: GraphMeta } | GraphMeta | null;
+type CoreMetaReply = { json?: GraphMeta; result?: unknown } | GraphMeta | null;
 
 /** The kernel answers `meta` with the serialized GraphMeta under `json`. */
 function metaOf(reply: unknown): GraphMeta | null {
@@ -35,13 +35,22 @@ async function readMeta(): Promise<GraphMeta | null> {
 }
 
 /** Write one core setting; the kernel reloads the graph and returns fresh meta. */
-async function writeFlag(key: string, enabled: boolean): Promise<void> {
-  const reply = await rpc<CoreMetaReply>("graph.config", { key, enabled });
+async function writeSetting(
+  key: string,
+  value: unknown,
+  extra: { page?: string } = {},
+): Promise<Record<string, unknown>> {
+  const reply = await rpc<CoreMetaReply>("graph.config", { key, value, ...extra });
   const meta = metaOf(reply);
   if (meta) {
     setGraphMeta(meta);
     rememberCoreMeta(meta);
   }
+  return (reply && typeof reply === "object" ? reply : {}) as Record<string, unknown>;
+}
+
+async function writeFlag(key: string, enabled: boolean): Promise<void> {
+  await writeSetting(key, enabled);
 }
 
 /** The meta the embed last accepted (a probe target for the host's self-checks). */
@@ -51,9 +60,31 @@ export function rememberCoreMeta(meta: GraphMeta): void {
 
 export function installGraphCore(): void {
   const core = backend() as unknown as Record<string, unknown>;
+  (window as unknown as { __tineCoreBackend?: unknown }).__tineCoreBackend = core;
   // Same member names the frontend calls (`changeGraphSetting` → these).
   core.setLogicalOutdenting = (enabled: boolean) => writeFlag("logical_outdenting", enabled);
   core.setEnableTooltip = (enabled: boolean) => writeFlag("enable_tooltip", enabled);
+  core.setShowBrackets = (enabled: boolean) => writeFlag("show_brackets", enabled);
+  core.setTimetrackingEnabled = (enabled: boolean) =>
+    writeFlag("timetracking_enabled", enabled);
+  core.setDocModeEnterForNewBlock = (enabled: boolean) =>
+    writeFlag("doc_mode_enter_for_new_block", enabled);
+  core.setGuideAnnounced = (announced: boolean) => writeFlag("guide_announced", announced);
+  core.setPreferredWorkflow = (workflow: "now" | "todo") =>
+    writeSetting("preferred_workflow", workflow);
+  core.setPreferredFormat = (format: "md" | "org") => writeSetting("preferred_format", format);
+  core.setStartOfWeek = (n: number) => writeSetting("start_of_week", n);
+  core.setDefaultHome = (name: string | null) => writeSetting("default_home", name);
+  core.setDefaultJournalTemplate = (name: string | null) =>
+    writeSetting("default_journal_template", name);
+  core.setDefaultPageTemplate = (name: string | null) =>
+    writeSetting("default_page_template", name);
+  core.setFavorites = (names: string[], page: string | null = null) =>
+    writeSetting("favorites", names, page == null ? {} : { page });
+  core.setJournalTitleFormat = async (format: string): Promise<string[]> => {
+    const reply = await writeSetting("journal_title_format", format);
+    return Array.isArray(reply.result) ? (reply.result as string[]) : [];
+  };
 
   // 插件设置页（或 Tine 自己的设置页）改完核心开关后，宿主把新 meta 推过来。
   onHostEvent((name, payload) => {

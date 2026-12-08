@@ -152,14 +152,111 @@ fn run_stdio() {
             },
             "config.set" => match (opened.as_ref(), vault_path.as_ref()) {
                 (Some((store, _graph)), Some(root)) => {
-                    let key = field(trimmed, "key").unwrap_or_default();
-                    let enabled = field(trimmed, "enabled").as_deref() == Some("true");
-                    let written = match key.as_str() {
+                    // 整块 Tine 图配置面：不只是两个开关。参数用 JSON 值直传，
+                    // 布尔/字符串/数组/null 都能落进 tine_graph_features::config
+                    // 的原生 setter（写 config.edn 的那一层）。
+                    let request: serde_json::Value =
+                        serde_json::from_str(trimmed).unwrap_or(serde_json::Value::Null);
+                    let key = request
+                        .get("key")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    let value = request
+                        .get("value")
+                        .cloned()
+                        .unwrap_or(serde_json::Value::Null);
+                    let flag = value
+                        .as_bool()
+                        .or_else(|| request.get("enabled").and_then(|item| item.as_bool()))
+                        .or_else(|| {
+                            request
+                                .get("enabled")
+                                .and_then(|item| item.as_str())
+                                .map(|text| text == "true")
+                        })
+                        .unwrap_or(false);
+                    let text = value.as_str().map(str::to_string);
+                    let names: Vec<String> = value
+                        .as_array()
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(|item| item.as_str().map(str::to_string))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let page = request
+                        .get("page")
+                        .and_then(|item| item.as_str())
+                        .map(str::to_string);
+                    let written: Result<Option<serde_json::Value>, std::io::Error> = match key.as_str() {
                         "logical_outdenting" => {
-                            tine_graph_features::config::set_logical_outdenting(store, enabled)
+                            tine_graph_features::config::set_logical_outdenting(store, flag)
+                                .map(|_| None)
                         }
                         "enable_tooltip" => {
-                            tine_graph_features::config::set_enable_tooltip(store, enabled)
+                            tine_graph_features::config::set_enable_tooltip(store, flag).map(|_| None)
+                        }
+                        "show_brackets" => {
+                            tine_graph_features::config::set_show_brackets(store, flag).map(|_| None)
+                        }
+                        "timetracking_enabled" => {
+                            tine_graph_features::config::set_timetracking_enabled(store, flag)
+                                .map(|_| None)
+                        }
+                        "doc_mode_enter_for_new_block" => tine_graph_features::config::set_doc_mode_enter_for_new_block(store, flag).map(|_| None),
+                        "guide_announced" => {
+                            tine_graph_features::config::set_guide_announced(store, flag).map(|_| None)
+                        }
+                        "preferred_workflow" => tine_graph_features::config::set_preferred_workflow(
+                            store,
+                            text.as_deref().unwrap_or("now"),
+                        )
+                        .map(|_| None),
+                        "preferred_format" => {
+                            let format = if text.as_deref() == Some("org") {
+                                tine_core::model::Format::Org
+                            } else {
+                                tine_core::model::Format::Md
+                            };
+                            tine_graph_features::config::set_preferred_format(store, format).map(|_| None)
+                        }
+                        "journal_title_format" => {
+                            tine_graph_features::config::store_journal_page_title_format(
+                                store,
+                                text.as_deref().unwrap_or_default(),
+                            )
+                            .map(|renamed| Some(serde_json::json!(renamed)))
+                        }
+                        "default_home" => tine_graph_features::config::set_default_home_page(
+                            store,
+                            text.as_deref(),
+                        )
+                        .map(|_| None),
+                        "default_journal_template" => {
+                            tine_graph_features::config::set_default_journal_template(
+                                store,
+                                text.as_deref(),
+                            )
+                            .map(|_| None)
+                        }
+                        "default_page_template" => {
+                            tine_graph_features::config::set_default_page_template(
+                                store,
+                                text.as_deref(),
+                            )
+                            .map(|_| None)
+                        }
+                        "favorites" => tine_graph_features::config::set_favorites(
+                            store,
+                            &names,
+                            page.as_deref(),
+                        )
+                        .map(|_| None),
+                        "start_of_week" => {
+                            let week = value.as_u64().unwrap_or(1) as u32;
+                            tine_graph_features::config::set_start_of_week(store, week).map(|_| None)
                         }
                         _ => Err(std::io::Error::new(
                             std::io::ErrorKind::InvalidInput,
@@ -167,7 +264,7 @@ fn run_stdio() {
                         )),
                     };
                     match written {
-                        Ok(()) => {
+                        Ok(result) => {
                             // config.edn 写完后重新打开一次，meta 才是新值；开库约 150ms。
                             let t0 = Instant::now();
                             match Store::open(std::path::Path::new(root), Default::default()) {
@@ -176,9 +273,13 @@ fn run_stdio() {
                                         meta_json = serde_json::to_string(&meta).ok();
                                         opened = Some((store, graph));
                                         format!(
-                                            "{{\"ok\":true,\"key\":\"{}\",\"enabled\":{},\"ms\":{},\"json\":{}}}",
+                                            "{{\"ok\":true,\"key\":\"{}\",\"enabled\":{},\"result\":{},\"ms\":{},\"json\":{}}}",
                                             key,
-                                            enabled,
+                                            flag,
+                                            result
+                                                .as_ref()
+                                                .map(|item| serde_json::to_string(item).unwrap_or_else(|_| "null".into()))
+                                                .unwrap_or_else(|| "null".into()),
                                             t0.elapsed().as_millis(),
                                             meta_json.clone().unwrap_or_else(|| "null".into())
                                         )
