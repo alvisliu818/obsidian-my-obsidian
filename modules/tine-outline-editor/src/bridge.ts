@@ -428,6 +428,11 @@ export class TineBridge {
         return this.linkIndex();
       case "links.open":
         return this.openTreeLink(payload as { name: string; newTab?: boolean });
+      case "page.diag": {
+        const line = String((payload as { line?: unknown })?.line ?? "");
+        if (line) this.timing(line);
+        return true;
+      }
       case "page.opened":
         this.pageOpened(payload as { id?: number; ok?: boolean; reason?: string });
         return true;

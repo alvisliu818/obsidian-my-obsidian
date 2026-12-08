@@ -45,6 +45,10 @@ export function installPageSwitch(): void {
     const request = (payload ?? {}) as OpenRequest;
     const path = typeof request.path === "string" ? request.path : "";
     if (!path) return;
+    const started = Date.now();
+    const diag = (line: string) =>
+      void rpc("page.diag", { line: `page.open ${line}` }).catch(() => undefined);
+    diag(`received path=${path} text=${typeof request.text === "string" ? request.text.length : -1}`);
     void (async () => {
       let ok = false;
       let reason = "";
@@ -81,6 +85,7 @@ export function installPageSwitch(): void {
         console.error("Tine outline: could not switch to", path, error);
       }
       await rpc("page.opened", { id: request.id, ok, reason }).catch(() => undefined);
+      diag(`done path=${path} ok=${String(ok)} reason=${reason} ${Date.now() - started}ms`);
     })();
   });
   // The host waits for this before asking for a page: a frame that is still
