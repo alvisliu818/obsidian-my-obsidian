@@ -408,6 +408,8 @@ export class TineBridge {
         return kernelCall("unlinked", { name: (payload as { name?: string })?.name ?? "" }).then(
           (reply) => reply.json ?? [],
         );
+      case "graph.inventory":
+        return kernelCall("inventory", {}).then((reply) => reply.json ?? { rev: "0", entries: [], unreadable: [] });
       case "graph.backlinks":
         return kernelCall("backlinks", { name: (payload as { name?: string })?.name ?? "" }).then(
           (reply) => reply.json ?? [],
@@ -460,7 +462,7 @@ export class TineBridge {
       // 路线二：图在后端。宿主不再灌整库快照，帧起来就是空图，
       // 每页按需注入（page.open 的 text 已经带着这一页）。
       this.timing("snapshot=empty kernelGraph");
-      return { paths: [], texts: [], times: {}, root: this.app.vault.getName() };
+      return { paths: [], texts: [], times: {}, root: this.app.vault.getName(), kernelGraph: true };
     }
     this.snapshotPromise ??= readVaultSnapshot(this.app);
     const entries = await this.snapshotPromise;

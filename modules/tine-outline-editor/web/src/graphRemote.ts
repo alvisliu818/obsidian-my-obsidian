@@ -23,6 +23,8 @@ export interface VaultSnapshot {
   times: Record<string, number>;
   /** Absolute vault root, for display and for resolving embed targets. */
   root: string;
+  /** 图在后端（路线二）：反链/清单/未链接引用改走内核。 */
+  kernelGraph?: boolean;
 }
 
 export type MockGraph = ReturnType<typeof openMockGraph>;
@@ -72,9 +74,11 @@ function openSession(session: number) {
   const encoder = new TextEncoder();
   let opening: Promise<BrowserGraph> | undefined;
   let retired = false;
+  let kernelMode = false;
 
   async function open(): Promise<BrowserGraph> {
     const snapshot = await rpc<VaultSnapshot>("graph.snapshot", undefined, 180_000);
+    kernelMode = snapshot.kernelGraph === true;
     const { BrowserGraph } = await loadBrowserCore();
     return new BrowserGraph(
       snapshot.paths,
@@ -102,7 +106,38 @@ function openSession(session: number) {
       return retired;
     },
     read: ((call) =>
-      use((graph) => Reflect.apply(graph[call[0]], graph, call.slice(1)) as string)) as GraphRead,
+      use(async (graph) => {
+        const method = String(call[0]);
+        // 路线二：图只有当前页，全库读由常驻内核回答。形状与 wasm 一致
+        // （反链是裸 RefGroup[]，清单是 {rev,entries,unreadable}），已取样核对。
+        if (kernelMode) {
+          const kernelOp =
+            method === "get_backlinks_json"
+              ? "graph.backlinks"
+              : method === "get_unlinked_refs_json"
+                ? "graph.unlinked"
+                : method === "page_inventory_json"
+                  ? "inv"
+                  : null;
+          if (kernelOp) {
+            try {
+              if (kernelOp === "inv") {
+                const wire = await rpc<{ rev: string; entries: unknown[]; unreadable: unknown[] }>(
+                  "graph.inventory",
+                );
+                return JSON.stringify(wire);
+              }
+              const groups = await rpc<unknown[]>(kernelOp, { name: String(call[1] ?? "") });
+              return JSON.stringify(groups);
+            } catch (error) {
+              void rpc("page.diag", {
+                line: `kernel ${kernelOp} failed ${String((error as Error)?.message ?? error)}`,
+              }).catch(() => undefined);
+            }
+          }
+        }
+        return Reflect.apply(graph[call[0]], graph, call.slice(1)) as string;
+      })) as GraphRead,
     /** The page at `path` (null: none) and the core's version of the file. */
     page: (path: string) =>
       use((graph) => {
