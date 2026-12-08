@@ -146,6 +146,25 @@ fn run_stdio() {
                     },
                 }
             }
+            "inventory" => {
+                match opened.as_ref() {
+                    None => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
+                    Some((_store, graph)) => {
+                        let wire = tine_graph_features::inventory_wire::page_inventory_wire(graph);
+                        match serde_json::to_string(&wire) {
+                            Ok(json) => format!(
+                                "{{\"ok\":true,\"bytes\":{},\"json\":{}}}",
+                                json.len(),
+                                json
+                            ),
+                            Err(error) => format!(
+                                "{{\"ok\":false,\"error\":\"{}\"}}",
+                                error.to_string().replace('"', "'")
+                            ),
+                        }
+                    }
+                }
+            }
             "exit" => {
                 let _ = writeln!(stdout, "{{\"ok\":true}}");
                 let _ = stdout.flush();
