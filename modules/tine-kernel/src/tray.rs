@@ -28,10 +28,17 @@ const CMD_INVENTORY: usize = 2;
 const CMD_ROUNDTRIP: usize = 3;
 const CMD_RELOAD: usize = 4;
 const CMD_EXIT: usize = 9;
+const CMD_QUIT_OBSIDIAN: usize = 10;
 const TIP: &str = "Tine 内核 · 常驻";
 
 static STATUS: OnceLock<Mutex<String>> = OnceLock::new();
 static TRAY_HWND: AtomicU64 = AtomicU64::new(0);
+static PARENT_PID: AtomicU64 = AtomicU64::new(0);
+
+/// 宿主（Obsidian）的进程号；托盘里的「退出 Obsidian」用它，避免误杀别的实例。
+pub fn set_parent(pid: u32) {
+    PARENT_PID.store(pid as u64, Ordering::Relaxed);
+}
 static VAULT: OnceLock<Mutex<String>> = OnceLock::new();
 
 /// 打开库时记录路径：托盘里的盘点/往返检查靠它复用自己的完整 op 面。
@@ -133,6 +140,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     let _ = AppendMenuW(menu, MF_STRING, CMD_RELOAD, PCWSTR(wide("重载（reload）").as_ptr()));
                     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
                     let _ = AppendMenuW(menu, MF_STRING, CMD_EXIT, PCWSTR(wide("退出内核").as_ptr()));
+                    let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT_OBSIDIAN, PCWSTR(wide("退出 Obsidian").as_ptr()));
                     let mut point = windows::Win32::Foundation::POINT::default();
                     let _ = GetCursorPos(&mut point);
                     let _ = SetForegroundWindow(hwnd);
@@ -165,6 +173,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                             MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(caption.as_ptr()), MB_ICONINFORMATION);
                         }
                         CMD_EXIT => {
+                            remove_icon(hwnd);
+                            PostQuitMessage(0);
+                        }
+                        CMD_QUIT_OBSIDIAN => {
+                            // 不带 /F：给 Obsidian 一个正常关闭（保存布局）的机会。
+                            let pid = PARENT_PID.load(Ordering::Relaxed);
+                            if pid != 0 {
+                                let _ = std::process::Command::new("taskkill")
+                                    .args(["/PID", &pid.to_string()])
+                                    .spawn();
+                            }
                             remove_icon(hwnd);
                             PostQuitMessage(0);
                         }

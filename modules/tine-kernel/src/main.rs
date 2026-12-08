@@ -78,6 +78,12 @@ fn run_stdio() {
     #[cfg(windows)]
     if std::env::args().any(|argument| argument == "--tray") {
         tray::spawn();
+        if let Some(pid) = std::env::var("TINE_PARENT_PID")
+            .ok()
+            .and_then(|value| value.parse::<u32>().ok())
+        {
+            tray::set_parent(pid);
+        }
     }
     let stdin = io::stdin();
     let mut stdout = io::stdout();
