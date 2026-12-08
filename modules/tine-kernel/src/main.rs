@@ -122,25 +122,11 @@ fn run_stdio() {
                 match opened.as_ref() {
                     None => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
                     Some((_store, graph)) => match graph.backlinks(&name) {
-                        Ok(groups) => {
-                            let groups_len = groups.len();
-                            let refs: Vec<String> = groups
-                                .iter()
-                                .take(5)
-                                .map(|group| {
-                                    serde_json::to_string(group)
-                                        .unwrap_or_default()
-                                        .chars()
-                                        .take(120)
-                                        .collect()
-                                })
-                                .collect();
-                            format!(
-                                "{{\"ok\":true,\"groups\":{},\"sample\":{}}}",
-                                groups_len,
-                                serde_json::to_string(&refs).unwrap_or_else(|_| "[]".into())
-                            )
-                        }
+                        Ok(groups) => format!(
+                            "{{\"ok\":true,\"groups\":{},\"json\":{}}}",
+                            groups.len(),
+                            serde_json::to_string(&*groups).unwrap_or_else(|_| "[]".into())
+                        ),
                         Err(error) => format!(
                             "{{\"ok\":false,\"error\":\"{}\"}}",
                             format!("{:?}", error).replace('"', "'")
