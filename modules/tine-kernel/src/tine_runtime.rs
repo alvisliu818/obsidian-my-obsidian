@@ -166,12 +166,14 @@ impl TineRuntime {
         } else {
             PageKind::Page
         };
-        let graph = match self.graph() {
-            Ok(graph) => graph,
-            Err(error) => return error,
+        let Some(store) = self.store.as_deref() else {
+            return json!({"ok": false, "error": "store not open"});
         };
         use tine_graph_features::page_read_wire::{get_page, PageSource};
-        match get_page(PageSource::View(graph), name, kind) {
+        // Live store (not the read-only WholeGraph view): Tine's block model
+        // refuses folds and edits when PageDto.read_only is true, which made
+        // collapsed:: blocks impossible to expand and every edit read-only.
+        match get_page(PageSource::Live(store), name, kind) {
             Ok(Some(page)) => json!({
                 "ok": true,
                 "found": true,
@@ -189,12 +191,11 @@ impl TineRuntime {
         } else {
             PageKind::Page
         };
-        let graph = match self.graph() {
-            Ok(graph) => graph,
-            Err(error) => return error,
+        let Some(store) = self.store.as_deref() else {
+            return json!({"ok": false, "error": "store not open"});
         };
         use tine_graph_features::page_read_wire::{get_page, PageSource};
-        match get_page(PageSource::View(graph), name, kind) {
+        match get_page(PageSource::Live(store), name, kind) {
             Ok(Some(page)) => json!({"ok": true, "found": true, "id": page.id}),
             Ok(None) => json!({"ok": true, "found": false}),
             Err(error) => json!({"ok": false, "error": format!("{error:?}")}),

@@ -27,11 +27,41 @@ type EditKinds = string[];
 
 type BackendLike = Record<string, unknown>;
 
+const WINDOW_RELOADED_ATTEMPTS = 3;
+const WINDOW_RELOADED_TIMEOUT_MS = 20_000;
+
+/**
+ * The first bind can race the frame's own boot (a parked iframe may drop the
+ * first postMessage). Retry a bounded number of times instead of letting the
+ * 60s toast surface on a transient miss; a live kernel answers in milliseconds.
+ */
+async function windowReloadedWithRetry(): Promise<{ session: number; nextId: number }> {
+  let last: unknown;
+  for (let attempt = 0; attempt < WINDOW_RELOADED_ATTEMPTS; attempt++) {
+    try {
+      return await rpc<{ session: number; nextId: number }>(
+        "page.windowReloaded",
+        undefined,
+        WINDOW_RELOADED_TIMEOUT_MS,
+      );
+    } catch (error) {
+      last = error;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  }
+  throw last instanceof Error ? last : new Error(String(last ?? "page.windowReloaded failed"));
+}
+
 export function installPageHost(): void {
   const b = backend() as unknown as BackendLike;
   (window as unknown as Record<string, unknown>).__tinePageHostRemote = true;
 
-  b.pageWindowReloaded = () => rpc<{ session: number; nextId: number }>("page.windowReloaded");
+  b.pageWindowReloaded = () => windowReloadedWithRetry();
+
+  // Bullet-history hover needs git attribution; the host answers from the
+  // vault's git work tree, and an absent repository stays Unknown.
+  b.getPageLastChanged = (path: string, currentText: string) =>
+    rpc("page.lastChanged", { path, currentText });
 
   b.pageOpen = (
     session: number,

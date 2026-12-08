@@ -181,8 +181,15 @@ export class TineBridge {
   private timing(line: string): void {
     try {
       const base = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
-      const fs = (window as unknown as { require: (id: string) => { appendFileSync: (p: string, d: string) => void } }).require("fs");
-      fs.appendFileSync(`${base}/_tine-kernel/timing.log`, `${new Date().toISOString()} ${line}\n`);
+      const dir = `${base}/_tine-kernel`;
+      const fs = (window as unknown as {
+        require: (id: string) => {
+          mkdirSync: (p: string, options?: { recursive?: boolean }) => void;
+          appendFileSync: (p: string, d: string) => void;
+        };
+      }).require("fs");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.appendFileSync(`${dir}/timing.log`, `${new Date().toISOString()} ${line}\n`);
     } catch {
       /* 记时失败不影响主流程 */
     }
@@ -190,6 +197,82 @@ export class TineBridge {
   private pongWaiter: { nonce: number; settle: () => void } | null = null;
   private ready = false;
   private readyWaiters = new Set<(ready: boolean) => void>();
+  private readonly blockDateCache = new Map<string, { head: string; rows: unknown[] }>();
+
+  /**
+   * Tine's bullet history hover: one git-derived date per structural block
+   * path. The vault is a git work tree in this setup; a page outside git
+   * returns no rows, which the UI already renders as Unknown. Keep the read
+   * synchronous but cached by path+HEAD: hovering many bullets on one page
+   * runs git once.
+   */
+  private pageLastChanged(payload: { path?: string; currentText?: string }): unknown[] {
+    const rel = String(payload.path ?? "").replace(/\\/g, "/");
+    const text = String(payload.currentText ?? "");
+    if (!rel || !text) return [];
+    const base = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
+    if (!base) return [];
+    try {
+      const child = (window as unknown as {
+        require: (id: string) => {
+          execFileSync: (
+            file: string,
+            args: string[],
+            options: { cwd: string; encoding: "utf8"; timeout: number; windowsHide: boolean },
+          ) => string;
+        };
+      }).require("child_process");
+      const run = (args: string[]) =>
+        child
+          .execFileSync("git", ["-C", base, ...args], {
+            cwd: base,
+            encoding: "utf8",
+            timeout: 4_000,
+            windowsHide: true,
+          })
+          .trim();
+      const head = run(["rev-parse", "HEAD"]);
+      const cacheKey = `${rel}\n${head}`;
+      const cached = this.blockDateCache.get(cacheKey);
+      if (cached) return cached.rows;
+      const committed = run(["log", "-1", "--format=%ct", "--", rel]);
+      if (!committed) return [];
+      const dirty = run(["status", "--porcelain", "--", rel]) !== "";
+      const changed = dirty
+        ? { kind: "uncommitted" as const }
+        : { kind: "committed" as const, time: Number(committed) };
+      const rows = this.blockPaths(text).map((block_path) => ({ block_path, changed }));
+      this.blockDateCache.clear();
+      this.blockDateCache.set(cacheKey, { head, rows });
+      return rows;
+    } catch {
+      return [];
+    }
+  }
+
+  /** Structural paths into Tine's outline snapshot (property lines are facets,
+   *  not blocks; markdown bullets are accepted for robustness). */
+  private blockPaths(text: string): number[][] {
+    const rows: number[][] = [];
+    const stack: { indent: number; path: number[] }[] = [];
+    const next = new Map<string, number>();
+    for (const rawLine of text.split(/\r?\n/)) {
+      if (!rawLine.trim()) continue;
+      const body = rawLine.replace(/^([ \t]*)(?:[-*+]\s+)?/, "$1");
+      if (/^[\w-]+::/.test(body.trim())) continue;
+      const indentText = rawLine.match(/^[ \t]*/)?.[0] ?? "";
+      const indent = [...indentText].reduce((n, ch) => n + (ch === "\t" ? 1 : 0.5), 0);
+      while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop();
+      const parent = stack.length ? stack[stack.length - 1].path : null;
+      const key = parent ? parent.join("/") : "";
+      const index = next.get(key) ?? 0;
+      next.set(key, index + 1);
+      const path = parent ? [...parent, index] : [index];
+      rows.push(path);
+      stack.push({ indent, path });
+    }
+    return rows;
+  }
   /** Why the last page switch was refused; read by the host for diagnostics. */
   lastOpenFailure = "";
   private readonly onOpenFailure?: (reason: string) => void;
@@ -518,6 +601,8 @@ export class TineBridge {
         this.timing(`page.windowReloaded session=${String((reply.json as { session?: number })?.session)}`);
         return reply.json;
       }
+      case "page.lastChanged":
+        return this.pageLastChanged(payload as { path?: string; currentText?: string });
       case "page.open": {
         const p = payload as {
           session?: number;
