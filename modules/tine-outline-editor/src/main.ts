@@ -352,8 +352,14 @@ export default class TineOutlinePlugin extends Plugin {
 		this.kernelOpening = (async () => {
 			const kernel = new TineKernel(binary);
 			const started = kernel.start();
-			this.kernelLog(`spawn=${String(started)} binary=${binary}`);
-			if (!started) throw new Error(kernel.stderr || "内核进程未启动");
+			this.kernelLog(`spawn=${String(started)} binary=${binary}`);			if (!started) throw new Error(kernel.stderr || "内核进程未启动");
+			// 协议探针：库里的 tine-kernel.exe 可能是旧版本，op 面不匹配时要
+			// 立刻停下并说清楚，而不是让后面的 open/page 静默失败。
+			const ping = await kernel.call("ping", {}, 15_000);
+			if (ping?.protocol !== 1) {
+				kernel.stop();
+				throw new Error("内核协议不匹配：请重新部署 tine-kernel.exe");
+			}
 			const vaultRoot = ((this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "").replace(/\\/g, "/");
 			const opened = await kernel.call("open", { vault: vaultRoot }, 60_000);
 			if (!opened.ok) {

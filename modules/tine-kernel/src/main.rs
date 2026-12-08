@@ -97,7 +97,7 @@ fn run_stdio() {
         }
         let op = field(trimmed, "op").unwrap_or_default();
         let reply = match op.as_str() {
-            "ping" => "{\"ok\":true,\"pong\":true}".to_string(),
+            "ping" => "{\"ok\":true,\"pong\":true,\"protocol\":1}".to_string(),
             "open" => {
                 let vault = field(trimmed, "vault").unwrap_or_default();
                 let t0 = Instant::now();
