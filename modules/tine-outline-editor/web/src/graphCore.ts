@@ -13,7 +13,7 @@
  * guide, preferred format, journal title format, both templates, start of week.
  */
 import { backend } from "@tine/backend";
-import { setGraphMeta } from "@tine/graphSession";
+import { graphMeta, setGraphMeta } from "@tine/graphSession";
 import type { GraphMeta } from "@tine/types";
 import { onHostEvent, rpc } from "./rpc";
 
@@ -34,6 +34,29 @@ async function readMeta(): Promise<GraphMeta | null> {
   return metaOf(reply);
 }
 
+/**
+ * Adopt a kernel GraphMeta. Besides the signal Tine's settings read, the
+ * journal formats are derived state: Tine's own graph open applies them once
+ * from its (browser-default) meta, so an embed that supplies the real meta
+ * later must re-apply them or every existing journal keeps its old title.
+ * The import stays lazy: journal.ts reaches back into graph state, and a
+ * static edge here would be a boot cycle.
+ */
+let journalFormatsModule: Promise<typeof import("@tine/graph")> | null = null;
+
+function adoptMeta(meta: GraphMeta): void {
+  const previous = graphMeta();
+  setGraphMeta(meta);
+  if (typeof meta.journal_page_title_format === "string"
+      || typeof meta.journal_file_name_format === "string") {
+    journalFormatsModule ??= import("@tine/graph");
+    void journalFormatsModule
+      .then((module) => module.applyConfigDerivedState(meta, previous))
+      .catch((error) => console.error("Tine outline: journal formats unavailable", error));
+  }
+  rememberCoreMeta(meta);
+}
+
 /** Write one core setting; the kernel reloads the graph and returns fresh meta. */
 async function writeSetting(
   key: string,
@@ -42,10 +65,7 @@ async function writeSetting(
 ): Promise<Record<string, unknown>> {
   const reply = await rpc<CoreMetaReply>("graph.config", { key, value, ...extra });
   const meta = metaOf(reply);
-  if (meta) {
-    setGraphMeta(meta);
-    rememberCoreMeta(meta);
-  }
+  if (meta) adoptMeta(meta);
   return (reply && typeof reply === "object" ? reply : {}) as Record<string, unknown>;
 }
 
@@ -91,16 +111,12 @@ export function installGraphCore(): void {
     if (name !== "graph.meta") return;
     const meta = metaOf(payload);
     if (!meta) return;
-    setGraphMeta(meta);
-    rememberCoreMeta(meta);
+    adoptMeta(meta);
   });
 
   void readMeta()
     .then((meta) => {
-      if (meta) {
-        setGraphMeta(meta);
-        rememberCoreMeta(meta);
-      }
+      if (meta) adoptMeta(meta);
     })
     .catch((error) => console.error("Tine outline: core meta unavailable", error));
 }

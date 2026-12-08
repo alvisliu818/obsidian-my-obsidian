@@ -3,6 +3,20 @@ import type TineOutlinePlugin from "./main";
 import type { TineCoreFlag } from "./main";
 import { normalizeFolders } from "./routing";
 
+/** 新建 journal 的默认日期格式：与现有 `2026_09_19.md` 文件同名。 */
+export const DEFAULT_JOURNAL_TITLE_FORMAT = "yyyy_MM_dd";
+
+/** 设置页下拉的常用格式；Tine 的 :journal/page-title-format 语法。 */
+const JOURNAL_TITLE_FORMATS: ReadonlyArray<[value: string, example: string]> = [
+	["yyyy_MM_dd", "2026_09_19"],
+	["yyyy/MM/dd", "2026/09/19"],
+	["yyyy-MM-dd", "2026-09-19"],
+	["yyyyMMdd", "20260919"],
+	["yyyy年MM月dd日", "2026年09月19日"],
+	["MMM do, yyyy", "Sep 19th, 2026"],
+	["MMMM do, yyyy", "September 19th, 2026"],
+];
+
 /**
  * Module settings page (rendered inside the host plugin's settings, via the
  * host's captured-tab mechanism). Only one knob matters: which folders open
@@ -179,6 +193,35 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 				}),
 			);
 
+		new Setting(containerEl)
+			.setName("Journal 日期格式")
+			.setDesc(
+				"日记显示标题与新建 [[日期]] 的写法。默认 yyyy_MM_dd（2026_09_19）；"
+					+ "已有日记的文件名不会重命名，Tine 仍能按日期打开。",
+			)
+			.addDropdown((dropdown) => {
+				const add = (value: string, example?: string) => {
+					dropdown.addOption(value, example ? `${value} — ${example}` : value);
+				};
+				for (const [value, example] of JOURNAL_TITLE_FORMATS) add(value, example);
+				const current = this.tine.journalTitleFormat();
+				if (!JOURNAL_TITLE_FORMATS.some(([value]) => value === current)) add(current);
+				dropdown.setValue(current).onChange(async (value) => {
+					const actual = await this.tine.setJournalTitleFormat(value);
+					if (actual !== value) {
+						if (!JOURNAL_TITLE_FORMATS.some(([option]) => option === actual)) add(actual);
+						dropdown.setValue(actual);
+					}
+				});
+				// 内核可能还没启动；拿到新 meta 后把下拉校正成图里的真值。
+				void this.tine.refreshCoreMeta().then(() => {
+					const actual = this.tine.journalTitleFormat();
+					if (actual === dropdown.getValue()) return;
+					if (!JOURNAL_TITLE_FORMATS.some(([value]) => value === actual)) add(actual);
+					dropdown.setValue(actual);
+				});
+			});
+
 		// 下面两个不住在 iframe 里，而是 Tine 内核的 GraphMeta + config.edn：
 		// 内核把值写进 logseq/config.edn，重开库后回传新 meta，前端与 Tine
 		// 自带设置页读的是同一份。
@@ -197,6 +240,82 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 			"enable_tooltip",
 			true,
 		);
+
+		containerEl.createEl("h3", { text: "Git 自动提交" });
+		const gitStatusEl = containerEl.createEl("p", {
+			cls: "setting-item-description",
+			text: "正在读取当前库的 Git 状态…",
+		});
+		const refreshGitStatus = async (): Promise<void> => {
+			const status = await this.tine.gitRepoStatus();
+			if (!status.repository) {
+				gitStatusEl.setText(
+					`未检测到 Git 仓库：${status.error ?? "当前库根目录没有 .git"}`,
+				);
+				return;
+			}
+			const last = this.tine.gitAuto.last;
+			const bits = [
+				`分支 ${status.branch ?? "(未出生)"}`,
+				`HEAD ${status.head ?? "(无提交)"}`,
+				status.dirty ? "有未提交的更改" : "工作区干净",
+			];
+			if (last?.committed) bits.push(`上次：${last.message}`);
+			else if (last?.error) bits.push(`上次：${last.error}`);
+			gitStatusEl.setText(bits.join(" · "));
+		};
+
+		new Setting(containerEl)
+			.setName("自动提交到 Git")
+			.setDesc(
+				"对应 Tine 的 Git 自动提交。开启后，编辑停止约 1 分钟提交一次，" +
+					"并至少每隔下面的分钟数提交一次（即使还在连续编辑）。" +
+					"只执行 git add -A + commit，不自动 push；默认关闭。" +
+					"注意：提交的是当前库仓库里的全部已跟踪改动（包括 Tine 之外的编辑），" +
+					"并遵守库的 .gitignore。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.gitAutoCommitEnabled()).onChange(async (value) => {
+					await this.tine.setGitAutoCommit(value, this.tine.gitCommitIntervalMinutes());
+					if (value) await refreshGitStatus();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("最长等待间隔（分钟）")
+			.setDesc("两次自动提交之间最多等待的时间；编辑停止后的 1 分钟提交不受此项影响。")
+			.addText((text) => {
+				text.inputEl.type = "number";
+				text.inputEl.min = "1";
+				text.inputEl.max = "1440";
+				text
+					.setPlaceholder("10")
+					.setValue(String(this.tine.gitCommitIntervalMinutes()))
+					.onChange(async (value) => {
+						const minutes = Number(value.trim() === "" ? NaN : value);
+						if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return;
+						await this.tine.setGitAutoCommit(
+							this.tine.gitAutoCommitEnabled(),
+							minutes,
+						);
+					});
+			});
+
+		new Setting(containerEl)
+			.setName("立即提交一次")
+			.setDesc("跳过等待，马上对当前库执行 add + commit；结果会显示在上面的状态行并弹一次提示。")
+			.addButton((button) =>
+				button.setButtonText("提交一次").onClick(async () => {
+					button.setDisabled(true);
+					try {
+						const result = await this.tine.commitGitNow();
+						gitStatusEl.setText(result.message);
+					} finally {
+						button.setDisabled(false);
+					}
+				}),
+			);
+		void refreshGitStatus();
 
 		new Setting(containerEl)
 			.setName("切换当前笔记")

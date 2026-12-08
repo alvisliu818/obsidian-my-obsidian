@@ -21,7 +21,8 @@ import { TineKernel, resolveTineIndexDb } from "./kernel";
 import { emitKernelEvent, kernelCall, setKernelProvider } from "./kernelRegistry";
 import { TineEditorHost } from "./editorHost";
 import { stopStaticServer } from "./server";
-import { TineOutlineSettingTab } from "./settings";
+import { GitAutoCommitter, type GitCommitResult, type GitRepoStatus } from "./gitAutoCommit";
+import { TineOutlineSettingTab, DEFAULT_JOURNAL_TITLE_FORMAT } from "./settings";
 import { TreeLinkService } from "./treeLinks";
 import {
 	editorChoiceFromPageText,
@@ -69,6 +70,8 @@ export interface TineCoreMeta {
 	logical_outdenting?: boolean;
 	enable_tooltip?: boolean;
 	root?: string;
+	journal_page_title_format?: string;
+	journal_file_name_format?: string;
 	[key: string]: unknown;
 }
 
@@ -88,6 +91,14 @@ export interface TinePluginData {
 	kernelAutostart?: boolean;
 	/** Tine 编辑器偏好（拼写检查、预览延迟、复制/补全行为等）。 */
 	tineEditor?: Partial<TineEditorPrefs>;
+	/** 模块设置里选的日记日期格式；对应内核 :journal/page-title-format。 */
+	journalTitleFormat?: string;
+	/** 首次升级时是否已经给内核补过默认日期格式（避免每次启动覆盖用户设置）。 */
+	journalFormatApplied?: boolean;
+	/** 是否把 Tine 所在的库仓库按 Tine 的 Git 策略自动提交。默认关闭。 */
+	gitAutoCommit?: boolean;
+	/** 自动提交的最大等待间隔（分钟）；编辑停止一分钟后的提交不受它限制。 */
+	gitCommitIntervalMinutes?: number;
 }
 
 export default class TineOutlinePlugin extends Plugin {
@@ -99,12 +110,18 @@ export default class TineOutlinePlugin extends Plugin {
 		kernelGraph: false,
 		kernelAutostart: false,
 		tineEditor: { ...DEFAULT_TINE_EDITOR },
+		journalTitleFormat: DEFAULT_JOURNAL_TITLE_FORMAT,
+		journalFormatApplied: false,
+		gitAutoCommit: false,
+		gitCommitIntervalMinutes: 10,
 	};
 
 	/** `[[...]]` targets outside Tine's own graph (attachments, mounts). */
 	readonly treeLinks = new TreeLinkService(this);
 	/** The one Tine editor every tab shares. */
 	readonly editor = new TineEditorHost(this);
+	/** Tine 的 Git 自动提交（关闭时不注册定时器、不跑 git）。 */
+	readonly gitAuto = new GitAutoCommitter(this);
 
 	private readonly views = new Set<TineOutlineView>();
 	/** 常驻 Rust 内核：图活在它进程里，跨换页/重开复用。 */
@@ -121,6 +138,10 @@ export default class TineOutlinePlugin extends Plugin {
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
+		this.gitAuto.configure(
+			this.settings.gitAutoCommit === true,
+			this.settings.gitCommitIntervalMinutes ?? 10,
+		);
 		// bridge 的 RPC 处理器通过注册表拿常驻内核，全插件一个进程。
 		setKernelProvider(() => this.ensureKernel());
 
@@ -188,6 +209,12 @@ export default class TineOutlinePlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: "git-commit-now",
+			name: "Tine Git：立即提交当前库",
+			callback: () => void this.commitGitNow(),
+		});
+
+		this.addCommand({
 			id: "toggle-kernel-graph",
 			name: "Tine 切换内核图模式（重启 Tine 生效）",
 			callback: () => void this.toggleKernelGraph(),
@@ -211,17 +238,29 @@ export default class TineOutlinePlugin extends Plugin {
 				if (!(file instanceof TFile)) return;
 				this.pageChoice.delete(oldPath);
 				this.refreshTreeLinks();
+				this.gitAuto.noteChange();
 				for (const view of this.views) view.handleRename(oldPath, file.path);
 			}),
 		);
-		this.registerEvent(this.app.vault.on("modify", (file) => this.pageChoice.delete(file.path)));
+		this.registerEvent(
+			this.app.vault.on("modify", (file) => {
+				this.pageChoice.delete(file.path);
+				this.gitAuto.noteChange();
+			}),
+		);
 		this.registerEvent(
 			this.app.vault.on("delete", (file) => {
 				this.pageChoice.delete(file.path);
 				this.refreshTreeLinks();
+				this.gitAuto.noteChange();
 			}),
 		);
-		this.registerEvent(this.app.vault.on("create", () => this.refreshTreeLinks()));
+		this.registerEvent(
+			this.app.vault.on("create", () => {
+				this.refreshTreeLinks();
+				this.gitAuto.noteChange();
+			}),
+		);
 
 		this.patchSetViewState();
 		// Moving between two Tine tabs moves the shared editor with the user.
@@ -279,6 +318,7 @@ export default class TineOutlinePlugin extends Plugin {
 		// The prototype wrapper stays installed (another module may sit inside
 		// it); it stops deciding anything once `routing` is off.
 		this.routing = false;
+		this.gitAuto.dispose();
 		this.views.clear();
 		this.editor.destroy();
 		// HTTP 模式只断 SSE；索引内核是共享的，卸载视图不该杀它。
@@ -303,6 +343,7 @@ export default class TineOutlinePlugin extends Plugin {
 		const raw = (await this.loadData()) as Partial<TinePluginData> | null;
 		const editor = raw?.tineEditor ?? {};
 		const delay = Number(editor.hoverPreviewDelaySeconds);
+		const gitInterval = Number(raw?.gitCommitIntervalMinutes);
 		this.settings = {
 			folders: normalizeFolders(raw?.folders),
 			linkMounts: raw?.linkMounts !== false,
@@ -310,6 +351,15 @@ export default class TineOutlinePlugin extends Plugin {
 			preloadEditor: raw?.preloadEditor !== false,
 			kernelGraph: raw?.kernelGraph === true,
 			kernelAutostart: raw?.kernelAutostart === true,
+			journalTitleFormat: typeof raw?.journalTitleFormat === "string"
+				&& raw.journalTitleFormat.trim()
+				? raw.journalTitleFormat.trim()
+				: DEFAULT_JOURNAL_TITLE_FORMAT,
+			journalFormatApplied: raw?.journalFormatApplied === true,
+			gitAutoCommit: raw?.gitAutoCommit === true,
+			gitCommitIntervalMinutes: Number.isFinite(gitInterval)
+				? Math.min(1440, Math.max(1, Math.round(gitInterval)))
+				: 10,
 			tineEditor: {
 				spellcheck: editor.spellcheck !== false,
 				spellcheckLanguages: typeof editor.spellcheckLanguages === "string"
@@ -334,6 +384,10 @@ export default class TineOutlinePlugin extends Plugin {
 			preloadEditor: this.settings.preloadEditor,
 			kernelGraph: this.settings.kernelGraph === true,
 			kernelAutostart: this.settings.kernelAutostart === true,
+			journalTitleFormat: this.settings.journalTitleFormat ?? DEFAULT_JOURNAL_TITLE_FORMAT,
+			journalFormatApplied: this.settings.journalFormatApplied === true,
+			gitAutoCommit: this.settings.gitAutoCommit === true,
+			gitCommitIntervalMinutes: this.settings.gitCommitIntervalMinutes ?? 10,
 			tineEditor: this.editorPrefs(),
 		});
 	}
@@ -361,10 +415,124 @@ export default class TineOutlinePlugin extends Plugin {
 		return typeof value === "boolean" ? value : fallback;
 	}
 
-	/** 主动向内核要一次 meta；编辑器没起来时返回 null。 */
+	/** 当前日记标题格式（内核 GraphMeta 优先）。 */
+	journalTitleFormat(): string {
+		const value = this.coreMeta?.journal_page_title_format;
+		return typeof value === "string" && value.trim()
+			? value
+			: (this.settings.journalTitleFormat ?? DEFAULT_JOURNAL_TITLE_FORMAT);
+	}
+
+	/** 写内核 :journal/page-title-format；设置页和 Tine 自带设置页共用这份。 */
+	async setJournalTitleFormat(format: string): Promise<string> {
+		const next = format.trim() || DEFAULT_JOURNAL_TITLE_FORMAT;
+		try {
+			const reply = await kernelCall("config.set", {
+				key: "journal_title_format",
+				value: next,
+			}, 60_000);
+			const meta = reply.json;
+			if (meta && typeof meta === "object") {
+				this.coreMeta = meta as TineCoreMeta;
+				this.editor.applyGraphMeta(meta);
+			}
+			this.settings.journalTitleFormat = next;
+			this.settings.journalFormatApplied = true;
+			await this.saveSettings();
+		} catch (error) {
+			this.kernelLog(`config.set journal_title_format=${next} failed ${String(error)}`);
+			new Notice("内核写入日记格式失败：看插件日志（tine-kernel.log）");
+		}
+		return this.journalTitleFormat();
+	}
+
+	/** Tine 的 Git 自动提交是否打开。 */
+	gitAutoCommitEnabled(): boolean {
+		return this.settings.gitAutoCommit === true;
+	}
+
+	/** 自动提交的最大等待间隔（分钟）。 */
+	gitCommitIntervalMinutes(): number {
+		const value = Number(this.settings.gitCommitIntervalMinutes);
+		return Number.isFinite(value) ? Math.min(1440, Math.max(1, Math.round(value))) : 10;
+	}
+
+	/** 设置页改 Git 策略：落库并把定时器换成新策略。 */
+	async setGitAutoCommit(enabled: boolean, intervalMinutes = this.gitCommitIntervalMinutes()): Promise<void> {
+		this.settings.gitAutoCommit = enabled;
+		this.settings.gitCommitIntervalMinutes = Math.min(1440, Math.max(1, Math.round(intervalMinutes)));
+		this.gitAuto.configure(this.settings.gitAutoCommit, this.settings.gitCommitIntervalMinutes);
+		await this.saveSettings();
+	}
+
+	/** 设置页/命令的「立即提交」；提交结果显示在设置页并弹一次 Notice。 */
+	async commitGitNow(): Promise<GitCommitResult> {
+		const result = await this.gitAuto.commitNow("manual");
+		new Notice(result.message);
+		return result;
+	}
+
+	/** 当前库的 git 仓库信息，自动提交设置页用它显示分支/HEAD/脏状态。 */
+	gitRepoStatus(): Promise<GitRepoStatus> {
+		return this.gitAuto.repoStatus();
+	}
+
+	/** 自动提交的 git 工作目录：Tine 图谱就是当前库根。 */
+	vaultRootPath(): string | null {
+		const adapter = this.app.vault.adapter as { getBasePath?: () => string };
+		try {
+			return adapter.getBasePath?.() ?? null;
+		} catch {
+			return null;
+		}
+	}
+
+	/** 首次升级把 Tine 默认的 MMM do, yyyy 补成模块默认的 yyyy_MM_dd；
+	 *  已在图里显式设置过别的格式则原样尊重，不覆盖。 */
+	private async applyDefaultJournalFormat(kernel: TineKernel): Promise<void> {
+		if (this.settings.journalFormatApplied === true) return;
+		const reply = await kernel.call("meta", {}, 15_000);
+		const meta = reply.json;
+		if (!meta || typeof meta !== "object") return;
+		this.coreMeta = meta as TineCoreMeta;
+		const current = (meta as TineCoreMeta).journal_page_title_format;
+		if (typeof current === "string" && current.trim() && current !== "MMM do, yyyy") {
+			this.settings.journalFormatApplied = true;
+			await this.saveSettings();
+			return;
+		}
+		const desired = this.settings.journalTitleFormat ?? DEFAULT_JOURNAL_TITLE_FORMAT;
+		if (desired === current) {
+			this.settings.journalFormatApplied = true;
+			await this.saveSettings();
+			return;
+		}
+		const written = await kernel.call("config.set", {
+			key: "journal_title_format",
+			value: desired,
+		}, 60_000);
+		if (written.ok === false) return;
+		if (written.json && typeof written.json === "object") {
+			this.coreMeta = written.json as TineCoreMeta;
+			this.editor.applyGraphMeta(written.json);
+		}
+		this.settings.journalFormatApplied = true;
+		await this.saveSettings();
+		this.kernelLog(`journal title format defaulted to ${desired}`);
+	}
+
+	/** 主动向内核要一次 meta；设置页不依赖已打开的 Tine 视图。 */
 	async refreshCoreMeta(): Promise<TineCoreMeta | null> {
-		const meta = await this.editor.readCoreMeta().catch(() => null);
-		if (meta && typeof meta === "object") this.coreMeta = meta as TineCoreMeta;
+		try {
+			const reply = await kernelCall("meta", {}, 15_000);
+			const meta = reply.json;
+			if (meta && typeof meta === "object") {
+				this.coreMeta = meta as TineCoreMeta;
+				this.editor.applyGraphMeta(meta);
+			}
+		} catch {
+			// 设置页只是显示用，内核不可达时保留旧值。
+		}
 		return this.coreMeta;
 	}
 
@@ -553,6 +721,9 @@ export default class TineOutlinePlugin extends Plugin {
 				)
 				.catch((error: unknown) => this.kernelLog(`warm failed ${String(error)}`));
 			this.kernelHost = kernel;
+			void this.applyDefaultJournalFormat(kernel).catch((error: unknown) =>
+				this.kernelLog(`apply journal format failed ${String(error)}`),
+			);
 			return kernel;
 		})();
 		try {

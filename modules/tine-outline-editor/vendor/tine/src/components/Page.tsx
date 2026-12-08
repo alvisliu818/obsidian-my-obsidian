@@ -48,7 +48,7 @@ import { PageBreadcrumb } from "./PageBreadcrumb";
 import { visibleBody, isRenderHiddenPageProp } from "../render/block";
 import { InlineText, PageRef } from "../render/inline";
 import { EmojiText } from "../render/emoji";
-import { journalTitle, currentDayKey, localDateFromDayKey, localDayKey, appNow, parseJournalTitle } from "../journal";
+import { journalTitle, currentDayKey, localDateFromDayKey, localDayKey, appNow, parseJournalTitle, formatJournal } from "../journal";
 import { editingId, endEditForSurface, startEditing } from "../editorController";
 import type { BlockDto, PageRead, PageReadSource } from "../types";
 import { tagRef } from "../tags";
@@ -1030,6 +1030,19 @@ function PageSection(props: { page: FeedPage; routed: boolean; children?: JSX.El
   let renameCancelled = false;
   let pageActionsTrigger: HTMLButtonElement | undefined;
   const pageTarget = () => pageTargetFromFeedPage(props.page);
+  /**
+   * Journal headings follow the graph's *current* title format, not the one
+   * captured when the page DTO was built. The Obsidian embed supplies GraphMeta
+   * after the browser graph (whose default is "MMM do, yyyy") has already
+   * rendered, so a cached `page.title` would keep "Sep 20th, 2026" forever.
+   * Reading graphMeta here also makes the heading rerender on a config change.
+   */
+  const displayedTitle = createMemo(() => {
+    const meta = graphMeta();
+    if (props.page.kind !== "journal" || !meta?.journal_page_title_format) return props.page.title;
+    const date = parseJournalTitle(props.page.name);
+    return date ? formatJournal(date, meta.journal_page_title_format) : props.page.title;
+  });
   const pageActionsOpen = () => {
     const menu = contextMenu();
     return menu?.kind === "page"
@@ -1226,7 +1239,7 @@ function PageSection(props: { page: FeedPage; routed: boolean; children?: JSX.El
                 </span>
               )}
             </Show>
-            <EmojiText text={props.page.title} />
+            <EmojiText text={displayedTitle()} />
           </h1>
         </Show>
         <Show when={isTodayJournal() && selectedThemePresentation().todayTaskSummary === "compact"}>
