@@ -460,6 +460,39 @@ export default class TineOutlinePlugin extends Plugin {
 		return /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(rawDir) ? rawDir : `${basePath}/${rawDir}`.replace(/\\/g, "/");
 	}
 
+	/**
+	 * OS-local app-data for Tine's launch checkpoint (ADR 0070). It must be
+	 * outside the graph root: a checkpoint under the vault is ignored by the
+	 * store and would also sync a large opaque file through the vault.
+	 */
+	private kernelCacheDir(): string {
+		try {
+			const req = (window as unknown as { require: (id: string) => unknown }).require;
+			const os = req("os") as { homedir: () => string };
+			const path = req("path") as { join: (...parts: string[]) => string };
+			const crypto = req("crypto") as {
+				createHash: (algorithm: string) => { update: (value: string) => { digest: (encoding: string) => string } };
+			};
+			const process = req("process") as {
+				platform: string;
+				env: Record<string, string | undefined>;
+			};
+			const base =
+				process.platform === "win32"
+					? process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local")
+					: path.join(os.homedir(), ".cache");
+			const root = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? this.app.vault.getName();
+			const vaultKey = crypto
+				.createHash("sha256")
+				.update(root.replace(/\\/g, "/").toLowerCase())
+				.digest("hex")
+				.slice(0, 16);
+			return path.join(base, "obsidian-my-obsidian", "tine-kernel", vaultKey);
+		} catch {
+			return "";
+		}
+	}
+
 	private kernelLog(line: string): void {
 		// CDP 覆写 console 抓不到插件包内日志，Notice 也读不到，留一份可判定的落盘证据。
 		try {
@@ -494,12 +527,18 @@ export default class TineOutlinePlugin extends Plugin {
 				throw new Error("内核协议不匹配：请重新部署 tine-kernel.exe");
 			}
 			const appData = `${this.kernelDir()}/kernel-data`;
-			const opened = await kernel.call("open", { vault: vaultRoot, appData }, 60_000);
+			const opened = await kernel.call(
+				"open",
+				{ vault: vaultRoot, appData, cacheDir: this.kernelCacheDir() },
+				60_000,
+			);
 			if (!opened.ok) {
 				kernel.stop();
 				throw new Error(String(opened.error ?? "open failed"));
 			}
-			this.kernelLog(`open=${String(opened.ms)}ms build=${String(opened.warmMs)}ms 常驻 transport=${String(ping.transport ?? "http")}`);
+			this.kernelLog(
+				`open=${String(opened.ms)}ms build=${String(opened.warmMs)}ms checkpoint=${String(opened.checkpoint === true)} 常驻 transport=${String(ping.transport ?? "http")}`,
+			);
 			this.kernelHost = kernel;
 			return kernel;
 		})();

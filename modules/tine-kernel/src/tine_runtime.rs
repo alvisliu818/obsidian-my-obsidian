@@ -5,21 +5,24 @@
 //! 子进程与回落已删除。
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use serde_json::{json, Value};
 use tine_core::model::{PageDto, PageKind};
 use tine_store::{
-    DiskToken, DraftOwnership, EditKind, PageHost, PageId, PageOperation, PageRefusal, Store,
-    WholeGraph,
+    DiskToken, DraftOwnership, EditKind, OpenOptions, PageHost, PageId, PageOperation, PageRefusal,
+    Store, WholeGraph,
 };
 
 pub type EventSink = Arc<dyn Fn(Value) + Send + Sync>;
+
+type GraphWait = Arc<(Mutex<Option<Result<WholeGraph, String>>>, Condvar)>;
 
 pub struct TineRuntime {
     vault: String,
     store: Option<Arc<Store>>,
     graph: Option<WholeGraph>,
+    graph_wait: Option<GraphWait>,
     host: Option<PageHost>,
     meta_json: Option<String>,
     sink: Option<EventSink>,
@@ -31,6 +34,7 @@ impl TineRuntime {
             vault: vault.into(),
             store: None,
             graph: None,
+            graph_wait: None,
             host: None,
             meta_json: None,
             sink: None,
@@ -49,7 +53,7 @@ impl TineRuntime {
     }
 
     /// 打开图并启动 PageHost。Tine 前端第一次 `open` 时调用；重复调用直接复用。
-    pub fn open(&mut self, app_data: &str) -> Result<Value, String> {
+    pub fn open(&mut self, app_data: &str, cache_dir: &str) -> Result<Value, String> {
         if self.store.is_some() {
             return Ok(json!({
                 "ok": true,
@@ -61,18 +65,45 @@ impl TineRuntime {
             }));
         }
         let started = std::time::Instant::now();
-        let (store, meta, _config) =
-            Store::open(Path::new(&self.vault), Default::default()).map_err(|error| error.to_string())?;
-        let warm = std::time::Instant::now();
-        let graph = store.whole_graph().map_err(|error| format!("whole_graph: {error:?}"))?;
-        let store = Arc::new(store);
         let app_data_path = PathBuf::from(if app_data.trim().is_empty() {
             format!("{}/.tine-kernel", self.vault)
         } else {
             app_data.to_string()
         });
         let _ = std::fs::create_dir_all(&app_data_path);
+        // ADR 0070 launch checkpoint: serve the last published generation while
+        // the launch diff catches external edits. The path must stay outside the
+        // graph, so the plugin passes an OS-local app-data directory.
+        let checkpoint = if cache_dir.trim().is_empty() {
+            None
+        } else {
+            let path = PathBuf::from(cache_dir);
+            let _ = std::fs::create_dir_all(&path);
+            Some(path.join("launch-checkpoint.bin"))
+        };
+        let opts = OpenOptions {
+            launch_checkpoint: checkpoint.clone(),
+            ..Default::default()
+        };
+        let (store, meta, _config) =
+            Store::open(Path::new(&self.vault), opts).map_err(|error| error.to_string())?;
+        let store = Arc::new(store);
         let graph_id = self.graph_id();
+        // Build the whole-graph view off the open path. The checkpoint
+        // publisher only sees a generation once this view exists, so it must
+        // still happen even when the UI never asks for a graph-wide answer.
+        let graph_wait: GraphWait = Arc::new((Mutex::new(None), Condvar::new()));
+        let wait_for_graph = graph_wait.clone();
+        let graph_store = store.clone();
+        std::thread::spawn(move || {
+            let result = graph_store
+                .whole_graph()
+                .map_err(|error| format!("whole_graph: {error:?}"));
+            let (slot, ready) = &*wait_for_graph;
+            *slot.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(result);
+            ready.notify_all();
+        });
+        self.graph_wait = Some(graph_wait);
         let sink = self.sink.clone();
         let host = PageHost::start(
             &store,
@@ -94,13 +125,15 @@ impl TineRuntime {
         };
         self.meta_json = serde_json::to_string(&meta).ok();
         self.store = Some(store);
-        self.graph = Some(graph);
+        self.graph = None;
         self.host = host;
         Ok(json!({
             "ok": true,
             "ms": started.elapsed().as_millis(),
             "warm": true,
-            "warmMs": warm.elapsed().as_millis(),
+            "warmMs": started.elapsed().as_millis(),
+            "graph": "background",
+            "checkpoint": checkpoint.is_some(),
             "host": self.host.is_some(),
             "hostError": host_error,
         }))
@@ -111,7 +144,8 @@ impl TineRuntime {
             "ping" => json!({"ok": true, "pong": true, "protocol": 1, "transport": "http"}),
             "open" => {
                 let app_data = body.get("appData").and_then(Value::as_str).unwrap_or("");
-                match self.open(app_data) {
+                let cache_dir = body.get("cacheDir").and_then(Value::as_str).unwrap_or("");
+                match self.open(app_data, cache_dir) {
                     Ok(value) => value,
                     Err(error) => json!({"ok": false, "error": error}),
                 }
@@ -148,6 +182,7 @@ impl TineRuntime {
             "close" => {
                 self.host = None;
                 self.graph = None;
+                self.graph_wait = None;
                 self.store = None;
                 json!({"ok": true})
             }
@@ -155,7 +190,31 @@ impl TineRuntime {
         }
     }
 
-    fn graph(&self) -> Result<&WholeGraph, Value> {
+    /// The whole-graph handle is expensive on a cold launch (full parse, or
+    /// checkpoint decode). Open must not pay it: pages read from the live
+    /// store, and graph-wide answers load the view on first use.
+    fn graph(&mut self) -> Result<&WholeGraph, Value> {
+        if self.graph.is_none() {
+            let loaded = if let Some(wait) = self.graph_wait.clone() {
+                let (slot, ready) = &*wait;
+                let mut guard = slot.lock().unwrap_or_else(|poison| poison.into_inner());
+                while guard.is_none() {
+                    guard = ready.wait(guard).unwrap_or_else(|poison| poison.into_inner());
+                }
+                guard.take().unwrap_or_else(|| Err("graph load ended without a result".into()))
+            } else {
+                let Some(store) = self.store.as_deref() else {
+                    return Err(json!({"ok": false, "error": "store not open"}));
+                };
+                store
+                    .whole_graph()
+                    .map_err(|error| format!("whole_graph: {error:?}"))
+            };
+            match loaded {
+                Ok(graph) => self.graph = Some(graph),
+                Err(error) => return Err(json!({"ok": false, "error": error})),
+            }
+        }
         self.graph.as_ref().ok_or_else(|| json!({"ok": false, "error": "graph not open"}))
     }
 
@@ -202,7 +261,7 @@ impl TineRuntime {
         }
     }
 
-    fn backlinks(&self, body: &Value) -> Value {
+    fn backlinks(&mut self, body: &Value) -> Value {
         let name = body.get("name").and_then(Value::as_str).unwrap_or("");
         let graph = match self.graph() {
             Ok(graph) => graph,
@@ -218,7 +277,7 @@ impl TineRuntime {
         }
     }
 
-    fn unlinked(&self, body: &Value) -> Value {
+    fn unlinked(&mut self, body: &Value) -> Value {
         let name = body.get("name").and_then(Value::as_str).unwrap_or("");
         let graph = match self.graph() {
             Ok(graph) => graph,
@@ -234,7 +293,7 @@ impl TineRuntime {
         }
     }
 
-    fn inventory(&self) -> Value {
+    fn inventory(&mut self) -> Value {
         let graph = match self.graph() {
             Ok(graph) => graph,
             Err(error) => return error,
