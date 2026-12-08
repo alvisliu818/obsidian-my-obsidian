@@ -9,8 +9,8 @@
  */
 import type { App, TFile } from "obsidian";
 import { normalizePath, TFile as TFileClass } from "obsidian";
-import { mergeProperties, pageTextForTine, splitFrontmatter } from "./properties";
-import { kernelCall } from "./kernelRegistry";
+import { mergeProperties, pageTextForTine, splitFrontmatter, headerToPreamble } from "./properties";
+import { kernelCall, onKernelEvent } from "./kernelRegistry";
 
 export interface BridgeOptions {
   app: App;
@@ -175,6 +175,7 @@ export class TineBridge {
   private openSeq = 0;
   private openWaiter: { id: number; settle: (ok: boolean) => void } | null = null;
   private pingSeq = 0;
+  private readonly kernelEventOff: () => void;
 
   /** 打开耗时的落盘证据：CDP 抓不到插件包内的 console。 */
   private timing(line: string): void {
@@ -208,6 +209,8 @@ export class TineBridge {
     this.onOpenFailure = options.onOpenFailure;
     this.onCoreMeta = options.onCoreMeta;
     this.hostWindow.addEventListener("message", this.onMessage);
+    // PageHost 在内核里写盘后发 page-mail；转换 pre_block 后推给 iframe。
+    this.kernelEventOff = onKernelEvent((event) => this.onKernelEvent(event));
   }
 
   /**
@@ -276,6 +279,7 @@ export class TineBridge {
     for (const settle of [...this.readyWaiters]) settle(false);
     this.readyWaiters.clear();
     this.hostWindow.removeEventListener("message", this.onMessage);
+    this.kernelEventOff();
   }
 
   /**
@@ -375,6 +379,65 @@ export class TineBridge {
     );
   }
 
+  private async headerOf(path: string): Promise<string> {
+    const cached = this.frontmatter.get(path);
+    if (cached !== undefined) return cached;
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFileClass)) return "";
+    try {
+      const raw = splitFrontmatter(await this.app.vault.cachedRead(file)).raw;
+      this.frontmatter.set(path, raw);
+      return raw;
+    } catch {
+      return "";
+    }
+  }
+
+  /**
+   * PageHost 的 buffer 是磁盘原文：YAML 头在 `pre_block` 里。前端只认识
+   * Tine 的 `key::` preamble，所以事件下行时把 YAML 换成 preamble，
+   * 提交上行时再折回 YAML。页面的块结构完全不动，frontmatter 逐字节保留。
+   */
+  private onKernelEvent(event: Record<string, unknown>): void {
+    if (event.event !== "page-mail") return;
+    const mail = event.mail as {
+      key?: string;
+      page?: { text?: { kind?: string; dto?: { pre_block?: string | null } } } | null;
+    } | null;
+    if (!mail || typeof mail.key !== "string") return;
+    const dto = mail.page?.text?.kind === "page" ? mail.page.text.dto : undefined;
+    if (dto && typeof dto.pre_block === "string" && dto.pre_block.trimStart().startsWith("---")) {
+      this.frontmatter.set(mail.key, dto.pre_block);
+      dto.pre_block = headerToPreamble(dto.pre_block) || null;
+    }
+    this.notify("page.mail", mail);
+  }
+
+  /**
+   * 上行：Tine 的 `pre_block` 是 `key::` preamble（或 null），磁盘要的是
+   * YAML 头。`mergeProperties` 只改能双向表达的行，Tine 没看到的键原样保留。
+   */
+  private async pageDtoForSubmit(key: string, dto: Record<string, unknown>): Promise<unknown> {
+    if (!dto || typeof dto !== "object") return dto;
+    const preBlock = typeof dto.pre_block === "string" ? dto.pre_block : "";
+    if (preBlock.trimStart().startsWith("---")) {
+      // 已经是磁盘头（直接来自旧 buffer 的 DTO），不要二次折。
+      this.frontmatter.set(key, preBlock);
+      return dto;
+    }
+    const original = await this.headerOf(key);
+    if (!this.syncProperties()) {
+      if (original) dto.pre_block = original.replace(/\n$/, "");
+      return dto;
+    }
+    const merged = mergeProperties(original, preBlock);
+    const header = merged.header ? merged.header.replace(/\n$/, "") : "";
+    if (header) this.frontmatter.set(key, header);
+    else this.frontmatter.delete(key);
+    dto.pre_block = header || null;
+    return dto;
+  }
+
   private async dispatch(request: RpcRequest): Promise<void> {
     try {
       const result = await this.run(request.method, request.payload);
@@ -449,6 +512,144 @@ export class TineBridge {
           this.notify("graph.meta", meta);
         }
         return reply;
+      }
+      case "page.windowReloaded": {
+        const reply = await kernelCall("host.windowReloaded", {}, 60_000);
+        this.timing(`page.windowReloaded session=${String((reply.json as { session?: number })?.session)}`);
+        return reply.json;
+      }
+      case "page.open": {
+        const p = payload as {
+          session?: number;
+          id?: number;
+          page?: { name?: string; kind?: "journal" | "page"; path?: string | null };
+        };
+        const name = String(p.page?.name ?? "");
+        const kind = p.page?.kind === "journal" ? "journal" : "page";
+        let path = p.page?.path ?? null;
+        if (!path) {
+          const resolved = await kernelCall("resolve", { name, kind }, 60_000);
+          if (resolved.found !== true) throw new Error(`page not found: ${name}`);
+          path = String(resolved.id ?? "");
+        }
+        const reply = await kernelCall(
+          "host.open",
+          { session: p.session ?? 0, id: p.id ?? 0, path, name },
+          60_000,
+        );
+        this.timing(
+          `page.open session=${String(p.session)} id=${String(p.id)} path=${path} key=${String((reply.json as { key?: string })?.key)} refusal=${String((reply.json as { refusal?: unknown })?.refusal ?? "none")}`,
+        );
+        return reply.json;
+      }
+      case "page.submit": {
+        const p = payload as {
+          session: number;
+          id: number;
+          key: string;
+          dto: Record<string, unknown>;
+          version: number;
+          resolve: unknown;
+          kinds: unknown;
+        };
+        const dto = await this.pageDtoForSubmit(p.key, p.dto);
+        const reply = await kernelCall(
+          "host.submit",
+          {
+            session: p.session,
+            id: p.id,
+            key: p.key,
+            dto,
+            version: p.version,
+            resolve: p.resolve ?? null,
+            kinds: p.kinds ?? [],
+          },
+          60_000,
+        );
+        return reply.refusal ?? null;
+      }
+      case "page.move": {
+        const p = payload as {
+          session: number;
+          id: number;
+          source: [string, Record<string, unknown>, number];
+          receiver: [string, Record<string, unknown>, number];
+          kinds: unknown;
+        };
+        const source = [
+          p.source[0],
+          await this.pageDtoForSubmit(p.source[0], p.source[1]),
+          p.source[2],
+        ];
+        const receiver = [
+          p.receiver[0],
+          await this.pageDtoForSubmit(p.receiver[0], p.receiver[1]),
+          p.receiver[2],
+        ];
+        const reply = await kernelCall(
+          "host.move",
+          { session: p.session, id: p.id, source, receiver, kinds: p.kinds ?? [] },
+          60_000,
+        );
+        return reply.refusal ?? null;
+      }
+      case "page.discard":
+      case "page.close": {
+        const p = payload as { session: number; id: number; key: string };
+        const reply = await kernelCall(
+          method === "page.discard" ? "host.discard" : "host.close",
+          { session: p.session, id: p.id, key: p.key },
+          60_000,
+        );
+        return reply.refusal ?? null;
+      }
+      case "page.delete": {
+        const p = payload as {
+          session: number;
+          name: string;
+          kind: "journal" | "page";
+          expectedPath?: string;
+        };
+        const reply = await kernelCall(
+          "host.delete",
+          {
+            session: p.session,
+            name: p.name,
+            kind: p.kind,
+            expectedPath: p.expectedPath ?? null,
+          },
+          60_000,
+        );
+        return reply.json;
+      }
+      case "page.deleteFile": {
+        const p = payload as { session: number; path: string; baseRev: string };
+        const reply = await kernelCall("host.deleteFile", p, 60_000);
+        return reply.json;
+      }
+      case "page.wait": {
+        const p = payload as {
+          session: number;
+          needs: unknown[];
+          boundMs: number;
+          departure: boolean;
+        };
+        const reply = await kernelCall("host.wait", p, 60_000);
+        return reply.json;
+      }
+      case "page.saveNow": {
+        const p = payload as { session: number; keys: string[] };
+        await kernelCall("host.saveNow", p, 60_000);
+        return null;
+      }
+      case "page.owed": {
+        const p = payload as { session: number; paths: string[] | null };
+        const reply = await kernelCall("host.owed", p, 60_000);
+        return reply.json;
+      }
+      case "page.draftsRetry": {
+        await kernelCall("host.draftsRetry", {}, 60_000);
+        return null;
       }
       case "file.write":
         return this.writeFile(payload as { path: string; text: string | null });

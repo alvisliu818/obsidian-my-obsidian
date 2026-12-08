@@ -10,6 +10,7 @@ edition = "2021"
 tine-store = { path = "vendor/tine/crates/tine-store" }
 tine-core = { path = "vendor/tine/crates/tine-core" }
 tine-graph-features = { path = "vendor/tine/crates/tine-graph-features" }
+serde = "1"
 serde_json = "1"
 
 [target.'cfg(windows)'.dependencies.windows]

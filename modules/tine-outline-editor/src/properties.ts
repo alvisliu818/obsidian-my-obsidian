@@ -346,7 +346,10 @@ export function mergeProperties(originalHeader: string, savedText: string): Merg
 		const value = saved.get(block.key);
 		if (value === undefined) continue; // deleted in Tine
 		written.add(block.key);
-		lines.push(rewriteEntry(block, value));
+		// 未改动的键保留磁盘上的原始排版：block list 仍是 block list，
+		// 注释、缩进和引号都不因为一次 round-trip 被重排。
+		if (value === propertyValueOf(block)) lines.push(...block.lines);
+		else lines.push(rewriteEntry(block, value));
 	}
 	for (const [key, value] of entries) {
 		if (written.has(key) || isHiddenKey(key)) continue;

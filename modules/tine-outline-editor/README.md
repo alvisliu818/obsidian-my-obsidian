@@ -1,7 +1,7 @@
 # Tine 大纲编辑器（Obsidian 模块）
 
 把上游 Tine 0.10 的整块大纲编辑器原样搬进 Obsidian：SolidJS 前端跑在隔离 iframe 里，页面读写
-通过 RPC 直接落到当前 Vault 的 `.md` 文件，YAML frontmatter 原样保留。
+由常驻 Rust 内核的 `tine_store::PageHost` 直接落到当前 Vault 的 `.md` 文件，YAML frontmatter 原样保留。
 
 ## 手动打开
 
@@ -108,6 +108,23 @@ Abstract Folder 的 `graph.parentToChildren` 里也真的出现了这条边。
 
 映射实现在 `src/properties.ts`（纯函数 + `tests/properties.test.ts`）。
 
+## 页面写入由内核 PageHost 负责
+
+浏览器 mock 会预载一个内存图；`graph.ts` 的 `loadGraphPath` 因此走「already current」早退，
+不会绑定 Tine 的 document host。`web/src/main.tsx` 在 `firstLoadDone()` 后显式调用
+`bindHost()`；`pageSwitch` 的 `page.ready` 等绑定完成后才发，宿主不会在绑定前送来第一页。
+Tine 的文档层接管页面后：
+
+- `web/src/pageHostRemote.ts` 覆盖 `backend()` 的同名 page 方法，全部转成宿主 `page.*` RPC；
+- 宿主 `bridge.ts` 再转给内核的 `host.*`，由 `tine_store::PageHost` 执行
+  open / submit / move / discard / close / delete / wait / save_now / owed / drafts_retry；
+- 内核的 `page-mail` 事件经宿主转成 `page.mail` 推回 iframe；`onPageMail` 也从事件总线订阅，
+  不再走 mock 的即时回调；
+- 下行 mail 的 `pre_block` 是磁盘 YAML 原文，宿主在边界把它换成 Tine 的 `key::` preamble；
+  上行提交时再按原 header 骨架折回 YAML，未改动的属性保留原排版。
+
+页面正文因此只有内核 PageHost 一个写方；宿主的 `file.write` 只服务附件/非页面资源。
+
 ## 设置
 
 模块设置页（插件设置里每个模块右侧的齿轮）：
@@ -143,6 +160,8 @@ JSON 值直传（布尔 / 字符串 / 数组 / null / 数字），分别落到 `
 - `src/routing.ts` — 纯函数：解析页面属性、文件夹匹配、最终判定（有单测 `tests/routing.test.ts`）
 - `src/view.ts` — iframe 宿主（`FileView`，因此 `workspace.getActiveFile()` 在 Tine 里也指向当前笔记）
 - `src/bridge.ts` — RPC 协议、Vault 快照、frontmatter 保留、mtime 冲突检测、附件读写、`links.*`
+- `src/kernel.ts` — 常驻内核行协议客户端：请求/回包、`page-mail` 等事件分派
+- `src/kernelRegistry.ts` — 内核事件总线（`onKernelEvent` / `emitKernelEvent`）
 - `src/linkIndex.ts` — `[[...]]` 目标索引：库内非 md + 库外本地挂载，名字归一化、别名、优先解析
 - `src/properties.ts` — YAML frontmatter ⇄ Tine 页面属性行级映射（纯函数，有单测）
 - `src/treeLinks.ts` — 索引缓存、DTO 下发、点击打开（Obsidian 权威解析 → 自建索引 → virtual-tree）
@@ -152,6 +171,8 @@ JSON 值直传（布尔 / 字符串 / 数组 / null / 数字），分别落到 `
   - `web/src/graphCore.ts` — 把内核 `GraphMeta` 灌进 `graphMeta()` 信号，并把 Tine 前端的
     全部图配置 setter（收藏、主页、工作流、时间追踪、方括号、悬浮提示、文档模式、逻辑取消缩进、
     引导、格式、日记标题格式、模板、每周起始日）改写成内核 `config.set`
+  - `web/src/pageHostRemote.ts` — 把 Tine `backend()` 的 page 方法整体换成宿主 `page.*` RPC，
+    `onPageMail` 订阅内核事件；启动时显式 `bindHost()` 让 document host 接管页面
 - `vendor/tine/` — 上游源码快照（AGPL-3.0，见 `NOTICE.md`）
 
 ## 测试

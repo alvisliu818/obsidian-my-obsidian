@@ -103,6 +103,12 @@ describe("mergeProperties", () => {
 		expect(merged.body).toBe(body);
 	});
 
+	it("keeps block-list formatting when the value did not change", () => {
+		const block = header("tags:\n  - alpha\n  - beta\ntitle: 探针");
+		const merged = mergeProperties(block, pageTextForTine(block, body));
+		expect(merged.header).toBe(block);
+	});
+
 	it("keeps a quoted string a string when the new value looks like a number", () => {
 		const merged = mergeProperties(header('code: "007"'), 'code:: 008\n\n- x\n');
 		expect(merged.header).toBe(header('code: "008"'));

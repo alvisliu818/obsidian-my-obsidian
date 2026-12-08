@@ -6,10 +6,10 @@
  * mounted unchanged. Only two things are ours: the iframe sizing/hide-chrome
  * stylesheet and the "open the vault file this view was created for" step.
  */
-import { createEffect, createRoot } from "solid-js";
 import { render } from "solid-js/web";
 import { App } from "@tine/App";
 import "@tine/session";
+import { bindHost } from "@tine/document";
 import { initParser } from "@tine/render/parse";
 import { applyAccent, applyTheme } from "@tine/ui";
 import { backend } from "@tine/backend";
@@ -28,6 +28,8 @@ import { installTreeLinks } from "./treeLinks";
 import { installPageSwitch } from "./pageSwitch";
 import { installEditorPrefs } from "./editorPrefs";
 import { installGraphCore } from "./graphCore";
+import { installPageHost } from "./pageHostRemote";
+import { rpc } from "./rpc";
 
 // Same style layers as Tine's desktop entry, in the same order.
 import "@tine/styles/inter.css";
@@ -71,26 +73,47 @@ const search = new URLSearchParams(window.location.search);
 const targetPath = search.get("path") ?? "";
 const targetName = search.get("name") ?? "";
 
-function openTargetOnce() {
-  if (!targetPath) return;
-  let opened = false;
-  createRoot(() => {
-    createEffect(() => {
-      if (opened || !firstLoadDone()) return;
-      opened = true;
-      // The route pins the exact vault-relative file, so duplicate page names
-      // and frontmatter titles cannot open the wrong note.
-      queueMicrotask(() => {
-        try {
-          mainPaneRouter.openFile(targetPath, targetName || "Untitled", "page", {
-            inPlace: true,
-          });
-        } catch (error) {
-          console.error("Tine outline: could not open", targetPath, error);
-        }
+let settlePageHost: () => void = () => {};
+const pageHostBound = new Promise<void>((resolve) => {
+  settlePageHost = resolve;
+});
+
+/** The browser mock preloads a graph before `loadGraphPath`, so its early
+ *  "already current" branch never binds the native document host. Binding it
+ *  here makes Tine acquire pages from the kernel's PageHost. `page.ready` waits
+ *  for this promise, so the host view never sends a page before the binding
+ *  exists and the first edit already runs through the kernel. */
+async function bindPageHost(): Promise<void> {
+  try {
+    const started = Date.now();
+    while (!firstLoadDone() && Date.now() - started < 20_000) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (!firstLoadDone()) return;
+    try {
+      await bindHost();
+      void rpc("page.diag", { line: `main bindHost ok ${Date.now() - started}ms` }).catch(
+        () => undefined
+      );
+    } catch (error) {
+      void rpc("page.diag", {
+        line: `main bindHost FAILED ${String((error as Error)?.message ?? error)}`,
+      }).catch(() => undefined);
+      return;
+    }
+    // `?path=` remains for an embed that opens its first page by route instead
+    // of the host's page.open event.
+    if (!targetPath) return;
+    try {
+      mainPaneRouter.openFile(targetPath, targetName || "Untitled", "page", {
+        inPlace: true,
       });
-    });
-  });
+    } catch (error) {
+      console.error("Tine outline: could not open", targetPath, error);
+    }
+  } finally {
+    settlePageHost();
+  }
 }
 
 const root = document.getElementById("root")!;
@@ -102,13 +125,15 @@ const languageReady = startUiLanguage().catch((error) =>
 void Promise.all([parserSettled, languageReady]).then(
   () => {
     root.replaceChildren();
+    // 先换 page host，再挂 App：App 挂载时 document host 就会订阅 page-mail。
+    installPageHost();
     render(() => <App />, root);
-    openTargetOnce();
     // After the app exists: Tine's backend singleton and the parser are both up.
     installTreeLinks();
-    installPageSwitch();
+    installPageSwitch(pageHostBound);
     installEditorPrefs();
     installGraphCore();
+    void bindPageHost();
   },
   (error) => {
     console.error("Tine outline failed to start", error);

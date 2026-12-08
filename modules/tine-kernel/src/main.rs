@@ -14,12 +14,16 @@
 
 use std::io::{self, BufRead, Write};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 #[cfg(windows)]
 mod tray;
 use std::time::Instant;
 
-use tine_store::Store;
+use tine_core::model::{PageDto, PageKind};
+use tine_store::{
+    DiskToken, DraftOwnership, EditKind, PageHost, PageId, PageOperation, PageRefusal, Store,
+};
 
 fn field(line: &str, key: &str) -> Option<String> {
     let needle = format!("\"{}\":\"", key);
@@ -28,6 +32,117 @@ fn field(line: &str, key: &str) -> Option<String> {
     let end = rest.find('"')?;
     Some(rest[..end].to_string())
 }
+
+type Output = Arc<Mutex<io::Stdout>>;
+
+/// 一行一个 JSON。请求回包和 host 的 page-mail 事件共用 stdout，必须串行写。
+fn write_line(out: &Output, line: &str) {
+    if let Ok(mut stdout) = out.lock() {
+        let _ = writeln!(stdout, "{}", line);
+        let _ = stdout.flush();
+    }
+}
+
+/// 在 for 循环里提前回包并跳过本轮：错误分支用，避免把错误塞进页面回包。
+fn reply_now(out: &Output, line: &str) {
+    write_line(out, line);
+}
+
+fn page_response<T: serde::Serialize>(result: Result<T, PageRefusal>) -> String {
+    match result {
+        Ok(value) => format!(
+            "{{\"ok\":true,\"json\":{}}}",
+            serde_json::to_string(&value).unwrap_or_else(|_| "null".into())
+        ),
+        Err(refusal) => format!(
+            "{{\"ok\":true,\"json\":{}}}",
+            serde_json::to_string(&refusal).unwrap_or_else(|_| "null".into())
+        ),
+    }
+}
+
+fn graph_id(root: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    root.replace('\\', "/").to_lowercase().hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+fn request_json(line: &str) -> serde_json::Value {
+    serde_json::from_str(line).unwrap_or(serde_json::Value::Null)
+}
+
+fn json_arg<'a>(request: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    request.get(key)
+}
+
+fn json_string(request: &serde_json::Value, key: &str) -> Option<String> {
+    json_arg(request, key)
+        .and_then(|value| value.as_str())
+        .map(str::to_string)
+}
+
+fn json_u64(request: &serde_json::Value, key: &str) -> u64 {
+    json_arg(request, key)
+        .and_then(|value| value.as_u64())
+        .unwrap_or(0)
+}
+
+/// 图配置在 host 运行时不能为了刷新 meta 而重开 Store（那会拆掉 PageHost），
+/// 直接把新值补进缓存里的 GraphMeta；下一次进程启动会从 config.edn 读回。
+fn patch_meta(
+    meta_json: &mut Option<String>,
+    key: &str,
+    flag: bool,
+    text: Option<&str>,
+    names: &[String],
+    page: Option<&str>,
+    number: u64,
+) {
+    let Some(current) = meta_json.as_ref() else { return };
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(current) else { return };
+    let Some(object) = value.as_object_mut() else { return };
+    let field = match key {
+        "logical_outdenting" => Some(("logical_outdenting", serde_json::json!(flag))),
+        "enable_tooltip" => Some(("enable_tooltip", serde_json::json!(flag))),
+        "show_brackets" => Some(("show_brackets", serde_json::json!(flag))),
+        "timetracking_enabled" => Some(("enable_timetracking", serde_json::json!(flag))),
+        "doc_mode_enter_for_new_block" => {
+            Some(("doc_mode_enter_for_new_block", serde_json::json!(flag)))
+        }
+        "guide_announced" => Some(("guide_announced", serde_json::json!(flag))),
+        "preferred_workflow" => Some((
+            "preferred_workflow",
+            serde_json::json!(text.unwrap_or("now")),
+        )),
+        "preferred_format" => Some((
+            "preferred_format",
+            serde_json::json!(text.unwrap_or("md")),
+        )),
+        "journal_title_format" => Some((
+            "journal_page_title_format",
+            serde_json::json!(text.unwrap_or_default()),
+        )),
+        "default_home" => Some(("default_home", serde_json::json!(text))),
+        "default_journal_template" => {
+            Some(("default_journal_template", serde_json::json!(text)))
+        }
+        "default_page_template" => Some(("default_page_template", serde_json::json!(text))),
+        "start_of_week" => Some(("start_of_week", serde_json::json!(number))),
+        "favorites" => Some(("favorites", serde_json::json!(names))),
+        _ => None,
+    };
+    if let Some((name, next)) = field {
+        object.insert(name.into(), next);
+    }
+    if key == "favorites" {
+        if let Some(page) = page {
+            object.insert("favorites_page".into(), serde_json::json!(page));
+        }
+    }
+    *meta_json = serde_json::to_string(&value).ok();
+}
+
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -86,8 +201,11 @@ fn run_stdio() {
         }
     }
     let stdin = io::stdin();
-    let mut stdout = io::stdout();
-    let mut opened: Option<(Store, tine_store::WholeGraph)> = None;
+    let out: Output = Arc::new(Mutex::new(io::stdout()));
+    let mut opened: Option<(Arc<Store>, tine_store::WholeGraph)> = None;
+    // 原生页面宿主：图内容只有一个写方。host 是 Some 时，页面读写全部走
+    // tine-store 的 PageHost；内核自己的 Store 只做读（反链/清单/page）。
+    let mut host: Option<PageHost> = None;
     // 打开时核心里那份 GraphMeta（序列化后原样留给前端），meta 改动后随重开刷新。
     let mut meta_json: Option<String> = None;
     let mut vault_path: Option<String> = None;
@@ -102,13 +220,49 @@ fn run_stdio() {
             "ping" => "{\"ok\":true,\"pong\":true,\"protocol\":1}".to_string(),
             "open" => {
                 let vault = field(trimmed, "vault").unwrap_or_default();
+                let app_data = field(trimmed, "appData")
+                    .unwrap_or_else(|| format!("{vault}/.tine-kernel"));
                 let t0 = Instant::now();
                 match Store::open(Path::new(&vault), Default::default()) {
                     Ok((store, meta, _config)) => {
                         let ready = Instant::now();
                         match store.whole_graph() {
                             Ok(graph) => {
+                                let store = Arc::new(store);
                                 meta_json = serde_json::to_string(&meta).ok();
+                                let id = graph_id(&vault);
+                                let _ = std::fs::create_dir_all(&app_data);
+                                let start = PageHost::start(
+                                    &store,
+                                    Path::new(&app_data),
+                                    &id,
+                                    DraftOwnership::Owned,
+                                    |_, _| {},
+                                    {
+                                        let out = Arc::clone(&out);
+                                        move |mail| {
+                                            if let Ok(json) = serde_json::to_string(&mail) {
+                                                write_line(
+                                                    &out,
+                                                    &format!(
+                                                        "{{\"event\":\"page-mail\",\"mail\":{}}}",
+                                                        json
+                                                    ),
+                                                );
+                                            }
+                                        }
+                                    },
+                                );
+                                let (host_state, host_error) = match start {
+                                    Ok(started_host) => {
+                                        host = Some(started_host);
+                                        (true, None)
+                                    }
+                                    Err(error) => {
+                                        host = None;
+                                        (false, Some(error))
+                                    }
+                                };
                                 opened = Some((store, graph));
                                 vault_path = Some(vault.clone());
                                 #[cfg(windows)]
@@ -119,9 +273,11 @@ fn run_stdio() {
                                     ready.elapsed().as_millis()
                                 ));
                                 format!(
-                                    "{{\"ok\":true,\"ms\":{},\"warm\":true,\"warmMs\":{}}}",
+                                    "{{\"ok\":true,\"ms\":{},\"warm\":true,\"warmMs\":{},\"host\":{},\"hostError\":{}}}",
                                     t0.elapsed().as_millis(),
-                                    ready.elapsed().as_millis()
+                                    ready.elapsed().as_millis(),
+                                    host_state,
+                                    serde_json::to_string(&host_error).unwrap_or_else(|_| "null".into())
                                 )
                             }
                             Err(error) => format!(
@@ -265,34 +421,58 @@ fn run_stdio() {
                     };
                     match written {
                         Ok(result) => {
-                            // config.edn 写完后重新打开一次，meta 才是新值；开库约 150ms。
                             let t0 = Instant::now();
-                            match Store::open(std::path::Path::new(root), Default::default()) {
-                                Ok((store, meta, _config)) => match store.whole_graph() {
-                                    Ok(graph) => {
-                                        meta_json = serde_json::to_string(&meta).ok();
-                                        opened = Some((store, graph));
-                                        format!(
-                                            "{{\"ok\":true,\"key\":\"{}\",\"enabled\":{},\"result\":{},\"ms\":{},\"json\":{}}}",
-                                            key,
-                                            flag,
-                                            result
-                                                .as_ref()
-                                                .map(|item| serde_json::to_string(item).unwrap_or_else(|_| "null".into()))
-                                                .unwrap_or_else(|| "null".into()),
-                                            t0.elapsed().as_millis(),
-                                            meta_json.clone().unwrap_or_else(|| "null".into())
-                                        )
-                                    }
+                            // host 在跑时不能为刷新 meta 重开 Store：那会把 PageHost 拆掉。
+                            // 直接把新值补进 meta 缓存；下次进程启动再从 config.edn 读回。
+                            if host.is_some() {
+                                patch_meta(
+                                    &mut meta_json,
+                                    &key,
+                                    flag,
+                                    text.as_deref(),
+                                    &names,
+                                    page.as_deref(),
+                                    value.as_u64().unwrap_or(1),
+                                );
+                                format!(
+                                    "{{\"ok\":true,\"key\":\"{}\",\"enabled\":{},\"result\":{},\"ms\":{},\"json\":{}}}",
+                                    key,
+                                    flag,
+                                    result
+                                        .as_ref()
+                                        .map(|item| serde_json::to_string(item).unwrap_or_else(|_| "null".into()))
+                                        .unwrap_or_else(|| "null".into()),
+                                    t0.elapsed().as_millis(),
+                                    meta_json.clone().unwrap_or_else(|| "null".into())
+                                )
+                            } else {
+                                match Store::open(std::path::Path::new(root), Default::default()) {
+                                    Ok((store, meta, _config)) => match store.whole_graph() {
+                                        Ok(graph) => {
+                                            meta_json = serde_json::to_string(&meta).ok();
+                                            opened = Some((Arc::new(store), graph));
+                                            format!(
+                                                "{{\"ok\":true,\"key\":\"{}\",\"enabled\":{},\"result\":{},\"ms\":{},\"json\":{}}}",
+                                                key,
+                                                flag,
+                                                result
+                                                    .as_ref()
+                                                    .map(|item| serde_json::to_string(item).unwrap_or_else(|_| "null".into()))
+                                                    .unwrap_or_else(|| "null".into()),
+                                                t0.elapsed().as_millis(),
+                                                meta_json.clone().unwrap_or_else(|| "null".into())
+                                            )
+                                        }
+                                        Err(error) => format!(
+                                            "{{\"ok\":false,\"error\":\"whole_graph: {:?}\"}}",
+                                            error
+                                        ),
+                                    },
                                     Err(error) => format!(
-                                        "{{\"ok\":false,\"error\":\"whole_graph: {:?}\"}}",
-                                        error
+                                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                                        error.to_string().replace('"', "'")
                                     ),
-                                },
-                                Err(error) => format!(
-                                    "{{\"ok\":false,\"error\":\"{}\"}}",
-                                    error.to_string().replace('"', "'")
-                                ),
+                                }
                             }
                         }
                         Err(error) => format!(
@@ -304,9 +484,360 @@ fn run_stdio() {
                 _ => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
             },
             "status" => format!(
-                "{{\"ok\":true,\"open\":{}}}",
-                if opened.is_some() { "true" } else { "false" }
+                "{{\"ok\":true,\"open\":{},\"host\":{}}}",
+                if opened.is_some() { "true" } else { "false" },
+                if host.is_some() { "true" } else { "false" }
             ),
+            // ---- 原生 PageHost：页面内容的唯一写方 ----
+            "host.windowReloaded" => match host.as_ref() {
+                Some(host) => match serde_json::to_string(&host.window_reloaded()) {
+                    Ok(json) => format!("{{\"ok\":true,\"json\":{}}}", json),
+                    Err(error) => format!("{{\"ok\":false,\"error\":\"{}\"}}", error),
+                },
+                None => "{\"ok\":false,\"error\":\"page host not running\"}".to_string(),
+            },
+            "host.open" => match (host.as_ref(), opened.as_ref()) {
+                (Some(host), Some((_store, _graph))) => {
+                    let request = request_json(trimmed);
+                    let session = json_u64(&request, "session");
+                    let id = json_u64(&request, "id");
+                    let path = json_string(&request, "path").unwrap_or_default();
+                    let name = json_string(&request, "name").unwrap_or_default();
+                    if path.is_empty() {
+                        reply_now(&out, "{\"ok\":false,\"error\":\"page path missing\"}");
+                        continue;
+                    }
+                    let page = PageId::from(path.as_str());
+                    page_response(host.open(session, id, &page, &name))
+                }
+                _ => "{\"ok\":false,\"error\":\"page host not running\"}".to_string(),
+            },
+            "host.submit" => match host.as_ref() {
+                Some(host) => {
+                    let request = request_json(trimmed);
+                    let session = json_u64(&request, "session");
+                    let id = json_u64(&request, "id");
+                    let key = json_string(&request, "key").unwrap_or_default();
+                    let version = json_u64(&request, "version");
+                    let dto = match serde_json::from_value::<PageDto>(request["dto"].clone()) {
+                        Ok(dto) => dto,
+                        Err(error) => {
+                            reply_now(
+                                &out,
+                                &format!(
+                                    "{{\"ok\":false,\"error\":\"dto: {}\"}}",
+                                    error.to_string().replace('"', "'")
+                                ),
+                            );
+                            continue;
+                        }
+                    };
+                    let resolve = match request.get("resolve") {
+                        Some(serde_json::Value::Null) | None => None,
+                        Some(value) => match serde_json::from_value::<DiskToken>(value.clone()) {
+                            Ok(token) => Some(token),
+                            Err(error) => {
+                                reply_now(
+                                    &out,
+                                    &format!(
+                                        "{{\"ok\":false,\"error\":\"resolve: {}\"}}",
+                                        error.to_string().replace('"', "'")
+                                    ),
+                                );
+                                continue;
+                            }
+                        },
+                    };
+                    let kinds = serde_json::from_value::<Vec<EditKind>>(
+                        request
+                            .get("kinds")
+                            .cloned()
+                            .unwrap_or_else(|| serde_json::json!([])),
+                    )
+                    .unwrap_or_default();
+                    match host.submit(
+                        session,
+                        id,
+                        &key,
+                        &dto,
+                        version,
+                        resolve.as_ref(),
+                        &kinds,
+                    ) {
+                        Ok(()) => "{\"ok\":true,\"refusal\":null}".to_string(),
+                        Err(refusal) => format!(
+                            "{{\"ok\":true,\"refusal\":{}}}",
+                            serde_json::to_string(&refusal).unwrap_or_else(|_| "null".into())
+                        ),
+                    }
+                }
+                None => "{\"ok\":false,\"error\":\"page host not running\"}".to_string(),
+            },
+            "host.move" => match host.as_ref() {
+                Some(host) => {
+                    let request = request_json(trimmed);
+                    let session = json_u64(&request, "session");
+                    let id = json_u64(&request, "id");
+                    let parse = |value: &serde_json::Value| -> Result<(String, PageDto, u64), String> {
+                        let key = value
+                            .get(0)
+                            .and_then(|item| item.as_str())
+                            .ok_or_else(|| "move endpoint key".to_string())?
+                            .to_string();
+                        let dto = serde_json::from_value::<PageDto>(value.get(1).cloned().unwrap_or_default())
+                            .map_err(|error| error.to_string())?;
+                        let version = value.get(2).and_then(|item| item.as_u64()).unwrap_or(0);
+                        Ok((key, dto, version))
+                    };
+                    let source = match request.get("source").ok_or_else(|| "move source".to_string()).and_then(parse) {
+                        Ok(value) => value,
+                        Err(error) => {
+                            reply_now(&out, &format!("{{\"ok\":false,\"error\":\"{}\"}}", error));
+                            continue;
+                        }
+                    };
+                    let receiver = match request.get("receiver").ok_or_else(|| "move receiver".to_string()).and_then(parse) {
+                        Ok(value) => value,
+                        Err(error) => {
+                            reply_now(&out, &format!("{{\"ok\":false,\"error\":\"{}\"}}", error));
+                            continue;
+                        }
+                    };
+                    let kinds = serde_json::from_value::<Vec<EditKind>>(
+                        request.get("kinds").cloned().unwrap_or_else(|| serde_json::json!([])),
+                    )
+                    .unwrap_or_default();
+                    match host.move_blocks(
+                        session,
+                        id,
+                        (&source.0, &source.1, source.2),
+                        (&receiver.0, &receiver.1, receiver.2),
+                        &kinds,
+                    ) {
+                        Ok(()) => "{\"ok\":true,\"refusal\":null}".to_string(),
+                        Err(refusal) => format!(
+                            "{{\"ok\":true,\"refusal\":{}}}",
+                            serde_json::to_string(&refusal).unwrap_or_else(|_| "null".into())
+                        ),
+                    }
+                }
+                None => "{\"ok\":false,\"error\":\"page host not running\"}".to_string(),
+            },
+            "host.discard" | "host.close" => match host.as_ref() {
+                Some(host) => {
+                    let request = request_json(trimmed);
+                    let session = json_u64(&request, "session");
+                    let id = json_u64(&request, "id");
+                    let key = json_string(&request, "key").unwrap_or_default();
+                    let outcome = if op == "host.discard" {
+                        host.discard(session, id, &key)
+                    } else {
+                        host.close(session, id, &key)
+                    };
+                    match outcome {
+                        Ok(()) => "{\"ok\":true,\"refusal\":null}".to_string(),
+                        Err(refusal) => format!(
+                            "{{\"ok\":true,\"refusal\":{}}}",
+                            serde_json::to_string(&refusal).unwrap_or_else(|_| "null".into())
+                        ),
+                    }
+                }
+                None => "{\"ok\":false,\"error\":\"page host not running\"}".to_string(),
+            },
+            "host.delete" => match (host.as_ref(), opened.as_ref()) {
+                (Some(host), Some((store, _graph))) => {
+                    let request = request_json(trimmed);
+                    let session = json_u64(&request, "session");
+                    let name = json_string(&request, "name").unwrap_or_default();
+                    let kind = if json_string(&request, "kind").as_deref() == Some("journal") {
+                        PageKind::Journal
+                    } else {
+                        PageKind::Page
+                    };
+                    let expected = json_string(&request, "expectedPath");
+                    match tine_graph_features::pages::delete_page_expected(
+                        store,
+                        host,
+                        session,
+                        &name,
+                        kind,
+                        expected.as_deref(),
+                    ) {
+                        Ok(operation) => format!(
+                            "{{\"ok\":true,\"json\":{}}}",
+                            serde_json::to_string(&operation).unwrap_or_else(|_| "null".into())
+                        ),
+                        Err(error) => format!(
+                            "{{\"ok\":false,\"error\":\"{}\"}}",
+                            error.to_string().replace('"', "'")
+                        ),
+                    }
+                }
+                _ => "{\"ok\":false,\"error\":\"page host not running\"}".to_string(),
+            },
+            "host.deleteFile" => match (host.as_ref(), opened.as_ref()) {
+                (Some(host), Some((store, _graph))) => {
+                    let request = request_json(trimmed);
+                    let session = json_u64(&request, "session");
+                    let path = json_string(&request, "path").unwrap_or_default();
+                    let base_rev = json_string(&request, "baseRev").unwrap_or_default();
+                    match tine_graph_features::pages::delete_page_file(
+                        store,
+                        host,
+                        session,
+                        &path,
+                        &base_rev,
+                    ) {
+                        Ok(operation) => format!(
+                            "{{\"ok\":true,\"json\":{}}}",
+                            serde_json::to_string(&operation).unwrap_or_else(|_| "null".into())
+                        ),
+                        Err(error) => format!(
+                            "{{\"ok\":false,\"error\":\"{}\"}}",
+                            error.to_string().replace('"', "'")
+                        ),
+                    }
+                }
+                _ => "{\"ok\":false,\"error\":\"page host not running\"}".to_string(),
+            },
+            "host.wait" => match host.as_ref() {
+                Some(host) => {
+                    let request = request_json(trimmed);
+                    let session = json_u64(&request, "session");
+                    let needs: Vec<(String, u64, Option<String>)> = request
+                        .get("needs")
+                        .and_then(|value| value.as_array())
+                        .map(|items| {
+                            items
+                                .iter()
+                                .map(|item| {
+                                    (
+                                        item.get("key")
+                                            .and_then(|value| value.as_str())
+                                            .unwrap_or_default()
+                                            .to_string(),
+                                        item.get("version")
+                                            .and_then(|value| value.as_u64())
+                                            .unwrap_or(0),
+                                        item.get("witness")
+                                            .and_then(|value| value.as_str())
+                                            .map(str::to_string),
+                                    )
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let bound = std::time::Duration::from_millis(
+                        json_u64(&request, "boundMs").min(5_000),
+                    );
+                    let departure = request
+                        .get("departure")
+                        .and_then(|value| value.as_bool())
+                        .unwrap_or(false);
+                    let (outcome, revisions, stuck) = if departure {
+                        host.wait_departure(session, &needs, bound)
+                    } else {
+                        host.wait_published(session, &needs, bound)
+                    };
+                    let answer = match outcome {
+                        PageOperation::Applied => serde_json::json!(revisions),
+                        PageOperation::Refused if stuck.is_empty() => serde_json::json!(false),
+                        PageOperation::Refused => serde_json::json!({ "refused": stuck }),
+                        _ => serde_json::json!(null),
+                    };
+                    format!(
+                        "{{\"ok\":true,\"json\":{}}}",
+                        serde_json::to_string(&answer).unwrap_or_else(|_| "null".into())
+                    )
+                }
+                None => "{\"ok\":false,\"error\":\"page host not running\"}".to_string(),
+            },
+            "host.saveNow" => match host.as_ref() {
+                Some(host) => {
+                    let request = request_json(trimmed);
+                    let session = json_u64(&request, "session");
+                    let keys: Vec<String> = request
+                        .get("keys")
+                        .and_then(|value| value.as_array())
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(|item| item.as_str().map(str::to_string))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    host.save_now(session, &keys);
+                    "{\"ok\":true}".to_string()
+                }
+                None => "{\"ok\":false,\"error\":\"page host not running\"}".to_string(),
+            },
+            "host.owed" => match host.as_ref() {
+                Some(host) => {
+                    let request = request_json(trimmed);
+                    let session = json_u64(&request, "session");
+                    let paths: Option<Vec<PageId>> = request
+                        .get("paths")
+                        .and_then(|value| value.as_array())
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(|item| item.as_str().map(PageId::from))
+                                .collect()
+                        });
+                    match host.owed(session, paths.as_deref()) {
+                        Some(owed) => {
+                            let json: Vec<serde_json::Value> = owed
+                                .into_iter()
+                                .map(|(key, version)| {
+                                    serde_json::json!({"key": key, "version": version})
+                                })
+                                .collect();
+                            format!(
+                                "{{\"ok\":true,\"json\":{}}}",
+                                serde_json::to_string(&json).unwrap_or_else(|_| "[]".into())
+                            )
+                        }
+                        None => "{\"ok\":true,\"json\":null}".to_string(),
+                    }
+                }
+                None => "{\"ok\":false,\"error\":\"page host not running\"}".to_string(),
+            },
+            "host.draftsRetry" => match host.as_ref() {
+                Some(host) => match host.drafts_retry() {
+                    Ok(()) => "{\"ok\":true}".to_string(),
+                    Err(error) => format!(
+                        "{{\"ok\":false,\"error\":\"{}\"}}",
+                        error.replace('"', "'")
+                    ),
+                },
+                None => "{\"ok\":false,\"error\":\"page host not running\"}".to_string(),
+            },
+            "resolve" => {
+                let request = request_json(trimmed);
+                let name = json_string(&request, "name").unwrap_or_default();
+                let kind = if json_string(&request, "kind").as_deref() == Some("journal") {
+                    PageKind::Journal
+                } else {
+                    PageKind::Page
+                };
+                match opened.as_ref() {
+                    Some((_store, graph)) => {
+                        use tine_graph_features::page_read_wire::{get_page, PageSource};
+                        match get_page(PageSource::View(graph), &name, kind) {
+                            Ok(Some(page)) => format!(
+                                "{{\"ok\":true,\"found\":true,\"id\":{}}}",
+                                serde_json::to_string(&page.id).unwrap_or_else(|_| "null".into())
+                            ),
+                            Ok(None) => "{\"ok\":true,\"found\":false}".to_string(),
+                            Err(error) => format!(
+                                "{{\"ok\":false,\"error\":\"{}\"}}",
+                                format!("{:?}", error).replace('"', "'")
+                            ),
+                        }
+                    }
+                    None => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
+                }
+            },
             "backlinks" => {
                 let name = field(trimmed, "name").unwrap_or_default();
                 match opened.as_ref() {
@@ -539,41 +1070,47 @@ fn run_stdio() {
                     }
                 }
             },
-            "reload" => match vault_path.as_ref() {
-                None => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
-                Some(root) => {
-                    let t0 = Instant::now();
-                    match Store::open(std::path::Path::new(root), Default::default()) {
-                        Ok((store, meta, _config)) => match store.whole_graph() {
-                            Ok(graph) => {
-                                meta_json = serde_json::to_string(&meta).ok();
-                                opened = Some((store, graph));
-                                format!(
-                                    "{{\"ok\":true,\"ms\":{},\"warmMs\":{}}}",
-                                    t0.elapsed().as_millis(),
-                                    0
-                                )
+            "reload" => {
+                if host.is_some() {
+                    // 页面宿主在跑时，图的变更由它自己的 watcher 收；重开 Store
+                    // 会让 host 握着旧 Store 写盘，绝不能在此时重建。
+                    "{\"ok\":true,\"skipped\":\"page-host\"}".to_string()
+                } else {
+                    match vault_path.as_ref() {
+                        None => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
+                        Some(root) => {
+                            let t0 = Instant::now();
+                            match Store::open(std::path::Path::new(root), Default::default()) {
+                                Ok((store, meta, _config)) => match store.whole_graph() {
+                                    Ok(graph) => {
+                                        meta_json = serde_json::to_string(&meta).ok();
+                                        opened = Some((Arc::new(store), graph));
+                                        format!(
+                                            "{{\"ok\":true,\"ms\":{},\"warmMs\":{}}}",
+                                            t0.elapsed().as_millis(),
+                                            0
+                                        )
+                                    }
+                                    Err(error) => format!(
+                                        "{{\"ok\":false,\"error\":\"whole_graph: {:?}\"}}",
+                                        error
+                                    ),
+                                },
+                                Err(error) => format!(
+                                    "{{\"ok\":false,\"error\":\"{}\"}}",
+                                    error.to_string().replace('"', "'")
+                                ),
                             }
-                            Err(error) => format!(
-                                "{{\"ok\":false,\"error\":\"whole_graph: {:?}\"}}",
-                                error
-                            ),
-                        },
-                        Err(error) => format!(
-                            "{{\"ok\":false,\"error\":\"{}\"}}",
-                            error.to_string().replace('"', "'")
-                        ),
+                        }
                     }
                 }
             },
             "exit" => {
-                let _ = writeln!(stdout, "{{\"ok\":true}}");
-                let _ = stdout.flush();
+                write_line(&out, "{\"ok\":true}");
                 return;
             }
             _ => "{\"ok\":false,\"error\":\"unknown op\"}".to_string(),
         };
-        let _ = writeln!(stdout, "{}", reply);
-        let _ = stdout.flush();
+        write_line(&out, &reply);
     }
 }

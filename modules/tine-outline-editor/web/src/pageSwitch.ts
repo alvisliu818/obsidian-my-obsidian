@@ -27,7 +27,7 @@ async function waitForFirstLoad(timeoutMs = 20_000): Promise<boolean> {
   return firstLoadDone();
 }
 
-export function installPageSwitch(): void {
+export function installPageSwitch(hostReady: Promise<void> = Promise.resolve()): void {
   /** 上一次已经注入图的文本：换页时文本没变就别再 refresh —— 大笔记（百万
    *  字符）每切一次都重新解析整篇，是「换页还是慢」的主要来源。 */
   const injected = new Map<string, string>();
@@ -54,6 +54,7 @@ export function installPageSwitch(): void {
       let reason = "";
       try {
         await waitForFirstLoad();
+        await hostReady;
         const session = graphSession();
         if (!session) {
           reason = "graph session is not open";
@@ -92,6 +93,7 @@ export function installPageSwitch(): void {
   // booting, or has not finished its first graph load, would drop the request.
   void (async () => {
     await waitForFirstLoad();
+    await hostReady;
     await rpc("page.ready").catch(() => undefined);
   })();
 }

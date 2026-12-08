@@ -10,9 +10,20 @@ import type { TineKernel } from "./kernel";
 type Provider = () => Promise<TineKernel>;
 
 let provider: Provider | null = null;
+const eventListeners = new Set<(event: Record<string, unknown>) => void>();
 
 export function setKernelProvider(next: Provider): void {
   provider = next;
+}
+
+/** 内核主动事件（PageHost 的 page-mail 等）。多个视图各自订阅。 */
+export function onKernelEvent(callback: (event: Record<string, unknown>) => void): () => void {
+  eventListeners.add(callback);
+  return () => eventListeners.delete(callback);
+}
+
+export function emitKernelEvent(event: Record<string, unknown>): void {
+  for (const listener of [...eventListeners]) listener(event);
 }
 
 export async function kernelCall(

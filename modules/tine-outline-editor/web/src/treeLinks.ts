@@ -172,14 +172,20 @@ function anchorOf(node: EventTarget | null): HTMLElement | null {
 	return host instanceof HTMLElement ? host : null;
 }
 
-function targetOf(anchor: HTMLElement): TreeTarget | null {
+function indexedTargetOf(anchor: HTMLElement): TreeTarget | null {
 	const key = anchor.getAttribute("data-ref") ?? "";
 	const hit = key ? byKey.get(key) : undefined;
 	if (hit) return hit;
 	const label = (anchor.textContent ?? "").trim();
 	if (!label) return null;
-	const folded = byFold.get(fold(label)) ?? null;
-	if (folded) return folded;
+	return byFold.get(fold(label)) ?? null;
+}
+
+function targetOf(anchor: HTMLElement): TreeTarget | null {
+	const hit = indexedTargetOf(anchor);
+	if (hit) return hit;
+	const label = (anchor.textContent ?? "").trim();
+	if (!label) return null;
 	// 库内普通页：宿主索引里没有它也算一个目标，交给 Obsidian 开标签页。
 	return { name: label } as unknown as TreeTarget;
 }
@@ -252,7 +258,7 @@ function paint(root: ParentNode): void {
 	if (!anchors) return;
 	let unmatched = 0;
 	for (const anchor of anchors) {
-		const target = targetOf(anchor as HTMLAnchorElement);
+		const target = indexedTargetOf(anchor as HTMLAnchorElement);
 		if (target) {
 			anchor.setAttribute("data-vt-link", "");
 			anchor.setAttribute("data-vt-source", target.source);

@@ -26,6 +26,7 @@ interface ChildLike {
 export class TineKernel {
   private child: ChildLike | null = null;
   private pending: Array<(line: string) => void> = [];
+  private listeners = new Set<(event: Record<string, unknown>) => void>();
   private buffer = "";
   private stderrTail = "";
   private lastError = "";
@@ -70,11 +71,30 @@ export class TineKernel {
       const line = this.buffer.slice(0, index).trim();
       this.buffer = this.buffer.slice(index + 1);
       if (line) {
-        const resolve = this.pending.shift();
-        resolve?.(line);
+        // host 的 page-mail 事件和请求回包共用 stdout：事件行不是任何请求的
+        // 回包，先分发给监听者，绝不能 shift 掉等待中的请求。
+        let event: Record<string, unknown> | null = null;
+        try {
+          const parsed = JSON.parse(line) as Record<string, unknown>;
+          if (typeof parsed.event === "string") event = parsed;
+        } catch {
+          /* 不是 JSON 就按回包走，让调用方拿到明确错误 */
+        }
+        if (event) {
+          for (const listener of [...this.listeners]) listener(event);
+        } else {
+          const resolve = this.pending.shift();
+          resolve?.(line);
+        }
       }
       index = this.buffer.indexOf("\n");
     }
+  }
+
+  /** PageHost 的 page-mail（以及将来其他内核事件）走这里，不进请求队列。 */
+  onEvent(callback: (event: Record<string, unknown>) => void): () => void {
+    this.listeners.add(callback);
+    return () => this.listeners.delete(callback);
   }
 
   call(op: string, args: Record<string, unknown> = {}, timeoutMs = 10_000): Promise<KernelReply> {

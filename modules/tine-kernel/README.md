@@ -47,20 +47,43 @@ tine-kernel.exe --stdio [--tray]
 | op | 参数 | 说明 |
 | --- | --- | --- |
 | `ping` | — | 判活 |
-| `open` | `vault` | 打开库并建图，返回 `ms` / `warmMs` |
-| `status` | — | 是否已打开 |
+| `open` | `vault`，可选 `appData` | 打开库并建图；同时启动原生 `PageHost`（`appData` 默认 `<vault>/.tine-kernel`），返回 `ms` / `warmMs` / `host` |
+| `status` | — | 是否已打开；`host` 表示 PageHost 是否在运行 |
 | `meta` | — | 完整 `GraphMeta`（`json` 字段），含全部由 `config.edn` 读出的图配置 |
-| `config.set` | `key` + `value`（JSON 任意值）/ 布尔键也接受 `enabled` | 调用 `tine_graph_features::config` 的原生 setter 写 `logseq/config.edn`，重开库后返回新 `meta` 与 `result` |
+| `config.set` | `key` + `value`（JSON 任意值）/ 布尔键也接受 `enabled` | 调用 `tine_graph_features::config` 的原生 setter 写 `logseq/config.edn`，返回新 `meta` 与 `result` |
+| `resolve` | `name`,`kind` | 解析页面路径 id（PageHost 打开前补 `path`） |
 | `backlinks` | `name` | 完整 `RefGroup[]`（`json` 字段） |
 | `unlinked` | `name` | 未链接引用 |
 | `page` | `name`,`kind` | 单页正文（`PageSource::View`） |
 | `inventory` | — | 页面清单 `{rev,entries,unreadable}` |
 | `roundtrip` | — | 全库 parse→serialize 往返一致性统计 |
 | `write` | — | 引擎对「由文件构建的共享图」会拒绝 |
-| `save` / `append` / `reload` | — | 内核自有存储的写入与重读 |
+| `save` / `append` / `reload` | — | 内核自有存储的写入与重读；PageHost 运行时 `reload` 跳过 |
+| `host.windowReloaded` | — | 新建 PageHost 会话，返回 `{session,nextId}` |
+| `host.open` | `session`,`id`,`path`,`name` | 由 PageHost 打开页面；返回 `Opened` 或 `PageRefusal` |
+| `host.submit` | `session`,`id`,`key`,`dto`,`version`,`resolve`,`kinds` | 提交页面；返回 `{ok,refusal}` |
+| `host.move` | `session`,`id`,`source`,`receiver`,`kinds` | 跨页移动块 |
+| `host.discard` / `host.close` | `session`,`id`,`key` | 丢弃/关闭页面持有 |
+| `host.delete` / `host.deleteFile` | 页面名或文件路径 + 期望版本 | 删除页面/文件，走 `tine_graph_features::pages` |
+| `host.wait` | `session`,`needs`,`boundMs`,`departure` | 等待发布/离开，返回 revisions、`false`、`{refused}` 或 `null` |
+| `host.saveNow` / `host.owed` / `host.draftsRetry` | 见宿主 RPC | 立即保存、欠账查询、草稿重试 |
 | `exit` | — | 退出 |
 
 错误统一 `{"ok":false,"error":"..."}`，内部错误用 `Debug` 格式化（`StoreError` 没有 `Display`）。
+
+## PageHost
+
+`open` 成功后，内核在常驻进程里启动 Tine 的 `tine_store::PageHost`（`DraftOwnership::Owned`），
+页面缓冲、版本、冲突、草稿、删除和落盘都只有它一个写方。PageHost 的 `appData` 由宿主传入
+（插件目录下的 `kernel-data`），`graph_id` 用 vault 真实路径的稳定哈希。
+
+- **mail 事件**：PageHost 的回包与主动推送以一行 `{"event":"page-mail","mail":<PageMail>}`
+  从同一 stdout 写出；事件与请求回包共用一把 `Mutex<Stdout>`，不会交错。
+- **页面读取**：`host.open` 走 PageHost，页面 DTO 的 `pre_block` 保留磁盘上的 YAML 原文。
+- **页面写入**：`host.submit` / `host.move` 直接写 vault 里的 Markdown，宿主不再参与页面写盘。
+- **删除**：`host.delete` / `host.deleteFile` 复用 `tine_graph_features::pages` 的期望版本检查。
+- **配置**：PageHost 运行时 `config.set` 只把新值补进 `meta_json` 缓存，不重开 `Store`
+  （重开会拆掉 PageHost）；`reload` 在 host 运行时直接跳过。
 
 `config.set` 的 `key` 覆盖 Tine 前端 `backend.ts` 的全部图配置写入面：
 
@@ -89,7 +112,9 @@ tine-kernel.exe --stdio [--tray]
 - **图改由常驻 Rust 内核提供（实验）**：`kernelGraph`，打开后 `snapshot` 返回空图，页面/反链/未链接引用/清单改走内核 RPC；
 - **内核随 Obsidian 启动**：`kernelAutostart`，打开后在 `onLayoutReady` 后 1.5s 静默拉起内核并打开当前库。
 
-写回仍是 `Tine 前端 → file.write → vault.modify`，宿主是唯一落盘方；写完会调内核 `reload`，让反链和清单立刻跟上。内核不直接改 Markdown 文件；它只写 `logseq/config.edn`（图配置）并重开自己的 `Store`。
+写回走 `Tine iframe → page.* RPC → 内核 host.* → tine_store::PageHost → Vault`：Markdown 页面的
+打开、保存、移动、删除、等待和草稿都由内核的 PageHost 执行，宿主不再用 `file.write` 写页面正文。
+内核只写 `logseq/config.edn`（图配置）和 PageHost 的 `appData`，不改其它文件。
 
 ## 许可
 
