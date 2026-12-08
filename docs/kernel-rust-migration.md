@@ -11,13 +11,15 @@ Obsidian 渲染进程
   ├─ md-editor / file-props / unified-search
   │    └─ HttpTransport（自动检测 tine-kernel.exe → engine=rust）
   │         └─ 127.0.0.1:<随机端口>  HTTP RPC + SSE
-  └─ Tine 视图（--stdio PageHost，仍是独立进程）
+  └─ Tine 视图（同一 HttpTransport /api/tine.*；PageHost 在内核进程内）
 
 tine-kernel.exe --index
   ├─ rusqlite 打开同一个 unified-index .sqlite（WAL、busy_timeout）
   │    ├─ stats / query（14 个查询名）/ props* / dv*  → Rust 原生
   │    └─ sync / rebuild / turbo / upsert / delete / setExt / extSearch
   │         └─ 过渡：stdio 子进程 MyKernel.cjs（Logseq 解析 + 写入）
+  ├─ Tine Store / WholeGraph / PageHost（`src/tine_runtime.rs`）
+  │    └─ page-mail → 同一个 /events SSE，`tine.*` HTTP RPC
   ├─ /ping /api/:op /events(SSE) /shutdown
   ├─ discovery（与旧内核同路径、同字段）
   └─ 托盘：索引模式暂不建托盘（旧 tray.rs 是 Tine 菜单，套用会另起 --stdio）
@@ -83,8 +85,9 @@ Invoke-WebRequest "http://127.0.0.1:<port>/api/stats" -Method Post `
 ```
 
 测试库 Obsidian 重启后应只出现 **一个** `tine-kernel.exe --index` + 一个
-`node ... MyKernel.cjs`（Rust 的过渡子进程）；Tine 视图另有一个
-`tine-kernel.exe --stdio --tray`，那是 PageHost，不是索引内核。
+`node ... MyKernel.cjs`（Rust 的过渡子进程）；Tine 视图不再 spawn 第二个
+`tine-kernel.exe --stdio --tray`，它的 PageHost 与 `tine.*` RPC 由同一个索引
+内核进程承接（page-mail 走 `/events` SSE）。
 
 ## 6. 下一步
 
@@ -93,5 +96,7 @@ Invoke-WebRequest "http://127.0.0.1:<port>/api/stats" -Method Post `
 2. 迁移 `parseDvPage` 到 Rust，去掉 `dv_pages` 的写依赖。
 3. 迁移索引托盘（打开 Obsidian / 增量索引 / 退出内核 / 退出两者），或明确
    只保留 Tine 托盘。
-4. 收口 Tine `--stdio` PageHost 与 `--index` 两个进程，最终只留一个内核进程。
+4. ~~收口 Tine `--stdio` PageHost 与 `--index` 两个进程，最终只留一个内核进程。~~
+   已完成：Tine 默认走索引内核 HTTP 面，`--stdio` 只作为旧客户端/无 HTTP
+   内核时的回落。
 5. 删除 `MyKernel.cjs` 子进程与 `index_engine.rs`。

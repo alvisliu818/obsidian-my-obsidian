@@ -407,7 +407,10 @@ export class HttpTransport {
   // ------------------------------------------------------------------
 
   private normVault(p: string): string {
-    return p.replace(/[\\/]+$/, '').toLowerCase();
+    // Windows 下同一个库的路径两侧可能一边反斜杠、一边正斜杠；只 trim 尾部分隔符
+    // 会让 Tine 传入的 `E:/...` 与 md-editor discovery 里的 `E:\...` 对不上，
+    // 进而误判「内核活着但不可达」而拒绝复用。
+    return p.replace(/[\\/]+/g, '/').replace(/\/+$/, '').toLowerCase();
   }
 
   /** 读 discovery → /ping（1.5s 超时）；成功则记住 port/token。 */

@@ -17,7 +17,7 @@ import {
 	type ViewState,
 } from "obsidian";
 import { TineOutlineView, VIEW_TYPE_TINE_OUTLINE } from "./view";
-import { TineKernel } from "./kernel";
+import { TineKernel, resolveTineIndexDb } from "./kernel";
 import { emitKernelEvent, kernelCall, setKernelProvider } from "./kernelRegistry";
 import { TineEditorHost } from "./editorHost";
 import { stopStaticServer } from "./server";
@@ -263,16 +263,20 @@ export default class TineOutlinePlugin extends Plugin {
 	}
 
 	/** 宿主「关闭 Obsidian 和内核」用：立刻停掉常驻内核（含托盘进程）。 */
-	stopKernelNow(): void {
-		this.kernelHost?.stop();
+	/** 用户显式关闭（设置页/顶栏菜单）：共享索引内核也一起停。 */
+	async stopKernelNow(): Promise<void> {
+		const kernel = this.kernelHost;
 		this.kernelHost = null;
+		await kernel?.shutdown();
 	}
 
-	onunload(): void {		// The prototype wrapper stays installed (another module may sit inside
+	onunload(): void {
+		// The prototype wrapper stays installed (another module may sit inside
 		// it); it stops deciding anything once `routing` is off.
 		this.routing = false;
 		this.views.clear();
 		this.editor.destroy();
+		// HTTP 模式只断 SSE；索引内核是共享的，卸载视图不该杀它。
 		this.kernelHost?.stop();
 		this.kernelHost = null;
 		void stopStaticServer();
@@ -474,26 +478,28 @@ export default class TineOutlinePlugin extends Plugin {
 		if (this.kernelHost) return this.kernelHost;
 		if (this.kernelOpening) return this.kernelOpening;
 		const binary = `${this.kernelDir()}/tine-kernel.exe`;
+		const vaultRoot = ((this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "").replace(/\\/g, "/");
+		const dbPath = resolveTineIndexDb(this.app);
 		this.kernelOpening = (async () => {
-			const kernel = new TineKernel(binary);
-			const started = kernel.start();
+			const kernel = new TineKernel(binary, { dbPath, vault: vaultRoot });
+			const started = await kernel.start();
 			kernel.onEvent(emitKernelEvent);
-			this.kernelLog(`spawn=${String(started)} binary=${binary}`);			if (!started) throw new Error(kernel.stderr || "内核进程未启动");
-			// 协议探针：库里的 tine-kernel.exe 可能是旧版本，op 面不匹配时要
-			// 立刻停下并说清楚，而不是让后面的 open/page 静默失败。
+			this.kernelLog(`start=${String(started)} binary=${binary} db=${dbPath ?? "-"}`);
+			if (!started) throw new Error(kernel.stderr || "内核进程未启动");
+			// 协议探针：HTTP 面复用索引内核时也返回 protocol:1；旧版本 exe 会缺
+			// `tine.` op，必须在这里停住而不是等 open 静默失败。
 			const ping = await kernel.call("ping", {}, 15_000);
 			if (ping?.protocol !== 1) {
 				kernel.stop();
 				throw new Error("内核协议不匹配：请重新部署 tine-kernel.exe");
 			}
-			const vaultRoot = ((this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "").replace(/\\/g, "/");
 			const appData = `${this.kernelDir()}/kernel-data`;
 			const opened = await kernel.call("open", { vault: vaultRoot, appData }, 60_000);
 			if (!opened.ok) {
 				kernel.stop();
 				throw new Error(String(opened.error ?? "open failed"));
 			}
-			this.kernelLog(`open=${String(opened.ms)}ms build=${String(opened.warmMs)}ms 常驻`);
+			this.kernelLog(`open=${String(opened.ms)}ms build=${String(opened.warmMs)}ms 常驻 transport=${String(ping.transport ?? "stdio")}`);
 			this.kernelHost = kernel;
 			return kernel;
 		})();

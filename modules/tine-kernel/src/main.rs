@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 mod index_db;
 mod http_index;
 mod index_engine;
+mod tine_runtime;
 use index_db::IndexDb;
 
 #[cfg(windows)]

@@ -1,12 +1,17 @@
 /**
- * Rust 内核客户端（第一版，最小面）。
+ * Rust 内核客户端。
  *
- * 协议是这个进程自己的 stdout/stdin 一行一个 JSON：写一行 op，读一行结果。
- * 只用于「自检」这条路——真正的图数据切换要等 load-probe 在 rust 模式下跑通。
+ * 默认走**常驻索引内核的 HTTP 面**（`tine-kernel.exe --index` 同一个进程里
+ * 同时持有 Tine PageHost）：读 discovery → `/api/tine.*` → SSE page-mail。
+ * 没有索引内核/HTTP 没起来时才回落旧的 `--stdio` 子进程。
  *
  * 进程用 `window.require` 拿 child_process：主 bundle 是 browser 平台，直接
  * import node 内建会被打包器处理掉（unified-search 那边同款先例）。
  */
+import type { App } from "obsidian";
+import { HttpTransport, KernelAlreadyRunningError } from "../../unified-search/src/daemon/httpTransport";
+import { kernelDbPath } from "../../shared/kernelPaths";
+
 export interface KernelReply {
   ok: boolean;
   [key: string]: unknown;
@@ -23,17 +28,90 @@ interface ChildLike {
   kill(): void;
 }
 
+/** 宿主 data.json 里 md-editor 的 sqliteDbDir；Tine 和索引内核用同一个库。 */
+export function resolveTineIndexDb(app: App): string | null {
+  try {
+    const base = (app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
+    if (!base) return null;
+    const host = (
+      app as unknown as {
+        plugins?: {
+          plugins?: Record<string, { settings?: { modules?: Record<string, { data?: unknown }> } }>;
+        };
+      }
+    ).plugins?.plugins?.['obsidian-my-obsidian'];
+    const md = host?.settings?.modules?.['md-editor']?.data as { sqliteDbDir?: unknown } | undefined;
+    return kernelDbPath(base, md?.sqliteDbDir);
+  } catch {
+    return null;
+  }
+}
+
+export interface TineKernelOptions {
+  /** 索引库绝对路径；有它才尝试 HTTP 常驻内核。 */
+  dbPath?: string | null;
+  /** vault 根（discovery vault 匹配 + spawn --vault）。 */
+  vault?: string | null;
+}
+
 export class TineKernel {
   private child: ChildLike | null = null;
+  private http: HttpTransport | null = null;
   private pending: Array<(line: string) => void> = [];
   private listeners = new Set<(event: Record<string, unknown>) => void>();
   private buffer = "";
   private stderrTail = "";
   private lastError = "";
 
-  constructor(private readonly binaryPath: string) {}
+  constructor(
+    private readonly binaryPath: string,
+    private readonly opts: TineKernelOptions = {},
+  ) {}
 
-  start(): boolean {
+  async start(): Promise<boolean> {
+    if (this.opts.dbPath && this.opts.vault) {
+      try {
+        if (await this.startHttp()) return true;
+      } catch (error) {
+        if (error instanceof KernelAlreadyRunningError) throw error;
+        this.lastError = `HTTP 内核启动失败：${String((error as Error)?.message ?? error)}`;
+      }
+    }
+    return this.startStdio();
+  }
+
+  private async startHttp(): Promise<boolean> {
+    const dbPath = this.opts.dbPath!;
+    const vault = this.opts.vault!;
+    const http = new HttpTransport({
+      dbPath,
+      scriptPath: this.binaryPath,
+      engine: 'rust',
+      vault,
+      extraArgs: ['--idle-exit-ms', '600000'],
+      findNode: async () => null,
+      onEvent: (event) => this.onKernelEvent(event as Record<string, unknown>),
+      onExit: () => {
+        if (this.http === http) this.http = null;
+      },
+      resident: true,
+    });
+    try {
+      await http.start();
+      this.http = http;
+      this.pending.splice(0).forEach((resolve) => resolve(""));
+      return true;
+    } catch (error) {
+      // 这次 start 自己 spawn 的内核（探活超时）必须先收掉，否则回落 stdio
+      // 会同时留下两个内核——正是 2026-12-08 双内核事故的形状。
+      const ownedChild = Boolean((http as unknown as { child?: unknown }).child);
+      http.disconnect();
+      if (ownedChild) await http.stop().catch(() => {});
+      throw error;
+    }
+  }
+
+  private startStdio(): boolean {
     const requireFn = (window as unknown as { require?: RequireFn }).require;
     const cp = requireFn?.("child_process") as
       | { spawn: (file: string, args: string[], opts: object) => ChildLike }
@@ -46,6 +124,7 @@ export class TineKernel {
       env: { ...inheritedEnv, TINE_PARENT_PID: String(parentPid) },
     });
     this.child = child;
+    this.http = null;
     child.stdout?.on("data", (chunk) => this.onData(chunk));
     child.stderr?.on("data", (chunk) => {
       this.stderrTail = (this.stderrTail + String(chunk)).slice(-400);
@@ -62,6 +141,10 @@ export class TineKernel {
       this.pending.splice(0).forEach((resolve) => resolve(""));
     });
     return true;
+  }
+
+  private onKernelEvent(event: Record<string, unknown>): void {
+    for (const listener of [...this.listeners]) listener(event);
   }
 
   private onData(chunk: Buffer | string): void {
@@ -97,7 +180,15 @@ export class TineKernel {
     return () => this.listeners.delete(callback);
   }
 
-  call(op: string, args: Record<string, unknown> = {}, timeoutMs = 10_000): Promise<KernelReply> {
+  async call(op: string, args: Record<string, unknown> = {}, timeoutMs = 10_000): Promise<KernelReply> {
+    if (this.http) {
+      try {
+        const data = await this.http.call<Record<string, unknown>>(`tine.${op}`, args);
+        return data && typeof data === 'object' ? (data as KernelReply) : { ok: false, error: `${op} 无回包` };
+      } catch (error) {
+        return { ok: false, error: String((error as Error)?.message ?? error) };
+      }
+    }
     const child = this.child;
     if (!child?.stdin) return Promise.reject(new Error(this.lastError || "内核未启动"));
     return new Promise<KernelReply>((resolve, reject) => {
@@ -129,7 +220,14 @@ export class TineKernel {
     return this.stderrTail || this.lastError;
   }
 
+  /** 视图/插件卸载：HTTP 模式只断 SSE，不杀共享索引内核；stdio 模式杀子进程。 */
   stop(): void {
+    const http = this.http;
+    this.http = null;
+    if (http) {
+      http.disconnect();
+      return;
+    }
     const child = this.child;
     this.child = null;
     this.pending.splice(0).forEach((resolve) => resolve(""));
@@ -139,5 +237,16 @@ export class TineKernel {
     } catch {
       /* 已退 */
     }
+  }
+
+  /** 用户显式「关闭内核和 Obsidian」：HTTP 模式也发 /shutdown。 */
+  async shutdown(): Promise<void> {
+    const http = this.http;
+    this.http = null;
+    if (http) {
+      await http.stop().catch(() => {});
+      return;
+    }
+    this.stop();
   }
 }

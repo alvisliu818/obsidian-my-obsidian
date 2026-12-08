@@ -8,6 +8,7 @@
 
 use crate::index_db::IndexDb;
 use crate::index_engine::IndexEngine;
+use crate::tine_runtime::RuntimeSlot;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -51,6 +52,7 @@ impl HttpServer {
         db: Arc<Mutex<IndexDb>>,
         info: KernelInfo,
         engine: Arc<Mutex<Option<Arc<IndexEngine>>>>,
+        tine: Arc<RuntimeSlot>,
     ) -> Result<Self, String> {
         let token = make_token();
         let listener =
@@ -66,7 +68,8 @@ impl HttpServer {
         let handler: Handler = {
             let db = Arc::clone(&db);
             let engine = Arc::clone(&engine);
-            Arc::new(move |op: &str, body: &Value| dispatch_index(&db, &engine, op, body))
+            let tine = Arc::clone(&tine);
+            Arc::new(move |op: &str, body: &Value| dispatch_index(&db, &engine, &tine, op, body))
         };
 
         {
@@ -187,9 +190,19 @@ pub fn write_discovery(
 fn dispatch_index(
     db: &Arc<Mutex<IndexDb>>,
     engine: &Arc<Mutex<Option<Arc<IndexEngine>>>>,
+    tine: &Arc<RuntimeSlot>,
     op: &str,
     body: &Value,
 ) -> Result<Value, String> {
+    // Tine PageHost 的 HTTP 面：同一个进程内持有 Store/PageHost，前端不再
+    // spawn 第二个 --stdio 内核。前缀隔离，避免和索引 op（open 等）撞名。
+    if let Some(name) = op.strip_prefix("tine.") {
+        let mut runtime = tine
+            .0
+            .lock()
+            .map_err(|_| "tine runtime poisoned".to_string())?;
+        return Ok(runtime.handle(name, body));
+    }
     // 已经是 Rust 原生实现的读面/属性面先走本地，剩下的写面与生命周期 op
     // 在索引写入迁移完成前交给旧引擎；客户端拿到的协议与结果不变。
     let native = match op {
@@ -614,13 +627,31 @@ pub fn run_index_http(
 ) -> Result<(), String> {
     let db = Arc::new(Mutex::new(IndexDb::open(Path::new(db_path))?));
     let engine_slot: Arc<Mutex<Option<Arc<IndexEngine>>>> = Arc::new(Mutex::new(None));
+    let tine = RuntimeSlot::new(vault);
     let started_at = now_ms();
     let info = KernelInfo {
         vault: vault.to_string(),
         db_path: db_path.to_string(),
         started_at,
     };
-    let server = HttpServer::start(Arc::clone(&db), info, Arc::clone(&engine_slot))?;
+    let server = HttpServer::start(
+        Arc::clone(&db),
+        info,
+        Arc::clone(&engine_slot),
+        Arc::clone(&tine),
+    )?;
+    {
+        let clients = server.clients_handle();
+        if let Ok(mut runtime) = tine.0.lock() {
+            runtime.set_event_sink(Arc::new(move |event| {
+                let frame = format!(
+                    "data: {}\n\n",
+                    serde_json::to_string(&event).unwrap_or_else(|_| "null".into())
+                );
+                broadcast_raw(&clients, frame.as_bytes());
+            }));
+        }
+    }
 
     match IndexEngine::spawn(db_path, vault, index_ignore.as_deref()) {
         Ok((engine, events)) => {
