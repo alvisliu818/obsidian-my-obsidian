@@ -15,7 +15,6 @@ import { applyAccent, applyTheme } from "@tine/ui";
 import { backend } from "@tine/backend";
 import { startUiLanguage } from "@tine/i18n/preference";
 import { installBackendClock } from "@tine/journal";
-import { firstLoadDone } from "@tine/graphSession";
 import { mainPaneRouter } from "@tine/router";
 import { installPlatformAttribute } from "@tine/nativeChrome";
 import { installSystemInsetOwner } from "@tine/systemInsets";
@@ -72,6 +71,7 @@ installBackendClock(() => backend().localClock());
 const search = new URLSearchParams(window.location.search);
 const targetPath = search.get("path") ?? "";
 const targetName = search.get("name") ?? "";
+const targetKind = search.get("kind") === "journal" ? "journal" : "page";
 
 let settlePageHost: () => void = () => {};
 const pageHostBound = new Promise<void>((resolve) => {
@@ -86,10 +86,9 @@ const pageHostBound = new Promise<void>((resolve) => {
 async function bindPageHost(): Promise<void> {
   try {
     const started = Date.now();
-    while (!firstLoadDone() && Date.now() - started < 20_000) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    if (!firstLoadDone()) return;
+    // The page host is a thin bridge to the kernel and does not need the
+    // whole-vault graph. Waiting for the first graph load used to make a cold
+    // vault give up after 20s, leaving every later page.open unanswered.
     try {
       await bindHost();
       void rpc("page.diag", { line: `main bindHost ok ${Date.now() - started}ms` }).catch(
@@ -105,7 +104,7 @@ async function bindPageHost(): Promise<void> {
     // of the host's page.open event.
     if (!targetPath) return;
     try {
-      mainPaneRouter.openFile(targetPath, targetName || "Untitled", "page", {
+      mainPaneRouter.openFile(targetPath, targetName || "Untitled", targetKind, {
         inPlace: true,
       });
     } catch (error) {

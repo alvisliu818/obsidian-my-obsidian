@@ -251,24 +251,14 @@ impl TineRuntime {
             return json!({"ok": false, "error": "store not open"});
         };
         use tine_graph_features::page_read_wire::{get_page, PageSource};
-        // A served launch checkpoint answers before the launch diff finishes.
-        // Its view marks pages read-only, but the page host behind it is live:
-        // clearing that bit keeps folds and edits working while the page paints
-        // immediately. A cold launch (no checkpoint) waits for the real graph,
-        // exactly like the live path below.
-        if let Ok(view) = store.whole_graph() {
-            if let Ok(Some(mut page)) = get_page(PageSource::View(&view), name, kind) {
-                page.doc.read_only = false;
-                return json!({
-                    "ok": true,
-                    "found": true,
-                    "json": serde_json::to_value(&page).unwrap_or(Value::Null),
-                });
-            }
-        }
-        // Live store (not the read-only WholeGraph view): Tine's block model
-        // refuses folds and edits when PageDto.read_only is true, which made
-        // collapsed:: blocks impossible to expand and every edit read-only.
+        // The live store is authoritative for block identity. The launch
+        // checkpoint is useful for opening quickly, but a page DTO taken from
+        // the read-only WholeGraph view can carry block ids from the checkpoint
+        // generation. Once the page host injects the current text, those ids no
+        // longer match the document, which broke collapsing (parent content
+        // disappeared) and per-block git attribution (everything was "unknown").
+        // Page reads are cheap on the live store, so do not trade correctness
+        // for a few milliseconds here.
         match get_page(PageSource::Live(store), name, kind) {
             Ok(Some(page)) => json!({
                 "ok": true,

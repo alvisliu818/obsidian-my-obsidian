@@ -19,6 +19,7 @@ import * as path from "node:path";
 import { existsSync } from "node:fs";
 import type TineOutlinePlugin from "./main";
 import { TineBridge } from "./bridge";
+import { kernelCall } from "./kernelRegistry";
 import { ensureStaticServer, serverToken } from "./server";
 import type { TineOutlineView } from "./view";
 
@@ -116,13 +117,13 @@ export class TineEditorHost {
 
     this.adopt(view, container);
     if (openedByUrl) {
-      await this.bridge!.waitReady(15_000);
+      await this.bridge!.waitReady(90_000);
       return { ok: true };
     }
 
     // A preloaded frame may still be building its graph; wait for the front
     // end to say it is mounted before asking it to switch pages.
-    if (!(await this.bridge!.waitReady(20_000))) {
+    if (!(await this.bridge!.waitReady(90_000))) {
       const mounted = await this.coldMount(file);
       if (!mounted.ok) return mounted;
       this.adopt(view, container);
@@ -142,7 +143,8 @@ export class TineEditorHost {
 
     let answered = false;
     try {
-      answered = await this.bridge!.openPage(file, file.basename);
+      const identity = await this.pageIdentity(file);
+      answered = await this.bridge!.openPage(file, identity.name, identity.kind);
     } catch (error) {
       console.error("Tine outline: page switch failed", error);
     }
@@ -327,6 +329,33 @@ export class TineEditorHost {
   }
 
   /**
+   * Tine's route compares `path`, display `name` and `kind` against the page
+   * DTO, so the cold-boot URL must carry the DTO's values rather than the
+   * file's basename. Journal files are named `2026_09_20` but display as
+   * `Sep 20th, 2026` and are `kind=journal`; treating them as ordinary pages
+   * makes the route reject the page after the host has already opened it.
+   */
+  private async pageIdentity(file: TFile): Promise<{ name: string; kind: "journal" | "page" }> {
+    const normalized = file.path.replace(/\\/g, "/");
+    const guessed: "journal" | "page" = normalized.startsWith("Tine/journals/") ? "journal" : "page";
+    for (const kind of [guessed, guessed === "journal" ? "page" : "journal"] as const) {
+      try {
+        const reply = await kernelCall("page", { name: file.basename, kind }, 8_000);
+        const dto = reply.json as { id?: string; name?: string; kind?: string } | null;
+        if (reply.found && dto && (!dto.id || dto.id === normalized)) {
+          return {
+            name: dto.name || file.basename,
+            kind: dto.kind === "journal" ? "journal" : "page",
+          };
+        }
+      } catch {
+        // Fall through to the basename; a missing DTO must not block opening.
+      }
+    }
+    return { name: file.basename, kind: guessed };
+  }
+
+  /**
    * Create (or rebuild) the frame. `file` puts that page in the URL; null
    * boots the app with no page, which is what preloading and page switches
    * want. Concurrent callers share one boot.
@@ -359,7 +388,9 @@ export class TineEditorHost {
     src.searchParams.set("prefs", JSON.stringify(this.plugin.editorPrefs()));
     if (file) {
       src.searchParams.set("path", file.path);
-      src.searchParams.set("name", file.basename);
+      const identity = await this.pageIdentity(file);
+      src.searchParams.set("name", identity.name);
+      src.searchParams.set("kind", identity.kind);
     }
 
     const frame = document.createElement("iframe");
@@ -371,7 +402,6 @@ export class TineEditorHost {
       "allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
     );
     frame.setAttribute("allow", "clipboard-read; clipboard-write");
-    frame.src = src.toString();
     this.frame = frame;
     // A frame that is not in a document never boots, so it parks first and a
     // view moves it into place later.
@@ -415,6 +445,10 @@ export class TineEditorHost {
         { once: true }
       );
     });
+    // Attach the load listener before assigning `src`: a local static server
+    // can finish loading before a listener added afterwards runs, which used
+    // to make a successfully loaded frame report "前端尚未构建或部署".
+    frame.src = src.toString();
     try {
       return await this.loading;
     } finally {

@@ -15,11 +15,12 @@ interface OpenRequest {
   id?: number;
   path?: string;
   name?: string;
+  kind?: "journal" | "page";
   text?: string;
 }
 
 /** The app's router only knows pages once its first graph load has landed. */
-async function waitForFirstLoad(timeoutMs = 20_000): Promise<boolean> {
+async function waitForFirstLoad(timeoutMs = 90_000): Promise<boolean> {
   const started = Date.now();
   while (!firstLoadDone() && Date.now() - started < timeoutMs) {
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -77,8 +78,8 @@ export function installPageSwitch(hostReady: Promise<void> = Promise.resolve()):
           } else {
             await mainPaneRouter.openFile(
               path,
-              knownNow.name || request.name || "Untitled",
-              knownNow.kind === "journal" ? "journal" : "page",
+              request.name || knownNow.name || "Untitled",
+              request.kind ?? (knownNow.kind === "journal" ? "journal" : "page"),
               { inPlace: true },
             );
             ok = true;

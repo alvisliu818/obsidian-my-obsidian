@@ -351,7 +351,7 @@ export class TineBridge {
    * requested page's current text is pushed into it. Returns false when the
    * front end did not acknowledge, so the view can fall back to a cold mount.
    */
-  async openPage(file: TFile, displayName: string): Promise<boolean> {
+  async openPage(file: TFile, displayName: string, kind?: "journal" | "page"): Promise<boolean> {
     if (this.disposed) return false;
     this.lastOpenFailure = "";
     let text: string;
@@ -390,6 +390,7 @@ export class TineBridge {
       id,
       path: file.path,
       name: displayName,
+      ...(kind ? { kind } : {}),
       text: this.syncProperties() ? pageTextForTine(parts.raw, parts.body) : parts.body,
     });
     return answer;

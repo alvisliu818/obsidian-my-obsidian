@@ -53,7 +53,14 @@ html.tine-embed .page-breadcrumb-sticky {
   box-shadow: 0 1px 0 var(--border-color);
 }
 
-html.tine-embed .sticky-ancestor {
+/* Only paint the sticky strip once its button is revealed by the observer.
+   The empty placeholder also sits over the parent row at rest; giving it the
+   page background hid the parent's own text in embed mode. */
+html.tine-embed .sticky-ancestor:has(button[hidden]) {
+  background: transparent;
+}
+
+html.tine-embed .sticky-ancestor:not(:has(button[hidden])) {
   background: var(--bg-primary);
 }
 
