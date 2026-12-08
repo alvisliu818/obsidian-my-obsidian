@@ -168,6 +168,17 @@ export class TineBridge {
   private openSeq = 0;
   private openWaiter: { id: number; settle: (ok: boolean) => void } | null = null;
   private pingSeq = 0;
+
+  /** 打开耗时的落盘证据：CDP 抓不到插件包内的 console。 */
+  private timing(line: string): void {
+    try {
+      const base = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
+      const fs = (window as unknown as { require: (id: string) => { appendFileSync: (p: string, d: string) => void } }).require("fs");
+      fs.appendFileSync(`${base}/_tine-kernel/timing.log`, `${new Date().toISOString()} ${line}\n`);
+    } catch {
+      /* 记时失败不影响主流程 */
+    }
+  }
   private pongWaiter: { nonce: number; settle: () => void } | null = null;
   private ready = false;
   private readyWaiters = new Set<(ready: boolean) => void>();
@@ -368,8 +379,12 @@ export class TineBridge {
 
   private async run(method: string, payload: unknown): Promise<unknown> {
     switch (method) {
-      case "graph.snapshot":
-        return this.snapshot();
+      case "graph.snapshot": {
+        const started = Date.now();
+        const snapshot = await this.snapshot();
+        this.timing(`snapshot=${Date.now() - started}ms entries=${Array.isArray(snapshot) ? snapshot.length : -1}`);
+        return snapshot;
+      }
       case "file.write":
         return this.writeFile(payload as { path: string; text: string | null });
       case "file.delete":

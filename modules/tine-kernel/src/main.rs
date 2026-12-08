@@ -148,6 +148,48 @@ fn run_stdio() {
                     },
                 }
             }
+            "unlinked" => {
+                let name = field(trimmed, "name").unwrap_or_default();
+                match opened.as_ref() {
+                    None => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
+                    Some((_store, graph)) => match tine_graph_features::graph_read_wire::unlinked_refs(graph, &name) {
+                        Ok(groups) => format!(
+                            "{{\"ok\":true,\"groups\":{},\"json\":{}}}",
+                            groups.len(),
+                            serde_json::to_string(&*groups).unwrap_or_else(|_| "[]".into())
+                        ),
+                        Err(error) => format!(
+                            "{{\"ok\":false,\"error\":\"{}\"}}",
+                            format!("{:?}", error).replace('"', "'")
+                        ),
+                    },
+                }
+            }
+            "page" => {
+                // 原生 Backend::getPage：后端解析好的页，前端不再自己建图。
+                let name = field(trimmed, "name").unwrap_or_default();
+                let kind = match field(trimmed, "kind").as_deref() {
+                    Some("journal") => tine_core::PageKind::Journal,
+                    _ => tine_core::PageKind::Page,
+                };
+                match opened.as_ref() {
+                    None => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
+                    Some((_store, graph)) => {
+                        use tine_graph_features::page_read_wire::{get_page, PageSource};
+                        match get_page(PageSource::View(graph), &name, kind) {
+                            Ok(Some(page)) => {
+                                let json = serde_json::to_string(&page).unwrap_or_default();
+                                format!("{{\"ok\":true,\"found\":true,\"json\":{}}}", json)
+                            }
+                            Ok(None) => "{\"ok\":true,\"found\":false}".to_string(),
+                            Err(error) => format!(
+                                "{{\"ok\":false,\"error\":\"{}\"}}",
+                                format!("{:?}", error).replace('"', "'")
+                            ),
+                        }
+                    }
+                }
+            }
             "inventory" => {
                 match opened.as_ref() {
                     None => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
