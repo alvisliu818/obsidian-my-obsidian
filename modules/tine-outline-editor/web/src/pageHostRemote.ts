@@ -27,8 +27,7 @@ type EditKinds = string[];
 
 type BackendLike = Record<string, unknown>;
 
-const WINDOW_RELOADED_ATTEMPTS = 3;
-const WINDOW_RELOADED_TIMEOUT_MS = 20_000;
+const WINDOW_RELOADED_TIMEOUTS_MS = [20_000, 30_000, 60_000];
 
 /**
  * The first bind can race the frame's own boot (a parked iframe may drop the
@@ -37,12 +36,12 @@ const WINDOW_RELOADED_TIMEOUT_MS = 20_000;
  */
 async function windowReloadedWithRetry(): Promise<{ session: number; nextId: number }> {
   let last: unknown;
-  for (let attempt = 0; attempt < WINDOW_RELOADED_ATTEMPTS; attempt++) {
+  for (const timeoutMs of WINDOW_RELOADED_TIMEOUTS_MS) {
     try {
       return await rpc<{ session: number; nextId: number }>(
         "page.windowReloaded",
         undefined,
-        WINDOW_RELOADED_TIMEOUT_MS,
+        timeoutMs,
       );
     } catch (error) {
       last = error;
