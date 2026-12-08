@@ -781,6 +781,41 @@ fn parse_markdown_nodes(md: &str) -> (Vec<Node>, BTreeMap<String, String>) {
         }
 
         if math_fence_re().is_match(line) {
+            // `- $$` 开启的数学块：缩进的闭合 `$$` 属于最后一个列表块，
+            // 不能再当顶层 raw 块——否则一个数学块会被拆成 `$$` + `\t$$`
+            // 两条记录，闭合符之后的兄弟列表块还会被 raw 分支吞掉。
+            if let Some(path) = last_list_path.as_ref() {
+                let last_depth = last_node_depth(&nodes, path);
+                if depth >= last_depth + 1 {
+                    // 该列表块里已经有未闭合的 `$$`（例如 `- $$` + 正文）时，
+                    // 这一行是闭合符，只追加、不吞后面的兄弟块。
+                    let already_open = node_at_mut(&mut nodes, path)
+                        .map(|node| {
+                            node.text.lines().filter(|line| line.trim() == "$$").count() % 2 == 1
+                        })
+                        .unwrap_or(false);
+                    if let Some(node) = node_at_mut(&mut nodes, path) {
+                        node.text.push('\n');
+                        node.text.push_str(&strip_indent(line, last_depth + 1));
+                    }
+                    i += 1;
+                    if already_open {
+                        continue;
+                    }
+                    while i < lines.len() {
+                        let body = lines[i];
+                        if let Some(node) = node_at_mut(&mut nodes, path) {
+                            node.text.push('\n');
+                            node.text.push_str(&strip_indent(body, last_depth + 1));
+                        }
+                        i += 1;
+                        if math_fence_re().is_match(body) {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+            }
             raw_buf.push(line.to_string());
             i += 1;
             while i < lines.len() {
@@ -982,5 +1017,31 @@ mod tests {
             .find(|b| b.text.contains("see"))
             .expect("block");
         assert_eq!(block.links, vec!["other-note".to_string()]);
+    }
+
+    #[test]
+    fn list_math_fence_stays_in_one_block() {
+        let (nodes, _) = parse_markdown_nodes("- $$\n\ta/b\n\t$$\n- next\n");
+        assert_eq!(nodes.len(), 2, "{:#?}", nodes);
+        let math = &nodes[0];
+        assert!(math.text.contains("a/b"), "math body missing: {:?}", math.text);
+        assert_eq!(
+            math.text.matches("$$").count(),
+            2,
+            "math fences: {:?}",
+            math.text
+        );
+        assert_eq!(nodes[1].text, "next");
+    }
+
+    #[test]
+    fn top_level_fence_does_not_swallow_following_blocks() {
+        let (nodes, _) =
+            parse_markdown_nodes("```python\nprint(1)\n```\n\n背景：\n\n问题：\n\n要求：\n");
+        assert_eq!(nodes.len(), 4, "{:#?}", nodes);
+        assert!(nodes[0].text.starts_with("```python"));
+        assert_eq!(nodes[1].text, "背景：");
+        assert_eq!(nodes[2].text, "问题：");
+        assert_eq!(nodes[3].text, "要求：");
     }
 }

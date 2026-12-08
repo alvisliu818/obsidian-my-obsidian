@@ -92,10 +92,13 @@ Invoke-WebRequest "http://127.0.0.1:<port>/api/stats" -Method Post `
 - `files/blocks/props/tags/links/refs/page_props/eff_refs/cards` 逐行一致；
   `supertags props_json` 仅对象 key 顺序不同，解析端无影响。
 
-测试库全量 `rebuild`：files 321 / blocks 8207 / tags 84 / links 921 / refs 6 /
-page_props 26 / effRefs 9211 / cards 0 / supertags 14，`ftsEnabled:true`。
-旧库 blocks 8138/effRefs 9142 的差异来自少量缩进 Logseq 列表/软行结构，
-聚合 tags/links/refs/page_props 一致；二次 `sync` 为
+测试库全量 `rebuild`：files 321 / blocks 8209 / tags 84 / links 921 / refs 6 /
+page_props 26 / effRefs 9213 / cards 0 / supertags 14，`ftsEnabled:true`。
+旧库 blocks 8138 不是正确基线：逐文件对拍把 71 个差额定位到 8 个文件，
+全部是旧解析器丢块——7 个文件在顶层代码围栏后未 `flushRaw`，把后续正文
+吸进围栏只保留首行；`2026-09-26.md` 的列表内 `$$` 被当顶层 raw 块，
+吞掉闭合符后的 3 个兄弟列表项。Rust 保留这些正文，聚合
+tags/links/refs/page_props 与旧库一致；二次 `sync` 为
 `added 0 changed 0 removed 0 unchanged 321`，证明 mtime/size 门控稳定。
 
 ## 5. 退场清单
@@ -106,6 +109,7 @@ page_props 26 / effRefs 9211 / cards 0 / supertags 14，`ftsEnabled:true`。
   边车、release extras 的旧内核条目。
 - 保留：`daemonClient.ts` 是渲染进程 HTTP 客户端（名字沿用历史），
   `httpServer.ts`/`kernelApi.ts` 是测试与 discovery/URL 纯函数工具。
-- 已知限制：Rust 解析器与旧库存在少量块数差异（见 §4）；dataview 解析走
-  上游 worker，不再使用 `dv_pages` 缓存；`kernelGraph=true` 按路径读页的旧
-  限制未修，主库默认 false。
+- 已知限制：旧库 8138 是旧解析器丢正文后的下界，不是块数基线；Rust
+  8209 才是完整结果（差异逐文件见 §4）；dataview 解析走上游 worker，
+  `dv_pages` 表只保留 schema/清理旧行，不再读写；`kernelGraph=true`
+  按路径读页的旧限制未修，主库默认 false。

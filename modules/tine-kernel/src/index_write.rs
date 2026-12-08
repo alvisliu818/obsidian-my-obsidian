@@ -23,7 +23,7 @@ pub const EXT_LIST_KEY: &str = "ext_list";
 pub const MAX_FILE_BYTES: u64 = 2_000_000;
 pub const EXT_MAX_BYTES: u64 = 2_000_000;
 
-const TABLE_NAMES: [&str; 11] = [
+const TABLE_NAMES: [&str; 12] = [
     "meta",
     "files",
     "blocks",
@@ -35,6 +35,7 @@ const TABLE_NAMES: [&str; 11] = [
     "eff_refs",
     "cards",
     "supertags",
+    "dv_pages",
 ];
 
 const SCHEMA_SQL: &str = r#"
