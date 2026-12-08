@@ -279,6 +279,74 @@ fn run_stdio() {
                     }
                 }
             },
+            "append" => match vault_path.as_ref() {
+                // 块级写入的最小语义：把一行追加成末尾块，用内核序列化后落盘。
+                None => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
+                Some(root) => {
+                    let rel = field(trimmed, "path").unwrap_or_default();
+                    let text = field(trimmed, "text").unwrap_or_default();
+                    let full = std::path::Path::new(root).join(&rel);
+                    match std::fs::read_to_string(&full) {
+                        Err(error) => format!(
+                            "{{\"ok\":false,\"error\":\"read: {}\"}}",
+                            error.to_string().replace('"', "'")
+                        ),
+                        Ok(content) => {
+                            let parsed = tine_core::doc::parse(&content);
+                            let mut template = tine_core::doc::parse(&format!("- {}", text));
+                            match template.roots.pop() {
+                                None => "{\"ok\":false,\"error\":\"empty block text\"}".to_string(),
+                                Some(block) => {
+                                    let mut document = parsed;
+                                    document.roots.push(block);
+                                    let out = tine_core::doc::serialize_with(
+                                        &document,
+                                        &tine_core::doc::SerializeOpts::detect(Some(&content)),
+                                    );
+                                    match std::fs::write(&full, &out) {
+                                        Ok(()) => format!(
+                                            "{{\"ok\":true,\"before\":{},\"after\":{},\"roots\":{}}}",
+                                            content.len(),
+                                            out.len(),
+                                            document.roots.len()
+                                        ),
+                                        Err(error) => format!(
+                                            "{{\"ok\":false,\"error\":\"write: {}\"}}",
+                                            error.to_string().replace('"', "'")
+                                        ),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "reload" => match vault_path.as_ref() {
+                None => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
+                Some(root) => {
+                    let t0 = Instant::now();
+                    match Store::open(std::path::Path::new(root), Default::default()) {
+                        Ok((store, _meta, _config)) => match store.whole_graph() {
+                            Ok(graph) => {
+                                opened = Some((store, graph));
+                                format!(
+                                    "{{\"ok\":true,\"ms\":{},\"warmMs\":{}}}",
+                                    t0.elapsed().as_millis(),
+                                    0
+                                )
+                            }
+                            Err(error) => format!(
+                                "{{\"ok\":false,\"error\":\"whole_graph: {:?}\"}}",
+                                error
+                            ),
+                        },
+                        Err(error) => format!(
+                            "{{\"ok\":false,\"error\":\"{}\"}}",
+                            error.to_string().replace('"', "'")
+                        ),
+                    }
+                }
+            },
             "exit" => {
                 let _ = writeln!(stdout, "{{\"ok\":true}}");
                 let _ = stdout.flush();
