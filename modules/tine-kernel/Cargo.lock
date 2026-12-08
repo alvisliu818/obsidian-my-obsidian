@@ -1282,6 +1282,7 @@ dependencies = [
 name = "tine-kernel"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "tine-core",
  "tine-store",
 ]

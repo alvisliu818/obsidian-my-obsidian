@@ -74,7 +74,7 @@ fn main() {
 fn run_stdio() {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
-    let mut opened: Option<Store> = None;
+    let mut opened: Option<(Store, tine_store::WholeGraph)> = None;
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
         let trimmed = line.trim();
@@ -90,14 +90,20 @@ fn run_stdio() {
                 match Store::open(Path::new(&vault), Default::default()) {
                     Ok((store, _meta, _config)) => {
                         let ready = Instant::now();
-                        let warm = store.whole_graph().is_ok();
-                        opened = Some(store);
-                        format!(
-                            "{{\"ok\":true,\"ms\":{},\"warm\":{},\"warmMs\":{}}}",
-                            t0.elapsed().as_millis(),
-                            warm,
-                            ready.elapsed().as_millis()
-                        )
+                        match store.whole_graph() {
+                            Ok(graph) => {
+                                opened = Some((store, graph));
+                                format!(
+                                    "{{\"ok\":true,\"ms\":{},\"warm\":true,\"warmMs\":{}}}",
+                                    t0.elapsed().as_millis(),
+                                    ready.elapsed().as_millis()
+                                )
+                            }
+                            Err(error) => format!(
+                                "{{\"ok\":false,\"error\":\"whole_graph: {:?}\"}}",
+                                error
+                            ),
+                        }
                     }
                     Err(error) => format!(
                         "{{\"ok\":false,\"error\":\"{}\"}}",
@@ -109,6 +115,37 @@ fn run_stdio() {
                 "{{\"ok\":true,\"open\":{}}}",
                 if opened.is_some() { "true" } else { "false" }
             ),
+            "backlinks" => {
+                let name = field(trimmed, "name").unwrap_or_default();
+                match opened.as_ref() {
+                    None => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
+                    Some((_store, graph)) => match graph.backlinks(&name) {
+                        Ok(groups) => {
+                            let groups_len = groups.len();
+                            let refs: Vec<String> = groups
+                                .iter()
+                                .take(5)
+                                .map(|group| {
+                                    serde_json::to_string(group)
+                                        .unwrap_or_default()
+                                        .chars()
+                                        .take(120)
+                                        .collect()
+                                })
+                                .collect();
+                            format!(
+                                "{{\"ok\":true,\"groups\":{},\"sample\":{}}}",
+                                groups_len,
+                                serde_json::to_string(&refs).unwrap_or_else(|_| "[]".into())
+                            )
+                        }
+                        Err(error) => format!(
+                            "{{\"ok\":false,\"error\":\"{}\"}}",
+                            format!("{:?}", error).replace('"', "'")
+                        ),
+                    },
+                }
+            }
             "exit" => {
                 let _ = writeln!(stdout, "{{\"ok\":true}}");
                 let _ = stdout.flush();

@@ -9,3 +9,4 @@ edition = "2021"
 [dependencies]
 tine-store = { path = "E:/HOME/Code/tine/tine/crates/tine-store" }
 tine-core = { path = "E:/HOME/Code/tine/tine/crates/tine-core" }
+serde_json = "1"
