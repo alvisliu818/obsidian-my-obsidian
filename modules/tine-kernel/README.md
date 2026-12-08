@@ -14,7 +14,22 @@ Tine 的 Rust 图内核：把 `tine-store` 的 `WholeGraph` 放进常驻索引�
 
 - 上游仓库：`E:\HOME\Code\tine\tine`
 - 版本：`v0.10.0-beta.2`
-- commit：`1ea923cec4a43e4aeaec9e15bd8482d5278dbf08`（与 `vendor/tine/UPSTREAM.md` 一致）
+- commit：`1ea923cec4a43e4aeaec9e15bd8482d5278dbf08`（基础，与 `vendor/tine/UPSTREAM.md` 一致）+ 本地补丁 `10fb489e7`
+
+### Windows 大小写补丁
+
+`vendor/tine` 从本地上游 fork 链接过来，Windows 上目录名大小写不敏感：图根存在
+`Logseq` 时，Tine 对配置目录 `logseq` 的 canonical 校验会误判为逃逸图根，打开/保存
+图谱时报 `logseq directory escapes graph root: "logseq"`。补丁让 canonical 比较在
+Windows 上折叠大小写并忽略尾部斜杠；Linux/macOS 仍按字节精确比较。
+
+重建 `vendor/tine` 后先应用补丁，再构建：
+
+```powershell
+cd modules/tine-kernel
+git -C vendor/tine apply ../../patches/0001-windows-managed-dir-case.patch
+cargo build --release
+```
 
 不采用的历史方案（留档）：
 
