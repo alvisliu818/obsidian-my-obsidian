@@ -165,6 +165,32 @@ fn run_stdio() {
                     }
                 }
             }
+            "write" => {
+                // 写往返验证（单一写入方的第一段）：把一篇的字节交给图，
+                // 让图重新捕获该路径的页与块，回包只报变更规模。
+                let path = field(trimmed, "path").unwrap_or_default();
+                let text = field(trimmed, "text").unwrap_or_default();
+                match opened.as_mut() {
+                    None => "{\"ok\":false,\"error\":\"graph not open\"}".to_string(),
+                    Some((_store, graph)) => {
+                        let bytes = text.into_bytes();
+                        let changes = vec![(path.clone(), Some(bytes))];
+                        let t0 = Instant::now();
+                        match graph.replace_files(changes) {
+                            Ok(change) => format!(
+                                "{{\"ok\":true,\"ms\":{},\"change\":\"{:?}\"}}",
+                                t0.elapsed().as_millis(),
+                                change
+                            )
+                            .replace('\n', " "),
+                            Err(error) => format!(
+                                "{{\"ok\":false,\"error\":\"{}\"}}",
+                                error.to_string().replace('"', "'")
+                            ),
+                        }
+                    }
+                }
+            }
             "exit" => {
                 let _ = writeln!(stdout, "{{\"ok\":true}}");
                 let _ = stdout.flush();
