@@ -442,11 +442,16 @@ export class TineBridge {
       case "links.open":
         return this.openTreeLink(payload as { name: string; newTab?: boolean });
       case "page.openTab": {
-        // 库内页链接不在帧内跳转：开一个 Obsidian 标签页（宿主路由再决定 Tine/Markdown）。
+        // 库内页链接不在帧内跳转：开一个**新的** Obsidian 标签页。
         const name = String((payload as { name?: string })?.name ?? "");
         if (!name) return { opened: false };
-        this.timing(`page.openTab name=${name}`);
-        await this.app.workspace.openLinkText(name, "", true);
+        const file =
+          this.app.metadataCache.getFirstLinkpathDest(name, "") ??
+          this.app.vault.getMarkdownFiles().find((candidate) => candidate.basename === name);
+        if (!file) return { opened: false };
+        this.timing(`page.openTab name=${name} tab`);
+        const leaf = this.app.workspace.getLeaf("tab");
+        await leaf.openFile(file);
         return { opened: true };
       }
       case "page.diag": {

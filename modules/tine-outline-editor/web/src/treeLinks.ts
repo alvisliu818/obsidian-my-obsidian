@@ -194,20 +194,20 @@ function pageRefOf(anchor: HTMLAnchorElement): boolean {
 }
 
 async function openTreeTarget(target: TreeTarget, newTab: boolean): Promise<void> {
-	try {
-		const result = await rpc<{ opened?: boolean }>("links.open", { name: target.name, newTab });
-		if (result?.opened) return;
-	} catch (error) {
-		console.error("tine tree links: open failed", error);
-	}
-	// 库内页（含 Tine 自己的页）：按用户要求交给 Obsidian 开标签页，
-	// 不在帧内路由跳转；宿主打不开时才回落 Tine 的 openPage。
+	// 先交给 Obsidian 开新标签页：库内页链接不允许在当前标签里换页。
 	try {
 		const opened = await rpc<{ opened?: boolean }>("page.openTab", { name: target.name, newTab: true });
 		if (opened?.opened) return;
 	} catch {
 		/* fall through */
 	}
+	try {
+		const result = await rpc<{ opened?: boolean }>("links.open", { name: target.name, newTab });
+		if (result?.opened) return;
+	} catch (error) {
+		console.error("tine tree links: open failed", error);
+	}
+	// 宿主打不开时才回落 Tine 的 openPage，避免死链。
 	openPage(target.name);
 }
 
