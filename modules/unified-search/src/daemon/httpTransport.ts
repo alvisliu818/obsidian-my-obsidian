@@ -176,7 +176,81 @@ export class HttpTransport {
   }
 
   private async spawnAndWait(): Promise<void> {
+    // 进程内 Map 只对同一份 bundle 有效：各模块是各自打出的 bundle，共享不了
+    // 那个 Map，于是两边仍会同时 spawn。用 discovery 同目录的锁文件做跨 bundle
+    // （也是跨进程）的互斥：抢到锁的那一方起内核，抢不到的就等它起来再复用。
+    const lockPath = discoveryPath(this.opts.dbPath).replace(/\.json$/, ".spawn.lock");
+    const lock = this.acquireSpawnLock(lockPath);
+    if (!lock) {
+      const deadline = Date.now() + (this.opts.probeTimeoutMs ?? 30_000);
+      while (Date.now() < deadline) {
+        if (await this.probeOnce()) {
+          this.openEvents();
+          return;
+        }
+        await sleep(200);
+      }
+      throw new Error("another starter holds the kernel spawn lock");
+    }
+    // 抢到锁这一刻再探一次：等锁期间别人可能已经把内核起好了。
+    if (await this.probeOnce()) {
+      this.releaseSpawnLock(lockPath, lock);
+      this.openEvents();
+      return;
+    }
     this.killStaleKernel();
+    try {
+      await this.spawnInner();
+    } finally {
+      this.releaseSpawnLock(lockPath, lock);
+    }
+  }
+
+  /** 排他锁：新建成功即持有（EEXIST = 别人在起）。vc=none 的老宿主缺 options
+   *  参数时回落纯新建语义。锁超过 45s 视为遗留，删掉重抢。 */
+  private acquireSpawnLock(path: string): boolean {
+    try {
+      const req = (globalThis as { require?: (m: string) => unknown }).require;
+      const fs = req?.('fs') as {
+        openSync?: (p: string, f: string) => number;
+        closeSync?: (fd: number) => void;
+        statSync?: (p: string) => { mtimeMs: number };
+        unlinkSync?: (p: string) => void;
+        writeFileSync?: (p: string, d: string) => void;
+      } | undefined;
+      if (!fs?.openSync) return true; // 拿不到 fs：维持原行为
+      try {
+        const fd = fs.openSync(path, 'wx');
+        fs.writeFileSync?.(path, String(Date.now()));
+        fs.closeSync?.(fd);
+        return true;
+      } catch {
+        try {
+          const age = Date.now() - (fs.statSync?.(path).mtimeMs ?? 0);
+          if (age < 45_000) return false;
+          fs.unlinkSync?.(path);
+        } catch {
+          /* 锁刚被别人删：按未持有处理 */
+        }
+        return false;
+      }
+    } catch {
+      return true;
+    }
+  }
+
+  private releaseSpawnLock(path: string, held: boolean): void {
+    if (!held) return;
+    try {
+      const req = (globalThis as { require?: (m: string) => unknown }).require;
+      const fs = req?.('fs') as { unlinkSync?: (p: string) => void } | undefined;
+      fs?.unlinkSync?.(path);
+    } catch {
+      /* 已删 */
+    }
+  }
+
+  private async spawnInner(): Promise<void> {
     const node = await this.opts.findNode();
     if (!node) throw new Error('system node not found for MyKernel');
     const args = [
