@@ -573,16 +573,18 @@ fn kernel_slug(db_path: &str) -> String {
         .next()
         .unwrap_or("db");
     let stem = base.rsplit_once('.').map(|(s, _)| s).unwrap_or(base);
-    let clean: String = stem
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let mut clean = String::new();
+    let mut in_invalid_run = false;
+    for c in stem.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-' {
+            clean.push(c);
+            in_invalid_run = false;
+        } else if !in_invalid_run {
+            // JS 的 /[^\w.-]+/g 把连续非法字符压成一个 _，不是逐字符替换。
+            clean.push('_');
+            in_invalid_run = true;
+        }
+    }
     let clean = clean.trim_matches('_');
     let clean = if clean.is_empty() { "db" } else { clean };
     let mut hash: u32 = 0x811c9dc5;
