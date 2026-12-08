@@ -14,6 +14,9 @@
 
 use std::io::{self, BufRead, Write};
 use std::path::Path;
+
+#[cfg(windows)]
+mod tray;
 use std::time::Instant;
 
 use tine_store::Store;
@@ -72,6 +75,10 @@ fn main() {
 }
 
 fn run_stdio() {
+    #[cfg(windows)]
+    if std::env::args().any(|argument| argument == "--tray") {
+        tray::spawn();
+    }
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     let mut opened: Option<(Store, tine_store::WholeGraph)> = None;
@@ -95,6 +102,11 @@ fn run_stdio() {
                             Ok(graph) => {
                                 opened = Some((store, graph));
                                 vault_path = Some(vault.clone());
+                                #[cfg(windows)]
+                                tray::set_status(format!(
+                                    "库已打开 · 建图 {}ms",
+                                    ready.elapsed().as_millis()
+                                ));
                                 format!(
                                     "{{\"ok\":true,\"ms\":{},\"warm\":true,\"warmMs\":{}}}",
                                     t0.elapsed().as_millis(),

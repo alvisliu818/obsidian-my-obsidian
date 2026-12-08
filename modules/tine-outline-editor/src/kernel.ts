@@ -38,7 +38,7 @@ export class TineKernel {
       | { spawn: (file: string, args: string[], opts: object) => ChildLike }
       | undefined;
     if (!cp?.spawn) throw new Error("child_process 不可用");
-    const child = cp.spawn(this.binaryPath, ["--stdio"], { windowsHide: true });
+    const child = cp.spawn(this.binaryPath, ["--stdio", "--tray"], { windowsHide: true });
     this.child = child;
     child.stdout?.on("data", (chunk) => this.onData(chunk));
     child.stderr?.on("data", (chunk) => {
