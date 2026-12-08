@@ -57,6 +57,9 @@ export default class TineOutlinePlugin extends Plugin {
 	readonly editor = new TineEditorHost(this);
 
 	private readonly views = new Set<TineOutlineView>();
+	/** 常驻 Rust 内核：图活在它进程里，跨换页/重开复用。 */
+	private kernelHost: TineKernel | null = null;
+	private kernelOpening: Promise<TineKernel> | null = null;
 	/** One-shot "let this open go through untouched" leaves (open-as-Markdown). */
 	private readonly skipNext = new WeakSet<WorkspaceLeaf>();
 	/** Page-property lookups keyed by path, valid for the mtime they were read at. */
@@ -174,6 +177,8 @@ export default class TineOutlinePlugin extends Plugin {
 		this.routing = false;
 		this.views.clear();
 		this.editor.destroy();
+		this.kernelHost?.stop();
+		this.kernelHost = null;
 		void stopStaticServer();
 	}
 
@@ -278,47 +283,63 @@ export default class TineOutlinePlugin extends Plugin {
 		this.app.workspace.setActiveLeaf(leaf, { focus: true });
 	}
 
-	/** Rust 内核自检：拉起进程 → 打开当前库 → 取页面清单，只报耗时与规模。 */
-	async kernelSelfTest(): Promise<void> {
+	/** 插件目录（绝对）与内核可执行文件位置。manifest.dir 常是相对库根的路径。 */
+	private kernelDir(): string {
 		const basePath = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
-		// manifest.dir 在部分宿主版本会被剥离；缺失时按插件目录规则兜底，
-		// 否则拼出来是 "/tine-kernel.exe"，spawn 只会 ENOENT。
-		// manifest.dir 往往是**相对库根**的路径（".obsidian/plugins/<id>"），
-		// 直接拼出来交给 spawn，会相对进程 CWD 解析 → 必然 ENOENT。
 		const rawDir = this.manifest.dir ?? `.obsidian/plugins/${this.manifest.id}`;
-		const pluginDir = /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(rawDir) ? rawDir : `${basePath}/${rawDir}`.replace(/\\/g, "/");
-		const binary = `${pluginDir}/tine-kernel.exe`;
-		const vaultRoot = basePath;
-		const kernel = new TineKernel(binary);
-		// 自检结果写文件：CDP 里覆写 console 抓不到插件包内的日志，Notice 也读不到，
-		// 所以留一份可判定的落盘证据。
-		const log = (line: string) => {
-			try {
-				const fs = (window as unknown as { require: (id: string) => { appendFileSync: (p: string, d: string) => void } }).require("fs");
-				fs.appendFileSync(`${pluginDir}/kernel-selftest.log`, `${new Date().toISOString()} ${line}\n`);
-			} catch {
-				/* 落盘失败不影响自检本身 */
-			}
-		};
+		return /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(rawDir) ? rawDir : `${basePath}/${rawDir}`.replace(/\\/g, "/");
+	}
+
+	private kernelLog(line: string): void {
+		// CDP 覆写 console 抓不到插件包内日志，Notice 也读不到，留一份可判定的落盘证据。
 		try {
+			const fs = (window as unknown as { require: (id: string) => { appendFileSync: (p: string, d: string) => void } }).require("fs");
+			fs.appendFileSync(`${this.kernelDir()}/kernel-selftest.log`, `${new Date().toISOString()} ${line}\n`);
+		} catch {
+			/* 落盘失败不影响内核本身 */
+		}
+	}
+
+	/**
+	 * 常驻内核：整个插件生命周期只拉起一个进程，图就活在这个进程里，
+	 * 之后换页、重开标签都不再重建图。失败不缓存，下次调用会重试。
+	 */
+	async ensureKernel(): Promise<TineKernel> {
+		if (this.kernelHost) return this.kernelHost;
+		if (this.kernelOpening) return this.kernelOpening;
+		const binary = `${this.kernelDir()}/tine-kernel.exe`;
+		this.kernelOpening = (async () => {
+			const kernel = new TineKernel(binary);
 			const started = kernel.start();
-			log(`start=${String(started)} binary=${binary}`);
+			this.kernelLog(`spawn=${String(started)} binary=${binary}`);
 			if (!started) throw new Error(kernel.stderr || "内核进程未启动");
-			const opened = await kernel.call("open", { vault: vaultRoot.replace(/\\/g, "/") }, 60_000);
-			if (!opened.ok) throw new Error(String(opened.error ?? "open failed"));
-			const inventory = await kernel.call("inventory", {}, 60_000);
-			log(`open=${String(opened.ms)}ms build=${String(opened.warmMs)}ms bytes=${String(inventory.bytes)} stderr=${kernel.stderr}`);
-			new Notice(
-				`Rust 内核：打开 ${String(opened.ms)}ms（建图 ${String(opened.warmMs)}ms），清单 ${String(inventory.bytes)} 字节`,
-				8000,
-			);
-			console.log("[tine-kernel] selftest", opened, inventory, kernel.stderr);
-		} catch (error) {
-			log(`FAILED ${(error as Error)?.message ?? String(error)} stderr=${kernel.stderr}`);
-			new Notice(`Rust 内核自检失败：${(error as Error)?.message ?? String(error)}`, 8000);
-			console.error("[tine-kernel] selftest failed", error, kernel.stderr);
+			const vaultRoot = ((this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "").replace(/\\/g, "/");
+			const opened = await kernel.call("open", { vault: vaultRoot }, 60_000);
+			if (!opened.ok) {
+				kernel.stop();
+				throw new Error(String(opened.error ?? "open failed"));
+			}
+			this.kernelLog(`open=${String(opened.ms)}ms build=${String(opened.warmMs)}ms 常驻`);
+			this.kernelHost = kernel;
+			return kernel;
+		})();
+		try {
+			return await this.kernelOpening;
 		} finally {
-			kernel.stop();
+			this.kernelOpening = null;
+		}
+	}
+
+	/** Rust 内核自检：复用常驻进程，只取页面清单，报耗时与规模。 */
+	async kernelSelfTest(): Promise<void> {
+		try {
+			const kernel = await this.ensureKernel();
+			const inventory = await kernel.call("inventory", {}, 60_000);
+			this.kernelLog(`selftest bytes=${String(inventory.bytes)} stderr=${kernel.stderr}`);
+			new Notice(`Rust 内核（常驻）：清单 ${String(inventory.bytes)} 字节`, 6000);
+		} catch (error) {
+			this.kernelLog(`FAILED ${(error as Error)?.message ?? String(error)}`);
+			new Notice(`Rust 内核自检失败：${(error as Error)?.message ?? String(error)}`, 8000);
 		}
 	}
 
