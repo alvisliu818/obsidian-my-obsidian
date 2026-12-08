@@ -1,0 +1,11 @@
+[package]
+name = "tine-kernel"
+version = "0.1.0"
+edition = "2021"
+
+# 第一段验证 crate：只证明「用 Tine 自己的 Rust 图引擎、在进程里打开一个库」这条路
+# 跑得通，以及 open 的耗时/内存。路径依赖指向本地 Tine 源码工作树（UPSTREAM.md
+# 记录的 commit），正式化时要改成 vendor 进仓库的 crate。
+[dependencies]
+tine-store = { path = "E:/HOME/Code/tine/tine/crates/tine-store" }
+tine-core = { path = "E:/HOME/Code/tine/tine/crates/tine-core" }
