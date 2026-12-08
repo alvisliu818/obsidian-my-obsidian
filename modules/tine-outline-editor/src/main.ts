@@ -45,6 +45,8 @@ export interface TinePluginData {
 	/** Route 2: the graph lives in the resident Rust kernel; no whole-vault
 	 *  snapshot is pushed into the frame. Default off until verified. */
 	kernelGraph?: boolean;
+	/** 随 Obsidian 启动就把常驻内核拉起来（托盘图标先出现，首次打开 Tine 不再等 spawn）。 */
+	kernelAutostart?: boolean;
 }
 
 export default class TineOutlinePlugin extends Plugin {
@@ -54,6 +56,7 @@ export default class TineOutlinePlugin extends Plugin {
 		syncProperties: true,
 		preloadEditor: true,
 		kernelGraph: false,
+		kernelAutostart: false,
 	};
 
 	/** `[[...]]` targets outside Tine's own graph (attachments, mounts). */
@@ -187,6 +190,17 @@ export default class TineOutlinePlugin extends Plugin {
 			if (this.settings.preloadEditor !== false) {
 				window.setTimeout(() => this.editor.preload(), 800);
 			}
+			// 内核随 Obsidian 启动：后台拉起并打开库，托盘图标先挂上；
+			// 失败只写日志，不弹任何 UI（下次打开 Tine 会再试）。
+			if (this.settings.kernelAutostart === true) {
+				window.setTimeout(
+					() =>
+						void this.ensureKernel().catch((error: unknown) =>
+							this.kernelLog(`autostart failed ${String(error)}`),
+						),
+					1500,
+				);
+			}
 		});
 	}
 
@@ -226,6 +240,7 @@ export default class TineOutlinePlugin extends Plugin {
 			syncProperties: raw?.syncProperties !== false,
 			preloadEditor: raw?.preloadEditor !== false,
 			kernelGraph: raw?.kernelGraph === true,
+			kernelAutostart: raw?.kernelAutostart === true,
 		};
 	}
 
