@@ -388,7 +388,9 @@ export class TineBridge {
       case "graph.snapshot": {
         const started = Date.now();
         const snapshot = await this.snapshot();
-        this.timing(`snapshot=${Date.now() - started}ms entries=${Array.isArray(snapshot) ? snapshot.length : -1}`);
+        this.timing(
+          `snapshot=${Date.now() - started}ms paths=${snapshot.paths.length}${this.kernelGraph?.() ? " (kernelGraph)" : ""}`,
+        );
         return snapshot;
       }
       case "graph.page": {
