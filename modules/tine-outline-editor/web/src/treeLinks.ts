@@ -165,13 +165,14 @@ function patchQuickSwitch(): void {
 
 // ------------------------------------------------------------------ clicks
 
-function anchorOf(node: EventTarget | null): HTMLAnchorElement | null {
+function anchorOf(node: EventTarget | null): HTMLElement | null {
 	const element = node instanceof Element ? node : node instanceof Node ? node.parentElement : null;
-	const anchor = element?.closest?.("a.page-ref");
-	return anchor instanceof HTMLAnchorElement ? anchor : null;
+	// Tine 的页链接不一定是 <a>：放宽到带 data-ref 或 page-ref 的任何元素。
+	const host = element?.closest?.("[data-ref], .page-ref") ?? null;
+	return host instanceof HTMLElement ? host : null;
 }
 
-function targetOf(anchor: HTMLAnchorElement): TreeTarget | null {
+function targetOf(anchor: HTMLElement): TreeTarget | null {
 	const key = anchor.getAttribute("data-ref") ?? "";
 	const hit = key ? byKey.get(key) : undefined;
 	if (hit) return hit;
@@ -184,12 +185,12 @@ function targetOf(anchor: HTMLAnchorElement): TreeTarget | null {
 }
 
 /** Only links the host index claims are ours; every other link is Tine's. */
-function claimable(anchor: HTMLAnchorElement): boolean {
+function claimable(anchor: HTMLElement): boolean {
 	return anchor.hasAttribute("data-vt-link") || anchor.hasAttribute("data-missing-page");
 }
 
 /** 库内页链接也归宿主：点它开 Obsidian 标签页，不在帧内跳转。 */
-function pageRefOf(anchor: HTMLAnchorElement): boolean {
+function pageRefOf(anchor: HTMLElement): boolean {
 	return anchor.classList.contains("page-ref") || anchor.hasAttribute("data-ref");
 }
 
@@ -294,3 +295,4 @@ export function installTreeLinks(): void {
 	// Off the startup path: the first `[[` should not pay for the mount scan.
 	window.setTimeout(() => void ensureIndex(0), INDEX_PREFETCH_DELAY_MS);
 }
+
