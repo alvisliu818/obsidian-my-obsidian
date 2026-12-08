@@ -10,6 +10,7 @@
 import type { App, TFile } from "obsidian";
 import { normalizePath, TFile as TFileClass } from "obsidian";
 import { mergeProperties, pageTextForTine, splitFrontmatter } from "./properties";
+import { kernelCall } from "./kernelRegistry";
 
 export interface BridgeOptions {
   app: App;
@@ -385,6 +386,25 @@ export class TineBridge {
         this.timing(`snapshot=${Date.now() - started}ms entries=${Array.isArray(snapshot) ? snapshot.length : -1}`);
         return snapshot;
       }
+      case "graph.page": {
+        // 原生 Backend::getPage：页由后端解析，前端不再为开一页而建整库图。
+        const name = (payload as { name?: string })?.name ?? "";
+        const kind = (payload as { kind?: string })?.kind === "journal" ? "journal" : "page";
+        const started = Date.now();
+        const reply = await kernelCall("page", { name, kind });
+        this.timing(
+          `graph.page name=${name} found=${String(reply.found)} ${Date.now() - started}ms`,
+        );
+        return reply.found ? reply.json : null;
+      }
+      case "graph.unlinked":
+        return kernelCall("unlinked", { name: (payload as { name?: string })?.name ?? "" }).then(
+          (reply) => reply.json ?? [],
+        );
+      case "graph.backlinks":
+        return kernelCall("backlinks", { name: (payload as { name?: string })?.name ?? "" }).then(
+          (reply) => reply.json ?? [],
+        );
       case "file.write":
         return this.writeFile(payload as { path: string; text: string | null });
       case "file.delete":

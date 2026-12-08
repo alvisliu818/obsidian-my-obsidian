@@ -18,6 +18,7 @@ import {
 } from "obsidian";
 import { TineOutlineView, VIEW_TYPE_TINE_OUTLINE } from "./view";
 import { TineKernel } from "./kernel";
+import { kernelCall, setKernelProvider } from "./kernelRegistry";
 import { TineEditorHost } from "./editorHost";
 import { stopStaticServer } from "./server";
 import { TineOutlineSettingTab } from "./settings";
@@ -69,6 +70,8 @@ export default class TineOutlinePlugin extends Plugin {
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
+		// bridge 的 RPC 处理器通过注册表拿常驻内核，全插件一个进程。
+		setKernelProvider(() => this.ensureKernel());
 
 		this.registerView(VIEW_TYPE_TINE_OUTLINE, (leaf) => {
 			const view = new TineOutlineView(leaf, this);
@@ -119,6 +122,12 @@ export default class TineOutlinePlugin extends Plugin {
 			id: "kernel-selftest",
 			name: "Tine 内核（Rust）自检",
 			callback: () => void this.kernelSelfTest(),
+		});
+
+		this.addCommand({
+			id: "kernel-page-probe",
+			name: "Tine 内核（Rust）读当前页",
+			callback: () => void this.kernelPageProbe(),
 		});
 
 		this.registerEvent(
@@ -330,8 +339,24 @@ export default class TineOutlinePlugin extends Plugin {
 		}
 	}
 
-	/** Rust 内核自检：复用常驻进程，只取页面清单，报耗时与规模。 */
-	async kernelSelfTest(): Promise<void> {
+	/** 通过注册表读一页：验证 bridge 将要走的同一条通路。 */
+	async kernelPageProbe(): Promise<void> {
+		const active = this.app.workspace.getActiveFile();
+		const name = active ? active.basename : "vault-note";
+		try {
+			const started = Date.now();
+			const reply = await kernelCall("page", { name, kind: "page" });
+			const json = reply.json as { blocks?: unknown[] } | undefined;
+			this.kernelLog(
+				`page name=${name} found=${String(reply.found)} blocks=${String(json?.blocks?.length ?? -1)} ${Date.now() - started}ms`,
+			);
+			new Notice(`内核读页：${name} blocks=${String(json?.blocks?.length ?? -1)}`, 6000);
+		} catch (error) {
+			this.kernelLog(`page FAILED ${(error as Error)?.message ?? String(error)}`);
+		}
+	}
+
+	/** Rust 内核自检：复用常驻进程，只取页面清单，报耗时与规模。 */	async kernelSelfTest(): Promise<void> {
 		try {
 			const kernel = await this.ensureKernel();
 			const inventory = await kernel.call("inventory", {}, 60_000);

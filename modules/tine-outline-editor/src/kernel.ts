@@ -72,7 +72,7 @@ export class TineKernel {
     }
   }
 
-  call(op: string, args: Record<string, string> = {}, timeoutMs = 10_000): Promise<KernelReply> {
+  call(op: string, args: Record<string, unknown> = {}, timeoutMs = 10_000): Promise<KernelReply> {
     const child = this.child;
     if (!child?.stdin) return Promise.reject(new Error(this.lastError || "内核未启动"));
     return new Promise<KernelReply>((resolve, reject) => {
