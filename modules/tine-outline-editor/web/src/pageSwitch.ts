@@ -28,6 +28,9 @@ async function waitForFirstLoad(timeoutMs = 20_000): Promise<boolean> {
 }
 
 export function installPageSwitch(): void {
+  /** 上一次已经注入图的文本：换页时文本没变就别再 refresh —— 大笔记（百万
+   *  字符）每切一次都重新解析整篇，是「换页还是慢」的主要来源。 */
+  const injected = new Map<string, string>();
   onHostEvent((name, payload) => {
     if (name === "page.ping") {
       // A parked frame can be frozen by the browser; the host asks first and
@@ -54,9 +57,17 @@ export function installPageSwitch(): void {
           // A page the graph has never seen (a note written after this frame
           // was built) is injected from the text the host sends, rather than
           // making the host rebuild the frame and re-parse the whole vault.
-          if (typeof request.text === "string") await session.refresh(path, request.text);
-          const known = (await session.page(path)).page;
-          if (!known) {
+          // 已在图里且文本没变 → 跳过 refresh（整篇重解析），直接开页。
+          const text = typeof request.text === "string" ? request.text : null;
+          const known =
+            (await session.page(path)).page ??
+            null;
+          if (text !== null && text !== injected.get(path)) {
+            await session.refresh(path, text);
+            injected.set(path, text);
+          }
+          const knownNow = known ?? (await session.page(path)).page;
+          if (!knownNow) {
             reason = "the graph has no page at this path";
           } else {
             await mainPaneRouter.openFile(path, request.name || "Untitled", "page", {
