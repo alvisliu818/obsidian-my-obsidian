@@ -24,11 +24,57 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 const TRAY_ID: u32 = 1;
 const CMD_STATUS: usize = 1;
-const CMD_EXIT: usize = 2;
+const CMD_INVENTORY: usize = 2;
+const CMD_ROUNDTRIP: usize = 3;
+const CMD_RELOAD: usize = 4;
+const CMD_EXIT: usize = 9;
 const TIP: &str = "Tine 内核 · 常驻";
 
 static STATUS: OnceLock<Mutex<String>> = OnceLock::new();
 static TRAY_HWND: AtomicU64 = AtomicU64::new(0);
+static VAULT: OnceLock<Mutex<String>> = OnceLock::new();
+
+/// 打开库时记录路径：托盘里的盘点/往返检查靠它复用自己的完整 op 面。
+pub fn set_vault(dir: impl Into<String>) {
+    let slot = VAULT.get_or_init(|| Mutex::new(String::new()));
+    if let Ok(mut guard) = slot.lock() {
+        *guard = dir.into();
+    }
+}
+
+fn vault_dir() -> String {
+    VAULT.get().and_then(|slot| slot.lock().ok().map(|guard| guard.clone())).unwrap_or_default()
+}
+
+/// 用同一份二进制、同一套 stdio 协议跑一条 op，返回最后一行回复。
+fn run_op(op: &str) -> String {
+    let vault = vault_dir();
+    if vault.is_empty() {
+        return "库还没打开".to_string();
+    }
+    let Ok(exe) = std::env::current_exe() else { return "找不到自身可执行文件".to_string() };
+    let mut child = match std::process::Command::new(exe)
+        .arg("--stdio")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(error) => return format!("启动失败: {error}"),
+    };
+    if let Some(stdin) = child.stdin.as_mut() {
+        use std::io::Write as _;
+        let open = format!("{{\"op\":\"open\",\"vault\":\"{}\"}}\n", vault.replace("\\", "/"));
+        let _ = stdin.write_all(open.as_bytes());
+        let _ = stdin.write_all(format!("{{\"op\":\"{op}\"}}\n{{\"op\":\"exit\"}}\n").as_bytes());
+    }
+    let output = match child.wait_with_output() {
+        Ok(output) => String::from_utf8_lossy(&output.stdout).to_string(),
+        Err(error) => return format!("读取失败: {error}"),
+    };
+    output.lines().last().unwrap_or("无回复").to_string()
+}
 
 /// 供各 op 更新托盘状态文案（例如 "864 篇 · 已建图 138ms"）。
 pub fn set_status(text: impl Into<String>) {
@@ -82,6 +128,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                         Err(_) => return LRESULT(0),
                     };
                     let _ = AppendMenuW(menu, MF_STRING, CMD_STATUS, PCWSTR(wide("状态").as_ptr()));
+                    let _ = AppendMenuW(menu, MF_STRING, CMD_INVENTORY, PCWSTR(wide("页面清单（inventory）").as_ptr()));
+                    let _ = AppendMenuW(menu, MF_STRING, CMD_ROUNDTRIP, PCWSTR(wide("往返检查（roundtrip）").as_ptr()));
+                    let _ = AppendMenuW(menu, MF_STRING, CMD_RELOAD, PCWSTR(wide("重载（reload）").as_ptr()));
                     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
                     let _ = AppendMenuW(menu, MF_STRING, CMD_EXIT, PCWSTR(wide("退出内核").as_ptr()));
                     let mut point = windows::Win32::Foundation::POINT::default();
@@ -101,6 +150,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                         CMD_STATUS => {
                             let text = wide(&status_text());
                             let caption = wide("Tine 内核");
+                            MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(caption.as_ptr()), MB_ICONINFORMATION);
+                        }
+                        CMD_INVENTORY | CMD_ROUNDTRIP | CMD_RELOAD => {
+                            let op = match picked.0 as usize {
+                                CMD_INVENTORY => "inventory",
+                                CMD_ROUNDTRIP => "roundtrip",
+                                _ => "reload",
+                            };
+                            let reply = run_op(op);
+                            let shown: String = reply.chars().take(400).collect();
+                            let text = wide(&shown);
+                            let caption = wide(op);
                             MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(caption.as_ptr()), MB_ICONINFORMATION);
                         }
                         CMD_EXIT => {

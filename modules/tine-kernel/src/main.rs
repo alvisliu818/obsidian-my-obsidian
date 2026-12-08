@@ -103,6 +103,8 @@ fn run_stdio() {
                                 opened = Some((store, graph));
                                 vault_path = Some(vault.clone());
                                 #[cfg(windows)]
+                                tray::set_vault(vault.clone());
+                                #[cfg(windows)]
                                 tray::set_status(format!(
                                     "库已打开 · 建图 {}ms",
                                     ready.elapsed().as_millis()
