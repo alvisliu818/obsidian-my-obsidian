@@ -119,8 +119,21 @@ fn status_text() -> String {
         .unwrap_or_else(|| "Tine 内核已启动".to_string())
 }
 
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain(std::iter::once(0)).collect()
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+fn parent_alive(pid: u32) -> bool {
+    unsafe {
+        match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            Ok(handle) => {
+                let _ = windows::Win32::Foundation::CloseHandle(handle);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+}
+
+fn wide(text: &str) -> Vec<u16> {    text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 unsafe fn set_tip(hwnd: HWND, text: &str) {
@@ -286,6 +299,16 @@ pub fn spawn() {
         // 创建成功即视为内核在为 Obsidian 服务；这里只等消息。
         set_status("Tine 内核常驻中");
         let mut message = MSG::default();
+        // 宿主没了就自己退：避免 Obsidian 崩溃/强杀后留下内核和托盘图标。
+        let watch_pid = PARENT_PID.load(Ordering::Relaxed);
+        if watch_pid != 0 {
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(10));
+                if !parent_alive(watch_pid as u32) {
+                    std::process::exit(0);
+                }
+            });
+        }
         while GetMessageW(&mut message, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
