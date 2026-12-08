@@ -75,9 +75,12 @@ export function installPageSwitch(hostReady: Promise<void> = Promise.resolve()):
           if (!knownNow) {
             reason = "the graph has no page at this path";
           } else {
-            await mainPaneRouter.openFile(path, request.name || "Untitled", "page", {
-              inPlace: true,
-            });
+            await mainPaneRouter.openFile(
+              path,
+              knownNow.name || request.name || "Untitled",
+              knownNow.kind === "journal" ? "journal" : "page",
+              { inPlace: true },
+            );
             ok = true;
           }
         }
