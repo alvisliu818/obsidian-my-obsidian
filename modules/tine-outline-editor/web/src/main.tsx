@@ -26,6 +26,7 @@ import "@tine/lsShimInstall";
 import { installVaultAssets } from "./vaultAssets";
 import { installTreeLinks } from "./treeLinks";
 import { installPageSwitch } from "./pageSwitch";
+import { installEditorPrefs } from "./editorPrefs";
 
 // Same style layers as Tine's desktop entry, in the same order.
 import "@tine/styles/inter.css";
@@ -105,6 +106,7 @@ void Promise.all([parserSettled, languageReady]).then(
     // After the app exists: Tine's backend singleton and the parser are both up.
     installTreeLinks();
     installPageSwitch();
+    installEditorPrefs();
   },
   (error) => {
     console.error("Tine outline failed to start", error);

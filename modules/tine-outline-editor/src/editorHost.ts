@@ -188,6 +188,11 @@ export class TineEditorHost {
     this.bridge?.notifyLinksChanged();
   }
 
+  /** 设置页改了编辑器偏好：推给正在跑的 iframe，不用重开视图。 */
+  syncEditorPrefs(): void {
+    this.bridge?.applyEditorPrefs(this.plugin.editorPrefs());
+  }
+
   destroy(): void {
     if (this.owner) {
       const owner = this.owner;
@@ -335,6 +340,8 @@ export class TineEditorHost {
     const src = new URL(`${this.origin}/index.html`);
     src.searchParams.set("session", this.session);
     src.searchParams.set("token", serverToken());
+    // Tine 的编辑器偏好由插件保存：iframe 自带的那份存储活不过重启。
+    src.searchParams.set("prefs", JSON.stringify(this.plugin.editorPrefs()));
     if (file) {
       src.searchParams.set("path", file.path);
       src.searchParams.set("name", file.basename);

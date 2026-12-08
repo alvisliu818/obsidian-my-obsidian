@@ -115,9 +115,15 @@ Abstract Folder 的 `graph.parentToChildren` 里也真的出现了这条边。
 - 文件夹清单文本框，输入后 0.5 秒防抖保存
 - 「双中括号链接也指向虚拟文档树的库外文件」开关（默认开）
 - 「页面属性与 YAML frontmatter 双向同步」开关（默认开）
+- 「Tine 编辑器」一节：拼写检查与语言、粘贴视频链接自动嵌入、悬浮预览延迟、补全后补空格、
+  复制去掉 `collapsed::`、点击块引用缩放（默认值与 Tine 桌面端一致）
 
-三项都写进宿主 `data.json` 的 `modules["tine-outline-editor"].data`（`folders` / `linkMounts` /
-`syncProperties`）。
+全部写进宿主 `data.json` 的 `modules["tine-outline-editor"].data`（`folders` / `linkMounts` /
+`syncProperties` / `tineEditor`）。
+
+编辑器偏好属于「设备级」设置，Tine 桌面端存在自己的配置里；iframe 里的那份存储（浏览器 mock）
+活不过重启，所以持久的一侧放在插件数据里：新建 iframe 时随 `?prefs=` 下发，设置页改动则通过
+`editor.prefs` 事件实时推给正在运行的编辑器，由前端调用 Tine 自己的 setter 生效——无需重开视图。
 
 ## 结构
 

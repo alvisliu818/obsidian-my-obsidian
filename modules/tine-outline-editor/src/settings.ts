@@ -105,6 +105,79 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 				}),
 			);
 
+		new Setting(containerEl).setName("Tine 编辑器").setHeading();
+
+		new Setting(containerEl)
+			.setName("拼写检查")
+			.setDesc("编辑时给拼错的词画红色波浪线。语言留空则跟随系统。")
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.editorPrefs().spellcheck).onChange(async (value) => {
+					await this.tine.updateEditorPrefs({ spellcheck: value });
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("拼写检查语言")
+			.setDesc("逗号分隔的语言代码，例如 en_US, zh_CN；留空=跟随系统。")
+			.addText((text) =>
+				text
+					.setPlaceholder("en_US, zh_CN")
+					.setValue(this.tine.editorPrefs().spellcheckLanguages)
+					.onChange(async (value) => {
+						await this.tine.updateEditorPrefs({ spellcheckLanguages: value });
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName("粘贴视频链接时自动嵌入")
+			.setDesc("粘贴 YouTube / Vimeo / Loom / Bilibili 链接时直接变成嵌入块，而不是一行纯文本。")
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.editorPrefs().autoEmbedVideoLinks).onChange(async (value) => {
+					await this.tine.updateEditorPrefs({ autoEmbedVideoLinks: value });
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("悬浮预览延迟（秒）")
+			.setDesc("鼠标停在引用上多久才弹出预览；0=立刻。")
+			.addText((text) =>
+				text
+					.setPlaceholder("1")
+					.setValue(String(this.tine.editorPrefs().hoverPreviewDelaySeconds))
+					.onChange(async (value) => {
+						const seconds = Number(value.trim() === "" ? NaN : value);
+						if (!Number.isFinite(seconds) || seconds < 0) return;
+						await this.tine.updateEditorPrefs({ hoverPreviewDelaySeconds: seconds });
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName("链接补全后补一个空格")
+			.setDesc("接受 [[链接]] 补全后自动留出空格再继续打字；关闭即 Logseq 的原样行为。")
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.editorPrefs().spaceAfterRefCompletion).onChange(async (value) => {
+					await this.tine.updateEditorPrefs({ spaceAfterRefCompletion: value });
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("复制时去掉 collapsed::")
+			.setDesc("复制块时丢掉折叠状态这类界面标记；关闭则原样复制。")
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.editorPrefs().copyStripCollapsed).onChange(async (value) => {
+					await this.tine.updateEditorPrefs({ copyStripCollapsed: value });
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("点击块引用时缩放进去")
+			.setDesc("普通点击块引用直接缩放到那块（Logseq 行为）；关闭则原地滚动定位。")
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.editorPrefs().refClickZoom).onChange(async (value) => {
+					await this.tine.updateEditorPrefs({ refClickZoom: value });
+				}),
+			);
+
 		new Setting(containerEl)
 			.setName("切换当前笔记")
 			.setDesc("已经打开的标签页不会被强制转换；用下面的按钮或命令手动切换。")

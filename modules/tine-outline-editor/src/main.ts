@@ -33,6 +33,35 @@ import {
 
 const MARKDOWN = /\.(md|markdown)$/i;
 
+/** Tine 编辑器侧的设备偏好，镜像 Tine 设置页「编辑器」里的设备级开关。
+ *  iframe 里的偏好存储活不过重启（浏览器 mock），所以插件数据是持久的那一侧。 */
+export interface TineEditorPrefs {
+	/** 拼写检查（红色波浪线）。 */
+	spellcheck: boolean;
+	/** 拼写检查语言，逗号分隔（空 = 跟随系统）。 */
+	spellcheckLanguages: string;
+	/** 粘贴视频链接时自动转成嵌入块。 */
+	autoEmbedVideoLinks: boolean;
+	/** 引用悬浮预览的停留秒数。 */
+	hoverPreviewDelaySeconds: number;
+	/** 接受 [[链接]] 补全后自动补一个空格（关掉即 Logseq 行为）。 */
+	spaceAfterRefCompletion: boolean;
+	/** 复制时去掉 collapsed:: 这类折叠状态。 */
+	copyStripCollapsed: boolean;
+	/** 普通点击块引用时缩放进去（Logseq 行为），否则原地滚动。 */
+	refClickZoom: boolean;
+}
+
+export const DEFAULT_TINE_EDITOR: TineEditorPrefs = {
+	spellcheck: true,
+	spellcheckLanguages: "",
+	autoEmbedVideoLinks: true,
+	hoverPreviewDelaySeconds: 1,
+	spaceAfterRefCompletion: true,
+	copyStripCollapsed: true,
+	refClickZoom: false,
+};
+
 export interface TinePluginData {
 	/** Vault-relative folders whose Markdown opens in Tine by default. */
 	folders: string[];
@@ -47,6 +76,8 @@ export interface TinePluginData {
 	kernelGraph?: boolean;
 	/** 随 Obsidian 启动就把常驻内核拉起来（托盘图标先出现，首次打开 Tine 不再等 spawn）。 */
 	kernelAutostart?: boolean;
+	/** Tine 编辑器偏好（拼写检查、预览延迟、复制/补全行为等）。 */
+	tineEditor?: Partial<TineEditorPrefs>;
 }
 
 export default class TineOutlinePlugin extends Plugin {
@@ -57,6 +88,7 @@ export default class TineOutlinePlugin extends Plugin {
 		preloadEditor: true,
 		kernelGraph: false,
 		kernelAutostart: false,
+		tineEditor: { ...DEFAULT_TINE_EDITOR },
 	};
 
 	/** `[[...]]` targets outside Tine's own graph (attachments, mounts). */
@@ -248,6 +280,8 @@ export default class TineOutlinePlugin extends Plugin {
 
 	private async loadSettings(): Promise<void> {
 		const raw = (await this.loadData()) as Partial<TinePluginData> | null;
+		const editor = raw?.tineEditor ?? {};
+		const delay = Number(editor.hoverPreviewDelaySeconds);
 		this.settings = {
 			folders: normalizeFolders(raw?.folders),
 			linkMounts: raw?.linkMounts !== false,
@@ -255,6 +289,19 @@ export default class TineOutlinePlugin extends Plugin {
 			preloadEditor: raw?.preloadEditor !== false,
 			kernelGraph: raw?.kernelGraph === true,
 			kernelAutostart: raw?.kernelAutostart === true,
+			tineEditor: {
+				spellcheck: editor.spellcheck !== false,
+				spellcheckLanguages: typeof editor.spellcheckLanguages === "string"
+					? editor.spellcheckLanguages
+					: DEFAULT_TINE_EDITOR.spellcheckLanguages,
+				autoEmbedVideoLinks: editor.autoEmbedVideoLinks !== false,
+				hoverPreviewDelaySeconds: Number.isFinite(delay) && delay >= 0
+					? delay
+					: DEFAULT_TINE_EDITOR.hoverPreviewDelaySeconds,
+				spaceAfterRefCompletion: editor.spaceAfterRefCompletion !== false,
+				copyStripCollapsed: editor.copyStripCollapsed !== false,
+				refClickZoom: editor.refClickZoom === true,
+			},
 		};
 	}
 
@@ -265,7 +312,21 @@ export default class TineOutlinePlugin extends Plugin {
 			syncProperties: this.settings.syncProperties,
 			preloadEditor: this.settings.preloadEditor,
 			kernelGraph: this.settings.kernelGraph === true,
+			kernelAutostart: this.settings.kernelAutostart === true,
+			tineEditor: this.editorPrefs(),
 		});
+	}
+
+	/** 合并默认值后的 Tine 编辑器偏好：iframe 启动参数和设置页都读这一份。 */
+	editorPrefs(): TineEditorPrefs {
+		return { ...DEFAULT_TINE_EDITOR, ...(this.settings.tineEditor ?? {}) };
+	}
+
+	/** 改完偏好：落库并推给正在运行的 iframe（不需要重开视图）。 */
+	async updateEditorPrefs(patch: Partial<TineEditorPrefs>): Promise<void> {
+		this.settings.tineEditor = { ...this.editorPrefs(), ...patch };
+		await this.saveSettings();
+		this.editor.syncEditorPrefs();
 	}
 
 	foldersText(): string {

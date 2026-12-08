@@ -670,6 +670,11 @@ export class TineBridge {
     this.notify("links.changed");
   }
 
+  /** 设置页改了编辑器偏好：走事件通道推给前端，由前端调 Tine 自己的 setter。 */
+  applyEditorPrefs(prefs: unknown): void {
+    this.notify("editor.prefs", prefs);
+  }
+
   private async linkIndex(): Promise<unknown> {
     if (!this.links) return { entries: [], truncated: false };
     return this.links.index();
