@@ -125,10 +125,18 @@ function openSession(session: number) {
                 const wire = await rpc<{ rev: string; entries: unknown[]; unreadable: unknown[] }>(
                   "graph.inventory",
                 );
-                return JSON.stringify(wire);
+                const json = JSON.stringify(wire);
+                void rpc("page.diag", {
+                  line: `kernel inventory hit entries=${wire.entries.length} len=${json.length}`,
+                }).catch(() => undefined);
+                return json;
               }
               const groups = await rpc<unknown[]>(kernelOp, { name: String(call[1] ?? "") });
-              return JSON.stringify(groups);
+              const json = JSON.stringify(groups);
+              void rpc("page.diag", {
+                line: `kernel ${kernelOp} hit name=${String(call[1] ?? "")} groups=${groups.length} len=${json.length}`,
+              }).catch(() => undefined);
+              return json;
             } catch (error) {
               void rpc("page.diag", {
                 line: `kernel ${kernelOp} failed ${String((error as Error)?.message ?? error)}`,
