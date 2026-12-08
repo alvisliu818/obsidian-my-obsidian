@@ -176,12 +176,21 @@ function targetOf(anchor: HTMLAnchorElement): TreeTarget | null {
 	const hit = key ? byKey.get(key) : undefined;
 	if (hit) return hit;
 	const label = (anchor.textContent ?? "").trim();
-	return label ? byFold.get(fold(label)) ?? null : null;
+	if (!label) return null;
+	const folded = byFold.get(fold(label)) ?? null;
+	if (folded) return folded;
+	// 库内普通页：宿主索引里没有它也算一个目标，交给 Obsidian 开标签页。
+	return { name: label } as unknown as TreeTarget;
 }
 
 /** Only links the host index claims are ours; every other link is Tine's. */
 function claimable(anchor: HTMLAnchorElement): boolean {
 	return anchor.hasAttribute("data-vt-link") || anchor.hasAttribute("data-missing-page");
+}
+
+/** 库内页链接也归宿主：点它开 Obsidian 标签页，不在帧内跳转。 */
+function pageRefOf(anchor: HTMLAnchorElement): boolean {
+	return anchor.classList.contains("page-ref") || anchor.hasAttribute("data-ref");
 }
 
 async function openTreeTarget(target: TreeTarget, newTab: boolean): Promise<void> {
@@ -191,16 +200,23 @@ async function openTreeTarget(target: TreeTarget, newTab: boolean): Promise<void
 	} catch (error) {
 		console.error("tine tree links: open failed", error);
 	}
-	// The host could not open it (mount removed, file gone): do exactly what
-	// Tine would have done, so a link is never a dead end.
+	// 库内页（含 Tine 自己的页）：按用户要求交给 Obsidian 开标签页，
+	// 不在帧内路由跳转；宿主打不开时才回落 Tine 的 openPage。
+	try {
+		const opened = await rpc<{ opened?: boolean }>("page.openTab", { name: target.name, newTab: true });
+		if (opened?.opened) return;
+	} catch {
+		/* fall through */
+	}
 	openPage(target.name);
 }
 
 function onClick(event: MouseEvent): void {
 	const anchor = anchorOf(event.target);
-	if (!anchor || !claimable(anchor)) return;
+	if (!anchor) return;
 	const target = targetOf(anchor);
 	if (!target) return;
+	if (!claimable(anchor) && !pageRefOf(anchor)) return;
 	event.preventDefault();
 	event.stopPropagation();
 	event.stopImmediatePropagation();

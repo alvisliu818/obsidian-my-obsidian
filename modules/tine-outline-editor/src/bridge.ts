@@ -441,6 +441,14 @@ export class TineBridge {
         return this.linkIndex();
       case "links.open":
         return this.openTreeLink(payload as { name: string; newTab?: boolean });
+      case "page.openTab": {
+        // 库内页链接不在帧内跳转：开一个 Obsidian 标签页（宿主路由再决定 Tine/Markdown）。
+        const name = String((payload as { name?: string })?.name ?? "");
+        if (!name) return { opened: false };
+        this.timing(`page.openTab name=${name}`);
+        await this.app.workspace.openLinkText(name, "", true);
+        return { opened: true };
+      }
       case "page.diag": {
         const line = String((payload as { line?: unknown })?.line ?? "");
         if (line) this.timing(line);
@@ -468,7 +476,7 @@ export class TineBridge {
     }
   }
 
-  private async snapshot(): Promise<{ paths: string[]; texts: string[]; times: Record<string, number>; root: string }> {
+  private async snapshot(): Promise<{ paths: string[]; texts: string[]; times: Record<string, number>; root: string; kernelGraph?: boolean }> {
     if (this.kernelGraph?.()) {
       // 路线二：图在后端。宿主不再灌整库快照，帧起来就是空图，
       // 每页按需注入（page.open 的 text 已经带着这一页）。
