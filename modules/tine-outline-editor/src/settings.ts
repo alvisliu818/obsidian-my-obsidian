@@ -76,6 +76,22 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName("图改由常驻 Rust 内核提供（实验）")
+			.setDesc(
+				"打开后 Tine 不再接收整库快照：页面正文、反向链接、未链接引用和页面清单都按需向常驻内核查询，"
+					+ "打开 Tine 时省掉建图与传快照的开销，图在 Obsidian 重启后仍然复用。"
+					+ "需要内核可执行文件（tine-kernel.exe）在插件目录内；切换后要重新打开一次 Tine 视图才完全生效。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.settings.kernelGraph === true).onChange(async (value) => {
+					this.tine.settings.kernelGraph = value;
+					await this.tine.saveSettings();
+					// 快照开关在每次 page.open 时判定；销毁常驻实例，下次打开即是新路径。
+					this.tine.editor.destroy();
+				}),
+			);
+
+		new Setting(containerEl)
 			.setName("切换当前笔记")
 			.setDesc("已经打开的标签页不会被强制转换；用下面的按钮或命令手动切换。")
 			.addButton((button) =>
