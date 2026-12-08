@@ -24,6 +24,9 @@ export interface HttpChild {
 
 export type HttpSpawnFn = (cmd: string, args: string[]) => HttpChild;
 
+/** 同库并发 start() 串行化（模块级）：防止同一 Obsidian 里两个消费者各起一个内核。 */
+const startingByDb = new Map<string, Promise<void>>();
+
 export interface HttpTransportOptions {
   /** discovery 锚点 = dbPath（§3）。 */
   dbPath: string;
@@ -131,10 +134,49 @@ export class HttpTransport {
   // ------------------------------------------------------------------
 
   async start(): Promise<void> {
+    // 同一库的并发启动去重（2026-12-08 用户：启动 Obsidian 冒出两个内核）：
+    // md-editor 与别的消费者各自 new client 时，两边 probe 都失败会各起一个
+    // 内核。按 dbPath 串行，后来者等前一个起来后直接复用。
+    const key = this.opts.dbPath;
+    const inflight = startingByDb.get(key);
+    if (inflight) await inflight;
     if (await this.probeOnce()) {
       this.openEvents();
       return;
     }
+    const run = this.spawnAndWait();
+    const settle = run.then(
+      () => {},
+      () => {},
+    );
+    startingByDb.set(key, settle);
+    try {
+      await run;
+    } finally {
+      if (startingByDb.get(key) === settle) startingByDb.delete(key);
+    }
+  }
+
+  /** 探活失败后、起新内核前：把 discovery 里那个连不上的旧 pid 收掉，避免
+   *  「旧内核还在 + 新内核又来」两个内核并存。 */
+  private killStaleKernel(): void {
+    try {
+      const req = (globalThis as { require?: (m: string) => unknown }).require;
+      const fs = req?.('fs') as { readFileSync?: (p: string, enc: string) => string } | undefined;
+      if (!fs?.readFileSync) return;
+      const raw = fs.readFileSync(discoveryPath(this.opts.dbPath), 'utf8');
+      const info = JSON.parse(raw) as { pid?: number; stopping?: boolean };
+      if (info.stopping === true) return; // 自己正在收尾，等它退
+      const pid = info.pid;
+      if (typeof pid !== 'number' || pid <= 0) return;
+      (globalThis as { process?: { kill?: (p: number) => void } }).process?.kill?.(pid);
+    } catch {
+      /* 无 discovery / 已退：正常起新内核 */
+    }
+  }
+
+  private async spawnAndWait(): Promise<void> {
+    this.killStaleKernel();
     const node = await this.opts.findNode();
     if (!node) throw new Error('system node not found for MyKernel');
     const args = [
