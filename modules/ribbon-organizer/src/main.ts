@@ -179,6 +179,18 @@ export default class RibbonOrganizerPlugin extends Plugin {
       name: "Copy ribbon diagnostics",
       callback: () => void this.copyDiagnostics(),
     });
+    // 用户 2026-12-09：把左侧 Ribbon 竖条的显示 / 隐藏做成插件命令，
+    // 方便 Commander / 快捷键直接绑定确定的开、关状态。
+    this.addCommand({
+      id: "show-ribbon",
+      name: "显示 Ribbon 竖条 (Show ribbon)",
+      callback: () => this.setRibbonVisible(true),
+    });
+    this.addCommand({
+      id: "hide-ribbon",
+      name: "隐藏 Ribbon 竖条 (Hide ribbon)",
+      callback: () => this.setRibbonVisible(false),
+    });
     this.app.workspace.onLayoutReady(() => {
       this.applyGrouping();
       this.applyStatusBarOrder();
@@ -888,6 +900,16 @@ export default class RibbonOrganizerPlugin extends Plugin {
       if (quickMenu !== undefined && iconEl instanceof HTMLElement) renderIcon(iconEl, quickMenu.icon, undefined, this.app);
     }
     this.lastMenuOutcome = `grouped: ${rowEls.length} rows, ${dropped} dropped`;
+  }
+
+  /** 显示 / 隐藏左侧 Ribbon 竖条；config 持久化，hide/show 立即同步当前窗口。 */
+  private setRibbonVisible(visible: boolean): void {
+    this.app.vault.setConfig("showRibbon", visible);
+    const ribbon = (this.app.workspace as unknown as {
+      leftRibbon?: { show?: () => void; hide?: () => void };
+    }).leftRibbon;
+    if (visible) ribbon?.show?.();
+    else ribbon?.hide?.();
   }
 
   // On-device verification loop: iOS has no console, so the state needed to debug the phone

@@ -6153,14 +6153,16 @@ span.lgp-hdr-ctx-open {
   gap: 6px;
 }
 
-/* 名称弱化一档（比正文浅），路径再弱化一档，两层层次由颜色+字号共同承担 */
+/* 两层层次由颜色 + 字重 + 字号共同承担：文件名正文色加中等字重，路径保持最小字号浅色 */
 .lg-recent__name {
   flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   line-height: 1.25;
-  color: var(--text-muted);
+  /* 用户 2026-12-09：文件名要比正文再黑一点，路径继续浅一档。 */
+  color: var(--text-normal);
+  font-weight: 500;
 }
 
 .lg-recent__path {
