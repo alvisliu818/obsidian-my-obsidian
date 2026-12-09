@@ -2,7 +2,7 @@
 
 - Upstream project: Tine
 - Upstream version: 0.10.0-beta.2
-- Source working tree: `E:\HOME\Code\tine-repo` (legacy path `E:\HOME\Code\tine\tine` is a directory junction)
+- Source working tree: `E:\HOME\Code\tine`
 - Base commit: `ec5b6c7943bf7f3ef6a59643b45762eefa1c08b4`
 - Snapshot date: 2026-12-09
 - Snapshot scope: full Git-tracked source tree from `git archive HEAD`
