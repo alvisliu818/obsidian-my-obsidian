@@ -497,10 +497,11 @@ export class TineEditorHost {
     frame.className = "tine-outline-frame";
     frame.style.cssText =
       "position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:var(--background-primary);";
-    frame.setAttribute(
-      "sandbox",
-      "allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
-    );
+    // The frame is served from a loopback origin, not `app://obsidian.md`, so
+    // it is already cross-origin to Obsidian and cannot reach the host DOM.
+    // Chrome warns (and sandboxing is weakened) whenever allow-scripts and
+    // allow-same-origin are combined, so this deliberately uses a plain
+    // cross-origin iframe instead of a sandbox with that pair.
     frame.setAttribute("allow", "clipboard-read; clipboard-write");
     this.frame = frame;
     // A frame that is not in a document never boots, so it parks first and a

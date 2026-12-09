@@ -772,10 +772,14 @@ export class RememberFileStateFeature implements Feature {
         // File-open event is invoked on switching tabs!
         // This keeps track of all currently opened leafs.
         // Might make the isFileOpenedInSplit redundant.
-        let isOpened = this.openLeafIds.has(this.getFileId(fileLeaf.view));
+        const activeFileId = this.getFileId(fileLeaf.view);
+        let isOpened = activeFileId ? this.openLeafIds.has(activeFileId) : false;
         this.openLeafIds.clear();
         this.plugin.app.workspace.iterateRootLeaves((leaf) => {
-            if (leaf.view instanceof FileView) this.openLeafIds.add(this.getFileId(leaf.view));
+            if (leaf.view instanceof FileView) {
+                const fileId = this.getFileId(leaf.view);
+                if (fileId) this.openLeafIds.add(fileId);
+            }
         });
         if (isOpened) return;
 
@@ -898,6 +902,7 @@ export class RememberFileStateFeature implements Feature {
         } else {
             // Read state of file with split id.
             const fileId = this.getFileId(view);
+            if (!fileId) return;
             const ephemeralState = this.ephemeralStates[fileId];
             if (!ephemeralState) return;
             ({ cursor, scroll, scrollTop } = ephemeralState);
@@ -1075,12 +1080,17 @@ export class RememberFileStateFeature implements Feature {
     /**
      * Returns the file id based on the file path and split id.
      */
-    private getFileId(view: FileView): string {
+    private getFileId(view: FileView): string | null {
+        const filePath = view.file?.path;
+        // Some FileViews are alive before (or after) a file is bound: the Tine
+        // custom view, an empty tab, a leaf mid-switch. Their state cannot be
+        // keyed by a path, and reading file.path here used to throw.
+        if (!filePath) return null;
         const splitId = this.getSplitIdOfLeaf(view.leaf);
         if (splitId === "") {
-            return view.file!.path;
+            return filePath;
         } else {
-            return view.file!.path + "#" + splitId;
+            return filePath + "#" + splitId;
         }
     }
 
@@ -1115,6 +1125,7 @@ export class RememberFileStateFeature implements Feature {
         if (!view) return;
 
         const fileId = this.getFileId(view);
+        if (!fileId) return;
 
         const timestamp = Date.now();
 
