@@ -1,6 +1,6 @@
 # obsidian-my-obsidian
 
-把几个自用 Obsidian 插件合成一个：一个 manifest、一个 main.js，设置里可单独开关每个子功能。
+把几个自用 Obsidian 插件合成一个：一个 manifest、一个 `main.js` 启动壳，设置里可单独开关每个子功能。
 
 ## 已并入的子功能
 
@@ -165,3 +165,7 @@ pnpm run build      # 先生成图标数据，再类型检查，最后打包
    `jiebaPatchPlugin`。Text Extractor 的语言多选组件（LangSelector）经根
    svelte5 工具链编译，`svelte-multiselect` 直引组件源文件（v11，svelte5
    原生）。
+4. **启动分包**：`scripts/wrap-main.mjs` 把完整 bundle 改名为 `bundle.cjs`，
+   并把 `main.js` 换成 3KB 的启动壳；Obsidian 的插件加载看门狗只等到启动壳
+   的 onload 返回，63MB 实现和 3.3MB `styles.css` 都在计时结束后再加载。
+   部署时 `main.js` 与 `bundle.cjs` 必须一起复制（`scripts/deploy.mjs` 已处理）。
