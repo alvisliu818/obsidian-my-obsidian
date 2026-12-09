@@ -1129,6 +1129,13 @@ menu.addItem((item) =>
     this.refreshMounts();
   }
 
+  /** 设置页切换「工具栏自动收起」后，通知所有已打开的面板立即应用。 */
+  applyMountToolbarAutoHide(): void {
+    for (const leaf of this.mountPanelLeaves()) {
+      (leaf.view as MountPanelView | null)?.applyToolbarAutoHide();
+    }
+  }
+
   /** Re-scan every open mount panel. */
   refreshMounts(): void {
     for (const leaf of this.mountPanelLeaves()) {

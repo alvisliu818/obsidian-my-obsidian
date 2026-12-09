@@ -688,6 +688,11 @@ export interface VirtualTreeSettings {
    */
   mountToolbar?: { order: string[]; hidden: string[] };
   /**
+   * 面板顶栏工具栏自动收起（与 Abstract Folder 同款交互）：默认收起，
+   * 鼠标停在面板顶部后展开，移出后重新收起。显式 false 才常驻显示。
+   */
+  mountToolbarAutoHide: boolean;
+  /**
    * 虚拟文档树「新建笔记」的落盘目录。
    *
    * 笔记不一定和它挂载到的位置在同一棵磁盘树里：文件写在**这个**目录下，
@@ -896,6 +901,7 @@ export const DEFAULT_VIRTUAL_TREE_SETTINGS: VirtualTreeSettings = {
   mountShowRootPath: false,
   mountDragMode: false,
   mountTreeOrder: {},
+  mountToolbarAutoHide: true,
   mountPickDir: '',
   mountNewNotePath: '',
   externalMounts: [],
@@ -1064,6 +1070,7 @@ export function virtualTreeSettingsFrom(raw: unknown): VirtualTreeSettings {
       ? (o.mountOpenState as Record<string, string[]>)
       : undefined;
   // 工具栏配置:结构非法/未配置时保持 undefined(= 注册表默认渲染)
+  s.mountToolbarAutoHide = o.mountToolbarAutoHide !== false;
   if (o.mountToolbar && typeof o.mountToolbar === 'object') {
     const tb = o.mountToolbar as { order?: unknown; hidden?: unknown };
     s.mountToolbar = {

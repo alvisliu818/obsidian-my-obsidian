@@ -76,6 +76,7 @@ import {
 } from '../features/vaultFs';
 // 文件属性（file-props 模块）：右键「文件属性…」与工具栏「文件属性」共用。
 import { filePropsOf } from '../../../file-props/src/main';
+import { AutoHideChrome } from '../../../shared/autoHideChrome';
 import {
   compileFilter,
   compileHideRules,
@@ -240,6 +241,8 @@ export class MountPanelView extends ItemView {
   private toolbarCfg: PanelToolbarCfg | null = null;
   /** 顶栏工具栏元素(横向滚动时 JS 反向平移钉住,见 pinToolbarHorizontally) */
   private toolbarBarEl: HTMLElement | null = null;
+  /** 顶栏自动收起（Abstract Folder 同款：默认收起，鼠标到顶部再展开） */
+  private toolbarAutoHide: AutoHideChrome | null = null;
   /** 最近点击/定位的目录(工具栏「新建」的目标;null = 第一个挂载的根) */
   private currentDir: { mount: ExternalMount; abs: string; rel: string } | null = null;
   private readonly onScrollRepaint = (): void => {
@@ -274,6 +277,8 @@ export class MountPanelView extends ItemView {
   async onClose(): Promise<void> {
     if (this.scrollEl) this.scrollEl.removeEventListener('scroll', this.onScrollRepaint);
     this.scrollEl = null;
+    this.toolbarAutoHide?.destroy();
+    this.toolbarAutoHide = null;
     this.toolbarBarEl = null;
     this.rowPainters = [];
     this.states.clear();
@@ -320,6 +325,11 @@ export class MountPanelView extends ItemView {
     const scroller = this.scrollEl;
     if (!bar || !scroller) return;
     bar.style.transform = `translateX(${scroller.scrollLeft}px)`;
+  }
+
+  /** 设置页切换「工具栏自动收起」后，已打开的面板立刻跟随，不必重开。 */
+  applyToolbarAutoHide(): void {
+    this.toolbarAutoHide?.setEnabled(this.plugin.settings.mountToolbarAutoHide !== false);
   }
 
   /**
@@ -1434,6 +1444,8 @@ export class MountPanelView extends ItemView {
     // 横向同理（2026-11-17 加横向滚动条后 scrollLeft 也会被 wipe 清零）。
     const restoreScrollTop = this.scrollEl ? this.scrollEl.scrollTop : 0;
     const restoreScrollLeft = this.scrollEl ? this.scrollEl.scrollLeft : 0;
+    this.toolbarAutoHide?.destroy();
+    this.toolbarAutoHide = null;
     contentEl.empty();
     contentEl.addClass('logseq-mount-panel');
     // 横向滚动条标记（styles.css 据此放行 overflow-x 并让行随内容变宽）。
@@ -1549,6 +1561,13 @@ export class MountPanelView extends ItemView {
       // dataset 键按驼峰规则:data-tb-action → tbAction(用下划线写法取不到值)
       this.runToolbarAction(actionEl.dataset.tbAction || '', ev);
     });
+    // 顶栏自动收起：与 Abstract Folder 共用同一套 AutoHideChrome 交互
+    // （默认收起，鼠标在面板顶部停留后展开，移出后收起；禁用则常驻）。
+    this.toolbarAutoHide = new AutoHideChrome({
+      host: contentEl,
+      target: bar,
+      enabled: this.plugin.settings.mountToolbarAutoHide !== false,
+    });
 
     // 聚集跨挂载生效：只渲染含聚集目标的挂载，其余挂载整体隐藏。
     const focusTargets = this.plugin.focusTargets ?? [];
@@ -1570,6 +1589,7 @@ export class MountPanelView extends ItemView {
     // be stale, and the scroll position may have been reset by the rebuild.
     this.pinToolbarHorizontally();
     for (const paint of this.rowPainters) paint();
+    this.toolbarAutoHide?.refresh();
     // 展开态持久化(去抖):每次渲染(含所有展开/收起切换)后序列化当前
     // states,重启后由 scan() 恢复。
     this.persistOpenStates();

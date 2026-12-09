@@ -4125,6 +4125,20 @@ body.lgp-table-editor-cw-cursor * {
   scrollbar-width: none;
 }
 .logseq-mount-panel-bar::-webkit-scrollbar { display: none; }
+/* AutoHideChrome 默认给 target 加 overflow:hidden；工具栏自己还要横向滚，
+   这里双类名覆盖回来，收起时仍由 max-height:0 裁掉。 */
+.logseq-mount-panel-bar.myobs-auto-hide {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+/* max-height 只算 content box，工具栏自身的上下 padding + border 会留下
+   一条 9px 的“幽灵”边；收起时一起清零，展开时恢复。 */
+.logseq-mount-panel-bar.myobs-auto-hide-collapsed {
+  padding-top: 0;
+  padding-bottom: 0;
+  border-bottom-width: 0;
+  margin-bottom: 0;
+}
 /* 图标按钮:clickable-icon 打底(尺寸/悬停底色随主题),opacity 悬停点亮;
    图标多了不挤压,随工具栏横向滚动 */
 .logseq-mount-panel-btn {
@@ -4221,6 +4235,14 @@ body.lgp-table-editor-cw-cursor * {
 .logseq-mount-section {
   padding-bottom: 4px;
   /* no divider between mounts — the headers read as top-level folders */
+}
+/* 独立「最近打开」dock（RecentOpenPanelView）：一行一条，按原生 explorer
+   的紧凑行高压住；此前继承通用行内边距，单条记录显得过高。 */
+.vt-recent-open__list .logseq-mount-row {
+  height: 22px;
+  padding-top: 0;
+  padding-bottom: 0;
+  box-sizing: border-box;
 }
 
 .logseq-mount-head,
@@ -6067,12 +6089,15 @@ span.lgp-hdr-ctx-open {
   overflow-y: auto;
 }
 
-/* 文件行：图标 + 两行文字（名称 / 路径），库外行带标记 */
+/* 文件行：图标 + 单行「名称 / 路径」。之前名称、路径上下两行，单条记录
+   高度约 43px；用户 2026-12-09 要求压成原生浏览器行高。路径并到名称右边，
+   hover 时仍能看全路径（行本身也带 title）。 */
 .lg-recent__row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 6px;
-  padding: 5px 6px;
+  min-height: 24px;
+  padding: 3px 6px;
   border-radius: var(--nav-item-radius, 4px);
   cursor: pointer;
 }
@@ -6084,8 +6109,8 @@ span.lgp-hdr-ctx-open {
 .lg-recent__row .logseq-mount-icon {
   font-size: 15px;
   flex: 0 0 auto;
-  align-self: flex-start;
-  margin-top: 2px;
+  align-self: center;
+  margin-top: 0;
 }
 
 .lg-recent__row .logseq-mount-icon svg {
@@ -6107,24 +6132,29 @@ span.lgp-hdr-ctx-open {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
 }
 
 /* 名称弱化一档（比正文浅），路径再弱化一档，两层层次由颜色+字号共同承担 */
 .lg-recent__name {
+  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1.35;
+  line-height: 1.25;
   color: var(--text-muted);
 }
 
 .lg-recent__path {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--font-smallest);
-  line-height: 1.3;
+  line-height: 1.25;
   color: var(--text-faint);
 }
 
