@@ -87,6 +87,26 @@ export function setBlockProperty(target: string | readonly string[], key: string
   applyBlockProperty(target, key, value, false);
 }
 
+/** Set/remove a block VIEW property (the remembered scroll position) with the
+ *  same raw rewrite as {@link setBlockProperty}, but no undo entry: a reading
+ *  position is not an edit, so scrolling must not fill the undo stack and
+ *  restoring a position must never consume Ctrl+Z. Still a real edit that marks
+ *  the page dirty and saves. */
+export function setBlockViewProperty(target: string, key: string, value: string | null) {
+  const node = doc.byId[target];
+  if (!node || !blockWritable(target)) return;
+  let raw: string;
+  try {
+    raw = editBlock(node.raw, formatForBlock(target), { kind: "property", key, value });
+  } catch (e) {
+    pushToast(rawText(String(e)), "error");
+    return;
+  }
+  if (raw === node.raw) return;
+  setDoc("byId", target, "raw", raw);
+  markDirty(node.page, "save-block");
+}
+
 /** A table or board cell's write of property `key`: {@link setBlockProperty},
  *  except that a row holding another spelling of `key` (the core's
  *  `other_spelling`) is refused and nothing is written, so a cell never
@@ -214,6 +234,16 @@ export function setPageProperty(pageName: string, key: string, value: string | n
   if (!edit) return;
   if (key.toLowerCase() === "title") noteTitleIdentityIntent(pageName);
   pushUndo(`pageprop:${pageName}:${key}`, [pageName]);
+  setDoc(produce(edit));
+  markDirty(pageName, "save-block");
+}
+
+/** {@link setPageProperty} without an undo entry, for view state kept in a page
+ *  property (the page's own remembered scroll). Same text change, dirty mark and
+ *  guarded save. */
+export function setPageViewProperty(pageName: string, key: string, value: string | null) {
+  const edit = pagePropertyEdit(pageName, key, value);
+  if (!edit) return;
   setDoc(produce(edit));
   markDirty(pageName, "save-block");
 }

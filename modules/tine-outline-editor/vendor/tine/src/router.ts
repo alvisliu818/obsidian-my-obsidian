@@ -25,6 +25,7 @@ import { applyQueryRoutePatch, type QueryRoutePatch } from "./queryRoutePatch";
 import type { PageFollower, PageTarget, Route, QueryPresentation, QueryRoute, PdfRoute } from "./routeTypes";
 import { mainWindow } from "./windowRealm";
 import { captureScrollAnchor, pursueScroll, type ScrollAnchor } from "./routeScrollAnchor";
+import { readScrollMemory, writeScrollMemory } from "./scrollMemory";
 import {
   moveTabOutOfGroup as treeMoveOutOfGroup, moveTabSubtree, removeTabPromoting,
   rootSlot, setTabCollapsed as treeSetCollapsed, settleTabTree,
@@ -116,6 +117,9 @@ export interface PaneRouter {
   tabRoute(t: Tab): Route;
   route(): Route;
   restoreScrollFor(r: Route): void;
+  /** Persist the active entry's current scroll now, even before it owns the
+   *  position (the window is closing). Session + page/block memory. */
+  captureScroll(): void;
   /** Record the currently displayed route as a real foreground activation.
    *  Session restore/preload deliberately do not call this boundary. */
   activateCurrentRoute(): void;
@@ -401,6 +405,9 @@ export function createPaneRouter(paneId = "main"): PaneRouter {
   // scroll.
   const scrollByRoute = new WeakMap<Route, number>();
   const anchorByRoute = new WeakMap<Route, ScrollAnchor>();
+  // Entries whose navigation reveals one specific block (`openPageAtBlock`): the
+  // jump owns that entry's first scroll, not the remembered page offset.
+  const blockRevealRoutes = new WeakSet<Route>();
   // The active history entry changes before its asynchronous view is laid out.
   // Snapshots must not save that loading view's zero over the returning entry.
   let scrollOwner: ReturnType<typeof routeVisit> | null = routeVisit();
@@ -449,17 +456,22 @@ export function createPaneRouter(paneId = "main"): PaneRouter {
   }
 
   /** Record the current scroll offset against the active tab's current route.
-   *  Called right before any navigation that leaves the current entry. */
-  function rememberScroll() {
+   *  Called right before any navigation that leaves the current entry; `force`
+   *  also records it while the entry does not own the position yet (a window
+   *  that closes mid-restore still keeps the reader's place). */
+  function rememberScroll(force = false) {
     const el = mainScroller();
     if (!el) return;
     const visit = routeVisit();
-    if ((visit.route.kind === "page" || visit.route.kind === "journals") && visit !== scrollOwner) return;
+    if (!force && (visit.route.kind === "page" || visit.route.kind === "journals") && visit !== scrollOwner) return;
     const route = visit.route;
     scrollByRoute.set(route, el.scrollTop);
     const anchor = captureScrollAnchor(el);
     if (anchor) anchorByRoute.set(route, anchor);
     else anchorByRoute.delete(route);
+    // Persist the same offset in the note itself: one property per zoom level,
+    // so it survives a relaunch and is shared by every window/tab.
+    if (route.kind === "page") writeScrollMemory(route.name, resolveRouteBlock(route), el.scrollTop);
   }
 
   function applyRouterBack() {
@@ -532,7 +544,11 @@ export function createPaneRouter(paneId = "main"): PaneRouter {
     // The visit, not the intent revision: an unrelated tab change must not cancel the pursuit and leave it unowned.
     const current = () => stillBound(binding) && activeId() === tabId
       && routeVisit() === visit && sameRoute(route(), r);
-    const target = scrollByRoute.get(entry) ?? 0;
+    // A navigation that reveals one block owns the position: the remembered
+    // offset must not pursue the page under the jump (search results, refs).
+    const revealsBlock = blockRevealRoutes.delete(entry);
+    const target = revealsBlock ? 0 : scrollByRoute.get(entry)
+      ?? (entry.kind === "page" ? readScrollMemory(entry.name, resolveRouteBlock(entry)) : 0);
     const anchor = anchorByRoute.get(entry);
     pursueScroll({ target, anchor, scroller: mainScroller, current, extend: extendFeedForScroll,
       onPositioned: () => { scrollOwner = visit; } });
@@ -789,11 +805,15 @@ export function createPaneRouter(paneId = "main"): PaneRouter {
     // placeholder) - a heavy target (table/image) then lands at its true height
     // instead of growing after the scroll. See AstBody / docs/adr (P1 lazy body).
     renderedBlocks.add(liveId() ?? target.block);
+    const before = route();
     openPageTarget(target);
+    const openedRoute = route();
+    // Only a real navigation gets a new entry; re-opening the route already
+    // shown keeps its remembered offset history for later back/forward.
+    if (openedRoute !== before) blockRevealRoutes.add(openedRoute);
     const binding = captureBinding();
     const tabId = activeId();
     const intent = routeIntentRevision();
-    const openedRoute = route();
     const current = () => stillBound(binding) && activeId() === tabId
       && routeIntentRevision() === intent && sameRoute(route(), openedRoute);
     // Let the page render, then scroll + briefly highlight the target block.
@@ -1197,6 +1217,7 @@ export function createPaneRouter(paneId = "main"): PaneRouter {
     tabRoute,
     route,
     restoreScrollFor,
+    captureScroll: () => rememberScroll(true),
     activateCurrentRoute,
     openPage,
     openPageTarget,

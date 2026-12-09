@@ -2,7 +2,7 @@
 # 只取内核编译需要的 crate 与两份 JSON；不复制整个上游工作树。
 param(
     [string]$Upstream = "E:\HOME\Code\tine\tine",
-    [string]$Commit = "1ea923cec4a43e4aeaec9e15bd8482d5278dbf08"
+    [string]$Commit = "ec5b6c7943bf7f3ef6a59643b45762eefa1c08b4"
 )
 
 $ErrorActionPreference = "Stop"

@@ -46,6 +46,7 @@ import { selectedThemePresentation } from "../themeGallery";
 import { NamespaceCrumb, NamespaceHierarchy } from "./Namespace";
 import { PageBreadcrumb } from "./PageBreadcrumb";
 import { visibleBody, isRenderHiddenPageProp } from "../render/block";
+import { isScrollMemoryProperty } from "../scrollMemoryKey";
 import { InlineText, PageRef } from "../render/inline";
 import { EmojiText } from "../render/emoji";
 import { journalTitle, currentDayKey, localDateFromDayKey, localDayKey, appNow, parseJournalTitle, displayJournalTitle } from "../journal";
@@ -1070,6 +1071,9 @@ function PageSection(props: { page: FeedPage; routed: boolean; children?: JSX.El
   // The page header shows the same answerer the properties panel lists; a first
   // root rendered as an ordinary block (being edited, or not a header) is excluded.
   const headerProperties = () => pageHeaderProperties(props.page, firstPropertiesId() ? null : props.page.roots[0] ?? null);
+  // The page's remembered reading position lives in its header as `tine.scroll`;
+  // it is view state, never a shown property.
+  const shownHeaderProperties = () => headerProperties().filter(([k]) => !isRenderHiddenPageProp(k, graphMeta()?.block_hidden_properties) && !isScrollMemoryProperty(k));
   const rootsToRender = () => firstPropertiesId() ? props.page.roots.slice(1) : props.page.roots;
   const scope = { get roots() { return rootsToRender(); } };
   // The opening text follows the header: below a header shown as a block (its
@@ -1330,10 +1334,10 @@ function PageSection(props: { page: FeedPage; routed: boolean; children?: JSX.El
         inGraph={!props.page.guide}
         onEdit={editPageHeader}
       />
-      <Show when={headerProperties().filter(([k]) => !isRenderHiddenPageProp(k, graphMeta()?.block_hidden_properties)).length}>
+      <Show when={shownHeaderProperties().length}>
         <div class="page-properties" onClick={editPageHeader}>
           {/* `alias` is surfaced by AliasGroupHeader. */}
-          <For each={headerProperties().filter(([k]) => !isRenderHiddenPageProp(k, graphMeta()?.block_hidden_properties))}>
+          <For each={shownHeaderProperties()}>
             {([key, value]) => (
               <div class="prop-row">
                 <span class="prop-key"><Show when={!props.page.guide} fallback={key}><PropertyKey name={key} /></Show></span>{props.page.guide ? " " : ": "}

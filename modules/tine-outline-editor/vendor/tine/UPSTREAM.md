@@ -3,8 +3,8 @@
 - Upstream project: Tine
 - Upstream version: 0.10.0-beta.2
 - Source working tree: `E:\HOME\Code\tine\tine`
-- Base commit: `1ea923cec4a43e4aeaec9e15bd8482d5278dbf08`
-- Snapshot date: 2026-12-07
+- Base commit: `ec5b6c7943bf7f3ef6a59643b45762eefa1c08b4`
+- Snapshot date: 2026-12-09
 - License: AGPL-3.0-only; see `LICENSE` and the upstream README's licensing notes.
 
 This directory is a source snapshot, not a Git submodule and not a build-time

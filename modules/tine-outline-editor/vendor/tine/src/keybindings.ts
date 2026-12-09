@@ -534,11 +534,14 @@ const COMMANDS: CommandDef[] = [
     run: () => { runSetDepth(depth); },
     global: true,
   })),
-  // GH #799 (OG `:editor/zoom-in` / `:editor/zoom-out`, config.cljs:349-353). Unbound:
-  // OG's non-Mac chords alt+right / alt+left are Tine's Forward / Back, and its Mac
-  // mod+, is Settings. Both go through the router's one zoom path (zoomCommands.ts).
-  { id: "editor/zoom-in", binding: "", label: msg("command-editor-zoom-in"), scope: "global", run: () => { zoomInOnTarget(); }, global: true },
-  { id: "editor/zoom-out", binding: "", label: msg("command-editor-zoom-out"), scope: "global", run: () => { zoomOutOneLevel(); }, global: true },
+  // GH #799 (OG `:editor/zoom-in` / `:editor/zoom-out`, config.cljs:349-353). OG's
+  // non-Mac chords alt+right / alt+left are Tine's Forward / Back, and its Mac
+  // mod+, is Settings, so Tine binds its own pair: alt+down one level in, alt+up
+  // one level out — down drills into the subtree under the cursor, up climbs back
+  // out (each level keeps its own remembered scroll). Both go through the router's
+  // one zoom path (zoomCommands.ts).
+  { id: "editor/zoom-in", binding: "alt+down", label: msg("command-editor-zoom-in"), scope: "global", run: () => { zoomInOnTarget(); }, global: true },
+  { id: "editor/zoom-out", binding: "alt+up", label: msg("command-editor-zoom-out"), scope: "global", run: () => { zoomOutOneLevel(); }, global: true },
   { id: "editor/toggle-open-blocks", binding: "t o", label: msg("command-editor-toggle-open-blocks"), scope: "global", run: toggleCurrentPageCollapsed },
   { id: "editor/collapse-all", binding: "", label: msg("command-editor-collapse-all"), scope: "global", run: () => setCurrentPageCollapsed(true), global: true },
   { id: "editor/expand-all", binding: "", label: msg("command-editor-expand-all"), scope: "global", run: () => setCurrentPageCollapsed(false), global: true },

@@ -8,6 +8,7 @@ import { blockRegions, editorOffsetOfRaw, editorText, editorTextJoin, mayHaveLog
 import { utf8ToUtf16Cursor } from "../render/utf16Cursor";
 import { reportUiFailure } from "../uiFailure";
 import { graphMeta } from "../graphSession";
+import { SCROLL_MEMORY_KEY } from "../scrollMemoryKey";
 
 import { property_line_json, page_regions_json, page_header_json, page_preamble_content_json, page_opening_groups_json, page_parts_with_property } from "../render/wasm/lsdoc_wasm.js";
 import type { RegionProperty } from "../render/parse";
@@ -350,17 +351,19 @@ export const hideKeys = (keys: readonly string[], norm = false): HidePolicy => O
 const policyJson = new WeakMap<HidePolicy, string>();
 // One slot per kind: a sheet-cell projection must not evict the editor's policy,
 // whose identity keys the property session's cache.
-const configured: Partial<Record<"builtin" | "sheet_cell", { signature: string; policy: HidePolicy }>> = {};
+const configured: Partial<Record<"builtin" | "sheet_cell", { hidden: readonly string[] | undefined; policy: HidePolicy }>> = {};
 /** Snapshot current graph config for projections, session caches and kernel verbs.
  * Config is read reactively, including when an editor is already mounted. */
 export function editorHidePolicy(policy: HidePolicy = BUILTIN_HIDE): HidePolicy {
   if (policy.kind !== "builtin" && policy.kind !== "sheet_cell") return policy;
-  const keys = graphMeta()?.block_hidden_properties ?? [];
-  if (!keys.length) return policy;
-  const signature = JSON.stringify([policy.kind, keys]);
+  const hidden = graphMeta()?.block_hidden_properties;
   const slot = configured[policy.kind];
-  if (slot?.signature === signature) return slot.policy;
-  const next = { signature, policy: Object.freeze({ kind: "configured", keys: [...keys], sheet_cell: policy.kind === "sheet_cell" }) as HidePolicy };
+  if (slot && slot.hidden === hidden) return slot.policy;
+  // The remembered reading position is view state, never authored text: hide it
+  // even in a graph that configures no `:block-hidden-properties`. Renderers hide
+  // every `tine.*` key already; this keeps the editor's buffer just as clean.
+  const keys = [...(hidden ?? []), SCROLL_MEMORY_KEY];
+  const next = { hidden, policy: Object.freeze({ kind: "configured", keys, sheet_cell: policy.kind === "sheet_cell" }) as HidePolicy };
   configured[policy.kind] = next;
   return next.policy;
 }

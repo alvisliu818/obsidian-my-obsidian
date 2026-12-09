@@ -381,11 +381,26 @@ function PaneScroller(props: {
     setNaturalOverflow(inner.scrollHeight > scroller.clientHeight + 1);
   };
   onMount(() => {
+    // A closing window still keeps the reader's place: the page/block scroll
+    // memory is written from the last live offset before the surface goes away.
+    const view = scroller.ownerDocument?.defaultView ?? window;
+    const capture = () => props.router.captureScroll();
+    // A hidden window (close, reload, minimize) records the place while the
+    // graph is still live; the save it marks is picked up by the close flush.
+    const onVisibility = () => { if (scroller.ownerDocument.visibilityState === "hidden") capture(); };
+    view.addEventListener("pagehide", capture);
+    view.addEventListener("beforeunload", capture);
+    scroller.ownerDocument.addEventListener("visibilitychange", onVisibility);
     measure();
     const cancelFrame = requestFrame(scroller, measure);
     const observer = newResizeObserver(scroller, measure);
     if (!observer) {
-      onCleanup(cancelFrame);
+      onCleanup(() => {
+        cancelFrame();
+        view.removeEventListener("pagehide", capture);
+        view.removeEventListener("beforeunload", capture);
+        scroller.ownerDocument.removeEventListener("visibilitychange", onVisibility);
+      });
       return;
     }
     observer.observe(scroller);
@@ -393,6 +408,9 @@ function PaneScroller(props: {
     onCleanup(() => {
       cancelFrame();
       observer.disconnect();
+      view.removeEventListener("pagehide", capture);
+      view.removeEventListener("beforeunload", capture);
+      scroller.ownerDocument.removeEventListener("visibilitychange", onVisibility);
     });
   });
   return (
