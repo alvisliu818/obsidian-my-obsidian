@@ -32,6 +32,8 @@ export interface BridgeOptions {
   onOpenFailure?: (reason: string) => void;
   /** The kernel's GraphMeta changed (read or written); the plugin caches it. */
   onCoreMeta?: (meta: unknown) => void;
+  /** A page/asset write reached disk; Git autocommit must hear kernel writes too. */
+  onFileWritten?: (path: string) => void;
   /** Journal title format, used to boot one page in kernel mode with its real name. */
   journalTitleFormat?: () => string;
   /** Pages currently open in Tine tabs; seed them so restored tabs can resolve. */
@@ -278,6 +280,7 @@ export class TineBridge {
   lastOpenFailure = "";
   private readonly onOpenFailure?: (reason: string) => void;
   private readonly onCoreMeta?: (meta: unknown) => void;
+  private readonly onFileWritten?: (path: string) => void;
   private readonly journalTitleFormat?: () => string;
   private readonly initialPages?: () => string[];
   private readonly onEditorPrefsChange?: (patch: TineEditorPrefsPatch) => void;
@@ -295,6 +298,7 @@ export class TineBridge {
     this.kernelGraph = options.kernelGraph;
     this.onOpenFailure = options.onOpenFailure;
     this.onCoreMeta = options.onCoreMeta;
+    this.onFileWritten = options.onFileWritten;
     this.journalTitleFormat = options.journalTitleFormat;
     this.initialPages = options.initialPages;
     this.onEditorPrefsChange = options.onEditorPrefsChange;
@@ -935,7 +939,9 @@ export class TineBridge {
           },
           60_000,
         );
-        return reply.refusal ?? null;
+        const refusal = reply.refusal ?? null;
+        if (!refusal) this.fileWritten(p.key);
+        return refusal;
       }
       case "page.move": {
         const p = payload as {
@@ -1009,6 +1015,7 @@ export class TineBridge {
       case "page.saveNow": {
         const p = payload as { session: number; keys: string[] };
         await kernelCall("host.saveNow", p, 60_000);
+        for (const key of p.keys ?? []) this.fileWritten(key);
         return null;
       }
       case "page.owed": {
@@ -1217,6 +1224,15 @@ export class TineBridge {
     }
   }
 
+  private fileWritten(path: string): void {
+    if (!path) return;
+    try {
+      this.onFileWritten?.(path);
+    } catch {
+      // 自动提交是旁路能力，不能影响页面写入本身。
+    }
+  }
+
   private async writeFile(payload: { path: string; text: string | null }): Promise<{ path: string; time: number } | null> {
     const path = validRelative(payload.path);
     if (!path) throw Object.assign(new Error("Invalid vault path"), { code: "invalid-path" });
@@ -1274,6 +1290,7 @@ export class TineBridge {
           this.timing(`kernel reload failed path=${path} ${String((error as Error)?.message ?? error)}`),
       );
     }
+    this.fileWritten(path);
     return { path, time };
   }
 
@@ -1286,6 +1303,7 @@ export class TineBridge {
     this.frontmatter.delete(path);
     this.lastOwnWrite.set(path, Date.now());
     this.invalidateLinks();
+    this.fileWritten(path);
     return { path, time: Math.floor(Date.now() / 1000) };
   }
 

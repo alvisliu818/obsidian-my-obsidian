@@ -520,6 +520,7 @@ export class TineEditorHost {
       syncProperties: () => this.plugin.settings.syncProperties !== false,
       kernelGraph: () => this.plugin.settings.kernelGraph === true,
       onCoreMeta: (meta) => this.plugin.rememberCoreMeta(meta),
+      onFileWritten: (path) => this.plugin.gitAuto.noteChange(path),
       onEditorPrefsChange: (patch) => { void this.plugin.updateEditorPrefs(patch); },
       journalTitleFormat: () => this.plugin.journalTitleFormat(),
       initialPages: () => this.plugin.openTinePaths(),
