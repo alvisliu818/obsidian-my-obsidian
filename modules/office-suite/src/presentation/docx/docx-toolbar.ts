@@ -12,6 +12,7 @@ export interface DocxToolbarDelegate {
   docxDoc: DocxDocument | null;
   paperTheme: "light" | "dark";
   setPaperTheme(theme: "light" | "dark"): void;
+  toggleAnnotations(): void;
 }
 
 export class DocxToolbar {
@@ -19,6 +20,7 @@ export class DocxToolbar {
   public saveIndicatorEl: HTMLElement | null = null;
   public lightThemeBtn: HTMLElement | null = null;
   public darkThemeBtn: HTMLElement | null = null;
+  public annotationBtn: HTMLButtonElement | null = null;
 
   build(container: HTMLElement, view: EditorView, delegate: DocxToolbarDelegate): void {
     container.empty();
@@ -190,7 +192,12 @@ export class DocxToolbar {
     });
     addBtn("Line", "Insert Horizontal Divider", () => DocxCommands.insertHorizontalRule(view));
 
-    // 15. Right Side (Paper Theme Toggle + Save Indicator)
+    addSep();
+
+    // 15. Word annotations (selection -> note -> persistent highlight panel)
+    this.annotationBtn = addBtn("标注", "Word annotations", () => delegate.toggleAnnotations(), "docx-annotation-toggle");
+
+    // 16. Right Side (Paper Theme Toggle + Save Indicator)
     const rightWrap = container.createDiv({ cls: "docx-toolbar-right" });
 
     const themeToggle = ToolbarBuilder.createThemeToggle(rightWrap, delegate.paperTheme, (theme) => {
@@ -210,6 +217,11 @@ export class DocxToolbar {
     if (this.saveIndicatorEl) {
       this.saveIndicatorEl.setText(dirty ? "Saving…" : "Saved");
     }
+  }
+
+  updateAnnotationCount(count: number): void {
+    if (!this.annotationBtn) return;
+    this.annotationBtn.setText(count > 0 ? `标注 ${count}` : "标注");
   }
 
   dispose(): void {

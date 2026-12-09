@@ -151,9 +151,24 @@
   text-align: right;
 }
 
+/* Editor + annotation panel */
+.docx-editor-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.docx-annotation-toggle {
+  white-space: nowrap;
+}
+
 /* Editor Container */
 .docx-editor-host {
   flex: 1;
+  min-width: 0;
+  position: relative;
   overflow-y: auto;
   overflow-x: hidden;
   display: flex;
@@ -1057,6 +1072,370 @@
   background: rgba(255, 255, 255, 0.48);
   border: 2px solid transparent;
   background-clip: padding-box;
+}
+
+/* ==========================================================================
+   Word annotations
+   ========================================================================== */
+
+.docx-ann-panel {
+  flex: 0 0 300px;
+  max-width: 300px;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  overflow: hidden;
+}
+
+.docx-ann-panel--hidden {
+  display: none;
+}
+
+.docx-ann-panel__head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 8px 6px 12px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.docx-ann-panel__title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.docx-ann-panel__count {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  margin-left: 2px;
+  border-radius: 9px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.docx-ann-panel__spacer {
+  flex: 1;
+}
+
+.docx-ann-panel__hint {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.docx-ann-panel__list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 6px 12px;
+}
+
+.docx-ann-panel__empty {
+  padding: 32px 14px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.docx-ann-btn {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 26px;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.docx-ann-btn:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.docx-ann-item {
+  display: flex;
+  gap: 7px;
+  padding: 8px 6px;
+  margin: 2px 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.docx-ann-item:hover {
+  background: var(--background-primary);
+}
+
+.docx-ann-item__dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: rgba(255, 213, 0, 0.85);
+}
+
+.docx-ann-c-yellow { background: rgba(255, 213, 0, 0.85); }
+.docx-ann-c-green { background: rgba(120, 220, 120, 0.85); }
+.docx-ann-c-blue { background: rgba(120, 180, 255, 0.85); }
+.docx-ann-c-pink { background: rgba(255, 150, 200, 0.85); }
+.docx-ann-c-purple { background: rgba(190, 140, 255, 0.85); }
+
+.docx-ann-item__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.docx-ann-item__quote {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  color: var(--text-normal);
+  font-size: 12px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.docx-ann-item__note {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  margin-top: 3px;
+  color: var(--text-muted);
+  opacity: 0.9;
+  font-size: 11px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.docx-ann-item__note.is-empty {
+  opacity: 0.5;
+  font-style: italic;
+}
+
+.docx-ann-item__meta {
+  overflow: hidden;
+  margin-top: 3px;
+  color: var(--text-faint);
+  font-size: 10px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.docx-ann-item__ops {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 0;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.docx-ann-item__ops .docx-ann-btn {
+  min-height: 18px;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.docx-ann-item:hover .docx-ann-item__ops {
+  opacity: 1;
+}
+
+.docx-ann-danger {
+  color: #c62828 !important;
+}
+
+/* Overlay: never part of the ProseMirror document or the saved .docx. */
+.docx-ann-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.docx-ann-hl {
+  position: absolute;
+  z-index: 1;
+  border-radius: 2px;
+  opacity: 0.46;
+  pointer-events: none;
+  box-shadow: inset 0 -1px 0 rgba(120, 80, 0, 0.18);
+}
+
+.docx-ann-bubble {
+  position: fixed;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 999px;
+  background: var(--background-primary);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+
+.docx-ann-bubble button {
+  height: 26px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 26px;
+  cursor: pointer;
+}
+
+.docx-ann-bubble button:hover {
+  background: #1d4ed8;
+}
+
+.docx-ann-composer,
+.docx-ann-pop {
+  position: fixed;
+  z-index: 10001;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.24);
+  font-size: 12px;
+}
+
+.docx-ann-composer__head,
+.docx-ann-pop__head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.docx-ann-composer__quote,
+.docx-ann-pop__quote {
+  overflow: auto;
+  max-height: 54px;
+  margin: 8px 0 6px;
+  padding: 4px 7px;
+  border-left: 3px solid #f5c542;
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.docx-ann-composer__note {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  padding: 6px 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  outline: none;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font: inherit;
+  line-height: 1.5;
+}
+
+.docx-ann-composer__note:focus {
+  border-color: var(--interactive-accent);
+}
+
+.docx-ann-composer__colors {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.docx-ann-sw {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 2px solid var(--background-primary);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--background-modifier-border);
+  cursor: pointer;
+}
+
+.docx-ann-sw.on {
+  box-shadow: 0 0 0 2px var(--interactive-accent);
+}
+
+.docx-ann-sw-yellow { background: rgba(255, 213, 0, 0.95); }
+.docx-ann-sw-green { background: rgba(120, 220, 120, 0.95); }
+.docx-ann-sw-blue { background: rgba(120, 180, 255, 0.95); }
+.docx-ann-sw-pink { background: rgba(255, 150, 200, 0.95); }
+.docx-ann-sw-purple { background: rgba(190, 140, 255, 0.95); }
+
+.docx-ann-composer__foot,
+.docx-ann-pop__foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.docx-ann-composer__tip {
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.docx-ann-primary {
+  color: #2563eb !important;
+  font-weight: 600;
+}
+
+.docx-ann-pop__title {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.docx-ann-pop__note {
+  overflow: auto;
+  max-height: 150px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.docx-ann-pop__meta {
+  margin-top: 6px;
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.docx-ann-pop__foot {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--background-modifier-border);
 }
 
 /* ==========================================================================

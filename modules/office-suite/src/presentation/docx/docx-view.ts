@@ -11,6 +11,8 @@ import { DocxDocument } from "../../infrastructure/docx/docx-document";
 import { DocxToolbar, DocxToolbarDelegate } from "./docx-toolbar";
 import { DocxCommands } from "./docx-commands";
 import { DocxImageView } from "./docx-image-view";
+import { DocxAnnotations } from "./docx-annotations";
+import { DocxAnnotationStore } from "./docx-annotation-store";
 
 export const VIEW_TYPE_DOCX = "docx-editor-view";
 
@@ -36,6 +38,8 @@ export class DocxView extends FileView implements DocxToolbarDelegate {
   docxDoc: DocxDocument | null = null;
   toolbarEl: HTMLElement | null = null;
   editorHostEl: HTMLElement | null = null;
+  workAreaEl: HTMLElement | null = null;
+  annotations: DocxAnnotations | null = null;
   dirty = false;
   paperTheme: "light" | "dark" = "light";
 
@@ -63,6 +67,8 @@ export class DocxView extends FileView implements DocxToolbarDelegate {
   }
 
   async onLoadFile(file: TFile): Promise<void> {
+    this.annotations?.dispose();
+    this.annotations = null;
     this.contentEl.empty();
     this.contentEl.addClass("docx-editor-root");
 
@@ -82,7 +88,8 @@ export class DocxView extends FileView implements DocxToolbarDelegate {
 
     status.remove();
     this.toolbarEl = this.contentEl.createDiv({ cls: "docx-editor-toolbar" });
-    this.editorHostEl = this.contentEl.createDiv({ cls: "docx-editor-host" });
+    this.workAreaEl = this.contentEl.createDiv({ cls: "docx-editor-body" });
+    this.editorHostEl = this.workAreaEl.createDiv({ cls: "docx-editor-host" });
 
     this.setPaperTheme(this.paperTheme);
 
@@ -123,7 +130,10 @@ export class DocxView extends FileView implements DocxToolbarDelegate {
         if (!this.editorView) return;
         const newState = this.editorView.state.apply(tr);
         this.editorView.updateState(newState);
-        if (tr.docChanged) this.scheduleSave();
+        if (tr.docChanged) {
+          this.scheduleSave();
+          this.annotations?.refresh();
+        }
         this.updateToolbarStatus();
       },
       handleDOMEvents: {
@@ -170,9 +180,19 @@ export class DocxView extends FileView implements DocxToolbarDelegate {
       },
     });
 
+    this.annotations = new DocxAnnotations({
+      store: new DocxAnnotationStore(this.app, file.path),
+      host: this.workAreaEl!,
+      editorHost: this.editorHostEl!,
+      root: this.editorView!.dom as HTMLElement,
+      onCountChange: (count) => this.toolbar.updateAnnotationCount(count),
+    });
+
     window.addEventListener("blur", this.onWindowBlur);
     this.toolbar.build(this.toolbarEl, this.editorView, this);
     this.setPaperTheme(this.paperTheme);
+    await this.annotations.load();
+    this.toolbar.updateAnnotationCount(this.annotations.count());
 
     // Trigger initial render of pagination decorations after DOM paints
     window.setTimeout(() => {
@@ -188,6 +208,8 @@ export class DocxView extends FileView implements DocxToolbarDelegate {
 
   async onUnloadFile(file: TFile): Promise<void> {
     window.removeEventListener("blur", this.onWindowBlur);
+    this.annotations?.dispose();
+    this.annotations = null;
     if (this.saveTimer) window.clearTimeout(this.saveTimer);
     if (this.dirty) await this.saveNow();
     this.toolbar.dispose();
@@ -242,5 +264,9 @@ export class DocxView extends FileView implements DocxToolbarDelegate {
 
   private updateToolbarStatus(): void {
     this.toolbar.updateSaveStatus(this.dirty);
+  }
+
+  toggleAnnotations(): void {
+    this.annotations?.togglePanel();
   }
 }

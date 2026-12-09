@@ -4,6 +4,7 @@ import { runTestSuite as runPdfTestSuite } from "./test-pdf-suite";
 import { runPdfTextSelectionTestSuite } from "./test-pdf-text-selection";
 import { runPdfTwoFingerZoomTestSuite } from "./test-pdf-two-finger-zoom";
 import { runPdfCenteringAndLayoutTestSuite } from "./test-pdf-centering-and-layout";
+import { runDocxAnnotationTestSuite } from "./test-docx-annotations";
 
 async function main() {
   console.log("==================================================");
@@ -12,6 +13,9 @@ async function main() {
 
   // 1. Run PPTX Suite
   await runPptxTestSuite();
+
+  // 2. Word annotation persistence
+  runDocxAnnotationTestSuite();
 
   // 2. Run XLSX Spreadsheet Suite
   await runXlsxTestSuite();
