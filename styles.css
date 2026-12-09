@@ -60929,16 +60929,37 @@ body.is-mobile .ribbon-organizer-rg-grip { padding: 8px 6px; margin: -8px -6px; 
 .ribbon-organizer-sb-pintag { margin-left: auto; color: var(--text-faint); font-size: var(--font-ui-smaller); font-style: italic; }
 .ribbon-organizer-sb-item .ribbon-organizer-rg-btns { flex: none; }
 .ribbon-organizer-sb-strip-label { margin-bottom: 6px; }
-/* Desktop 状态栏整行布局（命令切换）：Obsidian 原生把状态栏固定在右侧一段，
-   这里让它横跨整个 app 底部；移动端仍保留自己的浮动状态栏。 */
-body.ribbon-organizer-sb-full-row:not(.is-mobile) .status-bar:not(.ribbon-organizer-sb-strip) {
-  left: 0 !important;
+/* Desktop 状态栏最大布局（命令切换）：从主编辑区左缘延伸到窗口右缘，
+   不覆盖左侧栏；图标横向溢出时可滚动但隐藏滚动条。 */
+body.ribbon-organizer-sb-max:not(.is-mobile) .status-bar:not(.ribbon-organizer-sb-strip) {
+  left: var(--ribbon-organizer-sb-left, 0px) !important;
   right: 0 !important;
-  width: 100% !important;
+  width: auto !important;
   max-width: none !important;
   /* 侧栏底部有自己的 footer，原生 15 层会被压住；抬到 popover 层（30）
-     才能整行盖住，同时仍低于 modal/menu。 */
+     才能盖住右侧栏底部，同时仍低于 modal/menu。 */
   z-index: var(--layer-popover, 30) !important;
+  justify-content: flex-start !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+/* Flexbox 的自动外边距：内容未溢出时把整组图标推到右侧（保持原生观感），
+   溢出后自动收为 0，滚动从最左项开始，所有图标都能滚到。 */
+body.ribbon-organizer-sb-max:not(.is-mobile) .status-bar:not(.ribbon-organizer-sb-strip)::before {
+  content: "";
+  flex: 0 0 0;
+  order: -9999;
+  margin-left: auto;
+}
+body.ribbon-organizer-sb-max:not(.is-mobile) .status-bar:not(.ribbon-organizer-sb-strip) > .status-bar-item {
+  flex: 0 0 auto !important;
+}
+body.ribbon-organizer-sb-max:not(.is-mobile) .status-bar:not(.ribbon-organizer-sb-strip)::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
 }
 /* The strip reuses the status-bar class so theme/plugin item CSS styles the clones, then
  * re-asserts plain in-panel layout (core hides/floats the real bar on some platforms).

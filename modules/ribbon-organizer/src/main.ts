@@ -7,7 +7,7 @@ import { REAPPLY_BURST_LIMIT, REAPPLY_BURST_WINDOW_MS, RIBBON_ARRANGER_PLUGINS, 
 import { RibbonGroup, UNGROUPED_ID, computeMenuRows, computeRibbonLayout, defaultGroups, normalizeGroups, normalizeMoreIcon, normalizeMoreTucked, pruneTucked } from "./core/ribbonGroups";
 import { cmdrHiddenSiblings, computeStatusBarOrder, deriveStatusBarIds, normalizeStatusBarOrder, splitStatusBarId } from "./core/statusBarItems";
 import { SEEN_CAP, StatusBarRule, applyStatusBarRules, normalizeStatusBarModes, normalizeStatusBarRules, normalizeStatusBarSeen, pushSeen } from "./core/statusBarRules";
-import { STATUS_BAR_FULL_ROW_CLASS, StatusBarLayout, normalizeStatusBarLayout } from "./core/statusBarLayout";
+import { STATUS_BAR_MAX_CLASS, STATUS_BAR_MAX_LEFT_VAR, StatusBarLayout, normalizeStatusBarLayout } from "./core/statusBarLayout";
 import { QuickMenu } from "./core/types";
 import { renderIcon } from "./ui/iconRender";
 import { RibbonOrganizerSettingTab } from "./ui/SettingTab";
@@ -154,6 +154,7 @@ export default class RibbonOrganizerPlugin extends Plugin {
   private menuObserver: MutationObserver | null = null;
   private lastMenuOutcome = "not-run"; // surfaced by the diagnostics command
   private statusBarObserver: MutationObserver | null = null;
+  private statusBarLeftObserver: ResizeObserver | null = null;
   private statusBarDisabled = false;
   private statusBarStylesApplied = false; // a write pass ran this session; an emptied config needs one clearing pass
   // One observer per rule-bearing or Compact live item, keyed by id; recreated when the element changes.
@@ -196,9 +197,9 @@ export default class RibbonOrganizerPlugin extends Plugin {
       callback: () => this.setRibbonVisible(false),
     });
     this.addCommand({
-      id: "status-bar-full-row",
-      name: "状态栏整行显示 (Full-row status bar)",
-      callback: () => void this.setStatusBarLayout("full"),
+      id: "status-bar-max",
+      name: "状态栏最大显示 (Max status bar)",
+      callback: () => void this.setStatusBarLayout("max"),
     });
     this.addCommand({
       id: "status-bar-default",
@@ -206,10 +207,18 @@ export default class RibbonOrganizerPlugin extends Plugin {
       callback: () => void this.setStatusBarLayout("default"),
     });
     this.app.workspace.onLayoutReady(() => {
+      this.observeStatusBarMaxLeft();
+      this.updateStatusBarMaxLeft();
+      this.bindStatusBarWheel();
       this.applyGrouping();
       this.applyStatusBarOrder();
       this.observeMenus();
     });
+    this.registerEvent(this.app.workspace.on("layout-change", () => {
+      this.observeStatusBarMaxLeft();
+      this.updateStatusBarMaxLeft();
+    }));
+    this.registerDomEvent(window, "resize", () => this.updateStatusBarMaxLeft());
   }
 
   onunload(): void {
@@ -223,9 +232,12 @@ export default class RibbonOrganizerPlugin extends Plugin {
     this.menuObserver = null;
     this.statusBarObserver?.disconnect();
     this.statusBarObserver = null;
+    this.statusBarLeftObserver?.disconnect();
+    this.statusBarLeftObserver = null;
     document.body.removeClass("ribbon-organizer-mobile-sb");
     document.body.removeClass("ribbon-organizer-sb-docked");
-    document.body.removeClass(STATUS_BAR_FULL_ROW_CLASS);
+    document.body.removeClass(STATUS_BAR_MAX_CLASS);
+    document.body.style.removeProperty(STATUS_BAR_MAX_LEFT_VAR);
     if (this.statusBarSeenTimer !== null) {
       window.clearTimeout(this.statusBarSeenTimer);
       this.statusBarSeenTimer = null;
@@ -929,7 +941,7 @@ export default class RibbonOrganizerPlugin extends Plugin {
     else ribbon?.hide?.();
   }
 
-  /** 状态栏整行 / 默认布局；持久化后在当前窗口立即生效。 */
+  /** 状态栏最大 / 默认布局；持久化后在当前窗口立即生效。 */
   private async setStatusBarLayout(layout: StatusBarLayout): Promise<void> {
     this.settings.statusBarLayout = layout;
     this.applyStatusBarLayout();
@@ -937,8 +949,50 @@ export default class RibbonOrganizerPlugin extends Plugin {
   }
 
   private applyStatusBarLayout(): void {
-    document.body.toggleClass(STATUS_BAR_FULL_ROW_CLASS, this.settings.statusBarLayout === "full");
+    const max = this.settings.statusBarLayout === "max";
+    document.body.toggleClass(STATUS_BAR_MAX_CLASS, max);
+    if (max) {
+      this.updateStatusBarMaxLeft();
+      const bar = statusBarContainer(this.app);
+      if (bar !== null) bar.scrollLeft = 0;
+    }
   }
+
+  /** 监听主编辑区尺寸/位置变化（侧栏折叠不触发 layout-change，但会改 mod-root 宽度）。 */
+  private observeStatusBarMaxLeft(): void {
+    this.statusBarLeftObserver?.disconnect();
+    this.statusBarLeftObserver = null;
+    const root = document.querySelector(".workspace-split.mod-root");
+    if (!(root instanceof HTMLElement)) return;
+    this.statusBarLeftObserver = new ResizeObserver(() => this.updateStatusBarMaxLeft());
+    this.statusBarLeftObserver.observe(root);
+  }
+
+  /** 最大模式从主编辑区（mod-root）左缘开始，不盖住左侧栏。 */
+  private updateStatusBarMaxLeft(): void {
+    if (this.settings.statusBarLayout !== "max") return;
+    const root = document.querySelector(".workspace-split.mod-root");
+    const left = root instanceof HTMLElement ? root.getBoundingClientRect().left : 0;
+    document.body.style.setProperty(STATUS_BAR_MAX_LEFT_VAR, `${Math.max(0, left)}px`);
+  }
+
+  /** 状态栏横向溢出时，把竖向滚轮转成横向滚动；滚动条由 CSS 隐藏。 */
+  private bindStatusBarWheel(): void {
+    const bar = statusBarContainer(this.app);
+    if (bar !== null) {
+      this.registerDomEvent(bar, "wheel", this.onStatusBarWheel, { passive: false });
+    }
+  }
+
+  private onStatusBarWheel = (ev: WheelEvent): void => {
+    if (this.settings.statusBarLayout !== "max") return;
+    const bar = ev.currentTarget;
+    if (!(bar instanceof HTMLElement)) return;
+    if (bar.scrollWidth <= bar.clientWidth + 1) return;
+    if (Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) return;
+    bar.scrollLeft += ev.deltaY;
+    ev.preventDefault();
+  };
 
   // On-device verification loop: iOS has no console, so the state needed to debug the phone
   // ribbon menu is exported through the clipboard instead. Failure surfaces as a Notice plus

@@ -1,11 +1,15 @@
 // Desktop status-bar layout: native (the bar keeps its stock width/offset) or
-// full-row (the bar spans the whole app bottom, edge to edge).
+// max (the bar starts at the main editor's left edge and extends to the app's right edge).
 
-export type StatusBarLayout = "default" | "full";
+export type StatusBarLayout = "default" | "max";
 
-/** Body class that switches the desktop status bar to the full-row layout. */
-export const STATUS_BAR_FULL_ROW_CLASS = "ribbon-organizer-sb-full-row";
+/** Body class that switches the desktop status bar to the max-width layout. */
+export const STATUS_BAR_MAX_CLASS = "ribbon-organizer-sb-max";
+
+/** Body CSS variable carrying the active main-editor left edge in px. */
+export const STATUS_BAR_MAX_LEFT_VAR = "--ribbon-organizer-sb-left";
 
 export function normalizeStatusBarLayout(raw: unknown): StatusBarLayout {
-  return raw === "full" ? "full" : "default";
+  // Persisted builds before the rename stored "full"; both mean the same geometry.
+  return raw === "max" || raw === "full" ? "max" : "default";
 }

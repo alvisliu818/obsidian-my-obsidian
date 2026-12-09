@@ -9,7 +9,8 @@ describe('status bar layout setting', () => {
     expect(normalizeStatusBarLayout('garbage')).toBe('default');
   });
 
-  it('keeps the explicit full-row mode', () => {
-    expect(normalizeStatusBarLayout('full')).toBe('full');
+  it('keeps the explicit max mode and migrates the old full mode', () => {
+    expect(normalizeStatusBarLayout('max')).toBe('max');
+    expect(normalizeStatusBarLayout('full')).toBe('max');
   });
 });
