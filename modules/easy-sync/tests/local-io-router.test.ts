@@ -17,6 +17,7 @@ function makeRig(): {
     absPath: "/ext/Notes",
     label: "Notes",
     remoteSubpath: "_external/Notes",
+    includePaths: [],
     enabled: true,
   }];
   const router = new LocalIoRouter(vault as never, () => roots, fs);
@@ -77,6 +78,7 @@ describe("LocalIoRouter 分流", () => {
       absPath: "/ext/Other",
       label: "Other",
       remoteSubpath: "_external/Other",
+      includePaths: [],
       enabled: true,
     });
     await expect(router.rename(

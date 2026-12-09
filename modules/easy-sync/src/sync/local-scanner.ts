@@ -44,7 +44,9 @@ import {
   EXTERNAL_ROOT_PREFIX,
   EXTERNAL_TMP_DIR_NAME,
   MAX_EXTERNAL_SYNC_PATH_LENGTH,
+  buildExternalSyncPath,
   isExternalPrefixPath,
+  isPathInExternalRootScope,
   isPathProtectedByRetiredPrefix,
   resolveExternalSyncPath,
   type ExternalSyncRoot,
@@ -764,7 +766,8 @@ export class LocalScanner {
     if (!hostPlatformFacts.isDesktopApp) return "deny";
     const resolved = resolveExternalSyncPath(path, this.externalRoots);
     if (!resolved) return "deny";
-    return resolved.root.enabled ? "allow" : "deny";
+    if (!resolved.root.enabled) return "deny";
+    return isPathInExternalRootScope(resolved.root, path) ? "allow" : "deny";
   }
 
   /** Scanner 内部的统一范围判断（文件/文件夹）。 */
@@ -1256,7 +1259,88 @@ export class LocalScanner {
     }
     args.folderPaths.add(rootPath);
     args.scannedDirs.add(rootPath);
-    await this.scanExternalDir(rootPath, args);
+    if (root.includePaths.length === 0) {
+      await this.scanExternalDir(rootPath, args);
+      return;
+    }
+    for (const relativePath of root.includePaths) {
+      await this.scanExternalSelection(
+        buildExternalSyncPath(root, relativePath),
+        args,
+      );
+    }
+  }
+
+  /**
+   * 扫描单个显式选中的库外文件/子目录。
+   *
+   * 选中项不存在时不记入 failedPaths：根仍在，说明是用户删除或改名，
+   * 让计划把远端对应项当作本地删除处理；只有 stat/readdir 的真实错误
+   * 才中止本轮。选中项的父文件夹由 buildFolderSnapshot 补齐。
+   */
+  private async scanExternalSelection(
+    path: string,
+    args: {
+      entries: LocalFileEntry[];
+      skippedLarge: string[];
+      failedPaths: string[];
+      scannedPaths: Set<string>;
+      observedFilePaths: Set<string>;
+      scannedDirs: Set<string>;
+      folderPaths: Set<string>;
+      recoveryCopies: string[];
+    },
+  ): Promise<void> {
+    if (args.scannedPaths.has(path) || args.scannedDirs.has(path)) return;
+    const external = resolveExternalSyncPath(path, this.externalRoots);
+    if (external && external.relativePath) {
+      const parts = external.relativePath.split("/");
+      for (let depth = 1; depth < parts.length; depth++) {
+        const parentPath = buildExternalSyncPath(
+          external.root,
+          parts.slice(0, depth).join("/"),
+        );
+        try {
+          const parentStat = await this.io.lstat(parentPath);
+          if (parentStat?.isSymbolicLink) {
+            this.warnExternalSkipped(path, "父目录是符号链接，不参与库外同步");
+            return;
+          }
+        } catch (error) {
+          this.diag?.warn(
+            "scan",
+            `external selection parent lstat failed — ${parentPath}`,
+            error,
+          );
+          args.failedPaths.push(path);
+          return;
+        }
+      }
+    }
+    let lstat;
+    try {
+      lstat = await this.io.lstat(path);
+    } catch (error) {
+      this.diag?.warn("scan", `external selection lstat failed — ${path}`, error);
+      args.failedPaths.push(path);
+      return;
+    }
+    if (!lstat) {
+      this.diag?.log("scan", `external selection is missing — ${path}`);
+      return;
+    }
+    if (lstat.isSymbolicLink) {
+      this.warnExternalSkipped(path, "符号链接不参与库外同步");
+      return;
+    }
+    if (lstat.type === "folder") {
+      if (this.isPathExcludedByScope(path, "folder")) return;
+      args.folderPaths.add(path);
+      args.scannedDirs.add(path);
+      await this.scanExternalDir(path, args);
+      return;
+    }
+    await this.scanExternalFile(path, args);
   }
 
   private async scanExternalDir(

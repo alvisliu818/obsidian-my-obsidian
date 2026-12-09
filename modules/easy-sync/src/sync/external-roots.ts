@@ -29,6 +29,14 @@ export interface ExternalSyncRoot {
   label: string;
   /** 完整同步前缀，始终以 `_external/` 开头，不含末尾斜杠。 */
   remoteSubpath: string;
+  /**
+   * 根内相对路径白名单；空数组表示同步整个根。
+   *
+   * 例如根 `D:\Data`、`remoteSubpath=_external/Data` 时，
+   * `includePaths=["Notes/a.md"]` 只扫描 `D:\Data\Notes\a.md`；
+   * 扫描路径仍是 `_external/Data/Notes/a.md`，远端布局不因收窄范围改变。
+   */
+  includePaths: string[];
   /** 桌面端是否参与同步；移动端一律跳过。 */
   enabled: boolean;
 }
@@ -123,6 +131,85 @@ export function buildExternalSyncPath(
 ): string {
   const rel = normalizeSyncSlashPath(relativePath);
   return rel ? `${root.remoteSubpath}/${rel}` : root.remoteSubpath;
+}
+
+/** 根内相对路径（正斜杠，无首尾斜杠）；根自身返回空串，不在根下返回 null。 */
+export function relativePathUnderExternalRoot(
+  rootAbsPath: string,
+  absPath: string,
+): string | null {
+  const root = rootAbsPath.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+  const target = absPath.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!root || !target) return null;
+  const rootKey = root.toLowerCase();
+  const targetKey = target.toLowerCase();
+  if (targetKey === rootKey) return "";
+  if (!targetKey.startsWith(`${rootKey}/`)) return null;
+  const relative = target.slice(root.length).replace(/^\/+/, "");
+  return normalizeExternalRelativePath(relative);
+}
+
+/**
+ * 规范化根内相对路径。空串、绝对路径、`.`/`..` 段都拒绝。
+ * 该函数只处理路径形状，不检查文件是否存在。
+ */
+export function normalizeExternalRelativePath(raw: string): string | null {
+  const normalized = normalizeSyncSlashPath(raw);
+  if (!normalized) return null;
+  if (/^[A-Za-z]:/.test(normalized) || normalized.startsWith("//")) return null;
+  const segments = normalized.split("/");
+  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    return null;
+  }
+  return segments.join("/");
+}
+
+/**
+ * 规范化根的 includePaths：过滤非法项、去重，并把已被父目录覆盖的子路径折叠掉。
+ * 结果保留用户添加顺序；路径比较大小写不敏感。
+ */
+export function normalizeExternalIncludePaths(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const kept: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const path = normalizeExternalRelativePath(item);
+    if (!path) continue;
+    if (kept.some((existing) => isPathUnderSubpath(path, existing))) continue;
+    for (let index = kept.length - 1; index >= 0; index--) {
+      if (isPathUnderSubpath(kept[index], path)) kept.splice(index, 1);
+    }
+    if (!kept.some((existing) => existing.toLowerCase() === path.toLowerCase())) {
+      kept.push(path);
+    }
+  }
+  return kept;
+}
+
+/**
+ * 同步路径是否落在根的当前范围。
+ *
+ * `includePaths` 为空时整根同步；否则只允许：
+ * - 选中路径本身及其后代；
+ * - 选中路径的祖先目录（远端拓扑需要这些父文件夹）；
+ * - 根路径本身。
+ * 兄弟目录/文件一律不命中，用于把“取消选择”保护成远端不删除。
+ */
+export function isPathInExternalRootScope(
+  root: Pick<ExternalSyncRoot, "remoteSubpath" | "includePaths">,
+  path: string,
+): boolean {
+  if (!isPathUnderSubpath(path, root.remoteSubpath)) return false;
+  const includePaths = root.includePaths ?? [];
+  if (includePaths.length === 0) return true;
+  const scopePaths = includePaths
+    .map((relativePath) => buildExternalSyncPath(root, relativePath))
+    .filter(Boolean);
+  return scopePaths.some(
+    (scopePath) =>
+      isPathUnderSubpath(path, scopePath)
+      || isPathUnderSubpath(scopePath, path),
+  );
 }
 
 /** 同步路径是否落在保留前缀下（大小写不敏感）。 */
@@ -249,6 +336,7 @@ export function normalizeExternalSyncRoots(value: unknown): ExternalSyncRoot[] {
         ? record.label.trim()
         : absPath.split(/[\\/]/).filter(Boolean).pop() || "external",
       remoteSubpath,
+      includePaths: normalizeExternalIncludePaths(record.includePaths),
       enabled: record.enabled !== false,
     });
   }

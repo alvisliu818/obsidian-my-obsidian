@@ -5,12 +5,16 @@ import {
   buildExternalSyncPath,
   defaultRemoteSubpath,
   isExternalPrefixPath,
+  isPathInExternalRootScope,
   isPathProtectedByRetiredPrefix,
   isPathUnderSubpath,
   mirrorSubpathFromAbsPath,
+  normalizeExternalIncludePaths,
+  normalizeExternalRelativePath,
   normalizeExternalSubpath,
   normalizeExternalSyncRoots,
   normalizeRetiredExternalPrefixes,
+  relativePathUnderExternalRoot,
   resolveExternalSyncPath,
   safeExternalSegment,
   validateExternalRoot,
@@ -23,6 +27,7 @@ function root(overrides: Partial<ExternalSyncRoot> = {}): ExternalSyncRoot {
     absPath: "D:\\Data\\Notes",
     label: "Notes",
     remoteSubpath: "_external/Notes",
+    includePaths: [],
     enabled: true,
     ...overrides,
   };
@@ -91,8 +96,64 @@ describe("external-roots 路径解析", () => {
   });
 });
 
-describe("external-roots 配置校验", () => {
-  it("拒绝库内目录、重复根与重叠远端路径", () => {
+describe("external-roots 根内范围", () => {
+  it("相对路径规范化：拒绝空串、绝对路径和 . / .. 段", () => {
+    expect(normalizeExternalRelativePath("notes\\a.md")).toBe("notes/a.md");
+    expect(normalizeExternalRelativePath("./notes/a.md")).toBeNull();
+    expect(normalizeExternalRelativePath("../notes/a.md")).toBeNull();
+    expect(normalizeExternalRelativePath("D:\\Data\\Notes")).toBeNull();
+    expect(normalizeExternalRelativePath("  ")).toBeNull();
+  });
+
+  it("includePaths 去重并折叠已被父目录覆盖的子路径", () => {
+    expect(normalizeExternalIncludePaths([
+      "sub/a.md",
+      "sub",
+      "Other\\x.md",
+      "../bad",
+      "sub/a.md",
+    ])).toEqual(["sub", "Other/x.md"]);
+    expect(normalizeExternalIncludePaths("not-an-array")).toEqual([]);
+  });
+
+  it("绝对路径换算为根内相对路径", () => {
+    expect(relativePathUnderExternalRoot(
+      "D:\\Data\\Notes",
+      "D:\\Data\\Notes\\sub\\a.md",
+    )).toBe("sub/a.md");
+    expect(relativePathUnderExternalRoot(
+      "D:\\Data\\Notes",
+      "d:\\data\\notes",
+    )).toBe("");
+    expect(relativePathUnderExternalRoot(
+      "D:\\Data\\Notes",
+      "D:\\Data\\Notes2\\a.md",
+    )).toBeNull();
+    expect(relativePathUnderExternalRoot(
+      "D:\\Data\\Notes",
+      "D:\\Data\\Notes\\..\\Other\\a.md",
+    )).toBeNull();
+  });
+
+  it("范围门禁包含选中项、其后代与祖先，不吞兄弟路径", () => {
+    const full = root();
+    expect(isPathInExternalRootScope(full, "_external/Notes/a.md")).toBe(true);
+    expect(isPathInExternalRootScope(full, "_external/Notes/other/a.md")).toBe(true);
+
+    const selective = root({ includePaths: ["sub/a.md"] });
+    expect(isPathInExternalRootScope(selective, "_external/Notes")).toBe(true);
+    expect(isPathInExternalRootScope(selective, "_external/Notes/sub")).toBe(true);
+    expect(isPathInExternalRootScope(selective, "_external/Notes/sub/a.md")).toBe(true);
+    expect(isPathInExternalRootScope(selective, "_external/Notes/sub/b.md")).toBe(false);
+    expect(isPathInExternalRootScope(selective, "_external/Notes/sub2/a.md")).toBe(false);
+
+    const folder = root({ includePaths: ["sub"] });
+    expect(isPathInExternalRootScope(folder, "_external/Notes/sub/deep/a.md")).toBe(true);
+    expect(isPathInExternalRootScope(folder, "_external/Notes/a.md")).toBe(false);
+  });
+});
+
+describe("external-roots 配置校验", () => {  it("拒绝库内目录、重复根与重叠远端路径", () => {
     expect(validateExternalRoot({
       absPath: "D:\\Vault\\Notes",
       remoteSubpath: "_external/Notes",
@@ -126,7 +187,7 @@ describe("external-roots 配置校验", () => {
 describe("external-roots 持久化规范化", () => {
   it("过滤非法项、去重并补默认 enabled", () => {
     const roots = normalizeExternalSyncRoots([
-      { id: "a", absPath: "D:\\A", remoteSubpath: "_external/A" },
+      { id: "a", absPath: "D:\\A", remoteSubpath: "_external/A", includePaths: ["sub", "../bad"] },
       { id: "b", absPath: "D:\\A\\", remoteSubpath: "_external/B" },
       { id: "c", absPath: "relative", remoteSubpath: "_external/C" },
       { id: "d", absPath: "D:\\D", remoteSubpath: "bad/D" },
@@ -136,6 +197,7 @@ describe("external-roots 持久化规范化", () => {
     expect(roots[0]).toMatchObject({
       absPath: "D:\\A",
       remoteSubpath: "_external/A",
+      includePaths: ["sub"],
       enabled: true,
     });
   });

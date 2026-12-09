@@ -165,6 +165,17 @@ export interface LocaleStrings {
   "settings.externalRoots.mobileDisabled": string;
   "settings.externalRoots.addedNotice": string;
   "settings.externalRoots.removedNotice": string;
+  "settings.externalRoots.scope.full": string;
+  "settings.externalRoots.scope.selected": string;
+  "settings.externalRoots.scope.optionalName": string;
+  "settings.externalRoots.scope.optionalDesc": string;
+  "settings.externalRoots.scope.addPlaceholder": string;
+  "settings.externalRoots.scope.add": string;
+  "settings.externalRoots.scope.remove": string;
+  "settings.externalRoots.scope.clear": string;
+  "settings.externalRoots.scope.addedNotice": string;
+  "settings.externalRoots.scope.removedNotice": string;
+  "settings.externalRoots.scope.clearedNotice": string;
   "settings.externalRoots.error": string;
   "settings.syncEditor.name": string;
   "settings.syncEditor.desc": string;

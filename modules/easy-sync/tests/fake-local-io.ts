@@ -77,6 +77,18 @@ export class FakeExternalFs implements NodeFsPromisesLike {
     };
   }
 
+  async lstat(path: string) {
+    const entry = this.entries.get(normalizePath(path));
+    if (!entry) return notFound();
+    return {
+      isDirectory: () => entry.dir,
+      isFile: () => !entry.dir,
+      isSymbolicLink: () => entry.link,
+      size: entry.bytes.byteLength,
+      mtimeMs: entry.mtimeMs,
+    };
+  }
+
   async readFile(path: string): Promise<Uint8Array> {
     const entry = this.entries.get(normalizePath(path));
     if (!entry || entry.dir) return notFound();
@@ -168,6 +180,8 @@ export class FakeExternalFs implements NodeFsPromisesLike {
   async access(path: string): Promise<void> {
     if (!this.entries.has(normalizePath(path))) notFound();
   }
+
+  // NodeFsPromisesLike also exposes lstat; kept above next to stat.
 }
 
 /** 最小 Vault 桩：库内扫描为空，适配器读写走内存。 */

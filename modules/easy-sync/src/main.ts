@@ -96,9 +96,15 @@ import { SyncPathSettingsUpdateError } from "./sync/sync-path-settings-error";
 import {
   EXTERNAL_ROOT_PREFIX,
   defaultRemoteSubpath,
+  isAbsoluteLocalPath,
+  isPathUnderSubpath,
+  normalizeExternalIncludePaths,
+  normalizeExternalRelativePath,
   normalizeExternalSubpath,
   normalizeExternalSyncRoots,
   normalizeRetiredExternalPrefixes,
+  relativePathUnderExternalRoot,
+  toAbsolutePath,
   validateExternalRoot,
   type ExternalSyncRoot,
 } from "./sync/external-roots";
@@ -747,6 +753,7 @@ function sameExternalSyncRoots(
     id: root.id,
     absPath: root.absPath.replace(/[\\/]+$/, "").toLowerCase(),
     remoteSubpath: root.remoteSubpath.toLowerCase(),
+    includePaths: [...root.includePaths].map((path) => path.toLowerCase()).sort(),
     enabled: root.enabled,
   });
   const rightKeys = new Set(right.map(key));
@@ -11927,13 +11934,24 @@ export default class EasySyncPlugin extends Plugin {
   }
 
   getExternalSyncRoots(): ExternalSyncRoot[] {
-    return this.externalSyncRoots.map((root) => ({ ...root }));
+    return this.externalSyncRoots.map((root) => ({
+      ...root,
+      includePaths: [...root.includePaths],
+    }));
   }
 
-  /** 一键把库外目录加入同步；默认远端位置 `_external/<目录名>`。 */
+  /** 一键把库外目录加入同步；默认远端位置 `_external/<目录名>`。
+   *
+   * `includePaths` 可选，表示只同步根内这些文件/子目录；不加则整根同步。
+   * 支持相对该根的路径，也接受根内绝对路径。
+   */
   async addExternalRootToSync(
     absPath: string,
-    options?: string | Readonly<{ label?: string; remoteSubpath?: string }>,
+    options?: string | Readonly<{
+      label?: string;
+      remoteSubpath?: string;
+      includePaths?: readonly string[];
+    }>,
   ): Promise<void> {
     if (!this.platformFacts.isDesktopApp) {
       throw new Error("库外同步仅支持桌面端");
@@ -11975,6 +11993,29 @@ export default class EasySyncPlugin extends Plugin {
     const stat = await inspectAbsoluteLocalPath(target);
     if (!stat) throw new Error("目录不存在或不可读");
     if (stat.type !== "folder") throw new Error("只能同步文件夹");
+
+    const includePaths: string[] = [];
+    for (const raw of requested.includePaths ?? []) {
+      const trimmed = typeof raw === "string" ? raw.trim() : "";
+      if (!trimmed) continue;
+      let relative = relativePathUnderExternalRoot(target, trimmed);
+      if (relative === null) {
+        if (isAbsoluteLocalPath(trimmed)) {
+          throw new Error(`同步范围不在该库外根下：${trimmed}`);
+        }
+        relative = normalizeExternalRelativePath(trimmed);
+        if (!relative) {
+          throw new Error(`同步范围不是合法的根内相对路径：${trimmed}`);
+        }
+      }
+      if (relative === "") continue;
+      const scopeStat = await inspectAbsoluteLocalPath(
+        toAbsolutePath({ absPath: target }, relative),
+      );
+      if (!scopeStat) throw new Error(`同步范围不存在或不可读：${trimmed}`);
+      includePaths.push(relative);
+    }
+
     const root: ExternalSyncRoot = {
       id: typeof crypto !== "undefined"
         && typeof crypto.randomUUID === "function"
@@ -11983,6 +12024,7 @@ export default class EasySyncPlugin extends Plugin {
       absPath: target,
       label: displayLabel,
       remoteSubpath,
+      includePaths: normalizeExternalIncludePaths(includePaths),
       enabled: true,
     };
     await this.updateSyncPathSettings({
@@ -12031,6 +12073,108 @@ export default class EasySyncPlugin extends Plugin {
         root.absPath.replace(/[\\/]+$/, "").toLowerCase() === target
           ? { ...root, enabled }
           : root),
+    });
+    this.autoSyncDirtyHint.mark();
+  }
+
+  /** 查找绝对路径对应的库外根（大小写与末尾斜杠不敏感）。 */
+  private findExternalSyncRoot(absPath: string): ExternalSyncRoot | undefined {
+    const target = absPath.trim().replace(/[\\/]+$/, "").toLowerCase();
+    return this.externalSyncRoots.find(
+      (root) => root.absPath.replace(/[\\/]+$/, "").toLowerCase() === target,
+    );
+  }
+
+  /**
+   * 把根内某个文件或子目录加入同步范围。
+   *
+   * `absPath` 可以是绝对路径，也可以是相对该根的路径。第一次收窄范围后，
+   * 未选中的同根路径会被范围门禁保护，既不上传也不删除云端副本。
+   */
+  async addExternalRootScopeToSync(
+    rootAbsPath: string,
+    selectedPath: string,
+  ): Promise<void> {
+    if (!this.platformFacts.isDesktopApp) {
+      throw new Error("库外同步仅支持桌面端");
+    }
+    const root = this.findExternalSyncRoot(rootAbsPath);
+    if (!root) throw new Error("库外同步根不存在");
+    const raw = selectedPath.trim();
+    if (!raw) throw new Error("路径不能为空");
+
+    let relative = relativePathUnderExternalRoot(root.absPath, raw);
+    if (relative === null) {
+      if (isAbsoluteLocalPath(raw)) {
+        throw new Error("选择路径不在该库外根下");
+      }
+      relative = normalizeExternalRelativePath(raw);
+      if (!relative) throw new Error("范围路径必须是根内相对路径，且不能包含 . 或 .. 段");
+    }
+
+    if (relative === "") {
+      await this.clearExternalRootScope(root.absPath);
+      return;
+    }
+
+    const target = toAbsolutePath(root, relative);
+    const stat = await inspectAbsoluteLocalPath(target);
+    if (!stat) throw new Error("路径不存在或不可读");
+    const includePaths = normalizeExternalIncludePaths([
+      ...root.includePaths,
+      relative,
+    ]);
+    await this.updateSyncPathSettings({
+      externalSyncRoots: this.externalSyncRoots.map((candidate) =>
+        candidate.id === root.id
+          ? { ...candidate, includePaths }
+          : candidate),
+    });
+    this.autoSyncDirtyHint.mark();
+  }
+
+  /** 从根的同步范围移除一个已选中的文件/子目录；云端副本保留。 */
+  async removeExternalRootScopeFromSync(
+    rootAbsPath: string,
+    selectedPath: string,
+  ): Promise<void> {
+    const root = this.findExternalSyncRoot(rootAbsPath);
+    if (!root) throw new Error("库外同步根不存在");
+    const raw = selectedPath.trim();
+    if (!raw) throw new Error("路径不能为空");
+
+    let relative = relativePathUnderExternalRoot(root.absPath, raw);
+    if (relative === null) {
+      if (isAbsoluteLocalPath(raw)) {
+        throw new Error("选择路径不在该库外根下");
+      }
+      relative = normalizeExternalRelativePath(raw);
+    }
+    if (!relative) throw new Error("范围路径不是合法的相对路径");
+
+    const includePaths = root.includePaths.filter(
+      (scope) => !isPathUnderSubpath(scope, relative),
+    );
+    if (includePaths.length === root.includePaths.length) return;
+    await this.updateSyncPathSettings({
+      externalSyncRoots: this.externalSyncRoots.map((candidate) =>
+        candidate.id === root.id
+          ? { ...candidate, includePaths }
+          : candidate),
+    });
+    this.autoSyncDirtyHint.mark();
+  }
+
+  /** 恢复整根同步；已选范围清空，但不会主动删除任何云端文件。 */
+  async clearExternalRootScope(rootAbsPath: string): Promise<void> {
+    const root = this.findExternalSyncRoot(rootAbsPath);
+    if (!root) throw new Error("库外同步根不存在");
+    if (root.includePaths.length === 0) return;
+    await this.updateSyncPathSettings({
+      externalSyncRoots: this.externalSyncRoots.map((candidate) =>
+        candidate.id === root.id
+          ? { ...candidate, includePaths: [] }
+          : candidate),
     });
     this.autoSyncDirtyHint.mark();
   }

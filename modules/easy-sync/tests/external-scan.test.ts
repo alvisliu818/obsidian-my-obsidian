@@ -32,6 +32,7 @@ const notesRoot: ExternalSyncRoot = {
   absPath: "/ext/Notes",
   label: "Notes",
   remoteSubpath: "_external/Notes",
+  includePaths: [],
   enabled: true,
 };
 
@@ -137,5 +138,82 @@ describe("LocalScanner 库外根扫描", () => {
     const { holder, scanner } = makeScanner();
     activate(holder, scanner, [notesRoot]);
     expect(scanner.shouldSyncPath("_external/Unknown/a.md")).toBe(false);
+  });
+});
+
+describe("LocalScanner 库外根选择性范围", () => {
+  it("只扫描选中的文件，未选中兄弟路径不参与", async () => {
+    const { fs, holder, scanner } = makeScanner();
+    seedNotes(fs);
+    activate(holder, scanner, [{ ...notesRoot, includePaths: ["a.md"] }]);
+
+    const result = await scanner.scanAll();
+    expect(result.entries.map((entry) => entry.path)).toEqual([
+      "_external/Notes/a.md",
+    ]);
+    expect(result.folders.map((folder) => folder.path)).toEqual([
+      "_external/Notes",
+    ]);
+    expect(scanner.shouldSyncPath("_external/Notes/a.md")).toBe(true);
+    expect(scanner.shouldSyncPath("_external/Notes/sub/b.md")).toBe(false);
+  });
+
+  it("只扫描选中的子目录，并为空/非空子树保留父文件夹", async () => {
+    const { fs, holder, scanner } = makeScanner();
+    seedNotes(fs);
+    fs.addDir("/ext/Notes/empty");
+    activate(holder, scanner, [{ ...notesRoot, includePaths: ["sub", "empty"] }]);
+
+    const result = await scanner.scanAll();
+    expect(result.entries.map((entry) => entry.path).sort()).toEqual([
+      "_external/Notes/sub/b.md",
+    ]);
+    expect(result.folders.map((folder) => folder.path).sort()).toEqual([
+      "_external/Notes",
+      "_external/Notes/empty",
+      "_external/Notes/sub",
+    ]);
+    expect(scanner.shouldSyncFolderPath("_external/Notes/sub")).toBe(true);
+    expect(scanner.shouldSyncFolderPath("_external/Notes/other")).toBe(false);
+  });
+
+  it("选中单个文件时补出父文件夹，未选中路径不参与计划", async () => {
+    const { fs, holder, scanner } = makeScanner();
+    seedNotes(fs);
+    activate(holder, scanner, [{ ...notesRoot, includePaths: ["sub/b.md"] }]);
+
+    const result = await scanner.scanAll();
+    expect(result.entries.map((entry) => entry.path)).toEqual([
+      "_external/Notes/sub/b.md",
+    ]);
+    expect(result.folders.map((folder) => folder.path).sort()).toEqual([
+      "_external/Notes",
+      "_external/Notes/sub",
+    ]);
+    expect(scanner.shouldSyncFolderPath("_external/Notes")).toBe(true);
+    expect(scanner.shouldSyncFolderPath("_external/Notes/sub")).toBe(true);
+  });
+
+  it("选中的路径不存在时不算整轮失败，但仍允许计划处理远端删除", async () => {
+    const { fs, holder, scanner } = makeScanner();
+    seedNotes(fs);
+    activate(holder, scanner, [{ ...notesRoot, includePaths: ["missing.md"] }]);
+
+    const result = await scanner.scanAll();
+    expect(result.entries).toEqual([]);
+    expect(result.complete).toBe(true);
+    expect(result.failedPaths).toEqual([]);
+    expect(scanner.shouldSyncPath("_external/Notes/missing.md")).toBe(true);
+    expect(scanner.shouldSyncPath("_external/Notes/a.md")).toBe(false);
+  });
+
+  it("选中的符号链接被跳过", async () => {
+    const { fs, holder, scanner } = makeScanner();
+    seedNotes(fs);
+    activate(holder, scanner, [{ ...notesRoot, includePaths: ["link.md"] }]);
+
+    const result = await scanner.scanAll();
+    expect(result.entries).toEqual([]);
+    expect(result.failedPaths).toEqual([]);
   });
 });

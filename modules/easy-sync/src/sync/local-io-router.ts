@@ -19,6 +19,8 @@ export interface LocalStat {
   type: "file" | "folder";
   size: number;
   mtime: number;
+  /** 仅 lstat 会填写；普通 stat 跟随符号链接，不填。 */
+  isSymbolicLink?: boolean;
 }
 
 /** 一个目录项；库内 adapter 无法区分符号链接，恒为 false。 */
@@ -34,6 +36,13 @@ export interface NodeFsPromisesLike {
   stat(path: string): Promise<{
     isDirectory(): boolean;
     isFile(): boolean;
+    size: number;
+    mtimeMs: number;
+  }>;
+  lstat(path: string): Promise<{
+    isDirectory(): boolean;
+    isFile(): boolean;
+    isSymbolicLink(): boolean;
     size: number;
     mtimeMs: number;
   }>;
@@ -76,6 +85,13 @@ export function createNodeFsPromises(): NodeFsPromisesLike {
         size: number;
         mtimeMs: number;
       }>;
+      lstat(path: string): Promise<{
+        isDirectory(): boolean;
+        isFile(): boolean;
+        isSymbolicLink(): boolean;
+        size: number;
+        mtimeMs: number;
+      }>;
       readFile(path: string): Promise<Uint8Array>;
       readFile(path: string, encoding: "utf8"): Promise<string>;
       writeFile(path: string, data: Uint8Array): Promise<void>;
@@ -97,6 +113,7 @@ export function createNodeFsPromises(): NodeFsPromisesLike {
   };
   return {
     stat: (path) => fs.promises.stat(path),
+    lstat: (path) => fs.promises.lstat(path),
     readFile: (path) => fs.promises.readFile(path),
     readFileText: (path) => fs.promises.readFile(path, "utf8"),
     writeFile: (path, data) => fs.promises.writeFile(path, data),
@@ -216,6 +233,24 @@ export class LocalIoRouter {
       return true;
     } catch (error) {
       if (isNotFoundError(error)) return false;
+      throw error;
+    }
+  }
+
+  /** 不跟随符号链接的 stat；仅库外路径使用。 */
+  async lstat(path: string): Promise<LocalStat | null> {
+    const external = this.resolveExternal(path);
+    if (!external) return null;
+    try {
+      const stat = await this.fs().lstat(external.absPath);
+      return {
+        type: stat.isDirectory() ? "folder" : "file",
+        size: stat.size,
+        mtime: stat.mtimeMs,
+        isSymbolicLink: stat.isSymbolicLink(),
+      };
+    } catch (error) {
+      if (isNotFoundError(error)) return null;
       throw error;
     }
   }

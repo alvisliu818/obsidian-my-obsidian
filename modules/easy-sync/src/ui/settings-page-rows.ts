@@ -121,7 +121,13 @@ export function applyExternalRootsRow(
     wrap.createDiv({ text: t("settings.externalRoots.empty") });
   }
   for (const root of roots) {
-    const row = wrap.createDiv();
+    const block = wrap.createDiv({ cls: "easy-sync-external-root" });
+    block.setCssStyles({
+      display: "flex",
+      flexDirection: "column",
+      gap: "6px",
+    });
+    const row = block.createDiv();
     row.setCssStyles({ display: "flex", alignItems: "center", gap: "8px" });
     const info = row.createDiv();
     info.setCssStyles({ flex: "1", minWidth: "0" });
@@ -164,6 +170,114 @@ export function applyExternalRootsRow(
             }
             host.refresh();
           }));
+
+    const scope = block.createDiv({ cls: "easy-sync-external-root-scope" });
+    scope.setCssStyles({
+      marginLeft: "12px",
+      paddingLeft: "10px",
+      borderLeft: "2px solid var(--background-modifier-border)",
+      display: "flex",
+      flexDirection: "column",
+      gap: "4px",
+    });
+    scope.createDiv({
+      text: root.includePaths.length === 0
+        ? t("settings.externalRoots.scope.full")
+        : t("settings.externalRoots.scope.selected", {
+            count: String(root.includePaths.length),
+          }),
+    }).setCssStyles({ fontSize: "12px", opacity: "0.8" });
+    for (const includePath of root.includePaths) {
+      const scopeRow = scope.createDiv();
+      scopeRow.setCssStyles({
+        display: "flex",
+        alignItems: "center",
+        gap: "6px",
+        minWidth: "0",
+      });
+      const pathText = scopeRow.createDiv({ text: includePath });
+      pathText.setCssStyles({
+        flex: "1",
+        minWidth: "0",
+        fontSize: "12px",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        whiteSpace: "nowrap",
+      });
+      pathText.setAttr("title", includePath);
+      new ExtraButtonComponent(scopeRow)
+        .setIcon("x")
+        .setTooltip(t("settings.externalRoots.scope.remove"))
+        .onClick(async () => {
+          try {
+            await plugin.removeExternalRootScopeFromSync(
+              root.absPath,
+              includePath,
+            );
+            new Notice(t("settings.externalRoots.scope.removedNotice", {
+              path: includePath,
+            }));
+            host.noteExclusionChange();
+          } catch (error) {
+            new Notice(
+              `${t("settings.externalRoots.error")}: ${describeError(error)}`,
+            );
+          }
+          host.refresh();
+        });
+    }
+
+    let scopeValue = "";
+    new Setting(scope)
+      .addText((text) =>
+        text
+          .setPlaceholder(t("settings.externalRoots.scope.addPlaceholder"))
+          .onChange((value) => {
+            scopeValue = value;
+          }))
+      .addButton((button) =>
+        button
+          .setButtonText(t("settings.externalRoots.scope.add"))
+          .onClick(async () => {
+            try {
+              if (!scopeValue.trim()) {
+                throw new Error(t("settings.externalRoots.scope.addPlaceholder"));
+              }
+              await plugin.addExternalRootScopeToSync(
+                root.absPath,
+                scopeValue,
+              );
+              new Notice(t("settings.externalRoots.scope.addedNotice", {
+                path: scopeValue.trim(),
+              }));
+              host.noteExclusionChange();
+            } catch (error) {
+              new Notice(
+                `${t("settings.externalRoots.error")}: ${describeError(error)}`,
+              );
+            }
+            host.refresh();
+          }));
+    if (root.includePaths.length > 0) {
+      new Setting(scope)
+        .addButton((button) =>
+          button
+            .setButtonText(t("settings.externalRoots.scope.clear"))
+            .onClick(async () => {
+              try {
+                await plugin.clearExternalRootScope(root.absPath);
+                new Notice(t("settings.externalRoots.scope.clearedNotice", {
+                  path: root.label,
+                }));
+                host.noteExclusionChange();
+              } catch (error) {
+                new Notice(
+                  `${t("settings.externalRoots.error")}: ${describeError(error)}`,
+                );
+              }
+              host.refresh();
+            }));
+    }
   }
 
   if (!plugin.platformFacts.isDesktopApp) {
@@ -174,6 +288,7 @@ export function applyExternalRootsRow(
   let pathValue = "";
   let mode = "default";
   let customValue = "";
+  let addScopeValue = "";
   new Setting(wrap)
     .addText((text) =>
       text
@@ -216,7 +331,12 @@ export function applyExternalRootsRow(
               }
               remoteSubpath = `${EXTERNAL_ROOT_PREFIX}/${custom}`;
             }
-            await plugin.addExternalRootToSync(absPath, { remoteSubpath });
+            await plugin.addExternalRootToSync(absPath, {
+              remoteSubpath,
+              includePaths: addScopeValue.trim()
+                ? [addScopeValue.trim()]
+                : undefined,
+            });
             new Notice(t("settings.externalRoots.addedNotice", { path: absPath }));
             host.noteExclusionChange();
           } catch (error) {
@@ -225,6 +345,16 @@ export function applyExternalRootsRow(
             );
           }
           host.refresh();
+        }));
+
+  new Setting(wrap)
+    .setName(t("settings.externalRoots.scope.optionalName"))
+    .setDesc(t("settings.externalRoots.scope.optionalDesc"))
+    .addText((text) =>
+      text
+        .setPlaceholder(t("settings.externalRoots.scope.addPlaceholder"))
+        .onChange((value) => {
+          addScopeValue = value;
         }));
 }
 
