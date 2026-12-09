@@ -4233,6 +4233,20 @@ body.lgp-table-editor-cursor * {
   text-decoration: underline;
 }
 
+/* 原生编辑器路径栏：路径比标签页宽度更长时保持单行，横向滚动查看完整路径。
+   只作用于原生 Markdown 视图，不影响 Tine / 自定义视图的头部。滚动条隐藏，
+   与标签栏其余横向滚动区域一致；触控板横滑和 Shift+滚轮都可滚动。 */
+.workspace-leaf-content[data-type="markdown"] .view-header-title-parent {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  overscroll-behavior-x: contain;
+}
+.workspace-leaf-content[data-type="markdown"] .view-header-title-parent::-webkit-scrollbar {
+  display: none;
+}
+
 /* 路径菜单里"当前所在那一级"的高亮（VSCode 面包屑的同款观感）。
    不用 setChecked——那个画的是"已勾选"，放在"你在这里"上会读错。 */
 .menu-item.lgp-hdr-current {
