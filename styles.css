@@ -4243,6 +4243,10 @@ body.lgp-table-editor-cw-cursor * {
   padding-top: 0;
   padding-bottom: 0;
   box-sizing: border-box;
+  font-size: var(--font-ui-smaller);
+}
+.vt-recent-open .logseq-mount-name {
+  font-size: var(--font-ui-smaller);
 }
 
 .logseq-mount-head,
@@ -6007,6 +6011,9 @@ span.lgp-hdr-ctx-open {
   display: flex;
   flex-direction: column;
   height: 100%;
+  /* 用户 2026-12-09：整面板文字再小一档——标题、条目名都跟着缩，
+     路径仍用 smallest，保持两级的层次。 */
+  font-size: var(--font-ui-smaller);
 }
 
 .lg-recent__bar {
