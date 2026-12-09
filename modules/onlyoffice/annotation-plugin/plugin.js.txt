@@ -403,6 +403,15 @@
                 // viewer 里的 left/top；它不受 devicePixelRatio 影响。
                 // 再除一次 whf/dpr 会让气泡按 1/dpr 往左上缩，150% 屏幕
                 // 缩放下正好偏出半个选区。这里保持原始 CSS 坐标即可。
+                //
+                // 和思源版保持一致：asc_GetSelectionBounds() 已经是相对
+                // OnlyOffice iframe 的 CSS 坐标，只需加 viewer 的 ma/ka；
+                // iframe 相对宿主的偏移由顶层 placeBubble 负责补。
+                var viewerX = Number(st.ma) || 0;
+                // asc_GetSelectionBounds() 的 y 是相对页面正文的坐标：
+                // wa.ka 只到工具栏底部，还要加页面顶部留白 wa.fpf 和
+                // viewer 的 6px 内边距，才能落到屏幕上真实的选区顶边。
+                var viewerY = (Number(st.ka) || 64) + (Number(st.fpf) || 0) + 6;
                 var minX = Math.min.apply(Math, xs);
                 var maxX = Math.max.apply(Math, xs);
                 var minY = Math.min.apply(Math, ys);
@@ -424,8 +433,8 @@
 
                 return {
                     text: text,
-                    x: (Number(st.ma) || 0) + topLeft,
-                    y: (Number(st.ka) || 64) + minY,
+                    x: viewerX + topLeft,
+                    y: viewerY + minY,
                     w: Math.max(1, topRight - topLeft),
                     h: Math.max(1, maxY - minY),
                     start: start,

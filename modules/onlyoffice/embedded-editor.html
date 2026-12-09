@@ -94,10 +94,13 @@
       var quote = '';
       var color = 'yellow';
       var hideTimer = 0;
+      var lastSelectionRect = null;
 
       function hideBubble(notifyPlugin) {
         window.clearTimeout(hideTimer);
         bubble.hidden = true;
+        lastSelectionRect = null;
+        quote = '';
         if (notifyPlugin && port) {
           try { port.postMessage({ type: 'hide-bubble' }); } catch (e) { /* ignore */ }
         }
@@ -105,16 +108,27 @@
 
       function placeBubble(rect) {
         if (!rect || typeof rect.x !== 'number' || typeof rect.y !== 'number') return;
+        lastSelectionRect = rect;
         bubble.hidden = false;
         bubble.style.visibility = 'hidden';
         var bw = bubble.offsetWidth || 190;
         var bh = bubble.offsetHeight || 34;
         var gap = 8;
-        var left = rect.x + (rect.w || 0) / 2 - bw / 2;
-        var top = rect.y - bh - gap;
-        if (top < 8) top = rect.y + (rect.h || 20) + gap;
-        left = Math.max(8, Math.min(left, window.innerWidth - bw - 8));
-        top = Math.max(8, Math.min(top, window.innerHeight - bh - 8));
+        // Plugin coordinates are relative to the OnlyOffice iframe. The
+        // iframe fills this page today, but add its offset anyway so a
+        // future header/inset cannot shift the bubble away from the text.
+        var frame = document.querySelector('iframe');
+        var fx = 0, fy = 0;
+        if (frame) {
+          var fr = frame.getBoundingClientRect();
+          fx = fr.left;
+          fy = fr.top;
+        }
+        var left = fx + rect.x + (rect.w || 0) / 2 - bw / 2;
+        var top = fy + rect.y - bh - gap;
+        if (top < 8) top = fy + rect.y + (rect.h || 20) + gap;
+        left = Math.max(8, Math.min(left, document.documentElement.clientWidth - bw - 8));
+        top = Math.max(8, Math.min(top, document.documentElement.clientHeight - bh - 8));
         bubble.style.left = Math.round(left) + 'px';
         bubble.style.top = Math.round(top) + 'px';
         bubble.style.visibility = 'visible';
@@ -162,6 +176,9 @@
       window.addEventListener('keydown', function (ev) {
         if (ev.key === 'Escape') hideBubble(true);
       });
+      window.addEventListener('resize', function () {
+        if (!bubble.hidden && lastSelectionRect) placeBubble(lastSelectionRect);
+      });
 
       window.addEventListener('message', function (ev) {
         var data = ev && ev.data;
@@ -185,10 +202,15 @@
           return;
         }
         if (data.type === 'selection') {
-          quote = String(data.quote || '');
-          if (!quote) return;
+          var nextQuote = String(data.quote || '').trim();
+          var rect = data.rect && Number(data.rect.w) > 0 ? data.rect : null;
+          if (!nextQuote || !rect) {
+            hideBubble(false);
+            return;
+          }
+          quote = nextQuote;
           setColor(data.color || 'yellow');
-          placeBubble(data.rect);
+          placeBubble(rect);
           return;
         }
         if (data.type === 'hide-bubble') {

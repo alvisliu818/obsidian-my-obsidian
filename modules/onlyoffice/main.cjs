@@ -10506,6 +10506,15 @@ var plugin_js_default = `/*
                 // viewer \u91CC\u7684 left/top\uFF1B\u5B83\u4E0D\u53D7 devicePixelRatio \u5F71\u54CD\u3002
                 // \u518D\u9664\u4E00\u6B21 whf/dpr \u4F1A\u8BA9\u6C14\u6CE1\u6309 1/dpr \u5F80\u5DE6\u4E0A\u7F29\uFF0C150% \u5C4F\u5E55
                 // \u7F29\u653E\u4E0B\u6B63\u597D\u504F\u51FA\u534A\u4E2A\u9009\u533A\u3002\u8FD9\u91CC\u4FDD\u6301\u539F\u59CB CSS \u5750\u6807\u5373\u53EF\u3002
+                //
+                // \u548C\u601D\u6E90\u7248\u4FDD\u6301\u4E00\u81F4\uFF1Aasc_GetSelectionBounds() \u5DF2\u7ECF\u662F\u76F8\u5BF9
+                // OnlyOffice iframe \u7684 CSS \u5750\u6807\uFF0C\u53EA\u9700\u52A0 viewer \u7684 ma/ka\uFF1B
+                // iframe \u76F8\u5BF9\u5BBF\u4E3B\u7684\u504F\u79FB\u7531\u9876\u5C42 placeBubble \u8D1F\u8D23\u8865\u3002
+                var viewerX = Number(st.ma) || 0;
+                // asc_GetSelectionBounds() \u7684 y \u662F\u76F8\u5BF9\u9875\u9762\u6B63\u6587\u7684\u5750\u6807\uFF1A
+                // wa.ka \u53EA\u5230\u5DE5\u5177\u680F\u5E95\u90E8\uFF0C\u8FD8\u8981\u52A0\u9875\u9762\u9876\u90E8\u7559\u767D wa.fpf \u548C
+                // viewer \u7684 6px \u5185\u8FB9\u8DDD\uFF0C\u624D\u80FD\u843D\u5230\u5C4F\u5E55\u4E0A\u771F\u5B9E\u7684\u9009\u533A\u9876\u8FB9\u3002
+                var viewerY = (Number(st.ka) || 64) + (Number(st.fpf) || 0) + 6;
                 var minX = Math.min.apply(Math, xs);
                 var maxX = Math.max.apply(Math, xs);
                 var minY = Math.min.apply(Math, ys);
@@ -10527,8 +10536,8 @@ var plugin_js_default = `/*
 
                 return {
                     text: text,
-                    x: (Number(st.ma) || 0) + topLeft,
-                    y: (Number(st.ka) || 64) + minY,
+                    x: viewerX + topLeft,
+                    y: viewerY + minY,
                     w: Math.max(1, topRight - topLeft),
                     h: Math.max(1, maxY - minY),
                     start: start,
@@ -11119,7 +11128,7 @@ var plugin_js_default = `/*
 
 
 
-\r
+
 `;
 
 // annotation-plugin/plugin.css.txt
