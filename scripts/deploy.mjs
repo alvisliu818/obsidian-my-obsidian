@@ -44,7 +44,11 @@ const onlyFlag = args.indexOf("--only");
 const only = onlyFlag >= 0
 	? (args[onlyFlag + 1] || "").split(",").map((s) => s.trim()).filter(Boolean)
 	: null;
-const wanted = (f) => !only || only.includes(f);
+const wanted = (f) =>
+	!only ||
+	only.includes(f) ||
+	// 主文件拆分后，--only main.js 也必须同时带上真正的实现包。
+	(f === "bundle.cjs" && only.includes("main.js"));
 
 const failures = [];
 
@@ -113,7 +117,7 @@ for (const rel of ["MyKernel.cjs", "node_modules", "traybin"]) {
 	}
 }
 
-for (const f of ["main.js", "manifest.json", "styles.css"]) {
+for (const f of ["main.js", "bundle.cjs", "manifest.json", "styles.css"]) {
 	if (!wanted(f)) continue;
 	const src = path.join(ROOT, f);
 	if (!existsSync(src)) {

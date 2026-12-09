@@ -1726,12 +1726,26 @@ export default class MyObsidianPlugin extends Plugin {
 		},
 	];
 
-	async onload(): Promise<void> {
+	/**
+	 * Obsidian 的 3s「插件加载时间过长」计时从读取 main.js 一直算到 onload
+	 * resolve。63MB main.js 的读取/解析已占掉大半预算，下面这些设置读取、
+	 * 设置页构造与模块排队必须让出这一轮，否则主库每次启动都会越线。
+	 * 先同步登记熔断标记，再把真正的宿主 onload 放到下一个宏任务。
+	 */
+	onload(): void {
 		const hostOnloadT0 = performance.now();
-		// 熔断标记要尽早写：loadSettings 本身也可能卡住/崩，不能等它读完才登记。
 		this.initBootGuard();
 		(window as unknown as { __hostOnloadStartMs?: number }).__hostOnloadStartMs =
 			Math.round(hostOnloadT0);
+		window.setTimeout(() => {
+			if (this.unloading) return;
+			void this.onloadDeferred(hostOnloadT0).catch((e) => {
+				console.error("[my-obsidian] deferred onload failed", e);
+			});
+		}, 0);
+	}
+
+	private async onloadDeferred(hostOnloadT0: number): Promise<void> {
 		// FML/ERH 的账本后端开关:index-core 的 plugin-kv shim 检测此标记,
 		// true 时它们的 LocalDataStore 走本机 sqlite(Runtime/unified-index/
 		// plugin-kv.sqlite),否则回退原 IDB。桌面端恒开(shim 自检 node:sqlite)。

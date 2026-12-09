@@ -8,7 +8,7 @@
 		"dev": "node esbuild.mjs",
 		"build:icons": "node modules/material-icon-theme/scripts/build-icons.mjs",
 		"build": "node scripts/build-parallel.mjs",
-		"build:fast": "node esbuild.mjs production",
+		"build:fast": "node esbuild.mjs production && node scripts/wrap-main.mjs",
 		"typecheck": "tsc -noEmit -skipLibCheck -incremental -tsBuildInfoFile .cache/tsc-noemit.tsbuildinfo",
 		"test": "vitest run --root modules/virtual-tree && vitest run --root modules/browser && vitest run --root modules/plugin-community && vitest run --root modules/code-editor && vitest run --root modules/md-editor && vitest run --root modules/abstract-folder && vitest run --root modules/latex-delimiter-renderer && vitest run --root modules/myst-reader && vitest run --root modules/omnisearch && vitest run --root modules/save-control && vitest run --root modules/code-link && vitest run --root modules/breadcrumb && vitest run --root modules/ribbon-organizer&& node scripts/test-index-core.mjs && vitest run --root modules/unified-search && vitest run --root modules/easy-sync && vitest run --root modules/find-unlinked-files && vitest run --root modules/custom-attachment-location && vitest run --root modules/current-view",
 		"test:easy-sync": "vitest run --root modules/easy-sync",

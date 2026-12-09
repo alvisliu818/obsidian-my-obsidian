@@ -1,5 +1,7 @@
 node_modules/
 main.js
+# 启动分包后的真实实现包（scripts/wrap-main.mjs 生成，部署时随 main.js 一起走）
+bundle.cjs
 # sync-embeds 模块入口是纯 CJS 源码（module.exports = class），宿主 require 桥
 # 直接引用；上面的全局 main.js 规则会误伤它，这里精确放行（宿主根 main.js
 # 构建产物仍被忽略）。
