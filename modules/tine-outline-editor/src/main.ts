@@ -13,9 +13,13 @@ import {
 	Notice,
 	Plugin,
 	TFile,
+	Workspace,
 	WorkspaceLeaf,
+	type OpenViewState,
+	type PaneType,
 	type ViewState,
 } from "obsidian";
+import { vaultLinkFromFileUrl, vaultPathFromFileUrl } from "./filePath";
 import { TineOutlineView, VIEW_TYPE_TINE_OUTLINE } from "./view";
 import { TineKernel, resolveTineIndexDb } from "./kernel";
 import { emitKernelEvent, kernelCall, setKernelProvider } from "./kernelRegistry";
@@ -163,6 +167,7 @@ export default class TineOutlinePlugin extends Plugin {
 	/** Page-property lookups keyed by path, valid for the mtime they were read at. */
 	private readonly pageChoice = new Map<string, { mtime: number; choice: EditorChoice }>();
 	private originalSetViewState: WorkspaceLeaf["setViewState"] | null = null;
+	private originalOpenLinkText: Workspace["openLinkText"] | null = null;
 	private routing = false;
 	/** Last catalogue the live Tine iframe described; settings shows it without a rebuild. */
 	private shortcutCatalogRows: TineShortcutCatalogRow[] = [];
@@ -313,6 +318,7 @@ export default class TineOutlinePlugin extends Plugin {
 		);
 
 		this.patchSetViewState();
+		this.patchOpenLinkText();
 		// Moving between two Tine tabs moves the shared editor with the user.
 		this.registerEvent(
 			this.app.workspace.on("active-leaf-change", (leaf) => {
@@ -697,10 +703,39 @@ export default class TineOutlinePlugin extends Plugin {
 	}
 
 	activeMarkdownPath(): string | null {
-		const view = this.app.workspace.activeLeaf?.view;
+		const view = this.app.workspace.activeLeaf?.view as
+			| (TineOutlineView & { getState?: () => Record<string, unknown> })
+			| undefined;
 		if (view instanceof TineOutlineView && view.path) return view.path;
 		const file = this.app.workspace.getActiveFile();
-		return file && MARKDOWN.test(file.path) ? file.path : null;
+		if (file && MARKDOWN.test(file.path)) return file.path;
+		// A markdown tab opened from an absolute `file:` URL has no active
+		// TFile; its own state still carries the path, just not in vault form.
+		const statePath = (view?.getState?.() as { file?: string } | undefined)?.file;
+		const normalized = statePath ? this.normalizeInputPath(statePath) : null;
+		if (!normalized) return null;
+		const resolved = this.app.vault.getAbstractFileByPath(normalized);
+		return resolved instanceof TFile && MARKDOWN.test(resolved.path) ? resolved.path : null;
+	}
+
+	/** Desktop vault root; empty on a hypothetical adapter with no local path. */
+	vaultBasePath(): string | null {
+		try {
+			const adapter = this.app.vault.adapter as { getBasePath?: () => string };
+			return adapter.getBasePath?.() ?? null;
+		} catch {
+			return null;
+		}
+	}
+
+	/** A tab state path or link target may be a `file:` URL inside the vault. */
+	normalizeInputPath(raw: string): string {
+		return vaultPathFromFileUrl(raw, this.vaultBasePath());
+	}
+
+	/** Same conversion for a link, preserving `#heading` / `^block` suffixes. */
+	normalizeInputLink(raw: string): string {
+		return vaultLinkFromFileUrl(raw, this.vaultBasePath());
 	}
 
 	/** 已打开的 Tine 标签页路径；冷启动时把这些页一起种进 WASM 图。 */
@@ -1098,10 +1133,21 @@ export default class TineOutlinePlugin extends Plugin {
 				plugin.skipNext.delete(this);
 				return original.call(this, state, eState);
 			}
-			const path =
+			// A tab opened from an absolute `file:` URL must be brought back to
+			// the vault path before the vault can resolve it (and before Tine's
+			// folder rules can see which note it is).
+			const rawPath =
 				state?.type === "markdown"
 					? (state.state as { file?: string } | undefined)?.file
 					: undefined;
+			const path = rawPath ? plugin.normalizeInputPath(rawPath) : undefined;
+			const effective =
+				path && path !== rawPath
+					? {
+							...state,
+							state: { ...(state.state as Record<string, unknown>), file: path },
+						}
+					: state;
 			if (plugin.routing && path && isMainRegion(this)) {
 				const file = plugin.app.vault.getAbstractFileByPath(path);
 				if (file instanceof TFile && MARKDOWN.test(file.path)) {
@@ -1109,7 +1155,7 @@ export default class TineOutlinePlugin extends Plugin {
 						return original.call(
 							this,
 							{
-								...state,
+								...effective,
 								type: VIEW_TYPE_TINE_OUTLINE,
 								state: { file: file.path },
 							},
@@ -1118,7 +1164,43 @@ export default class TineOutlinePlugin extends Plugin {
 					}
 				}
 			}
-			return original.call(this, state, eState);
+			return original.call(this, effective, eState);
+		};
+	}
+
+	/**
+	 * Obsidian's link resolver treats `sourcePath` as a vault path. When a
+	 * note lives in a tab opened with `file:E:/...`, the property panel passes
+	 * that absolute URL as the source, resolution fails, and Obsidian shows
+	 * “file or folder does not exist” for a link whose file is right there.
+	 * Normalizing both arguments here keeps the rest of Obsidian's link logic
+	 * (subpaths, aliases, new-tab options) exactly as it was.
+	 */
+	private patchOpenLinkText(): void {
+		const proto = Workspace.prototype as unknown as {
+			openLinkText: Workspace["openLinkText"];
+		};
+		this.originalOpenLinkText = proto.openLinkText;
+		const plugin = this;
+		proto.openLinkText = async function patchedOpenLinkText(
+			this: Workspace,
+			linktext: string,
+			sourcePath: string,
+			newLeaf?: PaneType | boolean,
+			openViewState?: OpenViewState,
+		): Promise<void> {
+			const original = plugin.originalOpenLinkText;
+			if (!original || !plugin.routing) {
+				if (!original) return;
+				return original.call(this, linktext, sourcePath, newLeaf, openViewState);
+			}
+			const source = typeof sourcePath === "string"
+				? plugin.normalizeInputPath(sourcePath)
+				: sourcePath;
+			const link = typeof linktext === "string"
+				? plugin.normalizeInputLink(linktext)
+				: linktext;
+			return original.call(this, link, source, newLeaf, openViewState);
 		};
 	}
 
@@ -1163,8 +1245,15 @@ export default class TineOutlinePlugin extends Plugin {
 	private async convertOpenMarkdownLeaves(): Promise<void> {
 		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
 			const state = leaf.getViewState();
-			const path = (state.state as { file?: string } | undefined)?.file;
-			if (!path || !isMainRegion(leaf)) continue;
+			const rawPath = (state.state as { file?: string } | undefined)?.file;
+			if (!rawPath || !isMainRegion(leaf)) continue;
+			const path = this.normalizeInputPath(rawPath);
+			if (path !== rawPath) {
+				await leaf.setViewState({
+					...state,
+					state: { ...(state.state as Record<string, unknown>), file: path },
+				});
+			}
 			const file = this.app.vault.getAbstractFileByPath(path);
 			if (!(file instanceof TFile) || !MARKDOWN.test(file.path)) continue;
 			if (!(await this.routesToTine(file))) continue;

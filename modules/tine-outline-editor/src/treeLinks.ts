@@ -144,7 +144,8 @@ export class TreeLinkService {
 
 	private resolveVault(linktext: string, sourcePath: string): TFile | null {
 		try {
-			const file = this.app.metadataCache.getFirstLinkpathDest(linktext, sourcePath);
+			const source = this.plugin.normalizeInputPath(sourcePath);
+			const file = this.app.metadataCache.getFirstLinkpathDest(linktext, source);
 			return file instanceof TFileClass ? file : null;
 		} catch {
 			return null;

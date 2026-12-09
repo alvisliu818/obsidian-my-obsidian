@@ -78,9 +78,11 @@ export class TineOutlineView extends FileView {
     } else {
       this.journalsMode = false;
       // An empty state object arrives while the leaf is still being created;
-      // never let it wipe a path that is already mounted.
-      this.filePath =
-        typeof state?.file === "string" && state.file ? state.file : previous;
+      // never let it wipe a path that is already mounted. Restored tabs can
+      // carry an absolute `file:` URL; store the vault path instead so links
+      // and `getActiveFile()` keep working.
+      const raw = typeof state?.file === "string" && state.file ? state.file : previous;
+      this.filePath = raw ? this.plugin.normalizeInputPath(raw) : raw;
       // Keep the base class's `file` current so `workspace.getActiveFile()` and
       // link/history handling see the note while Tine is in front.
       const file = this.filePath ? this.app.vault.getAbstractFileByPath(this.filePath) : null;

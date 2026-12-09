@@ -9,6 +9,7 @@
  */
 import type { App, TFile } from "obsidian";
 import { normalizePath, TFile as TFileClass } from "obsidian";
+import { vaultPathFromFileUrl } from "./filePath";
 import { mergeProperties, pageTextForTine, splitFrontmatter, headerToPreamble } from "./properties";
 import { kernelCall, onKernelEvent } from "./kernelRegistry";
 import { normalizeShortcutCatalog, normalizeShortcutOverrides, type TineShortcutBinding, type TineShortcutCatalogRow } from "./shortcutCatalog";
@@ -923,7 +924,9 @@ export class TineBridge {
         return this.openTreeLink(payload as { name: string; newTab?: boolean });
       case "page.openTab": {
         // 库内页链接不在帧内跳转：开一个**新的** Obsidian 标签页。
-        const name = String((payload as { name?: string })?.name ?? "");
+        const rawName = String((payload as { name?: string })?.name ?? "");
+        const base = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? null;
+        const name = rawName ? vaultPathFromFileUrl(rawName, base) : rawName;
         this.timing(`page.openTab enter name=${name}`);
         try {
           if (!name) return { opened: false };
