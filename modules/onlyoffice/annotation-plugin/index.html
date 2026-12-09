@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Obsidian 标注</title>
+<script type="text/javascript" src="__OO_SDK_BASE__/sdkjs-plugins/v1/plugins.js"></script>
+<script type="text/javascript" src="__OO_SDK_BASE__/sdkjs-plugins/v1/plugins-ui.js"></script>
+<link rel="stylesheet" href="__OO_SDK_BASE__/sdkjs-plugins/v1/plugins.css">
+<style>__OO_PLUGIN_CSS__</style>
+</head>
+<body data-api-url="__OO_API_URL__" data-save-url="__OO_SAVE_URL__">
+<div class="ann-shell" id="app">
+  <header class="ann-head">
+    <div class="ann-title">
+      <span class="ann-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 19.5V21h16v-1.5H4zM6.2 15.3l2.1 2.1L19 6.6 16.9 4.5 6.2 15.3z" fill="currentColor"/></svg>
+      </span>
+      <span>Obsidian 标注</span>
+      <span class="ann-count" id="count" hidden>0</span>
+    </div>
+    <div class="ann-head-actions">
+      <button class="ann-icon-btn" id="doc" type="button" title="在 Obsidian 中打开这个文件的标注文档" aria-label="打开标注文档" disabled>
+        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 2h8l4 4v16H6V2zm7 1.5V7h3.5L13 3.5zM8 11h8v1.5H8V11zm0 4h8v1.5H8V15z" fill="currentColor"/></svg>
+      </button>
+      <button class="ann-icon-btn" id="refresh" type="button" title="刷新标注列表" aria-label="刷新标注列表">
+        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <section class="ann-tip" id="tip">
+    <div class="ann-tip-main" id="selectionLabel">选中正文文字，点浮出的「标注」</div>
+    <div class="ann-tip-sub" id="hint">批注写入 Obsidian 标注文档，可随时在 Obsidian 里编辑</div>
+  </section>
+
+  <section class="ann-list-wrap">
+    <div class="ann-list-head">
+      <span>文档标注</span>
+      <span class="ann-total" id="total">0 条</span>
+    </div>
+    <div class="ann-list" id="list" aria-live="polite"></div>
+    <div class="ann-empty" id="empty" hidden>
+      <div class="ann-empty-mark">“</div>
+      <div>还没有标注</div>
+      <div class="ann-empty-sub">选中正文，点气泡里的「标注」</div>
+    </div>
+  </section>
+
+  <div class="ann-pop" id="pop" hidden>
+    <div class="ann-pop-head">
+      <span class="ann-pop-dot" id="popDot"></span>
+      <span class="ann-pop-title">标注</span>
+      <span class="fn__flex-1"></span>
+      <button class="ann-pop-x" id="popClose" type="button" title="关闭" aria-label="关闭">×</button>
+    </div>
+    <blockquote class="ann-pop-quote" id="popQuote"></blockquote>
+    <textarea id="popNote" rows="3" placeholder="写标注…  Ctrl/⌘ + Enter 保存"></textarea>
+    <div class="ann-colors" id="popColors" role="radiogroup" aria-label="标注颜色">
+      <button class="ann-color is-active" type="button" data-color="yellow" title="黄色" aria-label="黄色" aria-checked="true"></button>
+      <button class="ann-color" type="button" data-color="green" title="绿色" aria-label="绿色" aria-checked="false"></button>
+      <button class="ann-color" type="button" data-color="blue" title="蓝色" aria-label="蓝色" aria-checked="false"></button>
+      <button class="ann-color" type="button" data-color="pink" title="粉色" aria-label="粉色" aria-checked="false"></button>
+      <button class="ann-color" type="button" data-color="purple" title="紫色" aria-label="紫色" aria-checked="false"></button>
+    </div>
+    <div class="ann-pop-actions">
+      <button class="ann-text-btn" id="popDoc" type="button" title="在 Obsidian 中编辑批注内容">在 Obsidian 编辑</button>
+      <button class="ann-text-btn ann-danger" id="popDelete" type="button">删除</button>
+      <span class="fn__flex-1"></span>
+      <button class="ann-primary" id="popSave" type="button">保存</button>
+    </div>
+  </div>
+
+  <div class="ann-toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+<script type="text/javascript" src="./plugin.js"></script>
+</body>
+</html>
+
+
+

@@ -21,6 +21,16 @@ import { SignJWT } from 'jose';
 import * as http from 'http';
 import { AddressInfo } from 'net';
 import * as mime from 'mime-types'; // Add: npm install mime-types
+import annotationPluginHtml from './annotation-plugin/index.html';
+import annotationPluginJs from './annotation-plugin/plugin.js.txt';
+import annotationPluginCss from './annotation-plugin/plugin.css.txt';
+import annotationPluginIcon from './annotation-plugin/icon.svg';
+import { OnlyOfficeAnnotationStore } from './annotation-store';
+import {
+    OnlyOfficeAnnotation,
+    newOnlyOfficeAnnotationId,
+    normalizeOnlyOfficeAnnotationColor,
+} from './annotation-format';
 
 // Define the interface for plugin settings - RADICALLY SIMPLIFIED
 interface OnlyOfficePluginSettings {
@@ -41,6 +51,8 @@ interface OnlyOfficePluginSettings {
     readOnlyWhitelist?: string;
     /** One JS regex per line; a matching vault path stays editable (wins over folders/whitelist). */
     readOnlyBlacklist?: string;
+    /** Word 文档使用 Obsidian 持久化标注（侧车 Markdown）而不是 OnlyOffice 原生批注。 */
+    annotationsEnabled?: boolean;
 }
 
 // Default settings - RADICALLY SIMPLIFIED
@@ -59,6 +71,7 @@ const DEFAULT_SETTINGS: OnlyOfficePluginSettings = {
     readOnlyFolders: '',
     readOnlyWhitelist: '',
     readOnlyBlacklist: '',
+    annotationsEnabled: true,
 };
 
 /**
@@ -98,6 +111,7 @@ function compileRuleRegexes(raw: string | undefined): { rules: RegExp[]; invalid
 
 // Define the OnlyOffice document view (reuse single view for multiple formats)
 const VIEW_TYPE_ONLYOFFICE = 'onlyoffice-docx'; // keep legacy id for existing workspaces
+const ANNOTATION_PLUGIN_GUID = 'asc.{6F1D7A64-6C1E-4E2B-9A7D-3C8B5E0F2A11}';
 
 // Add this interface to define the WebviewTag for TypeScript
 interface WebviewTag extends HTMLElement {
@@ -120,6 +134,13 @@ declare global {
 };
 
 // Forward declaration of plugin interface
+interface OnlyOfficeAnnotationSession {
+    token: string;
+    apiUrl: string;
+    saveUrl: string;
+    openUrl: string;
+    readOnly: boolean;
+}
 interface IOnlyOfficePlugin extends Plugin {
     settings: OnlyOfficePluginSettings;
     httpServer: http.Server | null;
@@ -139,6 +160,9 @@ interface IOnlyOfficePlugin extends Plugin {
         keyPrefix: string
     } | null;
     keyFileMap?: Record<string,string>;
+    createAnnotationSession(filePath: string, readOnly: boolean): OnlyOfficeAnnotationSession;
+    releaseAnnotationSession(token: string): void;
+    openAnnotationNote(filePath: string): Promise<void>;
 }
 
 // ---- Strong OnlyOffice typings ----
@@ -147,7 +171,12 @@ interface OnlyOfficeDocumentConfig { fileType:string; key:string; title:string; 
 interface OnlyOfficeEditorCustomization { autosave:boolean; toolbarNoTabs:boolean; plugins:boolean; comments:boolean; compactChat:boolean; forcesave:boolean; }
 interface OnlyOfficeCoEditing { mode:string; change:boolean; fastCoAuthoring:boolean; }
 interface OnlyOfficeEditorUser { id:string; name:string; }
-interface OnlyOfficeEditorConfig { mode:string; lang:string; user:OnlyOfficeEditorUser; customization:OnlyOfficeEditorCustomization; callbackUrl:string; createUrl:string; saveAsUrl:string; coEditing:OnlyOfficeCoEditing; events?:Record<string,unknown>; }
+interface OnlyOfficeEditorPluginOptions {
+    autostart?: string[];
+    pluginsData?: string[];
+    options?: Record<string, Record<string, unknown>>;
+}
+interface OnlyOfficeEditorConfig { mode:string; lang:string; user:OnlyOfficeEditorUser; customization:OnlyOfficeEditorCustomization; callbackUrl:string; createUrl:string; saveAsUrl:string; coEditing:OnlyOfficeCoEditing; plugins?:OnlyOfficeEditorPluginOptions; events?:Record<string,unknown>; }
 interface OnlyOfficeBaseConfig { documentType:string; document:OnlyOfficeDocumentConfig; editorConfig:OnlyOfficeEditorConfig; width:string; height:string; token?:string; events?:Record<string,unknown>; }
 interface OnlyOfficeJwtPayload { document:OnlyOfficeDocumentConfig; editorConfig:OnlyOfficeEditorConfig; iat:number; [k:string]: unknown; }
 
@@ -172,6 +201,7 @@ class OnlyOfficeDocumentView extends FileView {
     private systemSaveAsRetryPending: boolean = false; // guard for new-doc system Save As
     private performingSystemSaveAsFallback: boolean = false; // prevent concurrent fallback injections
     private currentExt: string = 'docx'; // track active document extension
+    private annotationSession: OnlyOfficeAnnotationSession | null = null;
 
     // Add these properties for event listeners
     private _didFinishLoadListener: (() => void) | null = null;
@@ -435,6 +465,10 @@ class OnlyOfficeDocumentView extends FileView {
         isStartDocx: boolean,
         uniqueKey?: string
     ): Promise<void> {
+        if (this.annotationSession) {
+            this.plugin.releaseAnnotationSession(this.annotationSession.token);
+            this.annotationSession = null;
+        }
         if (this.plugin.settings.debugLogging) {
             if (this.plugin.settings.debugLogging) {
                 console.log('Loading OnlyOffice editor interface');
@@ -488,6 +522,14 @@ class OnlyOfficeDocumentView extends FileView {
     const ext = (file?.extension || 'docx').toLowerCase();
     const documentType = ext === 'xlsx' ? 'cell' : ext === 'pptx' ? 'slide' : ext === 'pdf' ? 'word' : 'word'; // pdf opened in word viewer mode
     const readOnly = this.plugin.isReadOnlyPath(file?.path || '');
+    // The custom annotation panel is Word-only (matching the reference
+    // implementation's EditorsSupport: ["word"]). Other formats keep the
+    // native OnlyOffice comments UI.
+    const customAnnotations = !!file && ext === 'docx' && !isStartDocx
+        && this.plugin.settings.annotationsEnabled !== false;
+    if (customAnnotations) {
+        this.annotationSession = this.plugin.createAnnotationSession(file.path, readOnly);
+    }
     if (this.plugin.settings.debugLogging) console.log('OnlyOffice: read-only rule', readOnly ? 'matched' : 'not matched', file?.path);
 
         // Build the base config ON THE HOST (without events) so we can sign exactly what the editor will use
@@ -503,7 +545,10 @@ class OnlyOfficeDocumentView extends FileView {
                     download: true,
                     print: true,
                     chat: false,
-                    comment: !readOnly,
+                    // Custom annotations replace the native comment entry for
+                    // Word; their create permission is enforced by the local
+                    // annotation session (read-only sessions reject writes).
+                    comment: !readOnly && !customAnnotations,
                     copy: true,
                     fillForms: !readOnly,
                     modifyContent: !readOnly,
@@ -523,10 +568,9 @@ class OnlyOfficeDocumentView extends FileView {
                     autosave: false,
                     toolbarNoTabs: false,
                     plugins: true,
-                    // Keep comments visible in read-only mode too; whether a
-                    // new comment can be added is governed by
-                    // document.permissions.comment below.
-                    comments: true,
+                    // For Word we use the sidecar-backed panel instead of
+                    // OnlyOffice's native comments. Other formats keep them.
+                    comments: !customAnnotations,
                     compactChat: false,
                     forcesave: !readOnly
                 },
@@ -534,6 +578,21 @@ class OnlyOfficeDocumentView extends FileView {
                 // Keep these fallbacks as part of signed payload to avoid post-sign changes
                 createUrl: `http://127.0.0.1:${this.plugin.localServerPort}/api/createNew?fileType=${documentType}`,
                 saveAsUrl: `http://127.0.0.1:${this.plugin.localServerPort}/api/saveAs`,
+                ...(customAnnotations && this.annotationSession ? {
+                    plugins: {
+                        autostart: [ANNOTATION_PLUGIN_GUID],
+                        pluginsData: [`http://127.0.0.1:${this.plugin.localServerPort}/oo-plugin/config.json`],
+                        options: {
+                            [ANNOTATION_PLUGIN_GUID]: {
+                                readOnly,
+                                apiUrl: this.annotationSession.apiUrl,
+                                saveUrl: this.annotationSession.saveUrl,
+                                openUrl: this.annotationSession.openUrl,
+                                language: 'zh-CN',
+                            },
+                        },
+                    },
+                } : {}),
                 coEditing: {
                     mode: "strict",
                     change: false,
@@ -797,6 +856,12 @@ class OnlyOfficeDocumentView extends FileView {
                         this.plugin.openNewDocument();
                     } else if (channel === 'onlyoffice-dirty-state') {
                         this.isDirty = !!(data && data.isDirty);
+                    } else if (channel === 'onlyoffice-annotation-host') {
+                        const inner = data && data.channel ? data : null;
+                        const innerChannel = inner && inner.channel;
+                        if (innerChannel === 'onlyoffice-open-annotation') {
+                            void this.plugin.openAnnotationNote(this.file?.path || '');
+                        }
                     }
                 } catch (e) {
                     console.log('[OnlyOffice webview]', event.message);
@@ -829,6 +894,12 @@ class OnlyOfficeDocumentView extends FileView {
                     new Notice('OnlyOffice: App Ready');
                 } else if (channel === 'onlyoffice-dirty-state') {
                     this.isDirty = !!arg.isDirty;
+                } else if (channel === 'onlyoffice-annotation-host') {
+                    const inner = arg && arg.channel ? arg : null;
+                    const innerChannel = inner && inner.channel;
+                    if (innerChannel === 'onlyoffice-open-annotation') {
+                        void this.plugin.openAnnotationNote(this.file?.path || '');
+                    }
                 } else if (channel === 'onlyoffice-error') {
                     const msg = (arg && (arg.message || arg.code)) ? `${arg.code || ''} ${arg.message || ''}`.trim() : 'Unknown error';
                     console.warn('OnlyOffice error:', arg);
@@ -1039,6 +1110,10 @@ class OnlyOfficeDocumentView extends FileView {
 
     // Clean up when view is closed
     async onClose(): Promise<void> {
+        if (this.annotationSession) {
+            this.plugin.releaseAnnotationSession(this.annotationSession.token);
+            this.annotationSession = null;
+        }
         // Remove the message listener when the view is closed
         if (this.boundMessageHandler) {
             window.removeEventListener('message', this.boundMessageHandler);
@@ -1107,6 +1182,7 @@ export default class OnlyOfficePlugin extends Plugin implements IOnlyOfficePlugi
     _resolveInternalServerReady: (()=>void) | null = null;
     _rejectInternalServerReady: ((reason?: any)=>void) | null = null;
     keyFileMap: Record<string,string> = {};
+    annotationSessions: Map<string, { path: string; readOnly: boolean }> = new Map();
     saveAsPromise: {
         resolve: (data: ArrayBuffer) => void,
         reject: (reason?: any) => void,
@@ -1501,6 +1577,42 @@ export default class OnlyOfficePlugin extends Plugin implements IOnlyOfficePlugi
                             return;
                         }
 
+                        if (reqPath.startsWith('/oo-plugin/')) {
+                            const method = String(req.method || 'GET').toUpperCase();
+                            if (reqPath === '/oo-plugin/annotations') {
+                                const urlObj = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
+                                this.handleAnnotationHttp(req, res, urlObj).catch((error) => {
+                                    console.error('OnlyOffice annotations API failed', error);
+                                    try {
+                                        this.sendJson(res, 500, { ok: false, error: String(error) });
+                                    } catch { /* ignore */ }
+                                });
+                                return;
+                            }
+                            if (reqPath === '/oo-plugin/open') {
+                                const urlObj = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
+                                this.handleAnnotationOpen(req, res, urlObj).catch((error) => {
+                                    console.error('OnlyOffice annotation open failed', error);
+                                    try {
+                                        this.sendJson(res, 500, { ok: false, error: String(error) });
+                                    } catch { /* ignore */ }
+                                });
+                                return;
+                            }
+                            if (reqPath === '/oo-plugin/save') {
+                                const urlObj = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
+                                this.handleAnnotationSave(req, res, urlObj).catch((error) => {
+                                    console.error('OnlyOffice annotation save failed', error);
+                                    try {
+                                        this.sendJson(res, 500, { ok: false, error: String(error) });
+                                    } catch { /* ignore */ }
+                                });
+                                return;
+                            }
+                            this.serveAnnotationAsset(reqPath, method, res);
+                            return;
+                        }
+
                         if (reqPath === '/' || reqPath === '/embedded-editor.html') {
                             const embeddedPath = path.join(resolvedPluginPath, 'embedded-editor.html');
                             if (!fs.existsSync(embeddedPath)) {
@@ -1772,6 +1884,331 @@ export default class OnlyOfficePlugin extends Plugin implements IOnlyOfficePlugi
         await this.saveData(this.settings);
     }
 
+    // ------------------------------------------------------------ annotations
+
+    createAnnotationSession(filePath: string, readOnly: boolean): OnlyOfficeAnnotationSession {
+        const token = `ao_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+        this.annotationSessions.set(token, { path: filePath, readOnly });
+        const base = `http://127.0.0.1:${this.localServerPort}/oo-plugin`;
+        return {
+            token,
+            apiUrl: `${base}/annotations?token=${encodeURIComponent(token)}`,
+            saveUrl: `${base}/save?token=${encodeURIComponent(token)}`,
+            openUrl: `${base}/open?token=${encodeURIComponent(token)}`,
+            readOnly,
+        };
+    }
+
+    releaseAnnotationSession(token: string): void {
+        if (token) this.annotationSessions.delete(token);
+    }
+
+    async openAnnotationNote(filePath: string): Promise<void> {
+        if (!filePath) return;
+        await new OnlyOfficeAnnotationStore(this.app, filePath).openNote();
+    }
+
+    private annotationSessionFromUrl(url: URL): { path: string; readOnly: boolean } | null {
+        const token = url.searchParams.get('token') || '';
+        return token ? (this.annotationSessions.get(token) || null) : null;
+    }
+
+    private async readRequestBody(request: http.IncomingMessage, limit = 2 * 1024 * 1024): Promise<string> {
+        return new Promise((resolve, reject) => {
+            const chunks: Buffer[] = [];
+            let size = 0;
+            request.on('data', (chunk: Buffer) => {
+                size += chunk.length;
+                if (size > limit) {
+                    reject(new Error('request body too large'));
+                    try { request.destroy(); } catch { /* ignore */ }
+                    return;
+                }
+                chunks.push(chunk);
+            });
+            request.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+            request.on('error', reject);
+        });
+    }
+
+    private sendJson(response: http.ServerResponse, status: number, data: unknown): void {
+        response.writeHead(status, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+        });
+        response.end(JSON.stringify(data));
+    }
+
+    private annotationDto(ann: OnlyOfficeAnnotation, notePath: string): Record<string, unknown> {
+        return {
+            id: ann.id,
+            quote: ann.quote,
+            note: ann.note,
+            color: ann.color,
+            createdAt: ann.createdAt,
+            updatedAt: ann.updatedAt,
+            start: ann.start ?? null,
+            end: ann.end ?? null,
+            docId: notePath,
+        };
+    }
+
+    /** GET/POST /oo-plugin/annotations: sidecar-backed annotation CRUD. */
+    private async handleAnnotationHttp(
+        request: http.IncomingMessage,
+        response: http.ServerResponse,
+        url: URL,
+    ): Promise<void> {
+        const session = this.annotationSessionFromUrl(url);
+        if (!session) {
+            this.sendJson(response, 403, { ok: false, error: 'forbidden' });
+            return;
+        }
+        const store = new OnlyOfficeAnnotationStore(this.app, session.path);
+        const method = String(request.method || 'GET').toUpperCase();
+        try {
+            if (method === 'GET') {
+                const annotations = await store.load();
+                annotations.sort((a, b) => b.createdAt - a.createdAt);
+                this.sendJson(response, 200, {
+                    ok: true,
+                    annotations: annotations.map((ann) => this.annotationDto(ann, store.notePath)),
+                    notePath: store.notePath,
+                });
+                return;
+            }
+            if (method !== 'POST') {
+                response.setHeader('Allow', 'GET, POST');
+                this.sendJson(response, 405, { ok: false, error: 'method not allowed' });
+                return;
+            }
+            const body = await this.readRequestBody(request);
+            let input: any = {};
+            try {
+                input = JSON.parse(body || '{}');
+            } catch {
+                this.sendJson(response, 400, { ok: false, error: 'invalid json' });
+                return;
+            }
+            if (session.readOnly) {
+                this.sendJson(response, 403, { ok: false, error: '只读文档不能修改标注' });
+                return;
+            }
+            const annotations = await store.load();
+            const action = String(input.action || '');
+            if (action === 'create') {
+                const quote = String(input.quote || '').replace(/\r/g, '').trim();
+                if (!quote) throw new Error('缺少选中文字');
+                const now = Date.now();
+                const annotation: OnlyOfficeAnnotation = {
+                    id: newOnlyOfficeAnnotationId(),
+                    target: 'word',
+                    quote,
+                    prefix: '',
+                    suffix: '',
+                    ...(Number.isFinite(Number(input.start)) ? { start: Number(input.start) } : {}),
+                    ...(Number.isFinite(Number(input.end)) ? { end: Number(input.end) } : {}),
+                    note: String(input.note || '').trim(),
+                    color: normalizeOnlyOfficeAnnotationColor(input.color),
+                    createdAt: now,
+                    updatedAt: now,
+                };
+                annotations.push(annotation);
+                await store.save(annotations);
+                this.sendJson(response, 200, {
+                    ok: true,
+                    annotation: this.annotationDto(annotation, store.notePath),
+                    notePath: store.notePath,
+                });
+                return;
+            }
+            if (action === 'update' || action === 'delete') {
+                const id = String(input.id || '');
+                const found = annotations.find((ann) => ann.id === id);
+                if (action === 'delete') {
+                    if (found) {
+                        await store.save(annotations.filter((ann) => ann.id !== id));
+                    }
+                    this.sendJson(response, 200, { ok: true, missing: !found, notePath: store.notePath });
+                    return;
+                }
+                if (!found) throw new Error('找不到这条标注；请刷新列表');
+                if (typeof input.note === 'string') found.note = input.note.trim();
+                if (input.color) found.color = normalizeOnlyOfficeAnnotationColor(input.color);
+                if (typeof input.quote === 'string' && input.quote.trim()) found.quote = input.quote.trim();
+                if (Number.isFinite(Number(input.start))) found.start = Number(input.start);
+                if (Number.isFinite(Number(input.end))) found.end = Number(input.end);
+                found.updatedAt = Date.now();
+                await store.save(annotations);
+                this.sendJson(response, 200, {
+                    ok: true,
+                    annotation: this.annotationDto(found, store.notePath),
+                    notePath: store.notePath,
+                });
+                return;
+            }
+            this.sendJson(response, 400, { ok: false, error: '未知操作' });
+        } catch (error) {
+            this.sendJson(response, 500, {
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    }
+
+    /**
+     * POST /oo-plugin/open: open/create the sidecar annotation note in Obsidian.
+     * This route exists so the plugin iframe does not depend on the host IPC
+     * bridge (which differs between Electron/webview setups).
+     */
+    private async handleAnnotationOpen(
+        request: http.IncomingMessage,
+        response: http.ServerResponse,
+        url: URL,
+    ): Promise<void> {
+        const session = this.annotationSessionFromUrl(url);
+        if (!session) {
+            this.sendJson(response, 403, { ok: false, error: 'forbidden' });
+            return;
+        }
+        try {
+            await new OnlyOfficeAnnotationStore(this.app, session.path).openNote();
+            this.sendJson(response, 200, { ok: true });
+        } catch (error) {
+            this.sendJson(response, 500, {
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    }
+
+    /**
+     * POST /oo-plugin/save: persist a document downloaded from the Document
+     * Server after annotation formatting (bookmark + highlight) changed it.
+     */
+    private async handleAnnotationSave(
+        request: http.IncomingMessage,
+        response: http.ServerResponse,
+        url: URL,
+    ): Promise<void> {
+        const session = this.annotationSessionFromUrl(url);
+        if (!session) {
+            this.sendJson(response, 403, { ok: false, error: 'forbidden' });
+            return;
+        }
+        if (session.readOnly) {
+            this.sendJson(response, 403, { ok: false, error: 'read-only document' });
+            return;
+        }
+        if (String(request.method || 'GET').toUpperCase() !== 'POST') {
+            response.setHeader('Allow', 'POST');
+            this.sendJson(response, 405, { ok: false, error: 'method not allowed' });
+            return;
+        }
+        try {
+            const body = await this.readRequestBody(request);
+            let documentUrl = body.trim();
+            try {
+                const parsed = JSON.parse(body);
+                if (parsed && typeof parsed.url === 'string') documentUrl = parsed.url;
+            } catch { /* plain text URL */ }
+            const serverBase = `http://127.0.0.1:${this.settings.onlyOfficeServerPort}/`;
+            const dockerBase = `http://${this.settings.localServerAddress || 'host.docker.internal'}:${this.settings.onlyOfficeServerPort}/`;
+            if (!documentUrl.startsWith(serverBase) && !documentUrl.startsWith(dockerBase)) {
+                this.sendJson(response, 400, { ok: false, error: 'invalid document url' });
+                return;
+            }
+            const result = await requestUrl({ url: documentUrl, method: 'GET' });
+            if (result.status !== 200 || !result.arrayBuffer.byteLength) {
+                this.sendJson(response, 502, { ok: false, error: `download failed: HTTP ${result.status}` });
+                return;
+            }
+            const bytes = new Uint8Array(result.arrayBuffer);
+            await this.app.vault.adapter.writeBinary(normalizePath(session.path), bytes);
+            this.sendJson(response, 200, { ok: true, size: bytes.byteLength });
+        } catch (error) {
+            this.sendJson(response, 502, {
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    }
+
+    /** Serve the annotation panel assets and manifest from bundled text. */
+    private serveAnnotationAsset(pathname: string, method: string, response: http.ServerResponse): void {
+        const sdkHost = this.settings.localServerAddress === 'host.docker.internal'
+            ? '127.0.0.1'
+            : (this.settings.localServerAddress || '127.0.0.1');
+        const sdkBase = `http://${sdkHost}:${this.settings.onlyOfficeServerPort}`;
+        let body = '';
+        let type = 'text/plain; charset=utf-8';
+        switch (pathname) {
+            case '/oo-plugin/config.json':
+                body = JSON.stringify({
+                    name: 'Obsidian 标注',
+                    nameLocale: { zh: 'Obsidian 标注', en: 'Obsidian 标注' },
+                    guid: ANNOTATION_PLUGIN_GUID,
+                    baseUrl: `http://127.0.0.1:${this.localServerPort}/oo-plugin/`,
+                    version: '1.0.0',
+                    variations: [{
+                        description: '选中正文浮出标注气泡，批注写入 Obsidian「Office标注」文档。',
+                        descriptionLocale: {
+                            zh: '选中正文浮出标注气泡，批注写入 Obsidian「Office标注」文档。',
+                            en: 'Select text to annotate; notes are stored in an Obsidian Office annotations document.',
+                        },
+                        url: 'index.html',
+                        icons: ['icon.svg'],
+                        type: 'panelRight',
+                        EditorsSupport: ['word'],
+                        isViewer: true,
+                        isVisual: true,
+                        isModal: false,
+                        isInsideMode: false,
+                        initDataType: 'none',
+                        initData: '',
+                        initOnSelectionChanged: false,
+                        isActivated: true,
+                        buttons: [],
+                        events: ['onSelectionChanged', 'onContextMenuShow', 'onContextMenuClick'],
+                    }],
+                });
+                type = 'application/json; charset=utf-8';
+                break;
+            case '/oo-plugin/index.html':
+                body = annotationPluginHtml
+                    .split('__OO_SDK_BASE__').join(sdkBase)
+                    .split('__OO_PLUGIN_CSS__').join(annotationPluginCss)
+                    .split('__OO_API_URL__').join('')
+                    .split('__OO_SAVE_URL__').join('');
+                type = 'text/html; charset=utf-8';
+                break;
+            case '/oo-plugin/plugin.js':
+                body = annotationPluginJs;
+                type = 'text/javascript; charset=utf-8';
+                break;
+            case '/oo-plugin/plugin.css':
+                body = annotationPluginCss;
+                type = 'text/css; charset=utf-8';
+                break;
+            case '/oo-plugin/icon.svg':
+                body = annotationPluginIcon;
+                type = 'image/svg+xml';
+                break;
+            default:
+                response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+                response.end('Not found');
+                return;
+        }
+        const headers: Record<string, string> = {
+            'Content-Type': type,
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+        };
+        if (method === 'GET') headers['Content-Length'] = String(Buffer.byteLength(body));
+        response.writeHead(200, headers);
+        response.end(method === 'HEAD' ? undefined : body);
+    }
+
     // Clean up when the plugin is unloaded
     async onunload() {
         if (this.httpServer) {
@@ -1836,6 +2273,16 @@ class OnlyOfficeSettingTab extends PluginSettingTab {
                 .setValue(this.plugin.settings.jwtSecret || '')
                 .onChange(async (value) => {
                     this.plugin.settings.jwtSecret = value;
+                    await this.plugin.saveSettings();
+                }));
+
+        new Setting(containerEl)
+            .setName('Word 持久化标注')
+            .setDesc('仅对 .docx 生效。开启后用 Obsidian 侧车文档保存标注，选中文字会出现「标注」气泡；关闭后回到 OnlyOffice 原生批注。其他格式始终使用原生批注。')
+            .addToggle((toggle) => toggle
+                .setValue(this.plugin.settings.annotationsEnabled !== false)
+                .onChange(async (value) => {
+                    this.plugin.settings.annotationsEnabled = value;
                     await this.plugin.saveSettings();
                 }));
 

@@ -6,10 +6,201 @@
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
     #placeholder { width: 100%; height: 100%; }
+    .oo-ann-bubble {
+      position: fixed;
+      z-index: 100000;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 9px;
+      border: 1px solid rgba(120, 105, 90, .28);
+      border-radius: 10px;
+      background: #fffdf8;
+      color: #2b2722;
+      box-shadow: 0 8px 26px rgba(36, 33, 29, .18);
+      font: 13px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      user-select: none;
+    }
+    .oo-ann-bubble[hidden] { display: none !important; }
+    .oo-ann-bubble-colors { display: flex; align-items: center; gap: 4px; }
+    .oo-ann-bubble-color {
+      width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 2px solid transparent;
+      cursor: pointer; box-shadow: 0 0 0 1px rgba(0,0,0,.05);
+    }
+    .oo-ann-bubble-color.is-active { border-color: #2b2722; }
+    .oo-ann-bubble-color[data-color="yellow"] { background: #facc15; }
+    .oo-ann-bubble-color[data-color="green"] { background: #4ade80; }
+    .oo-ann-bubble-color[data-color="blue"] { background: #60a5fa; }
+    .oo-ann-bubble-color[data-color="pink"] { background: #f472b6; }
+    .oo-ann-bubble-color[data-color="purple"] { background: #c084fc; }
+    .oo-ann-bubble-create {
+      border: 0; border-radius: 7px; padding: 5px 9px; cursor: pointer;
+      background: #b45309; color: #fff; font-weight: 600;
+    }
+    .oo-ann-bubble-close {
+      border: 0; background: transparent; color: #8b847a; cursor: pointer;
+      font-size: 16px; line-height: 1; padding: 0 1px;
+    }
+    @media (prefers-color-scheme: dark) {
+      .oo-ann-bubble { background: #262421; color: #ece7df; border-color: #4a443d; }
+      .oo-ann-bubble-color.is-active { border-color: #ece7df; }
+      .oo-ann-bubble-create { background: #d97706; }
+      .oo-ann-bubble-close { color: #a49b8e; }
+    }
   </style>
 </head>
 <body>
   <div id="placeholder"></div>
+  <div class="oo-ann-bubble" id="oo-ann-bubble" hidden>
+    <div class="oo-ann-bubble-colors" id="oo-ann-bubble-colors">
+      <button class="oo-ann-bubble-color is-active" type="button" data-color="yellow" title="黄色" aria-label="黄色"></button>
+      <button class="oo-ann-bubble-color" type="button" data-color="green" title="绿色" aria-label="绿色"></button>
+      <button class="oo-ann-bubble-color" type="button" data-color="blue" title="蓝色" aria-label="蓝色"></button>
+      <button class="oo-ann-bubble-color" type="button" data-color="pink" title="粉色" aria-label="粉色"></button>
+      <button class="oo-ann-bubble-color" type="button" data-color="purple" title="紫色" aria-label="紫色"></button>
+    </div>
+    <button class="oo-ann-bubble-create" id="oo-ann-bubble-create" type="button">标注</button>
+    <button class="oo-ann-bubble-close" id="oo-ann-bubble-close" type="button" title="关闭" aria-label="关闭">×</button>
+  </div>
+  <script>
+    // Annotation selection bubble. The OnlyOffice annotation plugin runs in a
+    // nested iframe and posts selection rectangles to this page (its window.top).
+    // We draw the bubble here, over the editor, and keep a MessagePort back to
+    // the plugin for create/hide commands. Opening the sidecar note is
+    // forwarded to the Obsidian host via ipcRenderer.
+    (function () {
+      var bridge = null;
+      try {
+        var electron = require('electron');
+        bridge = electron && electron.ipcRenderer;
+      } catch (e) { /* log fallback below */ }
+
+      function sendHost(channel, data) {
+        try {
+          if (bridge && bridge.sendToHost) {
+            bridge.sendToHost('onlyoffice-annotation-host', { channel: channel, data: data || {} });
+            return;
+          }
+        } catch (e) { /* fall through */ }
+        try { console.log('OO-EVT:' + JSON.stringify({ channel: channel, data: data || {} })); } catch (e) { /* ignore */ }
+      }
+
+      var bubble = document.getElementById('oo-ann-bubble');
+      var createBtn = document.getElementById('oo-ann-bubble-create');
+      var closeBtn = document.getElementById('oo-ann-bubble-close');
+      var colorWrap = document.getElementById('oo-ann-bubble-colors');
+      if (!bubble || !createBtn) return;
+      var port = null;
+      var quote = '';
+      var color = 'yellow';
+      var hideTimer = 0;
+
+      function hideBubble(notifyPlugin) {
+        window.clearTimeout(hideTimer);
+        bubble.hidden = true;
+        if (notifyPlugin && port) {
+          try { port.postMessage({ type: 'hide-bubble' }); } catch (e) { /* ignore */ }
+        }
+      }
+
+      function placeBubble(rect) {
+        if (!rect || typeof rect.x !== 'number' || typeof rect.y !== 'number') return;
+        bubble.hidden = false;
+        bubble.style.visibility = 'hidden';
+        var bw = bubble.offsetWidth || 190;
+        var bh = bubble.offsetHeight || 34;
+        var gap = 8;
+        var left = rect.x + (rect.w || 0) / 2 - bw / 2;
+        var top = rect.y - bh - gap;
+        if (top < 8) top = rect.y + (rect.h || 20) + gap;
+        left = Math.max(8, Math.min(left, window.innerWidth - bw - 8));
+        top = Math.max(8, Math.min(top, window.innerHeight - bh - 8));
+        bubble.style.left = Math.round(left) + 'px';
+        bubble.style.top = Math.round(top) + 'px';
+        bubble.style.visibility = 'visible';
+      }
+
+      function setColor(next) {
+        color = next || 'yellow';
+        Array.prototype.forEach.call(colorWrap.querySelectorAll('[data-color]'), function (el) {
+          el.classList.toggle('is-active', el.getAttribute('data-color') === color);
+        });
+      }
+
+      if (colorWrap) {
+        colorWrap.addEventListener('click', function (ev) {
+          var el = ev.target && ev.target.closest ? ev.target.closest('[data-color]') : null;
+          if (!el) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          setColor(el.getAttribute('data-color'));
+        });
+      }
+      createBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (!port || !quote) return;
+        try {
+          port.postMessage({ type: 'create-annotation', quote: quote, color: color });
+          createBtn.disabled = true;
+          window.setTimeout(function () { createBtn.disabled = false; }, 500);
+          hideBubble(false);
+        } catch (e) {
+          console.error('[annotation bubble] create failed', e);
+        }
+      });
+      closeBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        hideBubble(true);
+      });
+      bubble.addEventListener('mousedown', function (ev) {
+        // Keep the current document selection alive while clicking controls.
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
+      window.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') hideBubble(true);
+      });
+
+      window.addEventListener('message', function (ev) {
+        var data = ev && ev.data;
+        if (!data || data.source !== 'obsidian-onlyoffice-plugin') return;
+        if (data.type === 'connect') {
+          if (ev.ports && ev.ports[0]) {
+            port = ev.ports[0];
+            port.onmessage = function (message) {
+              var msg = message && message.data;
+              if (!msg || !msg.type) return;
+              if (msg.type === 'annotation-created') {
+                hideBubble(false);
+                sendHost('onlyoffice-annotation-created', msg.annotation || {});
+              } else if (msg.type === 'hide-bubble') {
+                hideBubble(false);
+              }
+            };
+            try { port.start(); } catch (e) { /* ignore */ }
+            try { port.postMessage({ type: 'connected' }); } catch (e) { /* ignore */ }
+          }
+          return;
+        }
+        if (data.type === 'selection') {
+          quote = String(data.quote || '');
+          if (!quote) return;
+          setColor(data.color || 'yellow');
+          placeBubble(data.rect);
+          return;
+        }
+        if (data.type === 'hide-bubble') {
+          hideBubble(false);
+          return;
+        }
+        if (data.type === 'open-annotation-doc') {
+          sendHost('onlyoffice-open-annotation', {});
+        }
+      });
+    })();
+  </script>
   <script>
     // Host injects a script that defines init payload
     (function() {

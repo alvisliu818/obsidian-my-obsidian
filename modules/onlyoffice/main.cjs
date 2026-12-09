@@ -9570,7 +9570,7 @@ __export(main_exports, {
   default: () => OnlyOfficePlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian = require("obsidian");
+var import_obsidian2 = require("obsidian");
 var path = __toESM(require("path"));
 var fs = __toESM(require("fs"));
 
@@ -10096,6 +10096,1251 @@ _protectedHeader = new WeakMap();
 // main.ts
 var http = __toESM(require("http"));
 var mime = __toESM(require_mime_types());
+
+// annotation-plugin/index.html
+var annotation_plugin_default = '<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>Obsidian \u6807\u6CE8</title>\n<script type="text/javascript" src="__OO_SDK_BASE__/sdkjs-plugins/v1/plugins.js"></script>\n<script type="text/javascript" src="__OO_SDK_BASE__/sdkjs-plugins/v1/plugins-ui.js"></script>\n<link rel="stylesheet" href="__OO_SDK_BASE__/sdkjs-plugins/v1/plugins.css">\n<style>__OO_PLUGIN_CSS__</style>\n</head>\n<body data-api-url="__OO_API_URL__" data-save-url="__OO_SAVE_URL__">\n<div class="ann-shell" id="app">\n  <header class="ann-head">\n    <div class="ann-title">\n      <span class="ann-logo" aria-hidden="true">\n        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 19.5V21h16v-1.5H4zM6.2 15.3l2.1 2.1L19 6.6 16.9 4.5 6.2 15.3z" fill="currentColor"/></svg>\n      </span>\n      <span>Obsidian \u6807\u6CE8</span>\n      <span class="ann-count" id="count" hidden>0</span>\n    </div>\n    <div class="ann-head-actions">\n      <button class="ann-icon-btn" id="doc" type="button" title="\u5728 Obsidian \u4E2D\u6253\u5F00\u8FD9\u4E2A\u6587\u4EF6\u7684\u6807\u6CE8\u6587\u6863" aria-label="\u6253\u5F00\u6807\u6CE8\u6587\u6863" disabled>\n        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 2h8l4 4v16H6V2zm7 1.5V7h3.5L13 3.5zM8 11h8v1.5H8V11zm0 4h8v1.5H8V15z" fill="currentColor"/></svg>\n      </button>\n      <button class="ann-icon-btn" id="refresh" type="button" title="\u5237\u65B0\u6807\u6CE8\u5217\u8868" aria-label="\u5237\u65B0\u6807\u6CE8\u5217\u8868">\n        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" fill="currentColor"/></svg>\n      </button>\n    </div>\n  </header>\n\n  <section class="ann-tip" id="tip">\n    <div class="ann-tip-main" id="selectionLabel">\u9009\u4E2D\u6B63\u6587\u6587\u5B57\uFF0C\u70B9\u6D6E\u51FA\u7684\u300C\u6807\u6CE8\u300D</div>\n    <div class="ann-tip-sub" id="hint">\u6279\u6CE8\u5199\u5165 Obsidian \u6807\u6CE8\u6587\u6863\uFF0C\u53EF\u968F\u65F6\u5728 Obsidian \u91CC\u7F16\u8F91</div>\n  </section>\n\n  <section class="ann-list-wrap">\n    <div class="ann-list-head">\n      <span>\u6587\u6863\u6807\u6CE8</span>\n      <span class="ann-total" id="total">0 \u6761</span>\n    </div>\n    <div class="ann-list" id="list" aria-live="polite"></div>\n    <div class="ann-empty" id="empty" hidden>\n      <div class="ann-empty-mark">\u201C</div>\n      <div>\u8FD8\u6CA1\u6709\u6807\u6CE8</div>\n      <div class="ann-empty-sub">\u9009\u4E2D\u6B63\u6587\uFF0C\u70B9\u6C14\u6CE1\u91CC\u7684\u300C\u6807\u6CE8\u300D</div>\n    </div>\n  </section>\n\n  <div class="ann-pop" id="pop" hidden>\n    <div class="ann-pop-head">\n      <span class="ann-pop-dot" id="popDot"></span>\n      <span class="ann-pop-title">\u6807\u6CE8</span>\n      <span class="fn__flex-1"></span>\n      <button class="ann-pop-x" id="popClose" type="button" title="\u5173\u95ED" aria-label="\u5173\u95ED">\xD7</button>\n    </div>\n    <blockquote class="ann-pop-quote" id="popQuote"></blockquote>\n    <textarea id="popNote" rows="3" placeholder="\u5199\u6807\u6CE8\u2026  Ctrl/\u2318 + Enter \u4FDD\u5B58"></textarea>\n    <div class="ann-colors" id="popColors" role="radiogroup" aria-label="\u6807\u6CE8\u989C\u8272">\n      <button class="ann-color is-active" type="button" data-color="yellow" title="\u9EC4\u8272" aria-label="\u9EC4\u8272" aria-checked="true"></button>\n      <button class="ann-color" type="button" data-color="green" title="\u7EFF\u8272" aria-label="\u7EFF\u8272" aria-checked="false"></button>\n      <button class="ann-color" type="button" data-color="blue" title="\u84DD\u8272" aria-label="\u84DD\u8272" aria-checked="false"></button>\n      <button class="ann-color" type="button" data-color="pink" title="\u7C89\u8272" aria-label="\u7C89\u8272" aria-checked="false"></button>\n      <button class="ann-color" type="button" data-color="purple" title="\u7D2B\u8272" aria-label="\u7D2B\u8272" aria-checked="false"></button>\n    </div>\n    <div class="ann-pop-actions">\n      <button class="ann-text-btn" id="popDoc" type="button" title="\u5728 Obsidian \u4E2D\u7F16\u8F91\u6279\u6CE8\u5185\u5BB9">\u5728 Obsidian \u7F16\u8F91</button>\n      <button class="ann-text-btn ann-danger" id="popDelete" type="button">\u5220\u9664</button>\n      <span class="fn__flex-1"></span>\n      <button class="ann-primary" id="popSave" type="button">\u4FDD\u5B58</button>\n    </div>\n  </div>\n\n  <div class="ann-toast" id="toast" role="status" aria-live="polite"></div>\n</div>\n<script type="text/javascript" src="./plugin.js"></script>\n</body>\n</html>\n\n\n\n';
+
+// annotation-plugin/plugin.js.txt
+var plugin_js_default = `/*
+ * Obsidian \u6807\u6CE8 \xB7 ONLYOFFICE \u53F3\u4FA7\u6807\u6CE8\u680F
+ *
+ * \u8FD0\u884C\u5728 ONLYOFFICE \u7684\u63D2\u4EF6 iframe \u91CC\uFF0C\u4E0D\u662F Obsidian \u4E3B\u7A97\u53E3\u3002
+ * \u4EA4\u4E92\u5BF9\u9F50 Obsidian \u6807\u6CE8 \u7684\u7F51\u9875\u6807\u6CE8\uFF1A
+ *   - \u9009\u4E2D\u6B63\u6587 \u2192 Obsidian \u9875\u9762\u4E0A\u8D34\u7740\u9009\u533A\u6D6E\u51FA\u300C\u989C\u8272 + \u6807\u6CE8\u300D\u6C14\u6CE1\uFF1B
+ *   - \u70B9\u300C\u6807\u6CE8\u300D\u5148\u843D\u4E00\u6761\u53EA\u6709\u4F4D\u7F6E/\u989C\u8272\u7684\u6807\u6CE8\uFF0C\u6279\u6CE8\u6B63\u6587\u7559\u7A7A\uFF1B
+ *   - \u6B63\u6587\u91CC\u5199\u9690\u85CF\u4E66\u7B7E + \u5F69\u8272\u9AD8\u4EAE\uFF0C\u6807\u6CE8\u6570\u636E\u5199\u5165 Obsidian\u300COffice\u6807\u6CE8\u300D\u6587\u6863\uFF1B
+ *   - \u53F3\u4FA7\u680F\u53EA\u8D1F\u8D23\u5217\u8868\u3001\u5B9A\u4F4D\u3001\u5C31\u5730\u7F16\u8F91\u6279\u6CE8\u548C\u6253\u5F00Obsidian \u6807\u6CE8\u6587\u6863\u3002
+ *
+ * \u63D2\u4EF6 iframe \u62FF\u4E0D\u5230\u6B63\u6587 DOM\uFF1B\u9009\u533A\u5750\u6807\u901A\u8FC7 ONLYOFFICE \u5185\u90E8
+ * editor.asc_GetSelectionBounds() + editor.wa \u7684\u7F29\u653E/\u504F\u79FB\u6362\u7B97\u6210 iframe CSS \u5750\u6807\uFF0C
+ * \u518D\u4EA4\u7ED9Obsidian\u9876\u5C42\u9875\u9762\u753B\u6C14\u6CE1\u3002\u6CA1\u6709\u5750\u6807\u65F6\u964D\u7EA7\u4E3A\u53F3\u952E\u83DC\u5355\u300C\u7528 Obsidian \u6807\u6CE8\u300D\u3002
+ */
+(function () {
+    "use strict";
+
+    var plugin = window.Asc && window.Asc.plugin;
+    if (!plugin) return;
+
+    var GUID = plugin.guid || "asc.{6F1D7A64-6C1E-4E2B-9A7D-3C8B5E0F2A11}";
+    var COLORS = ["yellow", "green", "blue", "pink", "purple"];
+    var state = {
+        initialized: false,
+        readOnly: false,
+        annotations: [],
+        docId: "",
+        selectedText: "",
+        selectionRect: null,
+        selectionStart: null,
+        selectionEnd: null,
+        activeId: "",
+        popId: "",
+        popColor: "yellow",
+        color: "yellow",
+        busy: false,
+        refreshing: false,
+        refreshPending: false,
+        bubbleSuppressed: false,
+        suppressUntil: 0,
+        toastTimer: 0,
+        port: null,
+        portConnected: false,
+        connectTimer: 0
+    };
+
+    var ui = {};
+
+    function $(id) {
+        return document.getElementById(id);
+    }
+
+    function bodyAttr(name) {
+        return (document.body && document.body.getAttribute(name)) || "";
+    }
+
+    function ownOptions() {
+        try {
+            var options = plugin.info && plugin.info.options;
+            if (!options) return {};
+            if (options[GUID]) return options[GUID];
+            // \u90E8\u5206\u7248\u672C\u628A options \u76F4\u63A5\u5C55\u5F00\u6210\u5BF9\u8C61
+            return options.readOnly === undefined ? {} : options;
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function optionString(name) {
+        try {
+            var options = ownOptions();
+            return String((options && options[name]) || "").trim();
+        } catch (e) {
+            return "";
+        }
+    }
+
+    function call(method, params) {
+        return new Promise(function (resolve, reject) {
+            var done = false;
+            var timer = setTimeout(function () {
+                if (!done) {
+                    done = true;
+                    reject(new Error("OnlyOffice \u65B9\u6CD5\u8D85\u65F6\uFF1A" + method));
+                }
+            }, 15000);
+
+            function finish(value) {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                resolve(value);
+            }
+
+            try {
+                plugin.executeMethod(method, params || [], function (result) {
+                    finish(result);
+                });
+            } catch (e) {
+                clearTimeout(timer);
+                done = true;
+                reject(e);
+            }
+        });
+    }
+
+    function callCommand(fn) {
+        return new Promise(function (resolve, reject) {
+            var done = false;
+            var timer = setTimeout(function () {
+                if (!done) {
+                    done = true;
+                    reject(new Error("OnlyOffice \u6587\u6863\u547D\u4EE4\u8D85\u65F6"));
+                }
+            }, 20000);
+
+            function finish(value) {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                if (typeof value === "string") {
+                    try { value = JSON.parse(value); } catch (e) { /* keep string */ }
+                }
+                resolve(value);
+            }
+
+            try {
+                Asc.plugin.callCommand(fn, false, false, function (result) {
+                    finish(result);
+                });
+            } catch (e) {
+                clearTimeout(timer);
+                done = true;
+                reject(e);
+            }
+        });
+    }
+
+    function toast(message, isError) {
+        if (!ui.toast) return;
+        ui.toast.textContent = message;
+        ui.toast.classList.toggle("is-error", !!isError);
+        ui.toast.classList.add("is-show");
+        clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(function () {
+            ui.toast.classList.remove("is-show");
+        }, isError ? 3600 : 1800);
+    }
+
+    function setHint(message, isError) {
+        if (!ui.hint) return;
+        ui.hint.textContent = message;
+        ui.hint.classList.toggle("is-error", !!isError);
+    }
+
+    function create(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = text;
+        return node;
+    }
+
+    function truncate(value, max) {
+        var s = String(value || "").replace(/\\s+/g, " ").trim();
+        if (s.length <= max) return s;
+        return s.slice(0, max) + "\u2026";
+    }
+
+    function formatTime(value) {
+        var date = new Date(Number(value));
+        if (isNaN(date.getTime())) return "";
+        var now = new Date();
+        var sameYear = date.getFullYear() === now.getFullYear();
+        var pad = function (n) { return n < 10 ? "0" + n : String(n); };
+        return (sameYear ? "" : date.getFullYear() + "/") + (date.getMonth() + 1) + "/" + date.getDate() +
+            " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
+    }
+
+    function highlightColor(color) {
+        // ONLYOFFICE \u7684 ST_HighlightColor \u91CC\u6CA1\u6709 pink/purple\uFF1B\u7528\u6700\u63A5\u8FD1\u7684\u547D\u540D\u8272\u3002
+        if (color === "blue") return "cyan";
+        if (color === "pink") return "magenta";
+        if (color === "purple") return "darkMagenta";
+        if (color === "green") return "green";
+        return "yellow";
+    }
+
+    function bookmarkName(id) {
+        return "ooann_" + String(id || "").replace(/[^A-Za-z0-9_]/g, "_").slice(0, 32);
+    }
+
+    function request(action, payload) {
+        var url = optionString("apiUrl") || bodyAttr("data-api-url");
+        if (!url) return Promise.reject(new Error("\u6807\u6CE8\u670D\u52A1\u672A\u914D\u7F6E"));
+        var init = {method: "GET", cache: "no-store"};
+        if (action) {
+            init.method = "POST";
+            init.headers = {"Content-Type": "application/json"};
+            init.body = JSON.stringify(Object.assign({action: action}, payload || {}));
+        }
+        return fetch(url, init).then(function (response) {
+            return response.json().catch(function () { return {}; }).then(function (data) {
+                if (!response.ok || !data || data.ok !== true) {
+                    throw new Error((data && data.error) || ("\u6807\u6CE8\u670D\u52A1 HTTP " + response.status));
+                }
+                return data;
+            });
+        });
+    }
+
+    function requestDocumentSave() {
+        if (state.readOnly) return;
+        var saveUrl = optionString("saveUrl") || bodyAttr("data-save-url");
+        if (!saveUrl) return;
+        // \u9AD8\u4EAE/\u4E66\u7B7E\u5C5E\u4E8E\u6B63\u6587\u683C\u5F0F\u53D8\u66F4\uFF0C\u6B63\u5E38\u4F1A\u89E6\u53D1 forcesave\uFF1B\u8FD9\u91CC\u518D\u515C\u5E95\u5199\u4E00\u6B21\u5B8C\u6574 docx\uFF0C
+        // \u907F\u514D\u67D0\u4E9B Document Server \u6784\u5EFA\u53EA\u628A\u683C\u5F0F\u53D8\u66F4\u7559\u5728\u5185\u5B58\u91CC\u3002
+        call("GetFileToDownload", ["docx"]).then(function (url) {
+            if (!url) throw new Error("\u6CA1\u6709\u62FF\u5230\u6587\u6863\u4E0B\u8F7D\u5730\u5740");
+            return fetch(saveUrl, {
+                method: "POST",
+                headers: {"Content-Type": "text/plain"},
+                body: String(url)
+            });
+        }).then(function (response) {
+            if (!response.ok) throw new Error("\u4FDD\u5B58\u5931\u8D25 HTTP " + response.status);
+            return response.json();
+        }).then(function (result) {
+            if (!result || !result.ok) throw new Error((result && result.error) || "\u4FDD\u5B58\u5931\u8D25");
+        }).catch(function (e) {
+            setHint("\u6807\u6CE8\u5DF2\u4FDD\u5B58\u5230 Obsidian\uFF0C\u4F46\u6587\u6863\u4FDD\u5B58\u5931\u8D25\uFF1B\u8BF7\u70B9\u201C\u4FDD\u5B58\u201D\u91CD\u8BD5", true);
+            toast(String(e && e.message || e), true);
+        });
+    }
+
+    function renderReadOnly() {
+        if (!state.readOnly || !ui.app) return;
+        var notice = create("div", "ann-readonly", "\u53EA\u8BFB\u6587\u6863\uFF1A\u53EF\u4EE5\u67E5\u770B\u548C\u5B9A\u4F4D\u6807\u6CE8\uFF0C\u4E0D\u80FD\u65B0\u589E\u3002");
+        var anchor = ui.tip || ui.listWrap || ui.app.firstChild;
+        if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(notice, anchor);
+    }
+
+    function renderCount() {
+        var count = state.annotations.length;
+        if (ui.count) {
+            ui.count.textContent = String(count);
+            ui.count.hidden = count === 0;
+        }
+        if (ui.total) ui.total.textContent = count + " \u6761";
+        if (ui.empty) ui.empty.hidden = count > 0;
+        if (ui.doc) ui.doc.disabled = !state.docId;
+    }
+
+    function renderList() {
+        if (!ui.list) return;
+        ui.list.textContent = "";
+        state.annotations.forEach(function (ann) {
+            var card = create("div", "ann-card");
+            card.setAttribute("role", "button");
+            card.setAttribute("tabindex", "0");
+            card.dataset.id = ann.id;
+            card.dataset.color = ann.color || "yellow";
+            if (ann.id && ann.id === state.activeId) card.classList.add("is-active");
+
+            card.appendChild(create("div", "ann-card-quote",
+                truncate(ann.quote || "\uFF08\u65E0\u5F15\u7528\u6587\u5B57\uFF09", 120)));
+            card.appendChild(create("div", "ann-card-text" + (ann.note ? "" : " is-empty"),
+                ann.note || "\uFF08\u672A\u586B\u5199\u6279\u6CE8\uFF0C\u70B9\u5F00\u53EF\u5199\uFF09"));
+
+            var meta = create("div", "ann-card-meta");
+            meta.appendChild(create("span", "ann-card-author", "Obsidian \u6807\u6CE8"));
+            var tail = create("span", "ann-card-tail");
+            tail.appendChild(create("span", "", formatTime(ann.createdAt)));
+            meta.appendChild(tail);
+            card.appendChild(meta);
+
+            var del = create("button", "ann-card-del");
+            del.type = "button";
+            del.title = "\u5220\u9664\u8FD9\u6761\u6807\u6CE8";
+            del.setAttribute("aria-label", "\u5220\u9664\u8FD9\u6761\u6807\u6CE8");
+            del.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13"><path d="M6 7h12M9 7V5h6v2m-8 0 1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+            del.addEventListener("click", function (event) {
+                event.stopPropagation();
+                removeAnnotation(ann);
+            });
+            card.appendChild(del);
+
+            card.addEventListener("click", function () {
+                state.activeId = ann.id;
+                state.bubbleSuppressed = true;
+                state.suppressUntil = Date.now() + 1800;
+                postSelection();
+                renderList();
+                locateAnnotation(ann);
+                openPopover(ann);
+            });
+            card.addEventListener("keydown", function (event) {
+                if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    state.activeId = ann.id;
+                    state.bubbleSuppressed = true;
+                    state.suppressUntil = Date.now() + 1800;
+                    postSelection();
+                    renderList();
+                    locateAnnotation(ann);
+                    openPopover(ann);
+                }
+            });
+
+            ui.list.appendChild(card);
+        });
+        renderCount();
+    }
+
+    function loadAnnotations(silent, keepOnEmpty) {
+        return request("", null).then(function (result) {
+            var list = Array.isArray(result.annotations) ? result.annotations : [];
+            if (!list.length && keepOnEmpty && state.annotations.length) return;
+            list.sort(function (a, b) { return Number(b.createdAt || 0) - Number(a.createdAt || 0); });
+            state.annotations = list;
+            state.docId = String(result.notePath || result.docId || (list.find(function (ann) { return ann.docId; }) || {}).docId || "");
+            renderList();
+            if (!silent) setHint(list.length ? "\u5DF2\u5237\u65B0" : "\u8FD8\u6CA1\u6709\u6807\u6CE8");
+        }).catch(function (e) {
+            if (!silent) {
+                setHint("\u8BFB\u53D6\u6807\u6CE8\u5931\u8D25", true);
+                toast(String(e && e.message || e), true);
+            }
+        });
+    }
+
+    // ===== \u9009\u533A\u5750\u6807\uFF1A\u8D34\u5230\u6B63\u6587\u9009\u533A\u65C1\u7684Obsidian\u9876\u5C42\u6C14\u6CE1 =====
+
+    function postSelection() {
+        if (!window.top) return;
+        var quote = state.bubbleSuppressed ? "" : state.selectedText;
+        try {
+            window.top.postMessage({
+                source: "obsidian-onlyoffice-plugin",
+                type: "selection",
+                quote: quote,
+                rect: quote ? state.selectionRect : null
+            }, "*");
+        } catch (e) { /* ignore */ }
+    }
+
+    function sameRect(a, b) {
+        if (!a || !b) return a === b;
+        return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 &&
+            Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5;
+    }
+
+    function setSelectionText(text, rect) {
+        var next = String(text || "").trim();
+        var nextRect = next && rect ? {x: rect.x, y: rect.y, w: rect.w, h: rect.h} : null;
+        var changed = next !== state.selectedText || !sameRect(nextRect, state.selectionRect);
+        state.selectedText = next;
+        state.selectionRect = nextRect;
+        state.selectionStart = next && rect && typeof rect.start === "number" ? rect.start : null;
+        state.selectionEnd = next && rect && typeof rect.end === "number" ? rect.end : null;
+        if (changed && Date.now() > state.suppressUntil) state.bubbleSuppressed = false;
+        if (ui.selectionLabel) {
+            ui.selectionLabel.textContent = next
+                ? "\u5DF2\u9009\u4E2D " + next.length + " \u4E2A\u5B57\u7B26\uFF0C\u70B9\u6D6E\u51FA\u7684\u300C\u6807\u6CE8\u300D"
+                : "\u9009\u4E2D\u6B63\u6587\u6587\u5B57\uFF0C\u70B9\u6D6E\u51FA\u7684\u300C\u6807\u6CE8\u300D";
+        }
+        // \u8F6E\u8BE2\u6BCF 650ms \u8DD1\u4E00\u6B21\uFF1B\u9009\u533A\u548C\u5750\u6807\u90FD\u6CA1\u53D8\u65F6\u4E0D\u7528\u91CD\u590D postMessage\uFF0C
+        // \u5426\u5219\u6EDA\u52A8\u540E\u65E0\u9650\u91CD\u590D\u7684\u65E7 quote \u4F1A\u628A\u5F15\u64CE\u91CC\u7684\u6C14\u6CE1\u6309\u65E7\u5750\u6807\u6446\u56DE\u53BB\u3002
+        if (changed) postSelection();
+    }
+
+    // \u4E00\u6B21 callCommand \u540C\u65F6\u53D6\u300C\u6587\u672C + \u5750\u6807 + start/end\u300D\uFF1A
+    // \u539F\u6765 GetSelectedText \u548C asc_GetSelectionBounds \u662F\u4E24\u6B21\u5F02\u6B65\u8C03\u7528\uFF0C
+    // \u5728\u7A0B\u5E8F\u5316\u9009\u4E2D/\u952E\u76D8\u9009\u4E2D\u65F6\u5BB9\u6613\u4E00\u524D\u4E00\u540E\u9519\u4F4D\uFF0C\u751A\u81F3\u628A\u5237\u65B0\u6807\u5FD7\u5361\u4F4F\u3002
+    function selectionSnapshot() {
+        return callCommand(function () {
+            try {
+                var text = "";
+                var start = null, end = null;
+                try {
+                    var sel = Api.GetDocument().GetRangeBySelect();
+                    if (sel) {
+                        if (sel.GetText) text = String(sel.GetText() || "");
+                        start = sel.GetStartPos();
+                        end = sel.GetEndPos();
+                    }
+                } catch (e) { /* ignore */ }
+                text = text.replace(/\\r/g, "").trim();
+
+                var bounds = editor.asc_GetSelectionBounds();
+                if (!bounds || !bounds.length) return null;
+                var xs = [], ys = [];
+                for (var i = 0; i < bounds.length; i++) {
+                    var p = bounds[i];
+                    if (!p || p.length < 2) continue;
+                    xs.push(Number(p[0]) || 0);
+                    ys.push(Number(p[1]) || 0);
+                }
+                if (!xs.length || !ys.length) return null;
+
+                var st = editor.wa || {};
+                // asc_GetSelectionBounds() \u8FD4\u56DE\u7684\u5DF2\u7ECF\u662F CSS \u50CF\u7D20\uFF1A
+                // sFc() \u7528 rp(\u7F29\u653E\u767E\u5206\u6BD4) \u548C 96dpi \u6362\u7B97\u540E\uFF0C\u518D\u52A0\u9875\u9762\u5728
+                // viewer \u91CC\u7684 left/top\uFF1B\u5B83\u4E0D\u53D7 devicePixelRatio \u5F71\u54CD\u3002
+                // \u518D\u9664\u4E00\u6B21 whf/dpr \u4F1A\u8BA9\u6C14\u6CE1\u6309 1/dpr \u5F80\u5DE6\u4E0A\u7F29\uFF0C150% \u5C4F\u5E55
+                // \u7F29\u653E\u4E0B\u6B63\u597D\u504F\u51FA\u534A\u4E2A\u9009\u533A\u3002\u8FD9\u91CC\u4FDD\u6301\u539F\u59CB CSS \u5750\u6807\u5373\u53EF\u3002
+                var minX = Math.min.apply(Math, xs);
+                var maxX = Math.max.apply(Math, xs);
+                var minY = Math.min.apply(Math, ys);
+                var maxY = Math.max.apply(Math, ys);
+
+                // \u591A\u884C\u9009\u533A\u53EA\u62FF\u7B2C\u4E00\u884C\u7684\u5DE6\u53F3\u8FB9\u754C\u505A\u951A\u70B9\u3002\u7528\u6574\u4F53\u5305\u56F4\u76D2\u4F1A\u628A\u6C14\u6CE1
+                // \u9876\u5230\u4E24\u884C\u4E2D\u95F4\uFF0C\u751A\u81F3\u5728\u8DE8\u8D8A\u6574\u9875\u65F6\u8DD1\u5230\u5C4F\u5E55\u5916\u3002
+                var topLeft = null, topRight = null;
+                for (var j = 0; j < bounds.length; j++) {
+                    var q = bounds[j];
+                    if (!q || q.length < 2) continue;
+                    if (Math.abs((Number(q[1]) || 0) - minY) > 0.75) continue;
+                    var qx = Number(q[0]) || 0;
+                    if (topLeft === null || qx < topLeft) topLeft = qx;
+                    if (topRight === null || qx > topRight) topRight = qx;
+                }
+                if (topLeft === null) topLeft = minX;
+                if (topRight === null) topRight = maxX;
+
+                return {
+                    text: text,
+                    x: (Number(st.ma) || 0) + topLeft,
+                    y: (Number(st.ka) || 64) + minY,
+                    w: Math.max(1, topRight - topLeft),
+                    h: Math.max(1, maxY - minY),
+                    start: start,
+                    end: end
+                };
+            } catch (e) {
+                return null;
+            }
+        }).catch(function () {
+            return null;
+        });
+    }
+
+    function finishRefresh() {
+        state.refreshing = false;
+        if (state.refreshPending) {
+            state.refreshPending = false;
+            refreshSelection();
+        }
+    }
+
+    function refreshSelection() {
+        if (state.refreshing) {
+            state.refreshPending = true;
+            return Promise.resolve();
+        }
+        state.refreshing = true;
+        return selectionSnapshot().then(function (snap) {
+            finishRefresh();
+            if (!snap || !snap.text) {
+                setSelectionText("", null);
+                return null;
+            }
+            setSelectionText(snap.text, snap);
+            return snap;
+        }).catch(function () {
+            finishRefresh();
+            setSelectionText("", null);
+        });
+    }
+
+    function clearSelection() {
+        return callCommand(function () {
+            try { editor.asc_RemoveSelection(); } catch (e) { /* ignore */ }
+            return true;
+        }).catch(function () { return false; });
+    }
+
+    // ===== \u6807\u6CE8\u7684\u6B63\u6587\u9AD8\u4EAE\u4E0E\u4E66\u7B7E =====
+
+    function applyAnnotation(ann, selection) {
+        var quote = String(ann.quote || "");
+        var color = highlightColor(ann.color);
+        var bookmark = bookmarkName(ann.id);
+        // callCommand \u91CC\u7684\u51FD\u6570\u4F1A\u88AB\u5E8F\u5217\u5316\uFF0C\u53C2\u6570\u901A\u8FC7 Asc.scope \u4F20\u8FDB\u53BB\u3002
+        Asc.scope.syfeAnn = {
+            quote: quote,
+            bookmark: bookmark,
+            color: color,
+            start: selection && typeof selection.start === "number" ? selection.start : (typeof ann.start === "number" ? ann.start : null),
+            end: selection && typeof selection.end === "number" ? selection.end : (typeof ann.end === "number" ? ann.end : null)
+        };
+        return callCommand(function () {
+            var p = Asc.scope.syfeAnn || {};
+            var quoteText = String(p.quote || "");
+            var mark = String(p.bookmark || "");
+            var fill = String(p.color || "yellow");
+            var doc = Api.GetDocument();
+            var range = null;
+            var count = 0;
+            try {
+                var existing = doc.GetBookmarkRange(mark);
+                if (existing) range = existing;
+            } catch (e) { /* ignore */ }
+            if (!range && quoteText) {
+                var matches = doc.Search(quoteText);
+                count = matches ? matches.length : 0;
+                if (count) {
+                    // \u540C\u4E00\u6BB5\u6587\u5B57\u51FA\u73B0\u591A\u6B21\u65F6\uFF0C\u4F18\u5148\u7528\u521B\u5EFA\u524D\u7684\u9009\u533A\u5B57\u7B26\u4F4D\u7F6E\u7CBE\u786E\u5B9A\u4F4D\u3002
+                    if (typeof p.start === "number" && typeof p.end === "number") {
+                        for (var i = 0; i < matches.length; i++) {
+                            try {
+                                if (matches[i].GetStartPos() === p.start && matches[i].GetEndPos() === p.end) {
+                                    range = matches[i];
+                                    break;
+                                }
+                            } catch (e) { /* ignore */ }
+                        }
+                    }
+                    // \u4E66\u7B7E/\u9AD8\u4EAE\u5199\u5165\u540E\uFF0CSearch \u8FD4\u56DE\u7684\u4F4D\u7F6E\u53EF\u80FD\u6574\u4F53\u504F\u79FB\u4E00\u4E2A\u5B57\u7B26\uFF1B
+                    // \u7CBE\u786E\u547D\u4E2D\u4E0D\u5230\u65F6\u9009\u79BB\u539F\u9009\u533A\u8D77\u70B9\u6700\u8FD1\u7684\u4E00\u5904\uFF0C\u4ECD\u4E0D\u4F1A\u8DD1\u5230\u7B2C\u4E00\u5904\u3002
+                    if (!range && typeof p.start === "number") {
+                        var best = matches[0];
+                        var bestDist = Infinity;
+                        for (var j = 0; j < matches.length; j++) {
+                            try {
+                                var dist = Math.abs(Number(matches[j].GetStartPos()) - p.start);
+                                if (dist < bestDist) {
+                                    bestDist = dist;
+                                    best = matches[j];
+                                }
+                            } catch (e) { /* ignore */ }
+                        }
+                        range = best;
+                    }
+                    if (!range) range = matches[0];
+                }
+            }
+            if (!range) return {ok: false, reason: "not-found", count: count};
+
+            // \u4E66\u7B7E\u8303\u56F4\u53EF\u80FD\u628A\u6BB5\u672B\u6807\u8BB0\u4E5F\u7B97\u8FDB\u53BB\uFF1B\u5C3D\u91CF\u6536\u7A84\u5230\u7CBE\u786E\u5F15\u8FF0\u3002
+            try {
+                var start = range.GetStartPos();
+                var exact = doc.GetRange(start, start + quoteText.length);
+                if (exact && String(exact.GetText()).indexOf(quoteText) === 0) range = exact;
+            } catch (e) { /* ignore */ }
+
+            try {
+                range.AddBookmark(mark);
+            } catch (e) { /* \u4E66\u7B7E\u5DF2\u5B58\u5728\u65F6\u5FFD\u7565 */ }
+            try {
+                range.SetHighlight(fill);
+            } catch (e) {
+                return {ok: false, reason: "highlight-failed", message: String(e && e.message || e), count: count};
+            }
+            return {ok: true, start: range.GetStartPos(), end: range.GetEndPos(), count: count || 1};
+        });
+    }
+
+    function locateAnnotation(ann) {
+        if (!ann || !ann.id) return;
+        var quote = String(ann.quote || "");
+        var color = highlightColor(ann.color);
+        var bookmark = bookmarkName(ann.id);
+        Asc.scope.syfeAnn = {
+            quote: quote,
+            bookmark: bookmark,
+            color: color,
+            start: typeof ann.start === "number" ? ann.start : null,
+            end: typeof ann.end === "number" ? ann.end : null
+        };
+        callCommand(function () {
+            var p = Asc.scope.syfeAnn || {};
+            var quoteText = String(p.quote || "");
+            var mark = String(p.bookmark || "");
+            var fill = String(p.color || "yellow");
+            var doc = Api.GetDocument();
+            var range = null;
+            try {
+                var existing = doc.GetBookmarkRange(mark);
+                if (existing) range = existing;
+            } catch (e) { /* ignore */ }
+            if (!range && quoteText) {
+                var matches = doc.Search(quoteText);
+                if (matches && matches.length) {
+                    range = matches[0];
+                    if (typeof p.start === "number") {
+                        var bestDist = Infinity;
+                        for (var i = 0; i < matches.length; i++) {
+                            try {
+                                var dist = Math.abs(Number(matches[i].GetStartPos()) - p.start);
+                                if (dist < bestDist) {
+                                    bestDist = dist;
+                                    range = matches[i];
+                                }
+                            } catch (e) { /* ignore */ }
+                        }
+                    }
+                }
+            }
+            if (!range) return {ok: false, reason: "not-found"};
+            try { range.SetHighlight(fill); } catch (e) { /* ignore */ }
+            try { range.Select(); } catch (e) { /* ignore */ }
+            return {ok: true};
+        }).then(function (result) {
+            if (!result || !result.ok) {
+                toast("\u6B63\u6587\u4E2D\u6CA1\u627E\u5230\u8FD9\u6BB5\u6587\u5B57\uFF1B\u6807\u6CE8\u4ECD\u5728 Obsidian \u6807\u6CE8\u6587\u6863\u91CC", true);
+            }
+        }).catch(function (e) {
+            toast(String(e && e.message || e), true);
+        });
+    }
+
+    function removeAnnotationVisual(ann) {
+        var quote = String(ann.quote || "");
+        var bookmark = bookmarkName(ann.id);
+        Asc.scope.syfeAnn = {quote: quote, bookmark: bookmark, color: ""};
+        return callCommand(function () {
+            var p = Asc.scope.syfeAnn || {};
+            var quoteText = String(p.quote || "");
+            var mark = String(p.bookmark || "");
+            var doc = Api.GetDocument();
+            var range = null;
+            try {
+                var existing = doc.GetBookmarkRange(mark);
+                if (existing) range = existing;
+            } catch (e) { /* ignore */ }
+            if (!range && quoteText) {
+                var matches = doc.Search(quoteText);
+                if (matches && matches.length) range = matches[0];
+            }
+            if (!range) return {ok: true, missing: true};
+            try { range.SetHighlight("none"); } catch (e) { /* ignore */ }
+            try { doc.DeleteBookmark(mark); } catch (e) { /* ignore */ }
+            return {ok: true};
+        });
+    }
+
+    // ===== \u65B0\u5EFA\uFF1A\u6C14\u6CE1\u70B9\u300C\u6807\u6CE8\u300D\u76F4\u63A5\u843D\u7A7A\u6279\u6CE8\uFF08\u4E0E\u6D4F\u89C8\u5668\u63D2\u4EF6\u4E00\u81F4\uFF09 =====
+
+    function createFromSelection(payload) {
+        if (state.readOnly || state.busy) return;
+        var quote = String((payload && payload.quote) || state.selectedText || "").trim();
+        var color = (payload && payload.color) || state.color || "yellow";
+        if (!quote) {
+            setHint("\u8BF7\u5148\u5728\u6587\u6863\u4E2D\u9009\u4E2D\u6587\u5B57", true);
+            refreshSelection();
+            return;
+        }
+        var selection = {start: state.selectionStart, end: state.selectionEnd};
+        state.busy = true;
+        state.bubbleSuppressed = true;
+        postSelection();
+        request("create", {
+            quote: quote,
+            note: "",
+            color: color,
+            start: typeof selection.start === "number" ? selection.start : null,
+            end: typeof selection.end === "number" ? selection.end : null
+        }).then(function (result) {
+            var created = result.annotation;
+            if (!created || !created.id) throw new Error("\u6807\u6CE8\u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u6807\u6CE8");
+            // \u65B0\u5EFA\u6807\u6CE8\u6587\u6863\u540E\uFF0CObsidian \u7D22\u5F15\u53EF\u80FD\u8FD8\u6CA1\u5237\u65B0\uFF1B\u5148\u7528\u521B\u5EFA\u7ED3\u679C\u66F4\u65B0\u9762\u677F\uFF0C
+            // \u907F\u514D\u5217\u8868\u77ED\u6682\u663E\u793A\u4E3A\u7A7A\u3002
+            state.annotations = [created].concat(state.annotations.filter(function (item) {
+                return item.id !== created.id;
+            }));
+            state.docId = String(result.docId || created.docId || state.docId || "");
+            renderList();
+            return applyAnnotation(created, selection).catch(function (e) {
+                return {ok: false, reason: "command-error", message: String(e && e.message || e)};
+            }).then(function (applied) {
+                state.busy = false;
+                if (applied && applied.ok) {
+                    setHint("\u5DF2\u6807\u6CE8\uFF1B\u70B9\u5217\u8868\u5361\u7247\u53EF\u5199\u6279\u6CE8");
+                    requestDocumentSave();
+                } else if (applied && applied.reason === "highlight-failed") {
+                    toast("\u5DF2\u5199\u5165 Obsidian \u6807\u6CE8\u6587\u6863\uFF0C\u4F46\u6B63\u6587\u9AD8\u4EAE\u5931\u8D25", true);
+                } else {
+                    toast("\u5DF2\u5199\u5165 Obsidian \u6807\u6CE8\u6587\u6863\uFF0C\u4F46\u6B63\u6587\u4E2D\u6CA1\u627E\u5230\u9009\u533A", true);
+                }
+                clearSelection().then(function () {
+                    setSelectionText("", null);
+                });
+                if (state.port) {
+                    try {
+                        state.port.postMessage({
+                            type: "annotation-created",
+                            ok: !!(applied && applied.ok),
+                            id: created.id,
+                            message: applied && applied.ok ? "\u5DF2\u6807\u6CE8" : "\u5DF2\u5199\u5165 Obsidian\uFF0C\u6B63\u6587\u9AD8\u4EAE\u5931\u8D25"
+                        });
+                    } catch (e) { /* ignore */ }
+                }
+            });
+        }).catch(function (e) {
+            state.busy = false;
+            state.bubbleSuppressed = false;
+            postSelection();
+            setHint("\u6DFB\u52A0\u5931\u8D25\uFF1A" + String(e && e.message || e), true);
+            toast(String(e && e.message || e), true);
+            if (state.port) {
+                try {
+                    state.port.postMessage({type: "annotation-created", ok: false, message: String(e && e.message || e)});
+                } catch (err) { /* ignore */ }
+            }
+        });
+    }
+
+    function removeAnnotation(ann) {
+        if (!ann || !ann.id || state.readOnly || state.busy) return;
+        if (!window.confirm("\u5220\u9664\u8FD9\u6761\u6807\u6CE8\uFF1FObsidian \u6807\u6CE8\u6587\u6863\u91CC\u7684\u8BB0\u5F55\u4E5F\u4F1A\u4E00\u8D77\u5220\u9664\u3002")) return;
+        state.busy = true;
+        removeAnnotationVisual(ann).then(function () {
+            return request("delete", {id: ann.id});
+        }).then(function () {
+            state.busy = false;
+            state.annotations = state.annotations.filter(function (item) { return item.id !== ann.id; });
+            if (state.activeId === ann.id) state.activeId = "";
+            if (state.popId === ann.id) closePopover();
+            renderList();
+            toast("\u5DF2\u5220\u9664\u6807\u6CE8");
+            requestDocumentSave();
+        }).catch(function (e) {
+            state.busy = false;
+            setHint("\u5220\u9664\u5931\u8D25\uFF1A" + String(e && e.message || e), true);
+            toast(String(e && e.message || e), true);
+        });
+    }
+
+    // ===== \u53F3\u4FA7\u5217\u8868\u91CC\u7684\u5C31\u5730\u7F16\u8F91\u6D6E\u5C42 =====
+
+    function colorValue(color) {
+        return COLORS.indexOf(color) >= 0 ? color : "yellow";
+    }
+
+    function setPopColor(color) {
+        state.popColor = colorValue(color);
+        if (!ui.pop) return;
+        ui.pop.style.setProperty("--ann-pop-color", "var(--ann-color-" + state.popColor + ")");
+        if (ui.popDot) ui.popDot.style.background = "";
+        Array.prototype.forEach.call(ui.popColors.querySelectorAll(".ann-color"), function (btn) {
+            var on = btn.getAttribute("data-color") === state.popColor;
+            btn.classList.toggle("is-active", on);
+            btn.setAttribute("aria-checked", on ? "true" : "false");
+        });
+    }
+
+    function openPopover(ann) {
+        if (!ui.pop || !ann) return;
+        state.popId = ann.id;
+        state.popColor = colorValue(ann.color);
+        ui.pop.hidden = false;
+        ui.popQuote.textContent = ann.quote || "\uFF08\u65E0\u5F15\u7528\u6587\u5B57\uFF09";
+        ui.popNote.value = ann.note || "";
+        setPopColor(state.popColor);
+        ui.pop.style.setProperty("--ann-pop-color", "var(--ann-color-" + state.popColor + ")");
+        ui.popNote.focus();
+        try { ui.popNote.setSelectionRange(ui.popNote.value.length, ui.popNote.value.length); } catch (e) {}
+    }
+
+    function closePopover() {
+        if (!ui.pop) return;
+        state.popId = "";
+        ui.pop.hidden = true;
+    }
+
+    function savePopover() {
+        var ann = state.annotations.find(function (item) { return item.id === state.popId; });
+        if (!ann || !ui.pop) return;
+        var note = ui.popNote.value.replace(/\\r/g, "").trim();
+        var color = state.popColor;
+        if (note === (ann.note || "") && color === (ann.color || "yellow")) {
+            closePopover();
+            return;
+        }
+        state.busy = true;
+        request("update", {id: ann.id, note: note, color: color}).then(function (result) {
+            var updated = (result && result.annotation) || Object.assign({}, ann, {note: note, color: color});
+            state.annotations = state.annotations.map(function (item) {
+                return item.id === ann.id ? Object.assign({}, item, updated) : item;
+            });
+            state.busy = false;
+            renderList();
+            closePopover();
+            toast(note ? "\u6279\u6CE8\u5DF2\u4FDD\u5B58" : "\u5DF2\u6E05\u7A7A\u6279\u6CE8");
+            if (color !== ann.color) {
+                applyAnnotation(updated).then(function (applied) {
+                    if (applied && applied.ok) requestDocumentSave();
+                });
+            }
+        }).catch(function (e) {
+            state.busy = false;
+            toast("\u4FDD\u5B58\u5931\u8D25\uFF1A" + String(e && e.message || e), true);
+        });
+    }
+
+    function openAnnotationNote(ann) {
+        if (ann && ann.noteId) {
+            try {
+                window.top.postMessage({
+                    source: "obsidian-onlyoffice-plugin",
+                    type: "open-annotation-note",
+                    noteId: String(ann.noteId)
+                }, "*");
+                toast("\u6B63\u5728\u6253\u5F00\u6279\u6CE8");
+                return;
+            } catch (e) { /* fall through */ }
+        }
+        openAnnotationDoc();
+    }
+
+    function openAnnotationDoc() {
+        if (!state.docId) {
+            toast("\u8FD8\u6CA1\u6709\u6807\u6CE8\u6587\u6863\uFF1B\u5148\u6DFB\u52A0\u4E00\u6761\u6807\u6CE8", true);
+            return;
+        }
+        var openUrl = optionString("openUrl");
+        if (openUrl) {
+            toast("\u6B63\u5728\u6253\u5F00\u6807\u6CE8\u6587\u6863");
+            fetch(openUrl, {method: "POST", headers: {"Content-Type": "text/plain"}})
+                .then(function (response) { return response.json(); })
+                .then(function (result) {
+                    if (!result || !result.ok) throw new Error((result && result.error) || "\u6253\u5F00\u5931\u8D25");
+                })
+                .catch(function (e) {
+                    toast("\u6253\u5F00\u6807\u6CE8\u6587\u6863\u5931\u8D25\uFF1A" + String(e && e.message || e), true);
+                });
+            return;
+        }
+        try {
+            // \u63D2\u4EF6 iframe \u4E0D\u80FD\u76F4\u63A5\u6253\u5F00 Obsidian \u9875\u7B7E\uFF1B\u4EA4\u7ED9\u9876\u5C42\u9875\u9762\u5904\u7406\u3002
+            window.top.postMessage({
+                source: "obsidian-onlyoffice-plugin",
+                type: "open-annotation-doc",
+                docId: state.docId
+            }, "*");
+            toast("\u6B63\u5728\u6253\u5F00\u6807\u6CE8\u6587\u6863");
+        } catch (e) {
+            toast("\u6253\u5F00\u6807\u6CE8\u6587\u6863\u5931\u8D25\uFF1A" + String(e && e.message || e), true);
+        }
+    }
+
+    // ===== \u4E0E Obsidian \u9876\u5C42\u9875\u9762\u7684\u547D\u4EE4\u901A\u9053 =====
+
+    function connectTop() {
+        if (!window.top || typeof MessageChannel === "undefined") return;
+        if (state.portConnected) return;
+        try {
+            var channel = new MessageChannel();
+            channel.port1.onmessage = function (event) {
+                var data = event.data || {};
+                if (data.type === "connected") {
+                    state.portConnected = true;
+                    clearTimeout(state.connectTimer);
+                    return;
+                }
+                if (data.type === "create-annotation") {
+                    createFromSelection(data);
+                } else if (data.type === "hide-bubble") {
+                    state.bubbleSuppressed = true;
+                    postSelection();
+                }
+            };
+            state.port = channel.port1;
+            window.top.postMessage({
+                source: "obsidian-onlyoffice-plugin",
+                type: "connect"
+            }, "*", [channel.port2]);
+        } catch (e) { /* ignore */ }
+        clearTimeout(state.connectTimer);
+        state.connectTimer = setTimeout(connectTop, 1200);
+    }
+
+    // ===== \u7ED1\u5B9A UI =====
+
+    function bindUi() {
+        ui.app = $("app");
+        ui.count = $("count");
+        ui.total = $("total");
+        ui.list = $("list");
+        ui.empty = $("empty");
+        ui.tip = $("tip");
+        ui.selectionLabel = $("selectionLabel");
+        ui.hint = $("hint");
+        ui.toast = $("toast");
+        ui.refresh = $("refresh");
+        ui.doc = $("doc");
+        ui.pop = $("pop");
+        ui.popQuote = $("popQuote");
+        ui.popNote = $("popNote");
+        ui.popColors = $("popColors");
+        ui.popDot = $("popDot");
+        ui.popClose = $("popClose");
+        ui.popDoc = $("popDoc");
+        ui.popDelete = $("popDelete");
+        ui.popSave = $("popSave");
+
+        if (ui.refresh) {
+            ui.refresh.addEventListener("click", function () {
+                loadAnnotations(false);
+                refreshSelection();
+            });
+        }
+        if (ui.doc) ui.doc.addEventListener("click", openAnnotationDoc);
+        if (ui.popClose) ui.popClose.addEventListener("click", closePopover);
+        if (ui.popDoc) {
+            ui.popDoc.addEventListener("click", function () {
+                var ann = state.annotations.find(function (item) { return item.id === state.popId; });
+                if (ann) openAnnotationNote(ann);
+                else openAnnotationDoc();
+            });
+        }
+        if (ui.popSave) ui.popSave.addEventListener("click", savePopover);
+        if (ui.popDelete) {
+            ui.popDelete.addEventListener("click", function () {
+                var ann = state.annotations.find(function (item) { return item.id === state.popId; });
+                if (ann) removeAnnotation(ann);
+            });
+        }
+        if (ui.popColors) {
+            ui.popColors.addEventListener("click", function (event) {
+                var btn = event.target && event.target.closest && event.target.closest("[data-color]");
+                if (btn) setPopColor(btn.getAttribute("data-color"));
+            });
+        }
+        if (ui.popNote) {
+            ui.popNote.addEventListener("keydown", function (event) {
+                if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                    event.preventDefault();
+                    savePopover();
+                } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    closePopover();
+                }
+            });
+        }
+        // \u70B9\u53F3\u4FA7\u680F\uFF08\u4E0D\u662F\u6D6E\u5C42\uFF09\u65F6\u6536\u8D77\u8D34\u7740\u6B63\u6587\u7684\u6C14\u6CE1\uFF0C\u907F\u514D\u9009\u533A\u8FD8\u5728\u6C14\u6CE1\u4E00\u76F4\u6302\u7740\u3002
+        if (ui.app) {
+            ui.app.addEventListener("pointerdown", function (event) {
+                if (ui.pop && ui.pop.contains(event.target)) return;
+                state.bubbleSuppressed = true;
+                state.suppressUntil = Date.now() + 1800;
+                postSelection();
+            });
+        }
+    }
+
+    function registerEditorEvents() {
+        if (!plugin.attachEditorEvent) return;
+
+        plugin.attachEditorEvent("onSelectionChanged", function () {
+            state.bubbleSuppressed = false;
+            refreshSelection();
+        });
+
+        plugin.attachEditorEvent("onContextMenuShow", function (options) {
+            if (!options || options.type !== "Selection") return;
+            try {
+                plugin.executeMethod("AddContextMenuItem", [{
+                    guid: GUID,
+                    items: [{
+                        id: "syfe-add-annotation",
+                        text: "\u7528 Obsidian \u6807\u6CE8"
+                    }]
+                }]);
+            } catch (e) { /* ignore */ }
+        });
+
+        if (plugin.attachContextMenuClickEvent) {
+            plugin.attachContextMenuClickEvent("syfe-add-annotation", function () {
+                if (state.readOnly) {
+                    toast("\u53EA\u8BFB\u6587\u6863\u4E0D\u80FD\u65B0\u589E\u6807\u6CE8", true);
+                    return;
+                }
+                createFromSelection({quote: state.selectedText, color: state.color});
+            });
+        }
+    }
+
+    function init() {
+        if (state.initialized) return;
+        state.initialized = true;
+        bindUi();
+        var options = ownOptions();
+        state.readOnly = options.readOnly === true;
+        if (state.readOnly && ui.app) ui.app.classList.add("is-readonly");
+        renderReadOnly();
+        registerEditorEvents();
+        connectTop();
+        refreshSelection();
+        loadAnnotations(true);
+        // onSelectionChanged \u5728\u90E8\u5206 ONLYOFFICE \u6784\u5EFA\u91CC\u53EA\u5BF9\u771F\u5B9E\u9F20\u6807\u9009\u533A\u89E6\u53D1\uFF0C
+        // \u7528\u4F4E\u9891\u8F6E\u8BE2\u515C\u5E95\uFF0C\u4FDD\u8BC1\u952E\u76D8\u9009\u62E9\u3001\u7A0B\u5E8F\u5316\u9009\u62E9\u3001\u6EDA\u52A8\u548C\u7F29\u653E\u540E\u6C14\u6CE1\u90FD\u80FD\u8DDF\u4E0A\u3002
+        setInterval(function () {
+            if (state.refreshing || state.busy) return;
+            // \u6B63\u5728\u6D6E\u5C42\u91CC\u5199\u6279\u6CE8\u65F6\u4E0D\u6253\u6270\u7F16\u8F91\u5668\u7126\u70B9\uFF0C\u4E5F\u4E0D\u91CD\u7B97\u9009\u533A\u3002
+            if (ui.pop && !ui.pop.hidden) return;
+            refreshSelection();
+        }, 650);
+    }
+
+    plugin.init = init;
+
+    // \u9762\u677F\u88AB\u91CD\u65B0\u6253\u5F00\u65F6 init \u53EF\u80FD\u4E0D\u4F1A\u518D\u6B21\u89E6\u53D1\uFF0CDOM \u5C31\u7EEA\u540E\u515C\u5E95\u4E00\u6B21\u3002
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", function () {
+            setTimeout(function () {
+                if (!state.initialized) init();
+            }, 300);
+        });
+    } else {
+        setTimeout(function () {
+            if (!state.initialized) init();
+        }, 300);
+    }
+})();
+
+
+
+\r
+`;
+
+// annotation-plugin/plugin.css.txt
+var plugin_css_default = ':root {\n  color-scheme: light dark;\n  --ann-bg: #fbfaf7;\n  --ann-panel: #ffffff;\n  --ann-ink: #24211d;\n  --ann-muted: #8b847a;\n  --ann-line: #e9e4dc;\n  --ann-soft: #f4f0e9;\n  --ann-accent: #b45309;\n  --ann-accent-strong: #92400e;\n  --ann-accent-soft: #fef3c7;\n  --ann-danger: #b91c1c;\n  --ann-shadow: 0 1px 2px rgba(36, 33, 29, .05), 0 8px 24px rgba(36, 33, 29, .06);\n  --ann-color-yellow: #facc15;\n  --ann-color-green: #4ade80;\n  --ann-color-blue: #60a5fa;\n  --ann-color-pink: #f472b6;\n  --ann-color-purple: #c084fc;\n}\n\n@media (prefers-color-scheme: dark) {\n  :root {\n    --ann-bg: #1f1e1c;\n    --ann-panel: #262421;\n    --ann-ink: #ece7df;\n    --ann-muted: #a49b8e;\n    --ann-line: #3a3631;\n    --ann-soft: #2e2b27;\n    --ann-accent: #f0a35e;\n    --ann-accent-strong: #fbbf24;\n    --ann-accent-soft: #3b2c18;\n    --ann-danger: #fca5a5;\n    --ann-shadow: 0 1px 2px rgba(0, 0, 0, .25), 0 8px 24px rgba(0, 0, 0, .18);\n  }\n}\n\n* {\n  box-sizing: border-box;\n}\n\n[hidden] {\n  display: none !important;\n}\n\nhtml,\nbody {\n  width: 100%;\n  height: 100%;\n  margin: 0;\n  overflow: hidden;\n}\n\nbody {\n  background: var(--ann-bg);\n  color: var(--ann-ink);\n  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;\n  -webkit-font-smoothing: antialiased;\n}\n\nbutton,\ntextarea {\n  font: inherit;\n}\n\nbutton {\n  color: inherit;\n}\n\n.ann-shell {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 0;\n  background: var(--ann-bg);\n}\n\n.ann-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  flex: 0 0 auto;\n  height: 52px;\n  padding: 0 14px;\n  border-bottom: 1px solid var(--ann-line);\n  background: color-mix(in srgb, var(--ann-panel) 88%, transparent);\n}\n\n.ann-title {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  min-width: 0;\n  font-weight: 650;\n  letter-spacing: .02em;\n}\n\n.ann-head-actions {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  flex: 0 0 auto;\n}\n\n.ann-logo {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 26px;\n  height: 26px;\n  border-radius: 8px;\n  color: #fff;\n  background: linear-gradient(145deg, #d97706, #92400e);\n  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28);\n}\n\n.ann-count {\n  min-width: 18px;\n  height: 18px;\n  padding: 0 5px;\n  border-radius: 9px;\n  color: var(--ann-accent-strong);\n  background: var(--ann-accent-soft);\n  font-size: 11px;\n  line-height: 18px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.ann-icon-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: 0;\n  border-radius: 7px;\n  color: var(--ann-muted);\n  background: transparent;\n  cursor: pointer;\n}\n\n.ann-icon-btn:hover {\n  color: var(--ann-ink);\n  background: var(--ann-soft);\n}\n\n.ann-icon-btn:disabled {\n  opacity: .35;\n  cursor: default;\n  background: transparent;\n}\n\n.ann-icon-btn:active svg {\n  transform: rotate(40deg);\n}\n\n.ann-icon-btn svg {\n  transition: transform .18s ease;\n}\n\n.ann-tip {\n  flex: 0 0 auto;\n  margin: 12px 12px 4px;\n  padding: 10px 12px;\n  border: 1px solid var(--ann-line);\n  border-radius: 11px;\n  background: linear-gradient(180deg, color-mix(in srgb, var(--ann-accent-soft) 28%, var(--ann-panel)), var(--ann-panel));\n}\n\n.ann-tip-main {\n  color: var(--ann-ink);\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 1.45;\n}\n\n.ann-tip-sub {\n  margin-top: 2px;\n  color: var(--ann-muted);\n  font-size: 11px;\n  line-height: 1.45;\n}\n\n.ann-tip-sub.is-error {\n  color: var(--ann-danger);\n}\n\n.ann-list-wrap {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  min-height: 0;\n  padding: 0 4px 0 12px;\n}\n\n.ann-list-head {\n  display: flex;\n  flex: 0 0 auto;\n  align-items: center;\n  justify-content: space-between;\n  padding: 8px 8px 8px 0;\n  color: var(--ann-muted);\n  font-size: 11.5px;\n  letter-spacing: .04em;\n  text-transform: uppercase;\n}\n\n.ann-total {\n  font-variant-numeric: tabular-nums;\n  text-transform: none;\n  letter-spacing: 0;\n}\n\n.ann-list {\n  flex: 1 1 auto;\n  min-height: 0;\n  padding: 0 8px 16px 0;\n  overflow: auto;\n  scrollbar-width: thin;\n  scrollbar-color: var(--ann-line) transparent;\n}\n\n.ann-card {\n  position: relative;\n  margin-bottom: 8px;\n  padding: 10px 11px 9px 14px;\n  border: 1px solid transparent;\n  border-radius: 10px;\n  background: var(--ann-panel);\n  box-shadow: 0 1px 0 rgba(36, 33, 29, .03);\n  cursor: pointer;\n  transition: border-color .14s ease, background .14s ease, transform .14s ease;\n}\n\n.ann-card::before {\n  content: "";\n  position: absolute;\n  top: 10px;\n  bottom: 10px;\n  left: 0;\n  width: 3px;\n  border-radius: 0 3px 3px 0;\n  background: var(--ann-card-color, var(--ann-accent));\n}\n\n.ann-card[data-color="yellow"] { --ann-card-color: #eab308; }\n.ann-card[data-color="green"]  { --ann-card-color: #22c55e; }\n.ann-card[data-color="blue"]   { --ann-card-color: #3b82f6; }\n.ann-card[data-color="pink"]   { --ann-card-color: #ec4899; }\n.ann-card[data-color="purple"] { --ann-card-color: #a855f7; }\n\n.ann-card:hover {\n  border-color: var(--ann-line);\n  transform: translateY(-1px);\n}\n\n.ann-card.is-active {\n  border-color: color-mix(in srgb, var(--ann-accent) 55%, var(--ann-line));\n  background: color-mix(in srgb, var(--ann-accent-soft) 38%, var(--ann-panel));\n}\n\n.ann-card-quote {\n  display: -webkit-box;\n  overflow: hidden;\n  color: var(--ann-accent-strong);\n  font-size: 12px;\n  line-height: 1.45;\n  -webkit-box-orient: vertical;\n  -webkit-line-clamp: 2;\n  overflow-wrap: anywhere;\n}\n\n.ann-card-quote::before {\n  content: "\u201C";\n  font-family: Georgia, serif;\n  font-size: 15px;\n  line-height: 1;\n  margin-right: 1px;\n}\n\n.ann-card-text {\n  margin-top: 4px;\n  color: var(--ann-ink);\n  font-size: 12.5px;\n  line-height: 1.55;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n.ann-card-text.is-empty {\n  color: var(--ann-muted);\n  font-style: italic;\n}\n\n.ann-card-meta {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  margin-top: 7px;\n  color: var(--ann-muted);\n  font-size: 10.5px;\n}\n\n.ann-card-author {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.ann-card-del {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 21px;\n  height: 21px;\n  border: 0;\n  border-radius: 5px;\n  color: var(--ann-muted);\n  background: transparent;\n  cursor: pointer;\n  opacity: 0;\n  transition: opacity .14s ease, color .14s ease, background .14s ease;\n}\n\n.ann-card:hover .ann-card-del,\n.ann-card:focus-within .ann-card-del {\n  opacity: 1;\n}\n\n.ann-card-del:hover {\n  color: var(--ann-danger);\n  background: color-mix(in srgb, var(--ann-danger) 10%, transparent);\n}\n\n.ann-empty {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  min-height: 130px;\n  padding-bottom: 24px;\n  color: var(--ann-muted);\n  text-align: center;\n}\n\n.ann-empty-mark {\n  height: 28px;\n  color: var(--ann-accent);\n  font: 42px/1 Georgia, serif;\n  opacity: .55;\n}\n\n.ann-empty-sub {\n  margin-top: 3px;\n  font-size: 11px;\n  opacity: .8;\n}\n\n/* \u5217\u8868\u5361\u7247\u70B9\u5F00\u7684\u5C31\u5730\u7F16\u8F91\u6D6E\u5C42\uFF08\u5BF9\u5E94\u6D4F\u89C8\u5668\u63D2\u4EF6\u7684\u6807\u6CE8\u5C0F\u7A97\uFF09 */\n.ann-pop {\n  position: absolute;\n  left: 10px;\n  right: 10px;\n  bottom: 12px;\n  z-index: 15;\n  display: flex;\n  flex-direction: column;\n  max-height: calc(100% - 76px);\n  padding: 12px;\n  overflow: auto;\n  border: 1px solid var(--ann-line);\n  border-radius: 12px;\n  background: var(--ann-panel);\n  box-shadow: 0 12px 42px rgba(36, 33, 29, .22), 0 2px 8px rgba(36, 33, 29, .08);\n}\n\n.ann-pop-head {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  margin: -2px 0 8px;\n  color: var(--ann-muted);\n  font-size: 11.5px;\n}\n\n.ann-pop-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: var(--ann-pop-color, #eab308);\n  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ann-pop-color, #eab308) 20%, transparent);\n}\n\n.ann-pop-title {\n  font-weight: 600;\n  letter-spacing: .02em;\n}\n\n.ann-pop-x {\n  width: 26px;\n  height: 26px;\n  border: 0;\n  border-radius: 6px;\n  color: var(--ann-muted);\n  background: transparent;\n  cursor: pointer;\n  font-size: 18px;\n  line-height: 1;\n}\n\n.ann-pop-x:hover {\n  color: var(--ann-danger);\n  background: color-mix(in srgb, var(--ann-danger) 10%, transparent);\n}\n\n.ann-pop-quote {\n  position: relative;\n  max-height: 74px;\n  margin: 0 0 8px;\n  padding: 7px 9px 7px 11px;\n  overflow: auto;\n  border-left: 3px solid var(--ann-pop-color, var(--ann-accent));\n  border-radius: 0 7px 7px 0;\n  background: var(--ann-soft);\n  color: var(--ann-ink);\n  font-size: 12.5px;\n  line-height: 1.55;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n.ann-pop textarea {\n  display: block;\n  width: 100%;\n  min-height: 66px;\n  max-height: 150px;\n  padding: 8px 9px;\n  resize: vertical;\n  border: 1px solid var(--ann-line);\n  border-radius: 8px;\n  outline: none;\n  background: var(--ann-bg);\n  color: var(--ann-ink);\n  line-height: 1.55;\n  transition: border-color .15s ease, box-shadow .15s ease;\n}\n\n.ann-pop textarea::placeholder {\n  color: var(--ann-muted);\n}\n\n.ann-pop textarea:focus {\n  border-color: color-mix(in srgb, var(--ann-accent) 65%, var(--ann-line));\n  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ann-accent) 12%, transparent);\n}\n\n.ann-colors {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  margin-top: 9px;\n}\n\n.ann-color {\n  width: 17px;\n  height: 17px;\n  padding: 0;\n  border: 2px solid var(--ann-panel);\n  border-radius: 50%;\n  outline: 1px solid transparent;\n  cursor: pointer;\n  transition: transform .14s ease, outline-color .14s ease;\n}\n\n.ann-color:hover {\n  transform: scale(1.12);\n}\n\n.ann-color.is-active {\n  outline-color: var(--ann-ink);\n}\n\n.ann-color[data-color="yellow"] { background: #facc15; }\n.ann-color[data-color="green"]  { background: #4ade80; }\n.ann-color[data-color="blue"]   { background: #60a5fa; }\n.ann-color[data-color="pink"]   { background: #f472b6; }\n.ann-color[data-color="purple"] { background: #c084fc; }\n\n.ann-primary {\n  flex: 0 0 auto;\n  height: 30px;\n  padding: 0 12px;\n  border: 0;\n  border-radius: 8px;\n  color: #fff;\n  background: linear-gradient(180deg, #c2620b, #a34a08);\n  box-shadow: 0 1px 2px rgba(120, 53, 15, .25), inset 0 1px 0 rgba(255, 255, 255, .18);\n  cursor: pointer;\n  font-weight: 600;\n}\n\n.ann-primary:hover:not(:disabled) {\n  filter: brightness(1.06);\n}\n\n.ann-primary:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ann-primary:disabled {\n  opacity: .45;\n  cursor: default;\n  box-shadow: none;\n}\n\n.ann-text-btn {\n  height: 28px;\n  padding: 0 7px;\n  border: 0;\n  border-radius: 7px;\n  color: var(--ann-muted);\n  background: transparent;\n  cursor: pointer;\n  font-size: 11.5px;\n}\n\n.ann-text-btn:hover {\n  color: var(--ann-ink);\n  background: var(--ann-soft);\n}\n\n.ann-text-btn.ann-danger {\n  color: var(--ann-danger);\n}\n\n.ann-text-btn.ann-danger:hover {\n  background: color-mix(in srgb, var(--ann-danger) 10%, transparent);\n}\n\n.ann-pop-actions {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  margin-top: 10px;\n}\n\n.ann-toast {\n  position: fixed;\n  left: 50%;\n  bottom: 18px;\n  z-index: 20;\n  max-width: calc(100% - 32px);\n  padding: 7px 12px;\n  border-radius: 8px;\n  color: #fff;\n  background: rgba(36, 33, 29, .92);\n  box-shadow: 0 4px 18px rgba(0, 0, 0, .18);\n  font-size: 12px;\n  opacity: 0;\n  pointer-events: none;\n  transform: translate(-50%, 6px);\n  transition: opacity .18s ease, transform .18s ease;\n}\n\n.ann-toast.is-show {\n  opacity: 1;\n  transform: translate(-50%, 0);\n}\n\n.ann-toast.is-error {\n  background: rgba(153, 27, 27, .95);\n}\n\n.ann-readonly {\n  margin: 12px 12px 0;\n  padding: 9px 11px;\n  border: 1px solid var(--ann-line);\n  border-radius: 9px;\n  color: var(--ann-muted);\n  background: var(--ann-soft);\n  font-size: 12px;\n}\n\n.ann-shell.is-readonly .ann-tip {\n  display: none;\n}\n\n@media (max-width: 250px) {\n  .ann-tip {\n    padding: 8px 9px;\n  }\n\n  .ann-tip-sub {\n    display: none;\n  }\n}\n\n@media (max-height: 520px) {\n  .ann-tip {\n    margin-top: 8px;\n    padding: 8px 9px;\n  }\n\n  .ann-pop textarea {\n    min-height: 48px;\n  }\n}\n';
+
+// annotation-plugin/icon.svg
+var icon_default = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">\n  <rect x="4" y="5" width="24" height="24" rx="7" fill="#b45309"/>\n  <path d="M9 10h11a3 3 0 0 1 3 3v7.2L18.2 25H9a2 2 0 0 1-2-2V12a2 2 0 0 1 2-2z" fill="#fff8ed"/>\n  <path d="M13 14.5h8M13 18h5" stroke="#b45309" stroke-width="1.8" stroke-linecap="round"/>\n  <path d="M18.2 25v-3.8H23z" fill="#fde68a"/>\n</svg>\n';
+
+// annotation-store.ts
+var import_obsidian = require("obsidian");
+
+// annotation-format.ts
+var ANNOTATION_MARKER = "office-annotation:";
+var ANNOTATION_RE = /<!--\s*office-annotation:([\s\S]*?)-->/g;
+function newOnlyOfficeAnnotationId() {
+  return `ann-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+function normalizeOnlyOfficeAnnotationColor(value) {
+  return value === "green" || value === "blue" || value === "pink" || value === "purple" ? value : "yellow";
+}
+function oneLine(value) {
+  return String(value || "").replace(/\s+/g, " ").trim();
+}
+function escapeMarkdownLine(value) {
+  return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function annotationMetadata(annotation) {
+  const meta = {
+    id: annotation.id,
+    target: annotation.target,
+    quote: annotation.quote,
+    prefix: annotation.prefix,
+    suffix: annotation.suffix,
+    ...annotation.start === void 0 ? {} : { start: annotation.start },
+    ...annotation.end === void 0 ? {} : { end: annotation.end },
+    color: annotation.color,
+    createdAt: annotation.createdAt,
+    updatedAt: annotation.updatedAt,
+    ...annotation.label ? { label: annotation.label } : {}
+  };
+  return JSON.stringify(meta).replace(/--/g, "\\u002d\\u002d");
+}
+function annotationBlock(annotation) {
+  const quote = escapeMarkdownLine(oneLine(annotation.quote));
+  const noteLines = String(annotation.note || "").replace(/\r/g, "").split("\n");
+  const first = noteLines.shift() || "";
+  const rest = noteLines.map((line) => `
+  ${line}`).join("");
+  return [
+    `<!-- ${ANNOTATION_MARKER}${annotationMetadata(annotation)} -->`,
+    `> ${quote || "\uFF08\u65E0\u5F15\u6587\uFF09"}`,
+    `- \u6279\u6CE8\uFF1A${first}${rest}`
+  ].join("\n");
+}
+function serializeOnlyOfficeAnnotations(sourcePath, displayName, annotations) {
+  const header = [
+    "---",
+    `office-annotation-source: ${JSON.stringify(sourcePath)}`,
+    "office-annotation-kind: onlyoffice",
+    `office-annotations: ${annotations.length}`,
+    "---",
+    "",
+    `# OnlyOffice \u6807\u6CE8 \xB7 ${displayName}`,
+    "",
+    `> \u6E90\u6587\u4EF6\uFF1A\`${String(sourcePath).replace(/`/g, "'")}\``,
+    ""
+  ];
+  if (!annotations.length) {
+    header.push("\u8FD8\u6CA1\u6709\u6807\u6CE8\u3002\u5728 OnlyOffice \u91CC\u9009\u4E2D\u6587\u5B57\u540E\u70B9\u300C\u6807\u6CE8\u300D\u3002", "");
+  } else {
+    const sorted = [...annotations].sort((a, b) => a.createdAt - b.createdAt);
+    for (const annotation of sorted) {
+      header.push(annotationBlock(annotation), "");
+    }
+  }
+  return `${header.join("\n").replace(/\n{3,}/g, "\n\n")}
+`;
+}
+function parseNote(body) {
+  const lines = body.replace(/\r/g, "").split("\n");
+  const index = lines.findIndex((line) => /^\s*(?:-|\*)?\s*批注：/.test(line));
+  if (index < 0)
+    return "";
+  const first = lines[index].replace(/^\s*(?:-|\*)?\s*批注：\s?/, "");
+  const rest = lines.slice(index + 1).map((line) => line.replace(/^\s{0,2}/, "")).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return [first, rest].filter((part) => part.length > 0).join("\n").trim();
+}
+function parseMetadata(raw) {
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+function parseOnlyOfficeAnnotations(markdown) {
+  const text = String(markdown || "");
+  const re = new RegExp(ANNOTATION_RE.source, "g");
+  const matches = [];
+  let match = null;
+  while (match = re.exec(text))
+    matches.push(match);
+  const result = [];
+  for (let i = 0; i < matches.length; i++) {
+    const current = matches[i];
+    const metadata = parseMetadata(current[1]);
+    if (!metadata)
+      continue;
+    const bodyStart = (current.index || 0) + current[0].length;
+    const bodyEnd = i + 1 < matches.length ? matches[i + 1].index || text.length : text.length;
+    const quote = String(metadata.quote || "").trim();
+    if (!quote)
+      continue;
+    const now = Date.now();
+    result.push({
+      id: String(metadata.id || newOnlyOfficeAnnotationId()),
+      target: "word",
+      quote,
+      prefix: String(metadata.prefix || ""),
+      suffix: String(metadata.suffix || ""),
+      ...Number.isFinite(Number(metadata.start)) ? { start: Number(metadata.start) } : {},
+      ...Number.isFinite(Number(metadata.end)) ? { end: Number(metadata.end) } : {},
+      note: parseNote(text.slice(bodyStart, bodyEnd)),
+      color: normalizeOnlyOfficeAnnotationColor(metadata.color),
+      createdAt: Number(metadata.createdAt) || now,
+      updatedAt: Number(metadata.updatedAt) || now,
+      ...metadata.label ? { label: String(metadata.label) } : {}
+    });
+  }
+  return result;
+}
+
+// annotation-store.ts
+var ONLYOFFICE_ANNOTATION_FOLDER = "Office\u6807\u6CE8";
+function safeSegment(value) {
+  const cleaned = String(value || "").replace(/[\\/:*?"<>|#^\[\]]/g, " ").replace(/\s+/g, " ").trim();
+  return (cleaned || "\u672A\u547D\u540D").slice(0, 48);
+}
+function shortHash(value) {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `00000000${(hash >>> 0).toString(16)}`.slice(-8).slice(0, 8);
+}
+function sourceBaseName(sourcePath) {
+  const name = sourcePath.split("/").pop() || "\u672A\u547D\u540D";
+  return name.replace(/\.[^.]+$/, "");
+}
+function sourceExtension(sourcePath) {
+  const name = sourcePath.split("/").pop() || "";
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+}
+var OnlyOfficeAnnotationStore = class {
+  constructor(app, sourcePath) {
+    this.app = app;
+    this.sourcePath = sourcePath;
+    const base = safeSegment(sourceBaseName(sourcePath));
+    const ext = sourceExtension(sourcePath);
+    this.displayName = ext ? `${base}.${ext}` : base;
+    this.notePath = (0, import_obsidian.normalizePath)(
+      `${ONLYOFFICE_ANNOTATION_FOLDER}/OnlyOffice \xB7 ${base}\uFF08${shortHash(sourcePath.toLowerCase())}\uFF09.md`
+    );
+  }
+  async load() {
+    const existing = this.app.vault.getAbstractFileByPath(this.notePath);
+    if (!(existing instanceof import_obsidian.TFile))
+      return [];
+    try {
+      return parseOnlyOfficeAnnotations(await this.app.vault.read(existing));
+    } catch (error) {
+      console.warn("OnlyOffice annotations: could not read note", error);
+      return [];
+    }
+  }
+  async ensureNote() {
+    const existing = this.app.vault.getAbstractFileByPath(this.notePath);
+    if (existing instanceof import_obsidian.TFile)
+      return existing;
+    if (!(this.app.vault.getAbstractFileByPath(ONLYOFFICE_ANNOTATION_FOLDER) instanceof import_obsidian.TFolder)) {
+      try {
+        await this.app.vault.createFolder(ONLYOFFICE_ANNOTATION_FOLDER);
+      } catch (error) {
+        if (!(this.app.vault.getAbstractFileByPath(ONLYOFFICE_ANNOTATION_FOLDER) instanceof import_obsidian.TFolder)) {
+          throw error;
+        }
+      }
+    }
+    const content = serializeOnlyOfficeAnnotations(this.sourcePath, this.displayName, []);
+    try {
+      return await this.app.vault.create(this.notePath, content);
+    } catch (error) {
+      const raced = this.app.vault.getAbstractFileByPath(this.notePath);
+      if (raced instanceof import_obsidian.TFile)
+        return raced;
+      throw error;
+    }
+  }
+  async save(annotations) {
+    const note = await this.ensureNote();
+    const content = serializeOnlyOfficeAnnotations(this.sourcePath, this.displayName, annotations);
+    await this.app.vault.modify(note, content);
+  }
+  async openNote() {
+    try {
+      const note = await this.ensureNote();
+      const leaf = this.app.workspace.getLeaf("tab");
+      await leaf.openFile(note);
+      this.app.workspace.setActiveLeaf(leaf, { focus: true });
+    } catch (error) {
+      new import_obsidian.Notice(`\u6253\u5F00 OnlyOffice \u6807\u6CE8\u6587\u6863\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  hasNote() {
+    return this.app.vault.getAbstractFileByPath(this.notePath) instanceof import_obsidian.TFile;
+  }
+};
+
+// main.ts
 var DEFAULT_SETTINGS = {
   onlyOfficeServerPort: 8080,
   jwtSecret: "your-secret-key-please-change",
@@ -10112,7 +11357,8 @@ var DEFAULT_SETTINGS = {
   debugLogging: false,
   readOnlyFolders: "",
   readOnlyWhitelist: "",
-  readOnlyBlacklist: ""
+  readOnlyBlacklist: "",
+  annotationsEnabled: true
 };
 function ruleLines(raw) {
   return (raw || "").split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0);
@@ -10137,7 +11383,8 @@ function compileRuleRegexes(raw) {
   return { rules, invalid: invalid2 };
 }
 var VIEW_TYPE_ONLYOFFICE = "onlyoffice-docx";
-var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
+var ANNOTATION_PLUGIN_GUID = "asc.{6F1D7A64-6C1E-4E2B-9A7D-3C8B5E0F2A11}";
+var OnlyOfficeDocumentView = class extends import_obsidian2.FileView {
   constructor(leaf, plugin) {
     super(leaf);
     // The `file` property is now inherited from ItemView and managed by Obsidian's core.
@@ -10161,6 +11408,7 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
     // prevent concurrent fallback injections
     this.currentExt = "docx";
     // track active document extension
+    this.annotationSession = null;
     // Add these properties for event listeners
     this._didFinishLoadListener = null;
     this._didFailLoadListener = null;
@@ -10244,7 +11492,7 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
       const checkInterval = 250;
       while (waited < maxWait && !htmlOk) {
         try {
-          await (0, import_obsidian.requestUrl)({
+          await (0, import_obsidian2.requestUrl)({
             url: _editorUrl,
             method: "HEAD",
             headers: { "Cache-Control": "no-cache" }
@@ -10258,7 +11506,7 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
       if (!htmlOk) {
         const error = "OnlyOffice: editor.html is not available from the internal server.";
         console.error(error);
-        new import_obsidian.Notice(error);
+        new import_obsidian2.Notice(error);
         this.showEditorError(container, "Could not connect to the local server. Please check that the server is running.");
         return;
       }
@@ -10270,7 +11518,7 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
         waited = 0;
         while (waited < maxWait && !docxOk) {
           try {
-            await (0, import_obsidian.requestUrl)({
+            await (0, import_obsidian2.requestUrl)({
               url: docxUrl,
               method: "HEAD",
               headers: { "Cache-Control": "no-cache" }
@@ -10284,7 +11532,7 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
         if (!docxOk) {
           const error = `OnlyOffice: The selected DOCX file '${file.name}' is not available from the internal server.`;
           console.error(error);
-          new import_obsidian.Notice(error);
+          new import_obsidian2.Notice(error);
           this.showEditorError(container, `File '${file.name}' could not be accessed by the server. Please try again or check the file permissions.`);
           return;
         }
@@ -10325,7 +11573,7 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
       );
     } catch (error) {
       console.error("OnlyOffice: Error in onLoadFile:", error);
-      new import_obsidian.Notice(`OnlyOffice: Failed to load document - ${error.message || "Unknown error"}`);
+      new import_obsidian2.Notice(`OnlyOffice: Failed to load document - ${error.message || "Unknown error"}`);
       try {
         const container = this.contentEl;
         if (container) {
@@ -10344,7 +11592,7 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
         console.log("OnlyOffice: onUnloadFile triggered for dirty file, attempting to save.");
       try {
         (_a = this.webview) == null ? void 0 : _a.executeJavaScript(`window.docEditor?.serviceCommand("c:forcesave", "");`);
-        new import_obsidian.Notice("Saving document on close...");
+        new import_obsidian2.Notice("Saving document on close...");
       } catch (error) {
         console.error("OnlyOffice: Failed to trigger save on close.", error);
       }
@@ -10368,6 +11616,10 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
   }
   // Load the OnlyOffice editor directly in the interface
   async loadDirectOnlyOfficeInterface(container, hostFileUrl, dockerFileUrl, dockerBaseUrl, callbackUrl, file, isStartDocx, uniqueKey) {
+    if (this.annotationSession) {
+      this.plugin.releaseAnnotationSession(this.annotationSession.token);
+      this.annotationSession = null;
+    }
     if (this.plugin.settings.debugLogging) {
       if (this.plugin.settings.debugLogging) {
         console.log("Loading OnlyOffice editor interface");
@@ -10397,6 +11649,10 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
     const ext = ((file == null ? void 0 : file.extension) || "docx").toLowerCase();
     const documentType = ext === "xlsx" ? "cell" : ext === "pptx" ? "slide" : ext === "pdf" ? "word" : "word";
     const readOnly = this.plugin.isReadOnlyPath((file == null ? void 0 : file.path) || "");
+    const customAnnotations = !!file && ext === "docx" && !isStartDocx && this.plugin.settings.annotationsEnabled !== false;
+    if (customAnnotations) {
+      this.annotationSession = this.plugin.createAnnotationSession(file.path, readOnly);
+    }
     if (this.plugin.settings.debugLogging)
       console.log("OnlyOffice: read-only rule", readOnly ? "matched" : "not matched", file == null ? void 0 : file.path);
     const baseConfig = {
@@ -10411,7 +11667,10 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
           download: true,
           print: true,
           chat: false,
-          comment: !readOnly,
+          // Custom annotations replace the native comment entry for
+          // Word; their create permission is enforced by the local
+          // annotation session (read-only sessions reject writes).
+          comment: !readOnly && !customAnnotations,
           copy: true,
           fillForms: !readOnly,
           modifyContent: !readOnly,
@@ -10431,10 +11690,9 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
           autosave: false,
           toolbarNoTabs: false,
           plugins: true,
-          // Keep comments visible in read-only mode too; whether a
-          // new comment can be added is governed by
-          // document.permissions.comment below.
-          comments: true,
+          // For Word we use the sidecar-backed panel instead of
+          // OnlyOffice's native comments. Other formats keep them.
+          comments: !customAnnotations,
           compactChat: false,
           forcesave: !readOnly
         },
@@ -10442,6 +11700,21 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
         // Keep these fallbacks as part of signed payload to avoid post-sign changes
         createUrl: `http://127.0.0.1:${this.plugin.localServerPort}/api/createNew?fileType=${documentType}`,
         saveAsUrl: `http://127.0.0.1:${this.plugin.localServerPort}/api/saveAs`,
+        ...customAnnotations && this.annotationSession ? {
+          plugins: {
+            autostart: [ANNOTATION_PLUGIN_GUID],
+            pluginsData: [`http://127.0.0.1:${this.plugin.localServerPort}/oo-plugin/config.json`],
+            options: {
+              [ANNOTATION_PLUGIN_GUID]: {
+                readOnly,
+                apiUrl: this.annotationSession.apiUrl,
+                saveUrl: this.annotationSession.saveUrl,
+                openUrl: this.annotationSession.openUrl,
+                language: "zh-CN"
+              }
+            }
+          }
+        } : {},
         coEditing: {
           mode: "strict",
           change: false,
@@ -10651,6 +11924,7 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
       this.showEditorError(container, `Failed to load editor view: ${error.errorDescription}`);
     });
     webview.addEventListener("console-message", (event) => {
+      var _a;
       const msg = event.message || "";
       if (typeof msg === "string" && msg.startsWith("OO-EVT:")) {
         try {
@@ -10676,6 +11950,12 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
             this.plugin.openNewDocument();
           } else if (channel === "onlyoffice-dirty-state") {
             this.isDirty = !!(data && data.isDirty);
+          } else if (channel === "onlyoffice-annotation-host") {
+            const inner = data && data.channel ? data : null;
+            const innerChannel = inner && inner.channel;
+            if (innerChannel === "onlyoffice-open-annotation") {
+              void this.plugin.openAnnotationNote(((_a = this.file) == null ? void 0 : _a.path) || "");
+            }
           }
         } catch (e) {
           console.log("[OnlyOffice webview]", event.message);
@@ -10685,16 +11965,17 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
       }
     });
     webview.addEventListener("ipc-message", (event) => {
+      var _a;
       try {
         if (!event)
           return;
         const channel = event.channel;
         const arg = event.args && event.args[0] || {};
         if (channel === "onlyoffice-save-as") {
-          new import_obsidian.Notice("OnlyOffice: Save As event received");
+          new import_obsidian2.Notice("OnlyOffice: Save As event received");
           this.saveAsDocument(this.plugin.settings.useSystemSaveAs ? false : true, arg);
         } else if (channel === "onlyoffice-create-new") {
-          new import_obsidian.Notice("OnlyOffice: Create New event received");
+          new import_obsidian2.Notice("OnlyOffice: Create New event received");
           const leaf = this.leaf;
           if (leaf) {
             leaf.setViewState({ type: VIEW_TYPE_ONLYOFFICE, state: { onlyOfficeTemplate: true } });
@@ -10702,13 +11983,19 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
             this.plugin.openNewDocument();
           }
         } else if (channel === "onlyoffice-app-ready") {
-          new import_obsidian.Notice("OnlyOffice: App Ready");
+          new import_obsidian2.Notice("OnlyOffice: App Ready");
         } else if (channel === "onlyoffice-dirty-state") {
           this.isDirty = !!arg.isDirty;
+        } else if (channel === "onlyoffice-annotation-host") {
+          const inner = arg && arg.channel ? arg : null;
+          const innerChannel = inner && inner.channel;
+          if (innerChannel === "onlyoffice-open-annotation") {
+            void this.plugin.openAnnotationNote(((_a = this.file) == null ? void 0 : _a.path) || "");
+          }
         } else if (channel === "onlyoffice-error") {
           const msg = arg && (arg.message || arg.code) ? `${arg.code || ""} ${arg.message || ""}`.trim() : "Unknown error";
           console.warn("OnlyOffice error:", arg);
-          new import_obsidian.Notice("OnlyOffice error: " + msg);
+          new import_obsidian2.Notice("OnlyOffice error: " + msg);
         }
       } catch (e) {
         console.error("OnlyOffice: ipc-message handler error", e);
@@ -10767,16 +12054,16 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
       const arrayBuffer = await this.getEditorContent();
       if (arrayBuffer) {
         await this.app.vault.modifyBinary(this.file, arrayBuffer);
-        new import_obsidian.Notice("Document saved successfully");
+        new import_obsidian2.Notice("Document saved successfully");
       } else {
         if (this.leaf.view) {
-          new import_obsidian.Notice("Could not get document from editor. Save failed.");
+          new import_obsidian2.Notice("Could not get document from editor. Save failed.");
         }
       }
     } catch (error) {
       console.error("Error in manual save:", error);
       if (this.leaf.view) {
-        new import_obsidian.Notice("Save failed. " + (error instanceof Error ? error.message : "Please check the console for details."));
+        new import_obsidian2.Notice("Save failed. " + (error instanceof Error ? error.message : "Please check the console for details."));
       }
     }
   }
@@ -10804,11 +12091,11 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
   setTimeout(()=>{ try { a.remove(); } catch(_){} }, 4000);
 } catch(e){ console.error('System Save As injection failed', e); } })();`;
           (_c = this.webview) == null ? void 0 : _c.executeJavaScript(js).catch((e) => console.error("executeJavaScript download inject failed", e));
-          new import_obsidian.Notice("Opening system Save dialog...");
+          new import_obsidian2.Notice("Opening system Save dialog...");
           return;
         }
-        new import_obsidian.Notice("Downloading document...");
-        const response = await (0, import_obsidian.requestUrl)({ url: saveAsData.url, method: "GET" });
+        new import_obsidian2.Notice("Downloading document...");
+        const response = await (0, import_obsidian2.requestUrl)({ url: saveAsData.url, method: "GET" });
         if (response.status !== 200 || !response.arrayBuffer)
           throw new Error(`Failed to download file: ${response.status}`);
         let fileName = this.pendingSaveAsName || saveAsData.title || "";
@@ -10816,7 +12103,7 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
         if (!fileName)
           fileName = await this.promptForFileName() || "";
         if (!fileName) {
-          new import_obsidian.Notice("Save As cancelled");
+          new import_obsidian2.Notice("Save As cancelled");
           return;
         }
         if (!fileName.toLowerCase().endsWith("." + activeExt))
@@ -10836,7 +12123,7 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
           fileName = alt;
         }
         const newFile = await this.app.vault.createBinary(fileName, response.arrayBuffer);
-        new import_obsidian.Notice(`Document saved as: ${fileName}`);
+        new import_obsidian2.Notice(`Document saved as: ${fileName}`);
         await this.plugin.openOnlyOfficeFile(newFile);
         return;
       }
@@ -10845,23 +12132,23 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
           if (forceSaveAs) {
             const chosen = await this.promptForFileName();
             if (!chosen) {
-              new import_obsidian.Notice("Save As cancelled");
+              new import_obsidian2.Notice("Save As cancelled");
               return;
             }
             this.pendingSaveAsName = chosen;
           }
-          new import_obsidian.Notice("Requesting document data...");
+          new import_obsidian2.Notice("Requesting document data...");
         } else {
-          new import_obsidian.Notice("Preparing system download...");
+          new import_obsidian2.Notice("Preparing system download...");
         }
         const format = activeExt === "pdf" ? "docx" : activeExt;
         this.webview.executeJavaScript(`try { window.docEditor && window.docEditor.downloadAs && window.docEditor.downloadAs('${format}'); } catch(e){ console.error('downloadAs failed', e); }`);
       } else {
-        new import_obsidian.Notice("Save As not available (editor not ready)");
+        new import_obsidian2.Notice("Save As not available (editor not ready)");
       }
     } catch (error) {
       console.error("Error during 'Save As':", error);
-      new import_obsidian.Notice(`Save As failed: ${error.message}`);
+      new import_obsidian2.Notice(`Save As failed: ${error.message}`);
     }
   }
   // Fallback path for system Save As when OnlyOffice doesn't return a URL (new unsaved doc)
@@ -10869,7 +12156,7 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
     var _a;
     try {
       if (!this.file) {
-        new import_obsidian.Notice("No file to save");
+        new import_obsidian2.Notice("No file to save");
         this.performingSystemSaveAsFallback = false;
         return;
       }
@@ -10895,10 +12182,10 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
  setTimeout(()=>{ try { URL.revokeObjectURL(a.href); a.remove(); } catch(_){} },4000);
  } catch(e){ console.error('fallbackSystemSaveAsFromVault failed', e); } })();`;
       (_a = this.webview) == null ? void 0 : _a.executeJavaScript(js).catch((e) => console.error("fallback executeJavaScript failed", e));
-      new import_obsidian.Notice("Opening system Save dialog (fallback)");
+      new import_obsidian2.Notice("Opening system Save dialog (fallback)");
     } catch (e) {
       console.error("OnlyOffice: fallbackSystemSaveAsFromVault error", e);
-      new import_obsidian.Notice("System Save As fallback failed");
+      new import_obsidian2.Notice("System Save As fallback failed");
     } finally {
       this.performingSystemSaveAsFallback = false;
     }
@@ -10917,6 +12204,10 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
   }
   // Clean up when view is closed
   async onClose() {
+    if (this.annotationSession) {
+      this.plugin.releaseAnnotationSession(this.annotationSession.token);
+      this.annotationSession = null;
+    }
     if (this.boundMessageHandler) {
       window.removeEventListener("message", this.boundMessageHandler);
       this.boundMessageHandler = null;
@@ -10927,7 +12218,7 @@ var OnlyOfficeDocumentView = class extends import_obsidian.FileView {
     }
   }
 };
-var SaveAsModal = class extends import_obsidian.Modal {
+var SaveAsModal = class extends import_obsidian2.Modal {
   constructor(app, onSubmit) {
     super(app);
     this.submitted = false;
@@ -10960,7 +12251,7 @@ var SaveAsModal = class extends import_obsidian.Modal {
     this.contentEl.empty();
   }
 };
-var OnlyOfficePlugin = class extends import_obsidian.Plugin {
+var OnlyOfficePlugin = class extends import_obsidian2.Plugin {
   constructor() {
     super(...arguments);
     this.httpServer = null;
@@ -10971,6 +12262,7 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
     this._resolveInternalServerReady = null;
     this._rejectInternalServerReady = null;
     this.keyFileMap = {};
+    this.annotationSessions = /* @__PURE__ */ new Map();
     this.saveAsPromise = null;
   }
   async onload() {
@@ -11020,7 +12312,7 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
       console.log("OnlyOffice: installing context menu fallback for", failed.join(","));
       this.registerEvent(
         this.app.workspace.on("file-menu", (menu, file) => {
-          if (file instanceof import_obsidian.TFile && officeExts.includes(file.extension)) {
+          if (file instanceof import_obsidian2.TFile && officeExts.includes(file.extension)) {
             menu.addItem((item) => {
               item.setTitle("Open with OnlyOffice").setIcon("file-text").onClick(() => {
                 this.openOnlyOfficeFile(file);
@@ -11101,7 +12393,7 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
             console.log("OnlyOffice DEBUG: vault reports", vaultFiles.length, "office files");
             vaultFiles.forEach((f) => console.log("  VAULT:", f.path));
           }
-          if (!(this.app.vault.adapter instanceof import_obsidian.FileSystemAdapter)) {
+          if (!(this.app.vault.adapter instanceof import_obsidian2.FileSystemAdapter)) {
             console.log("OnlyOffice DEBUG: not FS adapter, cannot disk-scan");
             return;
           }
@@ -11140,10 +12432,10 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
               console.warn("OnlyOffice DEBUG: files on disk NOT in vault index:", missingInVault);
             }
           }
-          new import_obsidian.Notice("OnlyOffice: debug listing complete (see console)");
+          new import_obsidian2.Notice("OnlyOffice: debug listing complete (see console)");
         } catch (e) {
           console.error("OnlyOffice DEBUG: listing failed", e);
-          new import_obsidian.Notice("OnlyOffice: listing failed (see console)");
+          new import_obsidian2.Notice("OnlyOffice: listing failed (see console)");
         }
       }
     });
@@ -11163,7 +12455,7 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
       let chosenType = "docx";
       if (((_a = this.settings) == null ? void 0 : _a.promptNameOnCreate) !== false) {
         requestedName = await new Promise((resolve2) => {
-          const modal = new class extends import_obsidian.Modal {
+          const modal = new class extends import_obsidian2.Modal {
             constructor() {
               super(...arguments);
               this.submitted = false;
@@ -11220,12 +12512,12 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
           modal.open();
         });
         if (requestedName === null) {
-          new import_obsidian.Notice("Creation cancelled");
+          new import_obsidian2.Notice("Creation cancelled");
           return;
         }
         requestedName = requestedName.replace(/[\\/:*?"<>|]/g, "").trim();
         if (!requestedName) {
-          new import_obsidian.Notice("Invalid name");
+          new import_obsidian2.Notice("Invalid name");
           return;
         }
         const extRegex = new RegExp(`.${chosenType}$`, "i");
@@ -11244,8 +12536,8 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
       }
       let templateData;
       const adapter = this.app.vault.adapter;
-      if (!(adapter instanceof import_obsidian.FileSystemAdapter)) {
-        new import_obsidian.Notice("OnlyOffice: File creation requires a filesystem vault");
+      if (!(adapter instanceof import_obsidian2.FileSystemAdapter)) {
+        new import_obsidian2.Notice("OnlyOffice: File creation requires a filesystem vault");
         return;
       }
       const base = adapter.getBasePath();
@@ -11283,7 +12575,7 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
           templateData = new ArrayBuffer(0);
         }
       } else if (!templateData) {
-        new import_obsidian.Notice(`No template found for ${wantedExt.toUpperCase()} (place Start.${wantedExt} in plugin assets). Creation cancelled.`);
+        new import_obsidian2.Notice(`No template found for ${wantedExt.toUpperCase()} (place Start.${wantedExt} in plugin assets). Creation cancelled.`);
         return;
       }
       let finalName;
@@ -11304,14 +12596,14 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
       await this.openOnlyOfficeFile(file);
     } catch (e) {
       console.error("OnlyOffice: failed to create new document", e);
-      new import_obsidian.Notice("OnlyOffice: Failed to create new document");
+      new import_obsidian2.Notice("OnlyOffice: Failed to create new document");
     }
   }
   // Start an internal HTTP server to serve vault files and editor.html
   async startInternalServer() {
     var _a, _b, _c;
-    if (!(this.app.vault.adapter instanceof import_obsidian.FileSystemAdapter)) {
-      new import_obsidian.Notice("OnlyOffice plugin requires a file system adapter to run the local server.");
+    if (!(this.app.vault.adapter instanceof import_obsidian2.FileSystemAdapter)) {
+      new import_obsidian2.Notice("OnlyOffice plugin requires a file system adapter to run the local server.");
       return;
     }
     this.internalServerReady = new Promise((resolve2, reject) => {
@@ -11382,6 +12674,44 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
               const title = urlObj.searchParams.get("title") || "";
               res.writeHead(200, { "Content-Type": "text/html" });
               res.end(`<!DOCTYPE html><html><head><script>window.parent.postMessage({type:'onlyoffice-save-as',data:{url:'${url}',title:'${title}',format:'docx'}},'*');setTimeout(()=>window.close(),100);</script></head><body>Saving document as...</body></html>`);
+              return;
+            }
+            if (reqPath.startsWith("/oo-plugin/")) {
+              const method = String(req.method || "GET").toUpperCase();
+              if (reqPath === "/oo-plugin/annotations") {
+                const urlObj = new URL(req.url || "", `http://${req.headers.host || "localhost"}`);
+                this.handleAnnotationHttp(req, res, urlObj).catch((error) => {
+                  console.error("OnlyOffice annotations API failed", error);
+                  try {
+                    this.sendJson(res, 500, { ok: false, error: String(error) });
+                  } catch (e) {
+                  }
+                });
+                return;
+              }
+              if (reqPath === "/oo-plugin/open") {
+                const urlObj = new URL(req.url || "", `http://${req.headers.host || "localhost"}`);
+                this.handleAnnotationOpen(req, res, urlObj).catch((error) => {
+                  console.error("OnlyOffice annotation open failed", error);
+                  try {
+                    this.sendJson(res, 500, { ok: false, error: String(error) });
+                  } catch (e) {
+                  }
+                });
+                return;
+              }
+              if (reqPath === "/oo-plugin/save") {
+                const urlObj = new URL(req.url || "", `http://${req.headers.host || "localhost"}`);
+                this.handleAnnotationSave(req, res, urlObj).catch((error) => {
+                  console.error("OnlyOffice annotation save failed", error);
+                  try {
+                    this.sendJson(res, 500, { ok: false, error: String(error) });
+                  } catch (e) {
+                  }
+                });
+                return;
+              }
+              this.serveAnnotationAsset(reqPath, method, res);
               return;
             }
             if (reqPath === "/" || reqPath === "/embedded-editor.html") {
@@ -11467,7 +12797,7 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
             console.log("LAN listing disabled by restrictToLocalhost setting");
         }
         try {
-          const testResponse = await (0, import_obsidian.requestUrl)({
+          const testResponse = await (0, import_obsidian2.requestUrl)({
             url: `http://127.0.0.1:${port}/embedded-editor.html`,
             method: "HEAD",
             headers: { "Cache-Control": "no-cache" }
@@ -11486,7 +12816,7 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
       }
     }
     if (!serverStarted) {
-      new import_obsidian.Notice("OnlyOffice: failed to start internal server (no free port)");
+      new import_obsidian2.Notice("OnlyOffice: failed to start internal server (no free port)");
       (_b = this._rejectInternalServerReady) == null ? void 0 : _b.call(this, new Error("failed to start"));
     } else {
       (_c = this._resolveInternalServerReady) == null ? void 0 : _c.call(this);
@@ -11495,7 +12825,7 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
   // Start an internal OnlyOffice callback server
   async startCallbackServer() {
     var _a;
-    if (!(this.app.vault.adapter instanceof import_obsidian.FileSystemAdapter)) {
+    if (!(this.app.vault.adapter instanceof import_obsidian2.FileSystemAdapter)) {
       console.warn("OnlyOffice callback server requires a file system adapter.");
       this.callbackServerPort = 0;
       return;
@@ -11581,12 +12911,12 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
                     }
                     if (filePath) {
                       const file = this.app.vault.getAbstractFileByPath(filePath);
-                      if (file instanceof import_obsidian.TFile) {
+                      if (file instanceof import_obsidian2.TFile) {
                         try {
-                          const response = await (0, import_obsidian.requestUrl)({ url: data.url, method: "GET", headers: { "Cache-Control": "no-cache" } });
+                          const response = await (0, import_obsidian2.requestUrl)({ url: data.url, method: "GET", headers: { "Cache-Control": "no-cache" } });
                           if (response.status === 200 && response.arrayBuffer) {
                             await this.app.vault.modifyBinary(file, response.arrayBuffer);
-                            new import_obsidian.Notice("OnlyOffice: Document saved (callback)");
+                            new import_obsidian2.Notice("OnlyOffice: Document saved (callback)");
                             console.log("[Callback] Saved successfully");
                           } else {
                             console.error("[Callback] Download failed status:", response.status);
@@ -11636,7 +12966,7 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
         if (this.settings.debugLogging)
           console.log(`OnlyOffice callback server running at http://127.0.0.1:${actual}/ (candidate requested ${tryPort})`);
         try {
-          const test = await (0, import_obsidian.requestUrl)({ url: `http://127.0.0.1:${actual}/`, method: "HEAD", headers: { "Cache-Control": "no-cache" } });
+          const test = await (0, import_obsidian2.requestUrl)({ url: `http://127.0.0.1:${actual}/`, method: "HEAD", headers: { "Cache-Control": "no-cache" } });
           if (this.settings.debugLogging)
             console.log("Callback server test status:", test.status);
         } catch (e) {
@@ -11652,7 +12982,7 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
       }
     }
     if (!serverStarted) {
-      new import_obsidian.Notice("OnlyOffice: failed to start callback server (no free port)");
+      new import_obsidian2.Notice("OnlyOffice: failed to start callback server (no free port)");
       this.callbackServerPort = 0;
     }
   }
@@ -11692,6 +13022,317 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
   async saveSettings() {
     await this.saveData(this.settings);
   }
+  // ------------------------------------------------------------ annotations
+  createAnnotationSession(filePath, readOnly) {
+    const token = `ao_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+    this.annotationSessions.set(token, { path: filePath, readOnly });
+    const base = `http://127.0.0.1:${this.localServerPort}/oo-plugin`;
+    return {
+      token,
+      apiUrl: `${base}/annotations?token=${encodeURIComponent(token)}`,
+      saveUrl: `${base}/save?token=${encodeURIComponent(token)}`,
+      openUrl: `${base}/open?token=${encodeURIComponent(token)}`,
+      readOnly
+    };
+  }
+  releaseAnnotationSession(token) {
+    if (token)
+      this.annotationSessions.delete(token);
+  }
+  async openAnnotationNote(filePath) {
+    if (!filePath)
+      return;
+    await new OnlyOfficeAnnotationStore(this.app, filePath).openNote();
+  }
+  annotationSessionFromUrl(url) {
+    const token = url.searchParams.get("token") || "";
+    return token ? this.annotationSessions.get(token) || null : null;
+  }
+  async readRequestBody(request, limit = 2 * 1024 * 1024) {
+    return new Promise((resolve2, reject) => {
+      const chunks = [];
+      let size = 0;
+      request.on("data", (chunk) => {
+        size += chunk.length;
+        if (size > limit) {
+          reject(new Error("request body too large"));
+          try {
+            request.destroy();
+          } catch (e) {
+          }
+          return;
+        }
+        chunks.push(chunk);
+      });
+      request.on("end", () => resolve2(Buffer.concat(chunks).toString("utf8")));
+      request.on("error", reject);
+    });
+  }
+  sendJson(response, status, data) {
+    response.writeHead(status, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store"
+    });
+    response.end(JSON.stringify(data));
+  }
+  annotationDto(ann, notePath) {
+    var _a, _b;
+    return {
+      id: ann.id,
+      quote: ann.quote,
+      note: ann.note,
+      color: ann.color,
+      createdAt: ann.createdAt,
+      updatedAt: ann.updatedAt,
+      start: (_a = ann.start) != null ? _a : null,
+      end: (_b = ann.end) != null ? _b : null,
+      docId: notePath
+    };
+  }
+  /** GET/POST /oo-plugin/annotations: sidecar-backed annotation CRUD. */
+  async handleAnnotationHttp(request, response, url) {
+    const session = this.annotationSessionFromUrl(url);
+    if (!session) {
+      this.sendJson(response, 403, { ok: false, error: "forbidden" });
+      return;
+    }
+    const store = new OnlyOfficeAnnotationStore(this.app, session.path);
+    const method = String(request.method || "GET").toUpperCase();
+    try {
+      if (method === "GET") {
+        const annotations2 = await store.load();
+        annotations2.sort((a, b) => b.createdAt - a.createdAt);
+        this.sendJson(response, 200, {
+          ok: true,
+          annotations: annotations2.map((ann) => this.annotationDto(ann, store.notePath)),
+          notePath: store.notePath
+        });
+        return;
+      }
+      if (method !== "POST") {
+        response.setHeader("Allow", "GET, POST");
+        this.sendJson(response, 405, { ok: false, error: "method not allowed" });
+        return;
+      }
+      const body = await this.readRequestBody(request);
+      let input = {};
+      try {
+        input = JSON.parse(body || "{}");
+      } catch (e) {
+        this.sendJson(response, 400, { ok: false, error: "invalid json" });
+        return;
+      }
+      if (session.readOnly) {
+        this.sendJson(response, 403, { ok: false, error: "\u53EA\u8BFB\u6587\u6863\u4E0D\u80FD\u4FEE\u6539\u6807\u6CE8" });
+        return;
+      }
+      const annotations = await store.load();
+      const action = String(input.action || "");
+      if (action === "create") {
+        const quote = String(input.quote || "").replace(/\r/g, "").trim();
+        if (!quote)
+          throw new Error("\u7F3A\u5C11\u9009\u4E2D\u6587\u5B57");
+        const now = Date.now();
+        const annotation = {
+          id: newOnlyOfficeAnnotationId(),
+          target: "word",
+          quote,
+          prefix: "",
+          suffix: "",
+          ...Number.isFinite(Number(input.start)) ? { start: Number(input.start) } : {},
+          ...Number.isFinite(Number(input.end)) ? { end: Number(input.end) } : {},
+          note: String(input.note || "").trim(),
+          color: normalizeOnlyOfficeAnnotationColor(input.color),
+          createdAt: now,
+          updatedAt: now
+        };
+        annotations.push(annotation);
+        await store.save(annotations);
+        this.sendJson(response, 200, {
+          ok: true,
+          annotation: this.annotationDto(annotation, store.notePath),
+          notePath: store.notePath
+        });
+        return;
+      }
+      if (action === "update" || action === "delete") {
+        const id = String(input.id || "");
+        const found = annotations.find((ann) => ann.id === id);
+        if (action === "delete") {
+          if (found) {
+            await store.save(annotations.filter((ann) => ann.id !== id));
+          }
+          this.sendJson(response, 200, { ok: true, missing: !found, notePath: store.notePath });
+          return;
+        }
+        if (!found)
+          throw new Error("\u627E\u4E0D\u5230\u8FD9\u6761\u6807\u6CE8\uFF1B\u8BF7\u5237\u65B0\u5217\u8868");
+        if (typeof input.note === "string")
+          found.note = input.note.trim();
+        if (input.color)
+          found.color = normalizeOnlyOfficeAnnotationColor(input.color);
+        if (typeof input.quote === "string" && input.quote.trim())
+          found.quote = input.quote.trim();
+        if (Number.isFinite(Number(input.start)))
+          found.start = Number(input.start);
+        if (Number.isFinite(Number(input.end)))
+          found.end = Number(input.end);
+        found.updatedAt = Date.now();
+        await store.save(annotations);
+        this.sendJson(response, 200, {
+          ok: true,
+          annotation: this.annotationDto(found, store.notePath),
+          notePath: store.notePath
+        });
+        return;
+      }
+      this.sendJson(response, 400, { ok: false, error: "\u672A\u77E5\u64CD\u4F5C" });
+    } catch (error) {
+      this.sendJson(response, 500, {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+  /**
+   * POST /oo-plugin/open: open/create the sidecar annotation note in Obsidian.
+   * This route exists so the plugin iframe does not depend on the host IPC
+   * bridge (which differs between Electron/webview setups).
+   */
+  async handleAnnotationOpen(request, response, url) {
+    const session = this.annotationSessionFromUrl(url);
+    if (!session) {
+      this.sendJson(response, 403, { ok: false, error: "forbidden" });
+      return;
+    }
+    try {
+      await new OnlyOfficeAnnotationStore(this.app, session.path).openNote();
+      this.sendJson(response, 200, { ok: true });
+    } catch (error) {
+      this.sendJson(response, 500, {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+  /**
+   * POST /oo-plugin/save: persist a document downloaded from the Document
+   * Server after annotation formatting (bookmark + highlight) changed it.
+   */
+  async handleAnnotationSave(request, response, url) {
+    const session = this.annotationSessionFromUrl(url);
+    if (!session) {
+      this.sendJson(response, 403, { ok: false, error: "forbidden" });
+      return;
+    }
+    if (session.readOnly) {
+      this.sendJson(response, 403, { ok: false, error: "read-only document" });
+      return;
+    }
+    if (String(request.method || "GET").toUpperCase() !== "POST") {
+      response.setHeader("Allow", "POST");
+      this.sendJson(response, 405, { ok: false, error: "method not allowed" });
+      return;
+    }
+    try {
+      const body = await this.readRequestBody(request);
+      let documentUrl = body.trim();
+      try {
+        const parsed = JSON.parse(body);
+        if (parsed && typeof parsed.url === "string")
+          documentUrl = parsed.url;
+      } catch (e) {
+      }
+      const serverBase = `http://127.0.0.1:${this.settings.onlyOfficeServerPort}/`;
+      const dockerBase = `http://${this.settings.localServerAddress || "host.docker.internal"}:${this.settings.onlyOfficeServerPort}/`;
+      if (!documentUrl.startsWith(serverBase) && !documentUrl.startsWith(dockerBase)) {
+        this.sendJson(response, 400, { ok: false, error: "invalid document url" });
+        return;
+      }
+      const result = await (0, import_obsidian2.requestUrl)({ url: documentUrl, method: "GET" });
+      if (result.status !== 200 || !result.arrayBuffer.byteLength) {
+        this.sendJson(response, 502, { ok: false, error: `download failed: HTTP ${result.status}` });
+        return;
+      }
+      const bytes = new Uint8Array(result.arrayBuffer);
+      await this.app.vault.adapter.writeBinary((0, import_obsidian2.normalizePath)(session.path), bytes);
+      this.sendJson(response, 200, { ok: true, size: bytes.byteLength });
+    } catch (error) {
+      this.sendJson(response, 502, {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+  /** Serve the annotation panel assets and manifest from bundled text. */
+  serveAnnotationAsset(pathname, method, response) {
+    const sdkHost = this.settings.localServerAddress === "host.docker.internal" ? "127.0.0.1" : this.settings.localServerAddress || "127.0.0.1";
+    const sdkBase = `http://${sdkHost}:${this.settings.onlyOfficeServerPort}`;
+    let body = "";
+    let type = "text/plain; charset=utf-8";
+    switch (pathname) {
+      case "/oo-plugin/config.json":
+        body = JSON.stringify({
+          name: "Obsidian \u6807\u6CE8",
+          nameLocale: { zh: "Obsidian \u6807\u6CE8", en: "Obsidian \u6807\u6CE8" },
+          guid: ANNOTATION_PLUGIN_GUID,
+          baseUrl: `http://127.0.0.1:${this.localServerPort}/oo-plugin/`,
+          version: "1.0.0",
+          variations: [{
+            description: "\u9009\u4E2D\u6B63\u6587\u6D6E\u51FA\u6807\u6CE8\u6C14\u6CE1\uFF0C\u6279\u6CE8\u5199\u5165 Obsidian\u300COffice\u6807\u6CE8\u300D\u6587\u6863\u3002",
+            descriptionLocale: {
+              zh: "\u9009\u4E2D\u6B63\u6587\u6D6E\u51FA\u6807\u6CE8\u6C14\u6CE1\uFF0C\u6279\u6CE8\u5199\u5165 Obsidian\u300COffice\u6807\u6CE8\u300D\u6587\u6863\u3002",
+              en: "Select text to annotate; notes are stored in an Obsidian Office annotations document."
+            },
+            url: "index.html",
+            icons: ["icon.svg"],
+            type: "panelRight",
+            EditorsSupport: ["word"],
+            isViewer: true,
+            isVisual: true,
+            isModal: false,
+            isInsideMode: false,
+            initDataType: "none",
+            initData: "",
+            initOnSelectionChanged: false,
+            isActivated: true,
+            buttons: [],
+            events: ["onSelectionChanged", "onContextMenuShow", "onContextMenuClick"]
+          }]
+        });
+        type = "application/json; charset=utf-8";
+        break;
+      case "/oo-plugin/index.html":
+        body = annotation_plugin_default.split("__OO_SDK_BASE__").join(sdkBase).split("__OO_PLUGIN_CSS__").join(plugin_css_default).split("__OO_API_URL__").join("").split("__OO_SAVE_URL__").join("");
+        type = "text/html; charset=utf-8";
+        break;
+      case "/oo-plugin/plugin.js":
+        body = plugin_js_default;
+        type = "text/javascript; charset=utf-8";
+        break;
+      case "/oo-plugin/plugin.css":
+        body = plugin_css_default;
+        type = "text/css; charset=utf-8";
+        break;
+      case "/oo-plugin/icon.svg":
+        body = icon_default;
+        type = "image/svg+xml";
+        break;
+      default:
+        response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+        response.end("Not found");
+        return;
+    }
+    const headers = {
+      "Content-Type": type,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff"
+    };
+    if (method === "GET")
+      headers["Content-Length"] = String(Buffer.byteLength(body));
+    response.writeHead(200, headers);
+    response.end(method === "HEAD" ? void 0 : body);
+  }
   // Clean up when the plugin is unloaded
   async onunload() {
     if (this.httpServer) {
@@ -11717,7 +13358,7 @@ var OnlyOfficePlugin = class extends import_obsidian.Plugin {
     return this.openDocxFile(file);
   }
 };
-var OnlyOfficeSettingTab = class extends import_obsidian.PluginSettingTab {
+var OnlyOfficeSettingTab = class extends import_obsidian2.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -11725,15 +13366,19 @@ var OnlyOfficeSettingTab = class extends import_obsidian.PluginSettingTab {
   display() {
     const { containerEl } = this;
     containerEl.empty();
-    new import_obsidian.Setting(containerEl).setName("OnlyOffice Server Port").setDesc("The port where your OnlyOffice Document Server is running.").addText((text) => text.setPlaceholder("8080").setValue(this.plugin.settings.onlyOfficeServerPort.toString()).onChange(async (value) => {
+    new import_obsidian2.Setting(containerEl).setName("OnlyOffice Server Port").setDesc("The port where your OnlyOffice Document Server is running.").addText((text) => text.setPlaceholder("8080").setValue(this.plugin.settings.onlyOfficeServerPort.toString()).onChange(async (value) => {
       this.plugin.settings.onlyOfficeServerPort = Number(value) || 8080;
       await this.plugin.saveSettings();
     }));
-    new import_obsidian.Setting(containerEl).setName("JWT Secret").setDesc("The secret key for JWT token generation (leave empty to disable).").addText((text) => text.setPlaceholder("your-secret-key").setValue(this.plugin.settings.jwtSecret || "").onChange(async (value) => {
+    new import_obsidian2.Setting(containerEl).setName("JWT Secret").setDesc("The secret key for JWT token generation (leave empty to disable).").addText((text) => text.setPlaceholder("your-secret-key").setValue(this.plugin.settings.jwtSecret || "").onChange(async (value) => {
       this.plugin.settings.jwtSecret = value;
       await this.plugin.saveSettings();
     }));
-    new import_obsidian.Setting(containerEl).setName("Local Server Address for Docker").setDesc("The address of your machine that the OnlyOffice Docker container can reach (e.g., host.docker.internal, or your LAN IP).").addText((text) => text.setPlaceholder("host.docker.internal").setValue(this.plugin.settings.localServerAddress || "").onChange(async (value) => {
+    new import_obsidian2.Setting(containerEl).setName("Word \u6301\u4E45\u5316\u6807\u6CE8").setDesc("\u4EC5\u5BF9 .docx \u751F\u6548\u3002\u5F00\u542F\u540E\u7528 Obsidian \u4FA7\u8F66\u6587\u6863\u4FDD\u5B58\u6807\u6CE8\uFF0C\u9009\u4E2D\u6587\u5B57\u4F1A\u51FA\u73B0\u300C\u6807\u6CE8\u300D\u6C14\u6CE1\uFF1B\u5173\u95ED\u540E\u56DE\u5230 OnlyOffice \u539F\u751F\u6279\u6CE8\u3002\u5176\u4ED6\u683C\u5F0F\u59CB\u7EC8\u4F7F\u7528\u539F\u751F\u6279\u6CE8\u3002").addToggle((toggle) => toggle.setValue(this.plugin.settings.annotationsEnabled !== false).onChange(async (value) => {
+      this.plugin.settings.annotationsEnabled = value;
+      await this.plugin.saveSettings();
+    }));
+    new import_obsidian2.Setting(containerEl).setName("Local Server Address for Docker").setDesc("The address of your machine that the OnlyOffice Docker container can reach (e.g., host.docker.internal, or your LAN IP).").addText((text) => text.setPlaceholder("host.docker.internal").setValue(this.plugin.settings.localServerAddress || "").onChange(async (value) => {
       this.plugin.settings.localServerAddress = value;
       await this.plugin.saveSettings();
     }));
@@ -11743,7 +13388,7 @@ var OnlyOfficeSettingTab = class extends import_obsidian.PluginSettingTab {
       cls: "setting-item-description",
       text: "\u89C4\u5219\u53EA\u5BF9\u4E4B\u540E\u6253\u5F00\u6216\u91CD\u65B0\u6253\u5F00\u7684\u6587\u6863\u751F\u6548\uFF1B\u547D\u4E2D\u540E\u4EE5 OnlyOffice \u67E5\u770B\u6A21\u5F0F\u6253\u5F00\uFF0C\u7981\u7528\u7F16\u8F91\u3001\u8868\u5355\u586B\u5199\u3001\u4FEE\u8BA2\u548C\u6279\u6CE8\u3002\u9ED1\u540D\u5355\u4F18\u5148\uFF0C\u6587\u4EF6\u5939\u4E0E\u767D\u540D\u5355\u4E3A\u5E76\u96C6\u3002"
     });
-    new import_obsidian.Setting(containerEl).setName("\u53EA\u8BFB\u6587\u4EF6\u5939").setDesc("\u6BCF\u884C\u4E00\u4E2A\u5E93\u5185\u76F8\u5BF9\u8DEF\u5F84\uFF0C\u4F8B\u5982 Archive \u6216 \u8D44\u6599/\u5408\u540C\uFF1B\u5176\u4E0B\u6240\u6709\u5B50\u6587\u4EF6\u5939\u4E2D\u7684\u6587\u4EF6\u90FD\u53EA\u8BFB\u3002\u586B . \u8868\u793A\u6574\u4E2A\u5E93\u3002\u8DEF\u5F84\u4E0D\u533A\u5206\u5927\u5C0F\u5199\u3002").addTextArea((text) => {
+    new import_obsidian2.Setting(containerEl).setName("\u53EA\u8BFB\u6587\u4EF6\u5939").setDesc("\u6BCF\u884C\u4E00\u4E2A\u5E93\u5185\u76F8\u5BF9\u8DEF\u5F84\uFF0C\u4F8B\u5982 Archive \u6216 \u8D44\u6599/\u5408\u540C\uFF1B\u5176\u4E0B\u6240\u6709\u5B50\u6587\u4EF6\u5939\u4E2D\u7684\u6587\u4EF6\u90FD\u53EA\u8BFB\u3002\u586B . \u8868\u793A\u6574\u4E2A\u5E93\u3002\u8DEF\u5F84\u4E0D\u533A\u5206\u5927\u5C0F\u5199\u3002").addTextArea((text) => {
       text.setPlaceholder("Archive\n\u8D44\u6599/\u5408\u540C");
       text.setValue(this.plugin.settings.readOnlyFolders || "");
       text.inputEl.rows = 4;
@@ -11753,7 +13398,7 @@ var OnlyOfficeSettingTab = class extends import_obsidian.PluginSettingTab {
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian.Setting(containerEl).setName("\u53EA\u8BFB\u767D\u540D\u5355\uFF08\u6B63\u5219\uFF09").setDesc("\u6BCF\u884C\u4E00\u4E2A JavaScript \u6B63\u5219\uFF0C\u5339\u914D\u5E93\u5185\u76F8\u5BF9\u8DEF\u5F84\u5373\u5F3A\u5236\u53EA\u8BFB\uFF1B\u6587\u4EF6\u5939\u89C4\u5219\u4ECD\u751F\u6548\u3002\u4F8B\u5982 ^Archive/.*\\.docx$\u3002\u4E0D\u533A\u5206\u5927\u5C0F\u5199\uFF0C\u65E0\u9700\u5199 /.../ \u5206\u9694\u7B26\u3002").addTextArea((text) => {
+    new import_obsidian2.Setting(containerEl).setName("\u53EA\u8BFB\u767D\u540D\u5355\uFF08\u6B63\u5219\uFF09").setDesc("\u6BCF\u884C\u4E00\u4E2A JavaScript \u6B63\u5219\uFF0C\u5339\u914D\u5E93\u5185\u76F8\u5BF9\u8DEF\u5F84\u5373\u5F3A\u5236\u53EA\u8BFB\uFF1B\u6587\u4EF6\u5939\u89C4\u5219\u4ECD\u751F\u6548\u3002\u4F8B\u5982 ^Archive/.*\\.docx$\u3002\u4E0D\u533A\u5206\u5927\u5C0F\u5199\uFF0C\u65E0\u9700\u5199 /.../ \u5206\u9694\u7B26\u3002").addTextArea((text) => {
       text.setPlaceholder("^Archive/.*\\.docx$");
       text.setValue(this.plugin.settings.readOnlyWhitelist || "");
       text.inputEl.rows = 4;
@@ -11763,7 +13408,7 @@ var OnlyOfficeSettingTab = class extends import_obsidian.PluginSettingTab {
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian.Setting(containerEl).setName("\u53EA\u8BFB\u9ED1\u540D\u5355\uFF08\u6B63\u5219\uFF09").setDesc("\u6BCF\u884C\u4E00\u4E2A JavaScript \u6B63\u5219\uFF0C\u5339\u914D\u5E93\u5185\u76F8\u5BF9\u8DEF\u5F84\u5373\u5F3A\u5236\u53EF\u7F16\u8F91\uFF0C\u4F18\u5148\u4E8E\u6587\u4EF6\u5939\u548C\u767D\u540D\u5355\u3002\u4F8B\u5982 ^Archive/\u516C\u5F00/\u3002\u4E0D\u533A\u5206\u5927\u5C0F\u5199\u3002").addTextArea((text) => {
+    new import_obsidian2.Setting(containerEl).setName("\u53EA\u8BFB\u9ED1\u540D\u5355\uFF08\u6B63\u5219\uFF09").setDesc("\u6BCF\u884C\u4E00\u4E2A JavaScript \u6B63\u5219\uFF0C\u5339\u914D\u5E93\u5185\u76F8\u5BF9\u8DEF\u5F84\u5373\u5F3A\u5236\u53EF\u7F16\u8F91\uFF0C\u4F18\u5148\u4E8E\u6587\u4EF6\u5939\u548C\u767D\u540D\u5355\u3002\u4F8B\u5982 ^Archive/\u516C\u5F00/\u3002\u4E0D\u533A\u5206\u5927\u5C0F\u5199\u3002").addTextArea((text) => {
       text.setPlaceholder("^Archive/\u516C\u5F00/");
       text.setValue(this.plugin.settings.readOnlyBlacklist || "");
       text.inputEl.rows = 4;
@@ -11775,7 +13420,7 @@ var OnlyOfficeSettingTab = class extends import_obsidian.PluginSettingTab {
     });
     const advHeader = containerEl.createEl("h4", { text: "Advanced (normally leave defaults)" });
     advHeader.classList.add("onlyoffice-adv-header");
-    new import_obsidian.Setting(containerEl).setName("Override HTML server port").setDesc("0 = automatic per-vault dynamic. Set only if you need a fixed port.").addText((text) => {
+    new import_obsidian2.Setting(containerEl).setName("Override HTML server port").setDesc("0 = automatic per-vault dynamic. Set only if you need a fixed port.").addText((text) => {
       var _a;
       return text.setPlaceholder("0 (auto)").setValue(String((_a = this.plugin.settings.htmlServerPort) != null ? _a : 0)).onChange(async (value) => {
         const v = Number(value) || 0;
@@ -11783,7 +13428,7 @@ var OnlyOfficeSettingTab = class extends import_obsidian.PluginSettingTab {
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian.Setting(containerEl).setName("Override callback server port").setDesc("0 = automatic per-vault dynamic. Set only for special routing needs.").addText((text) => {
+    new import_obsidian2.Setting(containerEl).setName("Override callback server port").setDesc("0 = automatic per-vault dynamic. Set only for special routing needs.").addText((text) => {
       var _a;
       return text.setPlaceholder("0 (auto)").setValue(String((_a = this.plugin.settings.callbackServerPort) != null ? _a : 0)).onChange(async (value) => {
         const v = Number(value) || 0;
@@ -11791,28 +13436,28 @@ var OnlyOfficeSettingTab = class extends import_obsidian.PluginSettingTab {
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian.Setting(containerEl).setName("Restrict internal servers to localhost").setDesc("If ON, bind to 127.0.0.1 only (hide LAN URLs). Leave OFF if Docker/another host must reach them.").addToggle((toggle) => {
+    new import_obsidian2.Setting(containerEl).setName("Restrict internal servers to localhost").setDesc("If ON, bind to 127.0.0.1 only (hide LAN URLs). Leave OFF if Docker/another host must reach them.").addToggle((toggle) => {
       var _a;
       return toggle.setValue((_a = this.plugin.settings.restrictToLocalhost) != null ? _a : false).onChange(async (value) => {
         this.plugin.settings.restrictToLocalhost = value;
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian.Setting(containerEl).setName("Append request token to URLs").setDesc("Toggle adding ?token=... to document and callback URLs (disable if your server does not use request verification).").addToggle((toggle) => {
+    new import_obsidian2.Setting(containerEl).setName("Append request token to URLs").setDesc("Toggle adding ?token=... to document and callback URLs (disable if your server does not use request verification).").addToggle((toggle) => {
       var _a;
       return toggle.setValue((_a = this.plugin.settings.useRequestToken) != null ? _a : true).onChange(async (value) => {
         this.plugin.settings.useRequestToken = value;
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian.Setting(containerEl).setName("Use system Save As UI").setDesc("Open the document copy in your default browser (download UI) instead of Obsidian modal when using Save As / Download Copy.").addToggle((toggle) => {
+    new import_obsidian2.Setting(containerEl).setName("Use system Save As UI").setDesc("Open the document copy in your default browser (download UI) instead of Obsidian modal when using Save As / Download Copy.").addToggle((toggle) => {
       var _a;
       return toggle.setValue((_a = this.plugin.settings.useSystemSaveAs) != null ? _a : false).onChange(async (value) => {
         this.plugin.settings.useSystemSaveAs = value;
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian.Setting(containerEl).setName("Enable debug logging").setDesc("If ON, verbose diagnostic logs will appear in the developer console.").addToggle((toggle) => {
+    new import_obsidian2.Setting(containerEl).setName("Enable debug logging").setDesc("If ON, verbose diagnostic logs will appear in the developer console.").addToggle((toggle) => {
       var _a;
       return toggle.setValue((_a = this.plugin.settings.debugLogging) != null ? _a : false).onChange(async (value) => {
         this.plugin.settings.debugLogging = value;

@@ -36,6 +36,11 @@ esbuild.build({
   format: "cjs",
   target: "es2018",
   logLevel: "info",
+  loader: {
+    ".html": "text",
+    ".txt": "text",
+    ".svg": "text",
+  },
   sourcemap: prod ? false : "inline",
   treeShaking: true,
   outfile: "main.js",

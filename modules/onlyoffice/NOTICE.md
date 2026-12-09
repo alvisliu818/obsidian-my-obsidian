@@ -19,9 +19,10 @@
 
 - 上游 esbuild 已把 `express`、`jose`、`mime-types` 等运行时依赖打进 bundle；宿主
   `node_modules` 没有这些包，源码直连需要另装一套依赖。
-- OnlyOffice 原生批注 UI 由 `editorConfig.customization.comments` 控制；上游默认关闭，
-  这里改为开启，使 OnlyOffice 视图也能直接选中文字添加批注。是否允许新增批注仍由
-  `document.permissions.comment`（只读文件为 false）决定。
+- OnlyOffice 原生批注 UI 由 `editorConfig.customization.comments` 控制；上游默认关闭。
+  `.docx` 在开启「Word 持久化标注」时不使用原生 comments，改走本模块的侧车标注；
+  `.xlsx/.pptx/.pdf` 仍保留原生批注，是否允许新增由 `document.permissions.comment`
+  （只读文件为 false）决定。
 - 上游源码 `main.ts` 采用非 strict 的 TS 4.7 配置，直接进入宿主严格 tsc 程序会带出
   `any` 与类型漂移噪音；沿用 drawio/fleurdict 的判据，类型由模块自己的 `tsconfig.json`
   独立校验，运行时通过 require 桥接入。
@@ -29,6 +30,35 @@
   已把它们按 external 处理。
 
 其余逻辑未改。
+
+## Word 持久化标注（宿主新增）
+
+参考 `E:\HOME\Code\siyuan\siyuan-virtual-tree` 的 OnlyOffice 标注实现，补齐
+“选区气泡 → 右侧标注栏 → 侧车 Markdown → 重开恢复”链路。参考项目为 AGPL-3.0，
+改编的插件资源位于 `annotation-plugin/`，许可全文见同目录
+`LICENSE-AGPL-3.0.txt`；其余宿主代码仍按本模块 MIT 许可处理。
+
+- `annotation-plugin/`：右侧面板、选区轮询、隐藏书签、高亮、文档保存；上游脚本中的
+  `syfe-onlyoffice-plugin` 消息源改为 `obsidian-onlyoffice-plugin`，文案与端点改为
+  Obsidian。`index.html`/`plugin.css`/`plugin.js`/`icon.svg` 由 esbuild 以文本模块
+  打进 `main.cjs`，运行时不依赖独立资源目录。
+- `annotation-format.ts`：侧车 Markdown 序列化/解析，沿用 `office-annotation:` HTML
+  注释、`> 引文` 与 `- 批注：` 结构，头部标记
+  `office-annotation-kind: onlyoffice`。
+- `annotation-store.ts`：侧车放在 `Office标注/`，文件名为
+  `OnlyOffice · <basename>（<源路径 hash8>）.md`；按源文件路径隔离同名文件，提供
+  `load/save/ensureNote/openNote`。
+- `main.ts`：新增标注会话、token→源文件映射、`/oo-plugin/annotations` 的 GET/POST
+  CRUD、`/oo-plugin/save` 文档回写、`/oo-plugin/open` 打开侧车、`/oo-plugin/config.json`
+  与静态插件资源；`editorConfig.plugins.pluginsData` 指向本地
+  `/oo-plugin/config.json`，固定 GUID 为
+  `asc.{6F1D7A64-6C1E-4E2B-9A7D-3C8B5E0F2A11}`。
+- `embedded-editor.html`：顶层选区气泡；插件通过
+  `window.top.postMessage({source:"obsidian-onlyoffice-plugin", ...})` 上报选区，
+  顶层用 `MessagePort` 回传 `create-annotation` / `hide-bubble`；打开文档事件经
+  `ipcRenderer.sendToHost('onlyoffice-annotation-host')` 转发宿主。
+- 设置项「Word 持久化标注」默认开启；关闭时 `.docx` 回退到原生 comments。
+- 参考实现只声明 `EditorsSupport: ["word"]`，本模块同样只对 Word 注入标注插件。
 
 ## 只读规则（宿主新增）
 
@@ -44,7 +74,7 @@
 `main.cjs` SHA256：
 
 ```text
-CFC7013665CE1E9A90BFF98EE24BB6E5C7A82CBC7E12D2EC1E5A6EE8AABCCC2C
+A113BE0411427A06B9AFB7508B4EC02FA5B71FA477565C1CE7B3E2F9FE6ABE49
 ```
 
 改上游源码后，在 `modules/onlyoffice` 内安装依赖并 `npm run build`，再把生成的
