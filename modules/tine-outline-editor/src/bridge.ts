@@ -1070,13 +1070,21 @@ export class TineBridge {
           return { opened: false };
         }
       }
-      case "commands.list":
+      case "commands.list": {
         // Tine's command palette also lists Obsidian's own command registry, so
-        // one launcher reaches both the editor and the vault.
-        return this.app.commands.listCommands().map((command) => ({
-          id: command.id,
-          name: command.name,
+        // one launcher reaches both the editor and the vault.  Obsidian's
+        // typings expose only executeCommandById here, but the runtime registry
+        // is the `commands` record the command palette itself reads.
+        const registry = (
+          this.app.commands as unknown as {
+            commands?: Record<string, { id?: string; name?: string }>;
+          }
+        ).commands;
+        return Object.entries(registry ?? {}).map(([id, command]) => ({
+          id: command.id ?? id,
+          name: command.name ?? id,
         }));
+      }
       case "commands.run": {
         const id = String((payload as { id?: unknown })?.id ?? "");
         if (!id) return false;
