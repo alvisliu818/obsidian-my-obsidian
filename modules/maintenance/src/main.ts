@@ -4,14 +4,15 @@
  * 现有运维模块擅长「出事后救」：模块体检、安全模式、回收站、版本中心、巡检。
  * 本模块补两件更靠前的事：
  *
- *  1. 更新保险：每次成功启动后留一份「上次可用」的社区插件 + 配置基线。
+ *  1. 更新保险：开启时每次成功启动后留一份「上次可用」的社区插件 + 配置基线。
  *     检测到插件版本变化时保留旧基线；若本次进入安全模式，可直接回滚。
  *     回滚前会先给当前状态再打一份快照，误点也能退回去。
  *  2. 挂载/同步体检：虚拟树挂载的本地路径是否还在、合并挂载有几个来源可用；
  *     Obsidian Git / Sync Engine 能读到的上次同步与待处理量；冲突副本数量。
  *
- * 备份存 `插件目录/ops-backups/<时间>/`，不写库内笔记目录，也不含本插件
- * 自己的 main.js / data.json，避免越权覆盖正在运行的宿主。
+ * 默认备份到 `插件目录/ops-backups/<时间>/`，也可以在设置页指定库外目录；
+ * 不写库内笔记目录，也不含本插件自己的 main.js / data.json，避免越权覆盖
+ * 正在运行的宿主。
  */
 import { ItemView, Notice, Plugin, TFile, TFolder, WorkspaceLeaf } from "obsidian";
 import { promises as fsp, createReadStream } from "node:fs";
@@ -62,6 +63,8 @@ const CONFIG_DIRS = ["snippets", "themes"];
 
 interface MaintenanceData {
 	autoSnapshot: boolean;
+	/** 快照根目录；空字符串表示沿用插件目录下的 ops-backups。可填绝对路径（库外）或库内相对路径。 */
+	backupRoot: string;
 	maxSnapshots: number;
 	/** 上次建立基线时的插件 id → version。 */
 	knownPlugins: Record<string, string>;
@@ -275,7 +278,8 @@ interface HostLike {
 }
 
 const DEFAULT_DATA: MaintenanceData = {
-	autoSnapshot: true,
+	autoSnapshot: false,
+	backupRoot: "",
 	maxSnapshots: 3,
 	knownPlugins: {},
 	knownAppVersion: "",
@@ -373,7 +377,8 @@ export default class MaintenancePlugin extends Plugin {
 	async onload(): Promise<void> {
 		const raw = (await this.loadData()) as Partial<MaintenanceData> | null;
 		this.data = {
-			autoSnapshot: raw?.autoSnapshot !== false,
+			autoSnapshot: raw?.autoSnapshot === true,
+			backupRoot: typeof raw?.backupRoot === "string" ? raw.backupRoot.trim() : "",
 			maxSnapshots: clampKeep(raw?.maxSnapshots),
 			knownPlugins: cleanVersions(raw?.knownPlugins),
 			knownAppVersion: typeof raw?.knownAppVersion === "string" ? raw.knownAppVersion : "",
@@ -740,8 +745,72 @@ export default class MaintenancePlugin extends Plugin {
 		return this.absFromVault(rel);
 	}
 
-	private backupRootAbs(): string {
+	private defaultBackupRootAbs(): string {
 		return path.join(this.pluginRootAbs(), BACKUP_DIR);
+	}
+
+	/** 设置页展示的默认根目录（留空时使用）。 */
+	defaultBackupRootLabel(): string {
+		return this.defaultBackupRootAbs();
+	}
+
+	/** 当前实际使用的快照根目录。 */
+	backupRootLabel(): string {
+		return this.backupRootAbs();
+	}
+
+	private backupRootAbs(): string {
+		const configured = this.data.backupRoot.trim();
+		return configured ? path.resolve(this.absFromVault(configured)) : this.defaultBackupRootAbs();
+	}
+
+	private isPathInsideOrEqual(child: string, parent: string): boolean {
+		const childAbs = path.resolve(child);
+		const parentAbs = path.resolve(parent);
+		const rel = path.relative(parentAbs, childAbs);
+		return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+	}
+
+	/**
+	 * 切换快照根目录。空字符串恢复默认路径；绝对路径可指向库外。
+	 * 先落盘并试写一个探针文件，避免把一个不可写路径保存进配置。
+	 */
+	async setBackupRoot(raw: string): Promise<{ ok: boolean; path: string; message: string }> {
+		const value = raw.trim();
+		const defaultRoot = path.resolve(this.defaultBackupRootAbs());
+		const root = value ? path.resolve(this.absFromVault(value)) : defaultRoot;
+		if (
+			value &&
+			root !== defaultRoot &&
+			[this.pluginRootAbs(), this.configDirAbs(), this.pluginsDirAbs()].some(
+				(parent) =>
+					this.isPathInsideOrEqual(root, parent) || this.isPathInsideOrEqual(parent, root),
+			)
+		) {
+			return {
+				ok: false,
+				path: root,
+				message: "存储路径不能与 .obsidian 配置目录或当前插件目录互相包含，避免快照递归复制自身。",
+			};
+		}
+		try {
+			await fsp.mkdir(root, { recursive: true });
+			const st = await fsp.stat(root);
+			if (!st.isDirectory()) return { ok: false, path: root, message: "目标不是目录。" };
+			const probe = path.join(root, `.myobs-write-${process.pid}-${Date.now()}`);
+			await fsp.writeFile(probe, "ok", "utf8");
+			await fsp.unlink(probe);
+		} catch (err) {
+			return { ok: false, path: root, message: (err as Error).message };
+		}
+		this.data.backupRoot = value;
+		await this.save();
+		return { ok: true, path: root, message: "" };
+	}
+
+	async setAutoSnapshot(enabled: boolean): Promise<void> {
+		this.data.autoSnapshot = enabled;
+		await this.save();
 	}
 
 	private host(): HostLike | null {
@@ -998,6 +1067,8 @@ export default class MaintenancePlugin extends Plugin {
 		for (const ent of dirents.sort((a, b) => a.name.localeCompare(b.name))) {
 			if (ent.name === ".git" || ent.name === "node_modules" || ent.name === BACKUP_DIR) continue;
 			const childSrc = path.join(src, ent.name);
+			// 自定义备份根若落在被拷贝的树里，跳过它，避免把正在写的快照再拷进快照。
+			if (this.isPathInsideOrEqual(childSrc, this.backupRootAbs())) continue;
 			const childDest = path.join(dest, ent.name);
 			const childRel = `${rel}/${ent.name}`;
 			if (ent.isDirectory()) {
@@ -1151,6 +1222,11 @@ export default class MaintenancePlugin extends Plugin {
 
 	private async autoCheck(): Promise<void> {
 		this.data.lastCheckAt = Date.now();
+		if (!this.data.autoSnapshot || this.isSafeMode()) {
+			// 关闭自动快照时不扫描插件清单/配置指纹，避免每次启动都做无用 I/O。
+			await this.save();
+			return;
+		}
 		const [inventory, fingerprint, snaps] = await Promise.all([
 			this.readInventory(),
 			this.configFingerprint(),
@@ -1163,10 +1239,6 @@ export default class MaintenancePlugin extends Plugin {
 		const needsBaseline = snaps.length === 0;
 		const needsNew = changes.length > 0 || appChanged || configChanged;
 
-		if (!this.data.autoSnapshot || this.isSafeMode()) {
-			await this.save();
-			return;
-		}
 		if (!needsBaseline && !needsNew) {
 			await this.save();
 			return;
@@ -2414,7 +2486,7 @@ class MaintenanceView extends ItemView {
 			cards,
 			"最近备份",
 			latest ? formatTime(latest.createdAt) : "还没有",
-			latest?.reason ?? "启动 8 秒后自动建立",
+			latest?.reason ?? "手动创建，或开启自动快照后建立",
 		);
 		this.card(
 			cards,
@@ -2499,7 +2571,7 @@ class MaintenanceView extends ItemView {
 		if (!this.snapshots.length) {
 			contentEl.createDiv({
 				cls: "myobs-maint__empty",
-				text: "还没有快照。启动完成后会自动建立第一份基线，也可以点「立即备份」。",
+				text: "还没有快照。自动快照默认关闭，可以点「立即备份」手动创建。",
 			});
 			return;
 		}
@@ -2517,6 +2589,35 @@ class MaintenanceView extends ItemView {
 	}
 
 	private renderBackup(contentEl: HTMLElement): void {
+		const settings = contentEl.createDiv({ cls: "myobs-maint__form" });
+		const autoRow = settings.createDiv({ cls: "myobs-maint__form-row" });
+		autoRow.createSpan({ text: "自动快照" });
+		const autoWrap = autoRow.createDiv({ cls: "myobs-maint__keep" });
+		autoWrap.createSpan({ text: "开启" });
+		const auto = autoWrap.createEl("input", { type: "checkbox" });
+		auto.checked = this.plugin.data.autoSnapshot;
+		auto.addEventListener("change", () => {
+			void this.plugin.setAutoSnapshot(auto.checked).then(() => {
+				new Notice(auto.checked ? "已开启自动快照" : "已关闭自动快照");
+			});
+		});
+		contentEl.createDiv({
+			cls: "myobs-maint__hint",
+			text: "默认关闭。关闭后只在点「立即创建快照」时生成插件与配置快照；开启后启动时检测到插件或配置变化才建基线。",
+		});
+
+		const pathRow = settings.createDiv({ cls: "myobs-maint__form-row" });
+		pathRow.createSpan({ text: "存储路径" });
+		const pathInput = pathRow.createEl("input", { type: "text" });
+		pathInput.value = this.plugin.data.backupRoot;
+		pathInput.placeholder = `留空 = ${this.plugin.defaultBackupRootLabel()}`;
+		pathInput.setAttribute("aria-label", "快照存储路径");
+		this.action(pathRow, "应用路径", () => void this.saveBackupRoot(pathInput.value));
+		contentEl.createDiv({
+			cls: "myobs-maint__hint",
+			text: `当前使用：${this.plugin.backupRootLabel()}。可填库外绝对路径；修改后旧路径的快照不会自动迁移。`,
+		});
+
 		const bar = contentEl.createDiv({ cls: "myobs-maint__actions" });
 		this.action(bar, "立即创建快照", () => void this.backupNow(), true);
 		this.action(bar, "刷新", () => void this.refresh());
@@ -3506,6 +3607,16 @@ class MaintenanceView extends ItemView {
 
 	private async backupNow(): Promise<void> {
 		await this.plugin.backupNow();
+		await this.refresh();
+	}
+
+	private async saveBackupRoot(value: string): Promise<void> {
+		const result = await this.plugin.setBackupRoot(value);
+		if (!result.ok) {
+			new Notice(`路径不可用：${result.message}`);
+			return;
+		}
+		new Notice(`快照存储路径已切换到：${result.path}`);
 		await this.refresh();
 	}
 
