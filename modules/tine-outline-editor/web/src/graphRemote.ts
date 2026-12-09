@@ -123,6 +123,21 @@ function openSession(session: number) {
         // 路线二：图只有当前页，全库读由常驻内核回答。形状与 wasm 一致
         // （反链是裸 RefGroup[]，清单是 {rev,entries,unreadable}），已取样核对。
         if (kernelMode) {
+          // 路线二：按 name 读页也走内核。WASM 图只有冷启动页，否则
+          // 今天日记的 sections 页（以及任何未在本地种入的页）读成 null。
+          if (method === "get_page_json") {
+            const name = String(call[1] ?? "");
+            const kind = call[2] === true ? "journal" : "page";
+            try {
+              const dto = await rpc<PageDto | null>("graph.page", { name, kind }, 60_000);
+              if (dto) return JSON.stringify(dto);
+            } catch (error) {
+              void rpc("page.diag", {
+                line: `kernel page by name failed name=${name} ${String((error as Error)?.message ?? error)}`,
+              }).catch(() => undefined);
+            }
+            return JSON.stringify(null);
+          }
           // 路线二：本地 WASM 图只种入冷启动页，其它页由常驻内核提供。按路径
           // 打开（例如从 Journals 流 Alt+Down 到某一天的块）时，本地图没有该页，
           // 会误报 "The selected physical page is no longer available at that

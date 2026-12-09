@@ -134,6 +134,12 @@ describe("mergeProperties", () => {
 		);
 	});
 
+	it("persists the journal-sections marker despite the hidden tine. prefix", () => {
+		const merged = mergeProperties("", "tine.journal-sections:: true\n\n- 块\n");
+		expect(merged.header).toBe(header("tine.journal-sections: true"));
+		expect(merged.body).toBe("- 块\n");
+	});
+
 	it("creates a header for a note that had none", () => {
 		const merged = mergeProperties("", "title:: 新笔记\ntags:: a, b\n\n- 块\n");
 		expect(merged.header).toBe(header("title: 新笔记\ntags: [a, b]"));

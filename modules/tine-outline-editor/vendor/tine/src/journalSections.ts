@@ -24,6 +24,10 @@ export const sectionsMarker = (format: Format) =>
 /** Names of the pages carrying the marker, from the engine's page-property
  *  index (one evaluation, memoized per snapshot). */
 export async function locateSectionsPages(): Promise<string[]> {
+  const direct = (backend() as unknown as {
+    journalSectionsPages?: () => Promise<string[]>;
+  }).journalSectionsPages;
+  if (direct) return direct();
   const owner = graphOwner();
   const parsed = await readOwned(owner, backend().parseQuery(markerQuery(JOURNAL_SECTIONS_MARKER), "og"));
   if (parsed.kind === "stale") return [];

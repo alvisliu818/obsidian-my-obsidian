@@ -197,6 +197,8 @@ export class TineBridge {
   private shortcutWaiter: { id: number; settle: (rows: TineShortcutCatalogRow[]) => void } | null = null;
   private pingSeq = 0;
   private readonly kernelEventOff: () => void;
+  /** 最近一次 page-mail 的 key → 时间；用于判断 Open 是否真的没有回执。 */
+  private readonly mailSeen = new Map<string, number>();
 
   /** 打开耗时的落盘证据：CDP 抓不到插件包内的 console。 */
   private timing(line: string): void {
@@ -544,6 +546,79 @@ export class TineBridge {
     waiter.settle(payload.ok === true);
   }
 
+  /**
+   * `host.open` 对一个尚不存在的页面只返回 key，内核当前不发 Open 的
+   * page-mail（前端因此永远停在 `whenIdle`，按钮一直 disabled）。新页面
+   * 没有磁盘内容，回执就是“无文件”：补一条 Open 应答，让创建流程继续
+   * 到 submit。已有磁盘内容的页面不补，避免把真实内容降成 no-file。
+   */
+  private maybeSynthesizeOpenMail(session: number, id: number, key: string, path: string | null): void {
+    if (!path || this.app.vault.getAbstractFileByPath(path)) return;
+    const requestedAt = Date.now();
+    window.setTimeout(() => {
+      if (this.disposed) return;
+      const seen = this.mailSeen.get(key);
+      if (seen !== undefined && seen >= requestedAt) return;
+      const mail = {
+        session,
+        key,
+        page: {
+          version: 1,
+          conflict: false,
+          risk: false,
+          disk: { kind: "no-file" as const },
+          text: { kind: "no-file" as const },
+        },
+        answer: {
+          id,
+          version: 1,
+          took: false,
+          outcome: { kind: "applied" as const },
+        },
+        notice: {
+          failures: 0,
+          saveError: false,
+          operation: null,
+          osError: null,
+          draftError: false,
+          dropped: false,
+          conflictReported: false,
+          custodyError: false,
+          indexError: false,
+          observeError: false,
+          twin: null,
+        },
+      };
+      this.notify("page.mail", mail);
+    }, 300);
+  }
+
+  /**
+   * Tine 的新页面在 iframe 的 WASM 图里是 `pages/<name>.md`；Obsidian 的
+   * Tine 数据通常放在 `Tine/` 子目录，所以宿主路径要带上这个前缀。以内核
+   * 已知的 Tine 页面路径推断根目录；没有时退回根目录的 `pages/`。
+   */
+  private tinePageRoot(): string {
+    for (const path of this.initialPages?.() ?? []) {
+      const normalized = path.replace(/\\/g, "/");
+      const at = normalized.lastIndexOf("/pages/");
+      if (at >= 0) return normalized.slice(0, at);
+      const journalAt = normalized.lastIndexOf("/journals/");
+      if (journalAt >= 0) return normalized.slice(0, journalAt);
+    }
+    return "";
+  }
+
+  private async resolveOpenPath(name: string, kind: "journal" | "page"): Promise<string> {
+    const resolved = await kernelCall("resolve", { name, kind }, 60_000);
+    if (resolved.found === true && typeof resolved.id === "string" && resolved.id) {
+      return resolved.id;
+    }
+    const folder = kind === "journal" ? "journals" : "pages";
+    const root = this.tinePageRoot();
+    return root ? `${root}/${folder}/${name}.md` : `${folder}/${name}.md`;
+  }
+
   private readonly onMessage = (event: MessageEvent): void => {
     if (this.disposed) return;
     if (event.source !== this.frame.contentWindow) return;
@@ -604,6 +679,7 @@ export class TineBridge {
       page?: { text?: { kind?: string; dto?: { pre_block?: string | null } } } | null;
     } | null;
     if (!mail || typeof mail.key !== "string") return;
+    this.mailSeen.set(mail.key, Date.now());
     const dto = mail.page?.text?.kind === "page" ? mail.page.text.dto : undefined;
     if (dto && typeof dto.pre_block === "string" && dto.pre_block.trimStart().startsWith("---")) {
       this.frontmatter.set(mail.key, dto.pre_block);
@@ -622,6 +698,18 @@ export class TineBridge {
     if (preBlock.trimStart().startsWith("---")) {
       // 已经是磁盘头（直接来自旧 buffer 的 DTO），不要二次折。
       this.frontmatter.set(key, preBlock);
+      return dto;
+    }
+    // `tine.journal-sections` 是 Tine 内核按 pre-block 页面属性索引的标记；
+    // 若折成 YAML 头，内核的 page-property 查询看不到它，今天日记下方的区域
+    // 就不会出现。这个页面通常只有这一条属性，保留成 Tine 原生 preamble。
+    const marker = preBlock
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => /^tine\.journal-sections::\s*true$/i.test(line));
+    if (marker && preBlock.split(/\r?\n/).filter((line) => line.trim()).length === 1) {
+      this.frontmatter.delete(key);
+      dto.pre_block = marker;
       return dto;
     }
     const original = await this.headerOf(key);
@@ -659,6 +747,27 @@ export class TineBridge {
           `snapshot=${Date.now() - started}ms paths=${snapshot.paths.length}${this.kernelGraph?.() ? " (kernelGraph)" : ""}`,
         );
         return snapshot;
+      }
+      case "graph.journalSections": {
+        // Tine 的 locateSectionsPages 走的是 iframe 里的 WASM 图查询；内核图
+        // 只种当前页，查不到其它页面。这里直接扫 Tine 根下的文件标记。
+        const root = this.tinePageRoot();
+        const files = this.app.vault
+          .getMarkdownFiles()
+          .filter((file) => !root || file.path.startsWith(`${root}/`));
+        const names: string[] = [];
+        for (const file of files) {
+          try {
+            const text = await this.app.vault.cachedRead(file);
+            if (/^\s*tine\.journal-sections::?\s*true\s*$/im.test(text)) {
+              names.push(file.basename);
+            }
+          } catch {
+            // 单个文件读失败不影响其它页面。
+          }
+        }
+        this.timing(`graph.journalSections files=${files.length} names=${names.length}`);
+        return names;
       }
       case "graph.page": {
         // 原生 Backend::getPage：页由后端解析，前端不再为开一页而建整库图。
@@ -776,17 +885,17 @@ export class TineBridge {
               60_000,
             );
             replies.push(reply.json);
+            const key = (reply.json as { key?: unknown } | null)?.key;
+            if (typeof key === "string") {
+              this.maybeSynthesizeOpenMail(p.session ?? 0, item.id, key, item.path);
+            }
           }
           return replies;
         }
         const name = String(p.page?.name ?? "");
         const kind = p.page?.kind === "journal" ? "journal" : "page";
         let path = p.page?.path ?? null;
-        if (!path) {
-          const resolved = await kernelCall("resolve", { name, kind }, 60_000);
-          if (resolved.found !== true) throw new Error(`page not found: ${name}`);
-          path = String(resolved.id ?? "");
-        }
+        if (!path) path = await this.resolveOpenPath(name, kind);
         const reply = await kernelCall(
           "host.open",
           { session: p.session ?? 0, id: p.id ?? 0, path, name },
@@ -795,6 +904,11 @@ export class TineBridge {
         this.timing(
           `page.open session=${String(p.session)} id=${String(p.id)} path=${path} key=${String((reply.json as { key?: string })?.key)} refusal=${String((reply.json as { refusal?: unknown })?.refusal ?? "none")}`,
         );
+        const key = (reply.json as { key?: unknown } | null)?.key;
+        const hasText = payload !== null && typeof payload === "object" && "text" in payload;
+        if (typeof key === "string" && !hasText) {
+          this.maybeSynthesizeOpenMail(p.session ?? 0, p.id ?? 0, key, path);
+        }
         return reply.json;
       }
       case "page.submit": {

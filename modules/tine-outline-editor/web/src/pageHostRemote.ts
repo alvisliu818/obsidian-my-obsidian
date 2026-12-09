@@ -62,10 +62,26 @@ export function installPageHost(): void {
   b.getPageLastChanged = (path: string, currentText: string) =>
     rpc("page.lastChanged", { path, currentText });
 
-  // pageOpen is intentionally not replaced: Tine's backend batches back-to-back
-  // opens through its ordered lane (`page_open {pages:[...]}`). Bypassing that
-  // lane let a fast second click deliver an out-of-order id, which the host
-  // refused as "already open with unsaved content".
+  // pageOpen 必须在宿主这一侧：浏览器 mock 的 pageOpen 只打开 iframe 内的
+  // WASM 图，它的 page-mail 又被下面的 onPageMail 覆盖成宿主事件，创建页
+  // 会永远等不到 Open 应答（“自定义今天的区域…”按钮一直 disabled）。
+  // 这里逐条转发到桥的 page.open；桥内仍按 session/id 顺序交给内核，批量
+  // 打开只是少几次 postMessage，不改变 HostClient 发出的 id 顺序。
+  b.pageOpen = (
+    session: number,
+    id: number,
+    page: { name: string; kind: "journal" | "page"; path: string | null },
+  ) =>
+    rpc<{ key: string; baselineEntry: boolean } | PageRefusal>(
+      "page.open",
+      { session, id, page },
+      60_000,
+    );
+
+  // 内核图只种当前页，iframe 的 WASM 查询看不到别的页面；今天日记的
+  // sections 标记页由宿主直接扫文件回答，避免 locateSectionsPages 空结果。
+  (b as typeof b & { journalSectionsPages?: () => Promise<string[]> }).journalSectionsPages =
+    () => rpc<string[]>("graph.journalSections", {});
 
   b.pageSubmit = (
     session: number,

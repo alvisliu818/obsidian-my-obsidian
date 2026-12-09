@@ -352,9 +352,17 @@ export function mergeProperties(originalHeader: string, savedText: string): Merg
 		else lines.push(rewriteEntry(block, value));
 	}
 	for (const [key, value] of entries) {
-		if (written.has(key) || isHiddenKey(key)) continue;
+		// `tine.*` 默认只是 Tine 的运行时元数据，不写进磁盘头；但
+		// `tine.journal-sections` 是今天日记区域的持久化标记，必须落盘，
+		// 否则新建的页面在重启后无法被 locateSectionsPages 找到。
+		const persisted = key.trim().toLowerCase() === "tine.journal-sections";
+		if (written.has(key) || (isHiddenKey(key) && !persisted)) continue;
 		if (!value) {
 			lines.push(`${key}:`);
+			continue;
+		}
+		if (persisted && /^(?:true|false)$/i.test(value.trim())) {
+			lines.push(`${key}: ${value.trim().toLowerCase()}`);
 			continue;
 		}
 		// Keys Obsidian itself reads as lists: a comma list typed in Tine is
