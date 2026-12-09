@@ -15,6 +15,7 @@ import { ItemView, Menu, TFile, setIcon, type WorkspaceLeaf } from 'obsidian';
 import type LogseqEditorPlugin from '../main';
 import { virtualTreeOf } from '../../../virtual-tree/src/main';
 import { addOpenWithMenuItems } from '../../../virtual-tree/src/features/openWith';
+import { AutoHideChrome } from '../../../shared/autoHideChrome';
 
 export const VIEW_TYPE_RECENT_PANEL = 'md-recent-panel';
 
@@ -24,8 +25,10 @@ export const RECENT_LIMIT = 60;
 export class RecentPanelView extends ItemView {
   plugin: LogseqEditorPlugin;
   private listEl!: HTMLElement;
-  /** Only show entries that still exist in the vault. */
+  /** 只显示仍存在的条目。 */
   private hideMissing = true;
+  /** 顶栏「最近使用 / 清空」自动收起（与虚拟树工具栏共用同一开关）。 */
+  private toolbarAutoHide: AutoHideChrome | null = null;
 
   constructor(leaf: WorkspaceLeaf, plugin: LogseqEditorPlugin) {
     super(leaf);
@@ -59,8 +62,26 @@ export class RecentPanelView extends ItemView {
       this.render();
     });
 
+    // 与虚拟树挂载面板共用 AutoHideChrome：默认收起，鼠标到面板顶部
+    // 展开；设置里的「工具栏自动隐藏」关掉后常驻。
+    this.toolbarAutoHide = new AutoHideChrome({
+      host: this.contentEl,
+      target: bar,
+      enabled: this.autoHideEnabled(),
+    });
+
     this.listEl = this.contentEl.createDiv({ cls: 'lg-recent__list' });
     this.render();
+  }
+
+  /** 设置页切换后，已打开的面板立即跟随，不必重开。 */
+  applyToolbarAutoHide(): void {
+    this.toolbarAutoHide?.setEnabled(this.autoHideEnabled());
+  }
+
+  private autoHideEnabled(): boolean {
+    // 未加载虚拟树时按默认开；该开关位于「外部挂载」设置区。
+    return virtualTreeOf(this.app)?.settings.mountToolbarAutoHide !== false;
   }
 
   render(): void {
@@ -126,6 +147,12 @@ export class RecentPanelView extends ItemView {
     if (missing > 0 && !this.hideMissing) {
       this.listEl.createDiv({ cls: 'lg-recent__note', text: `${missing} 个条目已不在库中。` });
     }
+  }
+
+  async onClose(): Promise<void> {
+    this.toolbarAutoHide?.destroy();
+    this.toolbarAutoHide = null;
+    this.contentEl.empty();
   }
 }
 

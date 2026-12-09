@@ -6025,6 +6025,13 @@ span.lgp-hdr-ctx-open {
   border-bottom: 1px solid var(--background-modifier-border);
   margin-bottom: 6px;
 }
+/* 与挂载面板共用 AutoHideChrome；max-height 不含 padding/border，
+   收起时清零，避免留下一条边。 */
+.lg-recent__bar.myobs-auto-hide-collapsed {
+  padding-bottom: 0;
+  border-bottom-width: 0;
+  margin-bottom: 0;
+}
 
 .lg-recent__title {
   font-weight: 600;

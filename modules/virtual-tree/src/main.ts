@@ -1134,6 +1134,11 @@ menu.addItem((item) =>
     for (const leaf of this.mountPanelLeaves()) {
       (leaf.view as MountPanelView | null)?.applyToolbarAutoHide();
     }
+    // 最近使用面板复用同一开关；md-editor 与 virtual-tree 分层互不导入，
+    // 这里按视图类型找叶子、按方法名调用（没有该方法就跳过）。
+    for (const leaf of this.app.workspace.getLeavesOfType('md-recent-panel')) {
+      (leaf.view as unknown as { applyToolbarAutoHide?: () => void })?.applyToolbarAutoHide?.();
+    }
   }
 
   /** Re-scan every open mount panel. */

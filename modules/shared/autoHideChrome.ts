@@ -190,7 +190,17 @@ export class AutoHideChrome {
 	}
 
 	private syncHeight(): void {
+		// 量「展开后」的真实高度：收起态既会把 padding / border 清零，也被
+		// max-height 截着，直接读 scrollHeight 只能量到截断后的高度，展开时
+		// 会少一截。临时撤掉这两个约束，量完原样恢复（同步完成，不会闪）。
+		const collapsed = this.target.classList.contains(AUTO_HIDE_COLLAPSED_CLASS);
+		if (collapsed) this.target.classList.remove(AUTO_HIDE_COLLAPSED_CLASS);
+		const priorMaxHeight = this.target.style.getPropertyValue("max-height");
+		this.target.style.setProperty("max-height", "none");
 		const height = Math.max(0, this.target.scrollHeight);
+		if (priorMaxHeight) this.target.style.setProperty("max-height", priorMaxHeight);
+		else this.target.style.removeProperty("max-height");
+		if (collapsed) this.target.classList.add(AUTO_HIDE_COLLAPSED_CLASS);
 		this.target.style.setProperty(AUTO_HIDE_HEIGHT_VAR, `${height}px`);
 	}
 
@@ -205,9 +215,12 @@ export class AutoHideChrome {
 
 	private expandNow(): void {
 		if (!this.enabled) return;
-		this.syncHeight();
+		// 先撤掉 collapsed 类再量高度：collapsed 态可能把 padding / border
+		// 一起清零（Obsidian 工具栏常用），若先 syncHeight 会把展开高度算小，
+		// 展开后内容被 max-height 裁掉一截。
 		this.collapsed = false;
 		this.target.classList.remove(AUTO_HIDE_COLLAPSED_CLASS);
+		this.syncHeight();
 		this.target.removeAttribute("inert");
 		this.target.removeAttribute("aria-hidden");
 	}
