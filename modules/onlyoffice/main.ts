@@ -523,7 +523,10 @@ class OnlyOfficeDocumentView extends FileView {
                     autosave: false,
                     toolbarNoTabs: false,
                     plugins: true,
-                    comments: false,
+                    // Keep comments visible in read-only mode too; whether a
+                    // new comment can be added is governed by
+                    // document.permissions.comment below.
+                    comments: true,
                     compactChat: false,
                     forcesave: !readOnly
                 },

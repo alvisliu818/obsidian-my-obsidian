@@ -19,6 +19,9 @@
 
 - 上游 esbuild 已把 `express`、`jose`、`mime-types` 等运行时依赖打进 bundle；宿主
   `node_modules` 没有这些包，源码直连需要另装一套依赖。
+- OnlyOffice 原生批注 UI 由 `editorConfig.customization.comments` 控制；上游默认关闭，
+  这里改为开启，使 OnlyOffice 视图也能直接选中文字添加批注。是否允许新增批注仍由
+  `document.permissions.comment`（只读文件为 false）决定。
 - 上游源码 `main.ts` 采用非 strict 的 TS 4.7 配置，直接进入宿主严格 tsc 程序会带出
   `any` 与类型漂移噪音；沿用 drawio/fleurdict 的判据，类型由模块自己的 `tsconfig.json`
   独立校验，运行时通过 require 桥接入。
