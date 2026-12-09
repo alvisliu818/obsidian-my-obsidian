@@ -20,6 +20,13 @@ function normalizeBase(basePath: string | null | undefined): string {
 function fileUrlBody(raw: string): string | null {
 	if (!/^file:/i.test(raw)) return null;
 	let body = raw.slice("file:".length).replace(/\\/g, "/");
+	// Decode before reading the shape: a percent-encoded drive (`E%3A`) or a
+	// Chinese folder name should still become a normal local path.
+	try {
+		body = decodeURIComponent(body);
+	} catch {
+		// A malformed escape is still a path; keep the raw spelling.
+	}
 	// file:///E:/… and file://E:/… both mean a local path. file://host/… keeps
 	// the host segment for a moment, then drops it (Obsidian is not a browser).
 	if (body.startsWith("//")) {
@@ -30,11 +37,6 @@ function fileUrlBody(raw: string): string | null {
 		}
 	}
 	if (/^\/[A-Za-z]:/.test(body)) body = body.slice(1);
-	try {
-		body = decodeURIComponent(body);
-	} catch {
-		// A malformed escape is still a path; keep the raw spelling.
-	}
 	return body || null;
 }
 

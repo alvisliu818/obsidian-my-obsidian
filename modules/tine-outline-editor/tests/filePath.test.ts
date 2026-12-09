@@ -17,6 +17,9 @@ describe("vaultPathFromFileUrl", () => {
 		expect(vaultPathFromFileUrl("file://localhost/E:/HOME/BaiduSyncdisk/Tine/pages/python.md", BASE)).toBe(
 			"Tine/pages/python.md",
 		);
+		expect(vaultPathFromFileUrl("file:///E%3A/HOME/BaiduSyncdisk/Tine/pages/python.md", BASE)).toBe(
+			"Tine/pages/python.md",
+		);
 	});
 
 	it("matches the base case-insensitively and decodes percent escapes", () => {
