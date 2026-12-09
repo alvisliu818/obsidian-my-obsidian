@@ -102,6 +102,12 @@ export interface OmnisearchSettings extends WeightingSettings {
   renderLineReturnInExcerpts: boolean
   /** Enable a "create note" button in the Vault Search modal */
   showCreateButton: boolean
+  /**
+   * Templater template applied to notes created from the Vault Search modal
+   * (relative to the vault, e.g. `templates/tp-Tine新建笔记.md`). Empty =
+   * follow Templater's folder templates, or create a blank note.
+   */
+  createNoteTemplate: string
   /** Re-execute the last query when opening Omnisearch */
   showPreviousQueryResults: boolean
   /** Key for the welcome message when Obsidian is updated. A message is only shown once. */

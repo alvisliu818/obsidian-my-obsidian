@@ -82,6 +82,22 @@ export function injectSettingsUserInterface(
       })
     )
 
+  // Template for notes created from search
+  new Setting(containerEl)
+    .setName('Create note template')
+    .setDesc(
+      htmlDescription(`Templater template applied before the new note is opened, for both the create button and <code>shift ↵</code>. Use a vault-relative path such as <code>templates/tp-Tine新建笔记.md</code>. Empty = follow Templater's folder templates, or create a blank note.`)
+    )
+    .addText(text =>
+      text
+        .setPlaceholder('templates/tp-Tine新建笔记.md')
+        .setValue(settings.createNoteTemplate)
+        .onChange(async v => {
+          settings.createNoteTemplate = v.trim()
+          await saveSettings(plugin)
+        })
+    )
+
   // Highlight results
   new Setting(containerEl)
     .setName('Highlight matching words in results')

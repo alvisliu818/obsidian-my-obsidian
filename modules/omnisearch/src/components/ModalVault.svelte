@@ -209,7 +209,12 @@
   }): Promise<void> {
     if (searchQuery) {
       try {
-        await createNote(plugin.app, searchQuery, opt?.newLeaf)
+        await createNote(
+          plugin.app,
+          searchQuery,
+          opt?.newLeaf,
+          plugin.settings.createNoteTemplate
+        )
       } catch (e) {
         new Notice((e as Error).message)
         return

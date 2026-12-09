@@ -77,6 +77,7 @@ import {
 // 文件属性（file-props 模块）：右键「文件属性…」与工具栏「文件属性」共用。
 import { filePropsOf } from '../../../file-props/src/main';
 import { AutoHideChrome } from '../../../shared/autoHideChrome';
+import { applyNewNoteTemplate } from '../../../shared/newNoteTemplate';
 import {
   compileFilter,
   compileHideRules,
@@ -4705,6 +4706,33 @@ export class MountPanelView extends ItemView {
   }
 
   /**
+   * Create the note before it is mounted.  A path inside the vault goes
+   * through `vault.create`, so the template can be applied to a real `TFile`
+   * before the first open.  Paths outside the vault stay on the direct-disk
+   * route (Templater only operates on vault files).
+   */
+  private async createNewNoteFile(abs: string): Promise<{ ok: boolean; file?: TFile; error?: string }> {
+    const base = this.plugin.vaultBasePath().replace(/\\/g, '/').replace(/\/+$/, '');
+    const normalized = abs.replace(/\\/g, '/');
+    if (!base) {
+      const r = createEmptyFile(abs);
+      return { ok: r.ok, error: r.error };
+    }
+    const prefix = `${base.toLowerCase()}/`;
+    if (!normalized.toLowerCase().startsWith(prefix)) {
+      const r = createEmptyFile(abs);
+      return { ok: r.ok, error: r.error };
+    }
+    const rel = vaultRelPath(normalized.slice(base.length + 1));
+    try {
+      const file = await this.app.vault.create(rel, '');
+      return { ok: true, file };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /**
    * 新建笔记：文件建在「新建笔记的位置」那个目录下，再挂成当前条目的子文档。
    *
    * 为什么不是就地新建（那是「新建文件」的活）：笔记要归一个固定的笔记目录
@@ -4732,13 +4760,20 @@ export class MountPanelView extends ItemView {
           new Notice(`已存在同名笔记：${fileName}`);
           return;
         }
-        const r = createEmptyFile(abs);
-        if (!r.ok) {
-          new Notice(`创建失败：${r.error ?? '未知错误'}`);
-          return;
-        }
-        void this.plugin
-          .addMount({
+        void (async () => {
+          const created = await this.createNewNoteFile(abs);
+          if (!created.ok) {
+            new Notice(`创建失败：${created.error ?? '未知错误'}`);
+            return;
+          }
+          if (created.file) {
+            await applyNewNoteTemplate(
+              this.app,
+              created.file,
+              this.plugin.settings.mountNewNoteTemplate,
+            );
+          }
+          return this.plugin.addMount({
             path: abs,
             label: name.replace(/\.(md|markdown)$/i, ''),
             include: '',
@@ -4746,14 +4781,17 @@ export class MountPanelView extends ItemView {
             refreshSeconds: 0,
             pinned: false,
             attachTo,
-          })
-          .then((m) => {
-            // 挂上去之后把宿主那一层展开，否则新笔记藏在折叠的父节点里。
-            this.states.get(mount.id)?.open.add(node?.rel ?? '');
-            this.render();
-            new Notice(`已新建笔记「${mountDisplayName(m)}」`);
-            this.openCreatedFile(m, fileName, '', abs);
           });
+        })().then((m) => {
+          if (!m) return;
+          // 挂上去之后把宿主那一层展开，否则新笔记藏在折叠的父节点里。
+          this.states.get(mount.id)?.open.add(node?.rel ?? '');
+          this.render();
+          new Notice(`已新建笔记「${mountDisplayName(m)}」`);
+          this.openCreatedFile(m, fileName, '', abs);
+        }, (error) => {
+          new Notice(`新建笔记失败：${(error as Error)?.message ?? '未知错误'}`);
+        });
       },
     ).open();
   }

@@ -923,6 +923,22 @@ export class VirtualTreeSettingTab extends PluginSettingTab {
       );
     }
 
+    new Setting(containerEl)
+      .setName('新建笔记模板')
+      .setDesc(
+        '虚拟文档树右键「新建笔记…」时，在打开前应用的 Templater 模板（库内相对路径，例如 templates/tp-Tine新建笔记.md）。' +
+          '留空 = 跟随 Templater 的文件夹模板；模板不存在时仍创建空笔记。',
+      )
+      .addText((t) =>
+        t
+          .setPlaceholder('templates/tp-Tine新建笔记.md')
+          .setValue(this.plugin.settings.mountNewNoteTemplate ?? '')
+          .onChange(async (v) => {
+            this.plugin.settings.mountNewNoteTemplate = v.trim();
+            await this.plugin.saveSettings();
+          }),
+      );
+
     const mountActions = new Setting(containerEl).setName('管理');
     mountActions.addButton((b) =>
       b

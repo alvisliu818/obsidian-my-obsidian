@@ -144,6 +144,7 @@ export function getDefaultSettings(app: App): OmnisearchSettings {
     maxEmbeds: 5,
     renderLineReturnInExcerpts: true,
     showCreateButton: false,
+    createNoteTemplate: '',
     highlight: true,
     showPreviousQueryResults: true,
     simpleSearch: false,

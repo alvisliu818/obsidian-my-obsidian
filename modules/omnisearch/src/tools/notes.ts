@@ -4,11 +4,13 @@ import {
   MarkdownView,
   Notice,
   TFile,
+  normalizePath,
 } from 'obsidian'
 import OmnisearchPlugin from '../main'
 import type { ResultNote } from '../globals'
 import { absFromExternalDocPath, isExternalDocPath } from './externalDocs'
 import { resolveHostModule } from '../host-module'
+import { applyNewNoteTemplate } from '../../../shared/newNoteTemplate'
 
 /**
  * Extracts the PDF page number from content based on the offset, looking for page markers in format: `^# Page N^page=N$`
@@ -172,7 +174,8 @@ export async function openNote(
 export async function createNote(
   app: App,
   name: string,
-  newLeaf = false
+  newLeaf = false,
+  templatePath?: string
 ): Promise<void> {
   try {
     let pathPrefix: string
@@ -187,7 +190,32 @@ export async function createNote(
         pathPrefix = ''
         break
     }
-    await app.workspace.openLinkText(`${pathPrefix}${name}.md`, '', newLeaf)
+    const linkPath = normalizePath(`${pathPrefix}${name}.md`)
+    const existing = app.metadataCache.getFirstLinkpathDest(linkPath, '')
+    if (existing) {
+      await app.workspace.getLeaf(newLeaf).openFile(existing)
+      return
+    }
+
+    // Create the file first so Templater can write its frontmatter before the
+    // first open. `openLinkText` would open the blank note before the 300 ms
+    // creation trigger runs, so `editor: tine` could miss the initial route.
+    let created: TFile
+    try {
+      created = await app.vault.create(linkPath, '')
+    } catch (error) {
+      // A case-insensitive or not-yet-indexed duplicate: let Obsidian's link
+      // resolver open it instead of failing the create action.
+      const resolved = app.metadataCache.getFirstLinkpathDest(linkPath, '')
+      if (resolved) {
+        await app.workspace.getLeaf(newLeaf).openFile(resolved)
+        return
+      }
+      throw error
+    }
+
+    await applyNewNoteTemplate(app, created, templatePath)
+    await app.workspace.getLeaf(newLeaf).openFile(created)
   } catch (e) {
     ;(e as any).message =
       'OmniSearch - Could not create note: ' + (e as any).message

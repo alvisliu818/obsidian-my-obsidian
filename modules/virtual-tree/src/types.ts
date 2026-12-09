@@ -705,6 +705,12 @@ export interface VirtualTreeSettings {
    */
   mountNewNotePath: string;
   /**
+   * 「新建笔记…」使用的 Templater 模板（库内相对路径）。
+   * 留空 = 跟随 Templater 的文件夹模板；没有匹配则保持空笔记。
+   * 模板在文件创建后、打开前应用，避免首次打开被路由到普通编辑器。
+   */
+  mountNewNoteTemplate: string;
+  /**
    * 系统文件对话框（挂载编辑里的「浏览文件夹 / 选择文件」）上次停留的目录。
    *
    * 只在用户真的用系统对话框选过东西之后才写入，空串 = 用系统默认位置。
@@ -909,6 +915,7 @@ export const DEFAULT_VIRTUAL_TREE_SETTINGS: VirtualTreeSettings = {
   recentToolbarAutoHide: true,
   mountPickDir: '',
   mountNewNotePath: '',
+  mountNewNoteTemplate: '',
   externalMounts: [],
   externalSplitView: false,
   codeFontSize: 13,
@@ -1086,6 +1093,7 @@ export function virtualTreeSettingsFrom(raw: unknown): VirtualTreeSettings {
   }
   if (typeof o.mountPickDir === 'string') s.mountPickDir = o.mountPickDir;
   if (typeof o.mountNewNotePath === 'string') s.mountNewNotePath = o.mountNewNotePath;
+  if (typeof o.mountNewNoteTemplate === 'string') s.mountNewNoteTemplate = o.mountNewNoteTemplate;
   s.externalMounts = mountsFrom(o.externalMounts);
   s.externalSplitView = o.externalSplitView === true;
   s.codeFontSize = typeof o.codeFontSize === 'number' && o.codeFontSize > 0 ? o.codeFontSize : 13;
