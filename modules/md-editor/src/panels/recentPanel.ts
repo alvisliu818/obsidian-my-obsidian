@@ -27,7 +27,7 @@ export class RecentPanelView extends ItemView {
   private listEl!: HTMLElement;
   /** 只显示仍存在的条目。 */
   private hideMissing = true;
-  /** 顶栏「最近使用 / 清空」自动收起（与虚拟树工具栏共用同一开关）。 */
+  /** 顶栏「最近使用 / 清空」自动收起（独立开关，不再跟挂载面板绑定）。 */
   private toolbarAutoHide: AutoHideChrome | null = null;
 
   constructor(leaf: WorkspaceLeaf, plugin: LogseqEditorPlugin) {
@@ -62,8 +62,8 @@ export class RecentPanelView extends ItemView {
       this.render();
     });
 
-    // 与虚拟树挂载面板共用 AutoHideChrome：默认收起，鼠标到面板顶部
-    // 展开；设置里的「工具栏自动隐藏」关掉后常驻。
+    // 与虚拟树挂载面板分开控制：默认收起，鼠标到面板顶部展开；
+    // 设置里的「最近使用面板工具栏自动隐藏」关掉后常驻。
     this.toolbarAutoHide = new AutoHideChrome({
       host: this.contentEl,
       target: bar,
@@ -80,8 +80,8 @@ export class RecentPanelView extends ItemView {
   }
 
   private autoHideEnabled(): boolean {
-    // 未加载虚拟树时按默认开；该开关位于「外部挂载」设置区。
-    return virtualTreeOf(this.app)?.settings.mountToolbarAutoHide !== false;
+    // 未加载虚拟树时按默认开；开关在虚拟树设置页「外部挂载」区。
+    return virtualTreeOf(this.app)?.settings.recentToolbarAutoHide !== false;
   }
 
   render(): void {

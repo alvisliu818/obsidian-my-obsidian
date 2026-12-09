@@ -4112,7 +4112,9 @@ body.lgp-table-editor-cw-cursor * {
   overflow-x: auto;
   overflow-y: hidden;
   gap: 2px;
-  padding: 4px 6px;
+  /* 用户 2026-12-09：悬浮展开后的工具栏太扁，上下各留 6px，24px 图标
+     按钮落在 36px 高的栏里；收起时下面清零。 */
+  padding: 6px;
   border-bottom: 1px solid var(--background-modifier-border);
   margin-bottom: 2px;
   flex-shrink: 0;

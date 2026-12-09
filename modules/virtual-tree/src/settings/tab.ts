@@ -381,7 +381,7 @@ export class VirtualTreeSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName('工具栏自动隐藏')
+      .setName('挂载面板工具栏自动隐藏')
       .setDesc(
         '默认收起挂载面板顶部的工具栏，鼠标移到面板顶部停留一下再展开，移出后自动收起；' +
           '与 Abstract Folder 的顶部栏交互一致。关闭后工具栏常驻显示。',
@@ -389,6 +389,20 @@ export class VirtualTreeSettingTab extends PluginSettingTab {
       .addToggle((t) =>
         t.setValue(this.plugin.settings.mountToolbarAutoHide !== false).onChange(async (v) => {
           this.plugin.settings.mountToolbarAutoHide = v;
+          await this.plugin.saveSettings();
+          this.plugin.applyMountToolbarAutoHide();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName('最近使用面板工具栏自动隐藏')
+      .setDesc(
+        '单独控制「最近使用」面板顶部的「最近使用 / 清空」栏：默认收起，鼠标移到面板顶部展开，' +
+          '移出后收起。关闭后该栏常驻显示，与挂载面板的开关互不影响。',
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.recentToolbarAutoHide !== false).onChange(async (v) => {
+          this.plugin.settings.recentToolbarAutoHide = v;
           await this.plugin.saveSettings();
           this.plugin.applyMountToolbarAutoHide();
         }),

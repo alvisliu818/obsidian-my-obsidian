@@ -693,6 +693,10 @@ export interface VirtualTreeSettings {
    */
   mountToolbarAutoHide: boolean;
   /**
+   * 「最近使用」面板顶栏自动收起，与挂载面板分开控制。
+   */
+  recentToolbarAutoHide: boolean;
+  /**
    * 虚拟文档树「新建笔记」的落盘目录。
    *
    * 笔记不一定和它挂载到的位置在同一棵磁盘树里：文件写在**这个**目录下，
@@ -902,6 +906,7 @@ export const DEFAULT_VIRTUAL_TREE_SETTINGS: VirtualTreeSettings = {
   mountDragMode: false,
   mountTreeOrder: {},
   mountToolbarAutoHide: true,
+  recentToolbarAutoHide: true,
   mountPickDir: '',
   mountNewNotePath: '',
   externalMounts: [],
@@ -1071,6 +1076,7 @@ export function virtualTreeSettingsFrom(raw: unknown): VirtualTreeSettings {
       : undefined;
   // 工具栏配置:结构非法/未配置时保持 undefined(= 注册表默认渲染)
   s.mountToolbarAutoHide = o.mountToolbarAutoHide !== false;
+  s.recentToolbarAutoHide = o.recentToolbarAutoHide !== false;
   if (o.mountToolbar && typeof o.mountToolbar === 'object') {
     const tb = o.mountToolbar as { order?: unknown; hidden?: unknown };
     s.mountToolbar = {
