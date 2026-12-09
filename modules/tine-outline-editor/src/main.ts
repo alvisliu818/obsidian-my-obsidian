@@ -51,6 +51,8 @@ export interface TineEditorPrefs {
 	copyStripCollapsed: boolean;
 	/** 普通点击块引用时缩放进去（Logseq 行为），否则原地滚动。 */
 	refClickZoom: boolean;
+	/** 宽屏模式：正文铺满窗格；关闭即窄屏阅读宽度。 */
+	wideMode: boolean;
 }
 
 export const DEFAULT_TINE_EDITOR: TineEditorPrefs = {
@@ -61,6 +63,7 @@ export const DEFAULT_TINE_EDITOR: TineEditorPrefs = {
 	spaceAfterRefCompletion: true,
 	copyStripCollapsed: true,
 	refClickZoom: false,
+	wideMode: false,
 };
 
 /** 核心里 `GraphMeta` 的两个图形开关：值存在 config.edn，不在插件 data.json。 */
@@ -387,6 +390,7 @@ export default class TineOutlinePlugin extends Plugin {
 				spaceAfterRefCompletion: editor.spaceAfterRefCompletion !== false,
 				copyStripCollapsed: editor.copyStripCollapsed !== false,
 				refClickZoom: editor.refClickZoom === true,
+				wideMode: editor.wideMode === true,
 			},
 		};
 	}

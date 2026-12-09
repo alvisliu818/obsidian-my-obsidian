@@ -18,7 +18,8 @@ import { setAutoEmbedVideoLinks } from "@tine/pasteSettings";
 import { setHoverPreviewDelaySeconds } from "@tine/hoverPreviewSettings";
 import { setSpaceAfterRefCompletion } from "@tine/refCompletionSettings";
 import { setCopyStripCollapsed, setRefClickZoom } from "@tine/copySettings";
-import { onHostEvent } from "./rpc";
+import { setWideMode, wideMode } from "@tine/ui";
+import { onHostEvent, rpc } from "./rpc";
 
 export interface EditorPrefs {
   spellcheck: boolean;
@@ -28,7 +29,11 @@ export interface EditorPrefs {
   spaceAfterRefCompletion: boolean;
   copyStripCollapsed: boolean;
   refClickZoom: boolean;
+  wideMode: boolean;
 }
+
+/** 宿主刚下发的宽屏值：信号变化若与之相同，是宿主回放，不再反向上报。 */
+let hostWide: boolean | null = null;
 
 /** Apply whatever the payload carries; unknown or mistyped keys are skipped so
  *  a stale host cannot poison a newer editor. */
@@ -45,6 +50,10 @@ export function applyEditorPrefs(raw: unknown): void {
   if (typeof prefs.spaceAfterRefCompletion === "boolean") setSpaceAfterRefCompletion(prefs.spaceAfterRefCompletion);
   if (typeof prefs.copyStripCollapsed === "boolean") setCopyStripCollapsed(prefs.copyStripCollapsed);
   if (typeof prefs.refClickZoom === "boolean") setRefClickZoom(prefs.refClickZoom);
+  if (typeof prefs.wideMode === "boolean") {
+    hostWide = prefs.wideMode;
+    setWideMode(prefs.wideMode);
+  }
 }
 
 /**
@@ -73,9 +82,28 @@ export function installEditorPrefs(): void {
   onHostEvent((name, payload) => {
     if (name === "editor.prefs") remember(payload);
   });
+  // 宽屏模式是 Tine 自己 UI 里的开关（快捷键 / 设置页 / 命令面板）；
+  // 它只写 iframe 的 localStorage，重启即丢。把信号变化回报宿主落库。
+  let lastWide = wideMode();
   createRoot(() => {
     createEffect(() => {
       if (firstLoadDone()) applyEditorPrefs(latest);
+    });
+    createEffect(() => {
+      const value = wideMode();
+      if (value === lastWide) return;
+      lastWide = value;
+      if (hostWide !== null) {
+        // 这次变化来自宿主下发，不要回声造成保存抖动。
+        if (value === hostWide) {
+          hostWide = null;
+          return;
+        }
+        hostWide = null;
+      }
+      void rpc("editor.prefs.patch", { wideMode: value }).catch((error) => {
+        console.error("Tine outline: saving wide mode failed", error);
+      });
     });
   });
 }

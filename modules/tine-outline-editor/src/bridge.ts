@@ -34,6 +34,13 @@ export interface BridgeOptions {
   journalTitleFormat?: () => string;
   /** Pages currently open in Tine tabs; seed them so restored tabs can resolve. */
   initialPages?: () => string[];
+  /** Tine itself changed a device preference (e.g. wide mode); persist it host-side. */
+  onEditorPrefsChange?: (patch: TineEditorPrefsPatch) => void;
+}
+
+/** The subset of Tine device prefs the iframe reports back after its own UI changes. */
+export interface TineEditorPrefsPatch {
+  wideMode?: boolean;
 }
 
 /** The host half of `links.*`: the view closes over its own leaf and plugin. */
@@ -265,6 +272,7 @@ export class TineBridge {
   private readonly onCoreMeta?: (meta: unknown) => void;
   private readonly journalTitleFormat?: () => string;
   private readonly initialPages?: () => string[];
+  private readonly onEditorPrefsChange?: (patch: TineEditorPrefsPatch) => void;
 
   constructor(options: BridgeOptions) {
     this.app = options.app;
@@ -281,6 +289,7 @@ export class TineBridge {
     this.onCoreMeta = options.onCoreMeta;
     this.journalTitleFormat = options.journalTitleFormat;
     this.initialPages = options.initialPages;
+    this.onEditorPrefsChange = options.onEditorPrefsChange;
     this.hostWindow.addEventListener("message", this.onMessage);
     // PageHost 在内核里写盘后发 page-mail；转换 pre_block 后推给 iframe。
     this.kernelEventOff = onKernelEvent((event) => this.onKernelEvent(event));
@@ -915,6 +924,12 @@ export class TineBridge {
           this.timing(`commands.run FAILED id=${id} ${String((error as Error)?.message ?? error)}`);
           return false;
         }
+      }
+      case "editor.prefs.patch": {
+        const raw = payload as { wideMode?: unknown } | undefined;
+        if (typeof raw?.wideMode !== "boolean") return false;
+        this.onEditorPrefsChange?.({ wideMode: raw.wideMode });
+        return true;
       }
       case "page.diag": {
         const line = String((payload as { line?: unknown })?.line ?? "");
