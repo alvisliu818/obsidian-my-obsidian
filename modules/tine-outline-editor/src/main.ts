@@ -194,6 +194,12 @@ export default class TineOutlinePlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: "open-tine-journals",
+			name: "Tine：打开 Journals（日志流）",
+			callback: () => void this.openJournals(),
+		});
+
+		this.addCommand({
 			id: "open-current-as-markdown",
 			name: "用 Obsidian 编辑器打开当前文件（退出 Tine）",
 			checkCallback: (checking) => {
@@ -809,6 +815,28 @@ export default class TineOutlinePlugin extends Plugin {
 		await leaf.setViewState({
 			type: VIEW_TYPE_TINE_OUTLINE,
 			state: { file: file.path },
+			active: true,
+		});
+		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	/** 命令面板入口：打开 Tine 自己的 Journals 日志流（不是某一篇日记）。 */
+	async openJournals(): Promise<void> {
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)) {
+			if (leaf.view instanceof TineOutlineView && leaf.view.isJournals) {
+				await this.app.workspace.revealLeaf(leaf);
+				return;
+			}
+		}
+		let leaf: WorkspaceLeaf;
+		try {
+			leaf = this.app.workspace.getLeaf("tab");
+		} catch {
+			leaf = this.app.workspace.getLeaf(false);
+		}
+		await leaf.setViewState({
+			type: VIEW_TYPE_TINE_OUTLINE,
+			state: { journals: true },
 			active: true,
 		});
 		await this.app.workspace.revealLeaf(leaf);

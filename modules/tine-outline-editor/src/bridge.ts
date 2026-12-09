@@ -178,6 +178,8 @@ export class TineBridge {
   private snapshotPromise: Promise<SnapshotEntry[]> | null = null;
   private openSeq = 0;
   private openWaiter: { id: number; settle: (ok: boolean) => void } | null = null;
+  private routeSeq = 0;
+  private routeWaiter: { id: number; settle: (ok: boolean) => void } | null = null;
   private pingSeq = 0;
   private readonly kernelEventOff: () => void;
 
@@ -335,6 +337,40 @@ export class TineBridge {
     return answer;
   }
 
+  /**
+   * Ask the running app to switch to its Journals feed. This is a route
+   * change, not a page open, so the graph and the frame stay alive. Returns
+   * false when the front end does not acknowledge; the host then rebuilds.
+   */
+  async openJournals(): Promise<boolean> {
+    if (this.disposed || !this.ready) return false;
+    const id = ++this.routeSeq;
+    const answer = new Promise<boolean>((resolve) => {
+      const timer = window.setTimeout(() => {
+        if (this.routeWaiter?.id === id) this.routeWaiter = null;
+        this.lastOpenFailure = "the front end did not answer the journals switch";
+        resolve(false);
+      }, 5_000);
+      this.routeWaiter = {
+        id,
+        settle: (ok) => {
+          window.clearTimeout(timer);
+          resolve(ok);
+        },
+      };
+    });
+    this.notify("route.journals", { id });
+    return answer;
+  }
+
+  private routeOpened(payload: { id?: number; ok?: boolean; reason?: string }): void {
+    const waiter = this.routeWaiter;
+    if (!waiter || waiter.id !== payload?.id) return;
+    this.routeWaiter = null;
+    if (payload.ok !== true) this.lastOpenFailure = payload.reason || "the front end refused the journals switch";
+    waiter.settle(payload.ok === true);
+  }
+
   private pageReadySignal(): void {
     if (this.ready) return;
     this.ready = true;
@@ -345,6 +381,8 @@ export class TineBridge {
     this.disposed = true;
     this.openWaiter?.settle(false);
     this.openWaiter = null;
+    this.routeWaiter?.settle(false);
+    this.routeWaiter = null;
     for (const settle of [...this.readyWaiters]) settle(false);
     this.readyWaiters.clear();
     this.hostWindow.removeEventListener("message", this.onMessage);
@@ -797,6 +835,9 @@ export class TineBridge {
       }
       case "page.opened":
         this.pageOpened(payload as { id?: number; ok?: boolean; reason?: string });
+        return true;
+      case "route.opened":
+        this.routeOpened(payload as { id?: number; ok?: boolean; reason?: string });
         return true;
       case "page.pong": {
         const waiter = this.pongWaiter;

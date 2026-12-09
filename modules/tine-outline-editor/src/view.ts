@@ -5,6 +5,8 @@ export const VIEW_TYPE_TINE_OUTLINE = "tine-outline-editor-view";
 
 interface TineViewState {
   file?: string;
+  /** 这个标签页显示的是 Tine 的 Journals 日志流，而不是某一篇笔记。 */
+  journals?: boolean;
 }
 
 /**
@@ -18,6 +20,7 @@ interface TineViewState {
 export class TineOutlineView extends FileView {
   private readonly plugin: TineOutlinePlugin;
   private filePath = "";
+  private journalsMode = false;
   private opened = false;
   private headerActionAdded = false;
   private message: HTMLElement | null = null;
@@ -36,39 +39,61 @@ export class TineOutlineView extends FileView {
     return this.filePath;
   }
 
+  /** 稳定标识：Journals 标签页没有文件路径，单用一个键区分它。 */
+  get identityKey(): string {
+    return this.journalsMode ? "@journals" : this.filePath;
+  }
+
+  get isJournals(): boolean {
+    return this.journalsMode;
+  }
+
   getViewType(): string {
     return VIEW_TYPE_TINE_OUTLINE;
   }
 
   getDisplayText(): string {
+    if (this.journalsMode) return "Tine Journals（日志流）";
     if (!this.filePath) return "Tine 大纲编辑器";
     return this.filePath.split("/").pop()?.replace(/\.(md|markdown)$/i, "") ?? "Tine 大纲编辑器";
   }
 
   getIcon(): string {
-    return "list-tree";
+    return this.journalsMode ? "calendar" : "list-tree";
   }
 
   getState(): Record<string, unknown> {
-    return { file: this.filePath } satisfies TineViewState;
+    return this.journalsMode
+      ? ({ journals: true } satisfies TineViewState)
+      : ({ file: this.filePath } satisfies TineViewState);
   }
 
   async setState(state: TineViewState, result: ViewStateResult): Promise<void> {
     const previous = this.filePath;
-    // An empty state object arrives while the leaf is still being created;
-    // never let it wipe a path that is already mounted.
-    this.filePath =
-      typeof state?.file === "string" && state.file ? state.file : previous;
-    // Keep the base class's `file` current so `workspace.getActiveFile()` and
-    // link/history handling see the note while Tine is in front.
-    const file = this.filePath ? this.app.vault.getAbstractFileByPath(this.filePath) : null;
-    this.file = file instanceof TFile ? file : null;
-    const changed = this.opened && previous !== this.filePath;
-    if (changed) this.plugin.rememberLastTinePath(this.filePath);
+    const wasJournals = this.journalsMode;
+    if (state?.journals === true) {
+      this.journalsMode = true;
+      this.filePath = "";
+      this.file = null;
+    } else {
+      this.journalsMode = false;
+      // An empty state object arrives while the leaf is still being created;
+      // never let it wipe a path that is already mounted.
+      this.filePath =
+        typeof state?.file === "string" && state.file ? state.file : previous;
+      // Keep the base class's `file` current so `workspace.getActiveFile()` and
+      // link/history handling see the note while Tine is in front.
+      const file = this.filePath ? this.app.vault.getAbstractFileByPath(this.filePath) : null;
+      this.file = file instanceof TFile ? file : null;
+    }
+    const changed = this.opened && (wasJournals !== this.journalsMode || previous !== this.filePath);
+    if (changed && !this.journalsMode && this.filePath) {
+      this.plugin.rememberLastTinePath(this.filePath);
+    }
     // Never block Obsidian's state/layout pass on the iframe boot: the tab
     // title and history entry must settle before the editor finishes loading.
     if (changed) {
-      void this.showCurrent().then(() => {
+      void this.showRoute().then(() => {
         (this.leaf as WorkspaceLeaf & { updateHeader?: () => void }).updateHeader?.();
         this.app.workspace.requestSaveLayout();
       });
@@ -82,7 +107,8 @@ export class TineOutlineView extends FileView {
     this.contentEl.addClass("tine-outline-root");
     this.ensureHeaderAction();
     // setState is applied right after onOpen, so stay blank until then.
-    if (this.filePath) await this.showCurrent();
+    if (this.journalsMode) await this.showJournals();
+    else if (this.filePath) await this.showCurrent();
   }
 
   async onClose(): Promise<void> {
@@ -91,9 +117,14 @@ export class TineOutlineView extends FileView {
     this.plugin.editor.release(this);
   }
 
-  /** Take the shared editor into this tab and show this note. */
+  /** Take the shared editor into this tab and show this note or Journals. */
   async claimEditor(): Promise<void> {
-    if (!this.opened || !this.filePath) return;
+    if (!this.opened) return;
+    if (this.journalsMode) {
+      await this.showJournals();
+      return;
+    }
+    if (!this.filePath) return;
     await this.showCurrent();
   }
 
@@ -117,7 +148,7 @@ export class TineOutlineView extends FileView {
 
   /** Keep the path correct when Obsidian renames the open file. */
   handleRename(oldPath: string, newPath: string): void {
-    if (this.filePath !== oldPath) return;
+    if (this.journalsMode || this.filePath !== oldPath) return;
     this.filePath = newPath;
     const file = this.app.vault.getAbstractFileByPath(newPath);
     this.file = file instanceof TFile ? file : null;
@@ -137,18 +168,38 @@ export class TineOutlineView extends FileView {
     this.plugin.editor.notifyLinksChanged();
   }
 
+  private async showRoute(): Promise<void> {
+    if (this.journalsMode) await this.showJournals();
+    else if (this.filePath) await this.showCurrent();
+  }
+
+  private prepareContent(): void {
+    this.clearMessage();
+    this.contentEl.style.position = "relative";
+    this.contentEl.style.overflow = "hidden";
+    this.contentEl.style.padding = "0";
+  }
+
   private async showCurrent(): Promise<void> {
-    if (!this.filePath) return;
+    if (this.journalsMode || !this.filePath) return;
     const file = this.app.vault.getAbstractFileByPath(this.filePath);
     if (!(file instanceof TFile)) {
       this.showMessage(`无法用 Tine 打开：${this.filePath} 不是 Markdown 文件`);
       return;
     }
-    this.clearMessage();
-    this.contentEl.style.position = "relative";
-    this.contentEl.style.overflow = "hidden";
-    this.contentEl.style.padding = "0";
+    this.prepareContent();
     const shown = await this.plugin.editor.show(this.contentEl, this, file);
+    if (!shown.ok) {
+      this.showMessage(shown.message);
+      return;
+    }
+    this.app.workspace.requestSaveLayout();
+  }
+
+  /** Journals 日志流：Tine 自己的连续日记 feed，不绑定某一篇笔记。 */
+  private async showJournals(): Promise<void> {
+    this.prepareContent();
+    const shown = await this.plugin.editor.showJournals(this.contentEl, this);
     if (!shown.ok) {
       this.showMessage(shown.message);
       return;

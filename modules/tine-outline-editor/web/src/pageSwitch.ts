@@ -42,6 +42,28 @@ export function installPageSwitch(hostReady: Promise<void> = Promise.resolve()):
       );
       return;
     }
+    if (name === "route.journals") {
+      // The host's Obsidian command asks for Tine's own Journals feed. This is
+      // a router change in the already-running app, not a page open, so the
+      // iframe and its graph survive untouched.
+      const request = (payload ?? {}) as { id?: number };
+      void (async () => {
+        let ok = false;
+        let reason = "";
+        try {
+          // `page.ready` already implies the first graph load in a live frame;
+          // a cold frame reaches this handler only after the same gate.
+          await hostReady;
+          mainPaneRouter.openJournals({ inPlace: true });
+          ok = true;
+        } catch (error) {
+          reason = (error as Error)?.message ?? String(error);
+          console.error("Tine outline: could not switch to Journals", error);
+        }
+        await rpc("route.opened", { id: request.id, ok, reason }).catch(() => undefined);
+      })();
+      return;
+    }
     if (name !== "page.open") return;
     const request = (payload ?? {}) as OpenRequest;
     const path = typeof request.path === "string" ? request.path : "";

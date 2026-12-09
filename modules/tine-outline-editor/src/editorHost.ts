@@ -88,9 +88,22 @@ export class TineEditorHost {
    * page was refused and rebuild the frame.
    */
   async show(container: HTMLElement, view: TineOutlineView, file: TFile): Promise<ShowResult> {
-    const key = `${view.path}\u0000${file.path}`;
+    const key = `${view.identityKey}\u0000${file.path}`;
     if (this.showing?.key === key) return this.showing.promise;
     const promise = this.doShow(container, view, file);
+    this.showing = { key, promise };
+    try {
+      return await promise;
+    } finally {
+      if (this.showing?.promise === promise) this.showing = null;
+    }
+  }
+
+  /** Show Tine's Journals feed in a view that is not bound to a note. */
+  async showJournals(container: HTMLElement, view: TineOutlineView): Promise<ShowResult> {
+    const key = `${view.identityKey}\u0000@journals`;
+    if (this.showing?.key === key) return this.showing.promise;
+    const promise = this.doShowJournals(container, view);
     this.showing = { key, promise };
     try {
       return await promise;
@@ -161,6 +174,46 @@ export class TineEditorHost {
     return { ok: true };
   }
 
+  /**
+   * Switch the one running frame to Tine's Journals route. A cold frame boots
+   * without a page, then the route notice moves it to the feed; a live frame
+   * gets the same notice in place. The host waits for the front end to mount
+   * and answer the probe first, so a parked/frozen frame is rebuilt instead of
+   * swallowing the command.
+   */
+  private async doShowJournals(container: HTMLElement, view: TineOutlineView): Promise<ShowResult> {
+    if (this.frame && !this.frame.isConnected) this.park();
+
+    if (!this.live) {
+      const mounted = await this.coldMount(null);
+      if (!mounted.ok) return mounted;
+    }
+    this.adopt(view, container);
+
+    if (!(await this.bridge!.waitReady(90_000))) {
+      this.destroy();
+      const mounted = await this.coldMount(null);
+      if (!mounted.ok) return mounted;
+      this.adopt(view, container);
+      if (!(await this.bridge!.waitReady(90_000))) {
+        return { ok: false, message: "Tine 前端尚未就绪，请重开这个标签页。" };
+      }
+    }
+
+    if (!(await this.bridge!.probe(2000))) {
+      this.destroy();
+      const mounted = await this.coldMount(null);
+      if (!mounted.ok) return mounted;
+      this.adopt(view, container);
+      if (!(await this.bridge!.waitReady(90_000))) {
+        return { ok: false, message: "Tine 编辑器没有响应，请重开这个标签页。" };
+      }
+    }
+
+    if (await this.bridge!.openJournals()) return { ok: true };
+    return { ok: false, message: "Tine 没有响应 Journals 切换，请重开这个标签页。" };
+  }
+
   /** This view is done with the editor: park it, or drop it if not kept warm. */
   release(view: TineOutlineView): void {
     if (this.owner !== view) return;
@@ -181,7 +234,7 @@ export class TineEditorHost {
       return;
     }
     // Its own open is already under way; asking again would race that request.
-    if (this.showing?.key.startsWith(`${view.path}\u0000`)) return;
+    if (this.showing?.key.startsWith(`${view.identityKey}\u0000`)) return;
     if (!this.live) return;
     void view.claimEditor();
   }
