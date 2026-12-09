@@ -79,10 +79,17 @@ export async function ensureStaticServer(assetRoot: string): Promise<number> {
         }
       }
       const stat = fs.statSync(filePath);
+      // The shell must be revalidated (it points at new hashed assets), but
+      // every other file is content-addressed and can stay in Chromium's cache.
+      // Tine is often opened/closed within one Obsidian session; without this,
+      // every cold iframe refetched the ~10MB bundle from this loopback server.
+      const immutable = !filePath.toLowerCase().endsWith(".html");
       res.writeHead(200, {
         "Content-Type": MIME[path.extname(filePath).toLowerCase()] ?? "application/octet-stream",
         "Content-Length": stat.size,
-        "Cache-Control": "no-cache",
+        "Cache-Control": immutable
+          ? "public, max-age=31536000, immutable"
+          : "no-cache",
       });
       fs.createReadStream(filePath).pipe(res);
     } catch (error) {

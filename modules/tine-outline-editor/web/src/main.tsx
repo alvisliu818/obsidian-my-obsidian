@@ -78,6 +78,15 @@ const pageHostBound = new Promise<void>((resolve) => {
   settlePageHost = resolve;
 });
 
+// Start the expensive parser and locale load immediately, but do not block
+// the first paint on them. The app shell can mount while the 1.5MB WASM module
+// compiles; page.open waits on `pageHostBound`, which below is only resolved
+// after both parser and language are settled.
+const parserSettled = initParser().catch((error) => console.error("lsdoc-wasm init failed", error));
+const languageReady = startUiLanguage().catch((error) =>
+  console.error("ui language unavailable", error)
+);
+
 /** The browser mock preloads a graph before `loadGraphPath`, so its early
  *  "already current" branch never binds the native document host. Binding it
  *  here makes Tine acquire pages from the kernel's PageHost. `page.ready` waits
@@ -85,6 +94,8 @@ const pageHostBound = new Promise<void>((resolve) => {
  *  exists and the first edit already runs through the kernel. */
 async function bindPageHost(): Promise<void> {
   try {
+    // A page must not be released to Tine until its renderer exists.
+    await Promise.allSettled([parserSettled, languageReady]);
     const started = Date.now();
     // The page host is a thin bridge to the kernel and does not need the
     // whole-vault graph. Waiting for the first graph load used to make a cold
@@ -116,26 +127,19 @@ async function bindPageHost(): Promise<void> {
 }
 
 const root = document.getElementById("root")!;
-const parserSettled = initParser().catch((error) => console.error("lsdoc-wasm init failed", error));
-const languageReady = startUiLanguage().catch((error) =>
-  console.error("ui language unavailable", error)
-);
-
-void Promise.all([parserSettled, languageReady]).then(
-  () => {
-    root.replaceChildren();
-    // 先换 page host，再挂 App：App 挂载时 document host 就会订阅 page-mail。
-    installPageHost();
-    render(() => <App />, root);
-    // After the app exists: Tine's backend singleton and the parser are both up.
-    installTreeLinks();
-    installPageSwitch(pageHostBound);
-    installEditorPrefs();
-    installGraphCore();
-    void bindPageHost();
-  },
-  (error) => {
-    console.error("Tine outline failed to start", error);
-    root.textContent = `Tine 大纲编辑器启动失败：${String(error)}`;
-  }
-);
+// Mount the shell first. Parser/locale continue in parallel; `bindPageHost`
+// holds the first page until they settle, so nothing renders half-parsed.
+try {
+  root.replaceChildren();
+  // 先换 page host，再挂 App：App 挂载时 document host 就会订阅 page-mail。
+  installPageHost();
+  render(() => <App />, root);
+  installTreeLinks();
+  installPageSwitch(pageHostBound);
+  installEditorPrefs();
+  installGraphCore();
+  void bindPageHost();
+} catch (error) {
+  console.error("Tine outline failed to start", error);
+  root.textContent = `Tine 大纲编辑器启动失败：${String(error)}`;
+}

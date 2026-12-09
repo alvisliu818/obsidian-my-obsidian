@@ -54,8 +54,23 @@ export class TineKernel {
     if (!this.opts.dbPath || !this.opts.vault) {
       throw new Error("Tine 常驻内核需要索引库路径与 vault（不再支持 stdio 回落）");
     }
-    await this.startHttp();
-    return true;
+    // `HttpTransport` serializes starts per database across plugin bundles.
+    // A sibling module can still hold the spawn lock through startup; retry
+    // instead of surfacing "another starter holds the kernel spawn lock" to
+    // the first Tine open (which would then have to boot the kernel again).
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        await this.startHttp();
+        return true;
+      } catch (error) {
+        lastError = error;
+        const alreadyRunning = (error as { name?: string })?.name === "KernelAlreadyRunningError";
+        if (!alreadyRunning || attempt === 2) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+      }
+    }
+    throw lastError;
   }
 
   private async startHttp(): Promise<void> {

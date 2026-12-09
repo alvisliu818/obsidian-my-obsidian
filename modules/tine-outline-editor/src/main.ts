@@ -84,6 +84,10 @@ export interface TinePluginData {
 	syncProperties: boolean;
 	/** Keep one editor frame alive in the background (preload + reuse). */
 	preloadEditor: boolean;
+	/** 启动 Obsidian 时用一个新标签页打开 Tine（上次的笔记/今天的日记）。 */
+	startWithObsidian?: boolean;
+	/** 最后一次真正在 Tine 里显示的笔记，供下次启动恢复。 */
+	lastTinePath?: string;
 	/** Route 2: the graph lives in the resident Rust kernel; no whole-vault
 	 *  snapshot is pushed into the frame. Default off until verified. */
 	kernelGraph?: boolean;
@@ -111,6 +115,8 @@ export default class TineOutlinePlugin extends Plugin {
 		linkMounts: true,
 		syncProperties: true,
 		preloadEditor: true,
+		startWithObsidian: true,
+		lastTinePath: "",
 		kernelGraph: false,
 		kernelAutostart: false,
 		tineEditor: { ...DEFAULT_TINE_EDITOR },
@@ -245,6 +251,7 @@ export default class TineOutlinePlugin extends Plugin {
 			this.app.vault.on("rename", (file, oldPath) => {
 				if (!(file instanceof TFile)) return;
 				this.pageChoice.delete(oldPath);
+				if (this.settings.lastTinePath === oldPath) this.rememberLastTinePath(file.path);
 				this.refreshTreeLinks();
 				this.gitAuto.noteChange(file.path, this.isPagePropTineFile(file));
 				for (const view of this.views) view.handleRename(oldPath, file.path);
@@ -262,6 +269,7 @@ export default class TineOutlinePlugin extends Plugin {
 		this.registerEvent(
 			this.app.vault.on("delete", (file) => {
 				this.pageChoice.delete(file.path);
+				if (this.settings.lastTinePath === file.path) this.forgetLastTinePath(file.path);
 				this.refreshTreeLinks();
 				this.gitAuto.noteChange(
 					file.path,
@@ -288,30 +296,10 @@ export default class TineOutlinePlugin extends Plugin {
 			}),
 		);
 		// Tabs restored from the previous session are already `markdown`; give
-		// them the same routing a fresh open would get.
+		// them the same routing a fresh open would get. Then, when requested,
+		// open Tine in its own tab — never by replacing the restored active note.
 		this.app.workspace.onLayoutReady(() => {
-			void this.convertOpenMarkdownLeaves();
-			// Warm the editor once the workspace is idle: the first Tine open
-			// then has the frame and the graph already built.
-			if (this.settings.preloadEditor !== false) {
-				window.setTimeout(() => {
-					void this.ensureKernel().catch((error: unknown) =>
-						this.kernelLog(`preload failed ${String(error)}`),
-					);
-					this.editor.preload();
-				}, 100);
-			}
-			// 内核随 Obsidian 启动：后台拉起并打开库，托盘图标先挂上；
-			// 失败只写日志，不弹任何 UI（下次打开 Tine 会再试）。
-			if (this.settings.kernelAutostart === true) {
-				window.setTimeout(
-					() =>
-						void this.ensureKernel().catch((error: unknown) =>
-							this.kernelLog(`autostart failed ${String(error)}`),
-						),
-					1500,
-				);
-			}
+			void this.startAfterLayout();
 		});
 	}
 
@@ -366,6 +354,8 @@ export default class TineOutlinePlugin extends Plugin {
 			linkMounts: raw?.linkMounts !== false,
 			syncProperties: raw?.syncProperties !== false,
 			preloadEditor: raw?.preloadEditor !== false,
+			startWithObsidian: raw?.startWithObsidian !== false,
+			lastTinePath: typeof raw?.lastTinePath === "string" ? raw.lastTinePath : "",
 			kernelGraph: raw?.kernelGraph === true,
 			kernelAutostart: raw?.kernelAutostart === true,
 			journalTitleFormat: typeof raw?.journalTitleFormat === "string"
@@ -401,6 +391,8 @@ export default class TineOutlinePlugin extends Plugin {
 			linkMounts: this.settings.linkMounts,
 			syncProperties: this.settings.syncProperties,
 			preloadEditor: this.settings.preloadEditor,
+			startWithObsidian: this.settings.startWithObsidian !== false,
+			lastTinePath: this.settings.lastTinePath ?? "",
 			kernelGraph: this.settings.kernelGraph === true,
 			kernelAutostart: this.settings.kernelAutostart === true,
 			journalTitleFormat: this.settings.journalTitleFormat ?? DEFAULT_JOURNAL_TITLE_FORMAT,
@@ -659,6 +651,115 @@ export default class TineOutlinePlugin extends Plugin {
 		return file && MARKDOWN.test(file.path) ? file.path : null;
 	}
 
+	/** 「随 Obsidian 启动」是否打开；默认开启，显式关闭才停。 */
+	startWithObsidianEnabled(): boolean {
+		return this.settings.startWithObsidian !== false;
+	}
+
+	/** 记住最后真正显示过的 Tine 页面；只写一个小字段，不阻塞切换。 */
+	rememberLastTinePath(path: string): void {
+		if (!path || !MARKDOWN.test(path) || this.settings.lastTinePath === path) return;
+		this.settings.lastTinePath = path;
+		void this.saveSettings().catch((error: unknown) =>
+			this.kernelLog(`save last tine path failed ${String(error)}`),
+		);
+	}
+
+	/** 页面被删除/改名后，清掉启动恢复记录。 */
+	private forgetLastTinePath(path: string): void {
+		if (this.settings.lastTinePath !== path) return;
+		this.settings.lastTinePath = "";
+		void this.saveSettings().catch((error: unknown) =>
+			this.kernelLog(`clear last tine path failed ${String(error)}`),
+		);
+	}
+
+	/**
+	 * 启动时选择一个 Tine 页面：
+	 * 上次真正看过的笔记 → 最近的日记 → 配置文件夹里的第一个笔记。
+	 * 不退回「任意活动笔记」，避免把用户当前的非 Tine 笔记强行塞进 Tine。
+	 */
+	private startupTineFile(): TFile | null {
+		const last = this.settings.lastTinePath;
+		if (last) {
+			const file = this.app.vault.getAbstractFileByPath(last);
+			if (file instanceof TFile && MARKDOWN.test(file.path)) return file;
+		}
+
+		const folders = this.settings.folders;
+		const journals: TFile[] = [];
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			const normalized = file.path.replace(/\\/g, "/");
+			if (!/(^|\/)journals\//i.test(normalized)) continue;
+			if (folders.length > 0 && !inFolders(file.path, folders)) continue;
+			journals.push(file);
+		}
+		if (journals.length > 0) {
+			journals.sort((a, b) => b.stat.mtime - a.stat.mtime);
+			return journals[0];
+		}
+
+		if (folders.length > 0) {
+			for (const file of this.app.vault.getMarkdownFiles()) {
+				if (MARKDOWN.test(file.path) && inFolders(file.path, folders)) return file;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Layout is ready: start the kernel without waiting for it, route restored
+	 * tabs, then open Tine in a fresh tab. The frame boots in parallel with the
+	 * kernel instead of waiting for a hidden preload before showing anything.
+	 */
+	private async startAfterLayout(): Promise<void> {
+		const started = Date.now();
+		const autoTine = this.startWithObsidianEnabled();
+		const preload = this.settings.preloadEditor !== false;
+		if (autoTine || preload || this.settings.kernelAutostart === true) {
+			void this.ensureKernel().catch((error: unknown) =>
+				this.kernelLog(`startup kernel failed ${String(error)}`),
+			);
+		}
+
+		try {
+			await this.convertOpenMarkdownLeaves();
+		} catch (error) {
+			this.kernelLog(`startup convert failed ${String(error)}`);
+		}
+
+		let hasTineView = this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE).length > 0;
+		if (autoTine && !hasTineView) {
+			const file = this.startupTineFile();
+			if (file) {
+				try {
+					await this.openFile(file, true);
+					hasTineView = this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE).length > 0;
+				} catch (error) {
+					this.kernelLog(`startup tine open failed ${String(error)}`);
+				}
+			}
+		}
+
+		if (preload && !hasTineView) this.preloadEditorWhenIdle();
+		this.kernelLog(
+			`startup autoTine=${String(autoTine)} preload=${String(preload)} view=${String(hasTineView)} ${Date.now() - started}ms`,
+		);
+	}
+
+	/** 只在工作区空闲时预热；不要让隐藏 iframe 的 10MB 脚本抢 Obsidian 首屏。 */
+	private preloadEditorWhenIdle(): void {
+		const run = () => {
+			if (this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE).length > 0) return;
+			this.editor.preload();
+		};
+		const idle = (window as Window & {
+			requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+		}).requestIdleCallback;
+		if (typeof idle === "function") idle(run, { timeout: 1500 });
+		else window.setTimeout(run, 800);
+	}
+
 	async openActive(): Promise<void> {
 		const file = this.activeMarkdownFile();
 		if (!file) {
@@ -673,6 +774,7 @@ export default class TineOutlinePlugin extends Plugin {
 			new Notice("Tine 大纲编辑器只支持 Markdown 文件");
 			return;
 		}
+		this.rememberLastTinePath(file.path);
 		if (!forceNew) {
 			for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)) {
 				const state = leaf.view.getState() as { file?: string };

@@ -64,6 +64,7 @@ export class TineOutlineView extends FileView {
     const file = this.filePath ? this.app.vault.getAbstractFileByPath(this.filePath) : null;
     this.file = file instanceof TFile ? file : null;
     const changed = this.opened && previous !== this.filePath;
+    if (changed) this.plugin.rememberLastTinePath(this.filePath);
     // Never block Obsidian's state/layout pass on the iframe boot: the tab
     // title and history entry must settle before the editor finishes loading.
     if (changed) {
@@ -120,6 +121,7 @@ export class TineOutlineView extends FileView {
     this.filePath = newPath;
     const file = this.app.vault.getAbstractFileByPath(newPath);
     this.file = file instanceof TFile ? file : null;
+    this.plugin.rememberLastTinePath(newPath);
     // The graph still holds the old path, so this lands on the cold-mount
     // fallback and reopens the note under its new name.
     if (this.opened && this.plugin.editor.current === this) void this.showCurrent();

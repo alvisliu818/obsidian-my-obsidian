@@ -91,6 +91,19 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName("随 Obsidian 启动打开 Tine")
+			.setDesc(
+				"启动后用一个新标签页打开上次在 Tine 里看的笔记；没有记录则打开最近的日记，再退回配置文件夹里的第一个笔记。"
+					+ "不会替换当前笔记。关闭后只在后台预热，等你手动打开 Tine。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.settings.startWithObsidian !== false).onChange(async (value) => {
+					this.tine.settings.startWithObsidian = value;
+					await this.tine.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
 			.setName("图改由常驻 Rust 内核提供（实验）")
 			.setDesc(
 				"打开后 Tine 不再接收整库快照：页面正文、反向链接、未链接引用和页面清单都按需向常驻内核查询，"
