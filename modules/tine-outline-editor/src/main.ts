@@ -651,6 +651,20 @@ export default class TineOutlinePlugin extends Plugin {
 		return file && MARKDOWN.test(file.path) ? file.path : null;
 	}
 
+	/** 已打开的 Tine 标签页路径；冷启动时把这些页一起种进 WASM 图。 */
+	openTinePaths(): string[] {
+		const paths: string[] = [];
+		for (const view of this.views) if (view.path) paths.push(view.path);
+		if (this.settings.lastTinePath) paths.push(this.settings.lastTinePath);
+		// 没有打开中的标签页时，用启动时会选的那篇作为种子，保证 Tine
+		// 默认的 Journals 首页也能在空内核图里解析到今天/上次的页面。
+		if (paths.length === 0) {
+			const seed = this.startupTineFile();
+			if (seed) paths.push(seed.path);
+		}
+		return paths;
+	}
+
 	/** 「随 Obsidian 启动」是否打开；默认开启，显式关闭才停。 */
 	startWithObsidianEnabled(): boolean {
 		return this.settings.startWithObsidian !== false;

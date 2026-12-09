@@ -30,6 +30,10 @@ export interface BridgeOptions {
   onOpenFailure?: (reason: string) => void;
   /** The kernel's GraphMeta changed (read or written); the plugin caches it. */
   onCoreMeta?: (meta: unknown) => void;
+  /** Journal title format, used to boot one page in kernel mode with its real name. */
+  journalTitleFormat?: () => string;
+  /** Pages currently open in Tine tabs; seed them so restored tabs can resolve. */
+  initialPages?: () => string[];
 }
 
 /** The host half of `links.*`: the view closes over its own leaf and plugin. */
@@ -255,6 +259,8 @@ export class TineBridge {
   lastOpenFailure = "";
   private readonly onOpenFailure?: (reason: string) => void;
   private readonly onCoreMeta?: (meta: unknown) => void;
+  private readonly journalTitleFormat?: () => string;
+  private readonly initialPages?: () => string[];
 
   constructor(options: BridgeOptions) {
     this.app = options.app;
@@ -269,6 +275,8 @@ export class TineBridge {
     this.kernelGraph = options.kernelGraph;
     this.onOpenFailure = options.onOpenFailure;
     this.onCoreMeta = options.onCoreMeta;
+    this.journalTitleFormat = options.journalTitleFormat;
+    this.initialPages = options.initialPages;
     this.hostWindow.addEventListener("message", this.onMessage);
     // PageHost 在内核里写盘后发 page-mail；转换 pre_block 后推给 iframe。
     this.kernelEventOff = onKernelEvent((event) => this.onKernelEvent(event));
@@ -516,7 +524,8 @@ export class TineBridge {
     switch (method) {
       case "graph.snapshot": {
         const started = Date.now();
-        const snapshot = await this.snapshot();
+        const initialPath = (payload as { path?: string } | undefined)?.path;
+        const snapshot = await this.snapshot(initialPath);
         this.timing(
           `snapshot=${Date.now() - started}ms paths=${snapshot.paths.length}${this.kernelGraph?.() ? " (kernelGraph)" : ""}`,
         );
@@ -808,12 +817,47 @@ export class TineBridge {
     }
   }
 
-  private async snapshot(): Promise<{ paths: string[]; texts: string[]; times: Record<string, number>; root: string; kernelGraph?: boolean }> {
+  private async snapshot(initialPath?: string): Promise<{ paths: string[]; texts: string[]; times: Record<string, number>; root: string; kernelGraph?: boolean }> {
     if (this.kernelGraph?.()) {
-      // 路线二：图在后端。宿主不再灌整库快照，帧起来就是空图，
-      // 每页按需注入（page.open 的 text 已经带着这一页）。
-      this.timing("snapshot=empty kernelGraph");
-      return { paths: [], texts: [], times: {}, root: this.app.vault.getName(), kernelGraph: true };
+      // 路线二：图在后端。帧仍需要一个「种子」：URL 里的初始页和
+      // config.edn。只给空图会让 Tine 的冷启动路由先查 WASM 图，查不到
+      // 就报 "selected physical page is no longer available at that path"，
+      // 而宿主还没来得及 page.open。日记还需要同一份标题格式，否则页面
+      // 名是默认的 `Dec 9th, 2026`，与 URL 里的 `2026_12_09` 不匹配。
+      const paths: string[] = ["logseq/config.edn"];
+      const texts: string[] = [
+        `{:journal/page-title-format "${(this.journalTitleFormat?.() ?? "yyyy_MM_dd")
+          .replace(/\\/g, "\\\\")
+          .replace(/"/g, '\\"')}"}`,
+      ];
+      const times: Record<string, number> = {};
+      const seedPaths = new Set<string>();
+      if (initialPath) {
+        const relative = validRelative(initialPath);
+        if (relative) seedPaths.add(relative);
+      }
+      for (const path of this.initialPages?.() ?? []) {
+        const relative = validRelative(path);
+        if (relative) seedPaths.add(relative);
+      }
+      for (const relative of seedPaths) {
+        const file = this.app.vault.getAbstractFileByPath(relative);
+        if (!(file instanceof TFileClass) || !isGraphFile(relative)) continue;
+        try {
+          const raw = await this.app.vault.cachedRead(file);
+          const parts = splitFrontmatter(raw);
+          if (parts.raw) this.frontmatter.set(file.path, parts.raw);
+          const time = Math.floor(file.stat.mtime / 1000);
+          this.times.set(file.path, time);
+          paths.push(file.path);
+          texts.push(this.syncProperties() ? pageTextForTine(parts.raw, parts.body) : parts.body);
+          times[file.path] = time;
+        } catch (error) {
+          this.timing(`snapshot initial page unreadable path=${relative} ${String(error)}`);
+        }
+      }
+      this.timing(`snapshot=seed kernelGraph paths=${paths.length} seeds=${seedPaths.size}`);
+      return { paths, texts, times, root: this.app.vault.getName(), kernelGraph: true };
     }
     this.snapshotPromise ??= readVaultSnapshot(this.app);
     const entries = await this.snapshotPromise;

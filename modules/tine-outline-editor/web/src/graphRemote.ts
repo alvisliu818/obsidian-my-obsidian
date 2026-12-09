@@ -77,7 +77,12 @@ function openSession(session: number) {
   let kernelMode = false;
 
   async function open(): Promise<BrowserGraph> {
-    const snapshot = await rpc<VaultSnapshot>("graph.snapshot", undefined, 180_000);
+    // The cold-boot URL carries the page Tine should show. In kernel graph
+    // mode the host seeds that page (and the journal format) into the WASM
+    // graph; otherwise the route checks an empty graph and refuses the page
+    // before the host ever gets a `page.open`.
+    const initialPath = new URLSearchParams(globalThis.location?.search ?? "").get("path") ?? undefined;
+    const snapshot = await rpc<VaultSnapshot>("graph.snapshot", { path: initialPath }, 180_000);
     kernelMode = snapshot.kernelGraph === true;
     const { BrowserGraph } = await loadBrowserCore();
     return new BrowserGraph(

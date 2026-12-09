@@ -338,11 +338,15 @@ export class TineEditorHost {
   private async pageIdentity(file: TFile): Promise<{ name: string; kind: "journal" | "page" }> {
     const normalized = file.path.replace(/\\/g, "/");
     const guessed: "journal" | "page" = /(^|\/)journals\//i.test(normalized) ? "journal" : "page";
-    // The numeric journal filename is already the display name (the module
-    // sets `yyyy_MM_dd`). Skip a kernel round-trip here: at startup the kernel
-    // may still be opening, and waiting for `page.open` before even creating
-    // the iframe used to add seconds to the first Tine paint.
-    if (guessed === "journal" && /^\d{4}[_-]\d{2}[_-]\d{2}$/.test(file.basename)) {
+    // The numeric filename is the display name only when the graph's journal
+    // title format is `yyyy_MM_dd`. Any other format makes the WASM graph call
+    // the same file `Dec 9th, 2026`; guessing here would make Tine's cold route
+    // reject the page with "physical page no longer available at that path".
+    if (
+      guessed === "journal" &&
+      /^\d{4}_\d{2}_\d{2}$/.test(file.basename) &&
+      this.plugin.journalTitleFormat().trim() === "yyyy_MM_dd"
+    ) {
       return { name: file.basename, kind: "journal" };
     }
     for (const kind of [guessed, guessed === "journal" ? "page" : "journal"] as const) {
@@ -427,6 +431,8 @@ export class TineEditorHost {
       syncProperties: () => this.plugin.settings.syncProperties !== false,
       kernelGraph: () => this.plugin.settings.kernelGraph === true,
       onCoreMeta: (meta) => this.plugin.rememberCoreMeta(meta),
+      journalTitleFormat: () => this.plugin.journalTitleFormat(),
+      initialPages: () => this.plugin.openTinePaths(),
       links: {
         index: () => this.plugin.treeLinks.dto(),
         open: (name, newTab) => {
