@@ -7,6 +7,7 @@ import { REAPPLY_BURST_LIMIT, REAPPLY_BURST_WINDOW_MS, RIBBON_ARRANGER_PLUGINS, 
 import { RibbonGroup, UNGROUPED_ID, computeMenuRows, computeRibbonLayout, defaultGroups, normalizeGroups, normalizeMoreIcon, normalizeMoreTucked, pruneTucked } from "./core/ribbonGroups";
 import { cmdrHiddenSiblings, computeStatusBarOrder, deriveStatusBarIds, normalizeStatusBarOrder, splitStatusBarId } from "./core/statusBarItems";
 import { SEEN_CAP, StatusBarRule, applyStatusBarRules, normalizeStatusBarModes, normalizeStatusBarRules, normalizeStatusBarSeen, pushSeen } from "./core/statusBarRules";
+import { STATUS_BAR_FULL_ROW_CLASS, StatusBarLayout, normalizeStatusBarLayout } from "./core/statusBarLayout";
 import { QuickMenu } from "./core/types";
 import { renderIcon } from "./ui/iconRender";
 import { RibbonOrganizerSettingTab } from "./ui/SettingTab";
@@ -24,6 +25,7 @@ interface RibbonOrganizerSettings {
   statusBarTabletStyle: "pill" | "docked"; // tablets only: floating pill, or a desktop-like bar docked in the corner
   statusBarModes: Record<string, "compact" | "icon">; // absent id = Full (not stored)
   statusBarRules: Record<string, StatusBarRule[]>;    // per-item text rewrite templates
+  statusBarLayout: StatusBarLayout; // desktop bar: native width or edge-to-edge full row
 }
 
 // A live left-ribbon icon as exposed to the settings UI.
@@ -136,6 +138,7 @@ export default class RibbonOrganizerPlugin extends Plugin {
     statusBarTabletStyle: "pill",
     statusBarModes: {},
     statusBarRules: {},
+    statusBarLayout: "default",
   };
   private menuIcons: { name: string; el: HTMLElement }[] = [];
   private ribbonObserver: MutationObserver | null = null;
@@ -170,6 +173,7 @@ export default class RibbonOrganizerPlugin extends Plugin {
 
   async onload(): Promise<void> {
     await this.loadSettings();
+    this.applyStatusBarLayout();
     addIcon(BRAND_ICON_ID, BRAND_ICON_SVG);
     this.syncRibbonMenus();
     this.applyMobileStatusBarClass();
@@ -191,6 +195,16 @@ export default class RibbonOrganizerPlugin extends Plugin {
       name: "隐藏 Ribbon 竖条 (Hide ribbon)",
       callback: () => this.setRibbonVisible(false),
     });
+    this.addCommand({
+      id: "status-bar-full-row",
+      name: "状态栏整行显示 (Full-row status bar)",
+      callback: () => void this.setStatusBarLayout("full"),
+    });
+    this.addCommand({
+      id: "status-bar-default",
+      name: "状态栏默认显示 (Default status bar)",
+      callback: () => void this.setStatusBarLayout("default"),
+    });
     this.app.workspace.onLayoutReady(() => {
       this.applyGrouping();
       this.applyStatusBarOrder();
@@ -211,6 +225,7 @@ export default class RibbonOrganizerPlugin extends Plugin {
     this.statusBarObserver = null;
     document.body.removeClass("ribbon-organizer-mobile-sb");
     document.body.removeClass("ribbon-organizer-sb-docked");
+    document.body.removeClass(STATUS_BAR_FULL_ROW_CLASS);
     if (this.statusBarSeenTimer !== null) {
       window.clearTimeout(this.statusBarSeenTimer);
       this.statusBarSeenTimer = null;
@@ -263,6 +278,7 @@ export default class RibbonOrganizerPlugin extends Plugin {
       statusBarTabletStyle?: unknown;
       statusBarModes?: unknown;
       statusBarRules?: unknown;
+      statusBarLayout?: unknown;
       statusBarSeen?: unknown;
     };
     const groups = normalizeGroups(raw.groups ?? defaultGroups());
@@ -277,6 +293,7 @@ export default class RibbonOrganizerPlugin extends Plugin {
       statusBarTabletStyle: raw.statusBarTabletStyle === "docked" ? "docked" : "pill",
       statusBarModes: normalizeStatusBarModes(raw.statusBarModes),
       statusBarRules: normalizeStatusBarRules(raw.statusBarRules),
+      statusBarLayout: normalizeStatusBarLayout(raw.statusBarLayout),
     };
     this.statusBarSeen = normalizeStatusBarSeen(this.app.loadLocalStorage(SEEN_STORAGE_KEY));
     // One-time migration: pre-0.13 kept seen states in data.json. Move them to device
@@ -910,6 +927,17 @@ export default class RibbonOrganizerPlugin extends Plugin {
     }).leftRibbon;
     if (visible) ribbon?.show?.();
     else ribbon?.hide?.();
+  }
+
+  /** 状态栏整行 / 默认布局；持久化后在当前窗口立即生效。 */
+  private async setStatusBarLayout(layout: StatusBarLayout): Promise<void> {
+    this.settings.statusBarLayout = layout;
+    this.applyStatusBarLayout();
+    await this.saveSettings();
+  }
+
+  private applyStatusBarLayout(): void {
+    document.body.toggleClass(STATUS_BAR_FULL_ROW_CLASS, this.settings.statusBarLayout === "full");
   }
 
   // On-device verification loop: iOS has no console, so the state needed to debug the phone

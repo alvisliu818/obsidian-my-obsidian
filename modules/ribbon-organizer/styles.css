@@ -179,6 +179,17 @@ body.is-mobile .ribbon-organizer-rg-grip { padding: 8px 6px; margin: -8px -6px; 
 .ribbon-organizer-sb-pintag { margin-left: auto; color: var(--text-faint); font-size: var(--font-ui-smaller); font-style: italic; }
 .ribbon-organizer-sb-item .ribbon-organizer-rg-btns { flex: none; }
 .ribbon-organizer-sb-strip-label { margin-bottom: 6px; }
+/* Desktop 状态栏整行布局（命令切换）：Obsidian 原生把状态栏固定在右侧一段，
+   这里让它横跨整个 app 底部；移动端仍保留自己的浮动状态栏。 */
+body.ribbon-organizer-sb-full-row:not(.is-mobile) .status-bar:not(.ribbon-organizer-sb-strip) {
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  max-width: none !important;
+  /* 侧栏底部有自己的 footer，原生 15 层会被压住；抬到 popover 层（30）
+     才能整行盖住，同时仍低于 modal/menu。 */
+  z-index: var(--layer-popover, 30) !important;
+}
 /* The strip reuses the status-bar class so theme/plugin item CSS styles the clones, then
  * re-asserts plain in-panel layout (core hides/floats the real bar on some platforms).
  * relative, not static: the strip must be the containing block for plugin abspos children
