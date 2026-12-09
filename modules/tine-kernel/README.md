@@ -12,7 +12,7 @@ Tine 的 Rust 图内核：把 `tine-store` 的 `WholeGraph` 放进常驻索引�
 | `tine-core` | 文档模型 `PageKind::Journal / Page`、`parse / serialize_with` |
 | `tine-graph-features` | `inventory_wire`、`graph_read_wire::{backlinks,unlinked_refs}`、`page_read_wire` |
 
-- 上游仓库：`E:\HOME\Code\tine\tine`
+- 上游仓库：`E:\HOME\Code\tine-repo`（旧路径 `E:\HOME\Code\tine\tine` 为目录 Junction）
 - 版本：`v0.10.0-beta.2`
 - commit：`1ea923cec4a43e4aeaec9e15bd8482d5278dbf08`（基础，与 `vendor/tine/UPSTREAM.md` 一致）+ 本地补丁 `10fb489e7`
 

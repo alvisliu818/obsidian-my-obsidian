@@ -194,7 +194,8 @@ JSON 值直传（布尔 / 字符串 / 数组 / null / 数字），分别落到 `
 ## 独立桌面端开发
 
 `Tine Dev.cmd` 用 `vendor/tine/` 里的完整上游源码启动 Tauri 开发窗口，不再依赖
-`E:\HOME\Code\tine\tine`。双击后会：
+独立的上游工作仓库。上游 Git 仓库放在 `E:\HOME\Code\tine-repo`，旧路径
+`E:\HOME\Code\tine\tine` 保留为指向它的目录 Junction。双击后会：
 
 - 校验 Node.js / npm；
 - 首次运行时在 `vendor/tine/` 执行 `npm ci`（依赖已存在则跳过）；
