@@ -104,6 +104,8 @@ export interface TinePluginData {
 	preloadEditor: boolean;
 	/** 启动 Obsidian 时用一个新标签页打开 Tine（上次的笔记/今天的日记）。 */
 	startWithObsidian?: boolean;
+	/** 上次布局里是否有 Tine 标签页；用户手动关掉后不再强制打开。 */
+	tineOpenInLastLayout?: boolean;
 	/** 最后一次真正在 Tine 里显示的笔记，供下次启动恢复。 */
 	lastTinePath?: string;
 	/** Route 2: the graph lives in the resident Rust kernel; no whole-vault
@@ -134,6 +136,7 @@ export default class TineOutlinePlugin extends Plugin {
 		syncProperties: true,
 		preloadEditor: true,
 		startWithObsidian: true,
+		tineOpenInLastLayout: false,
 		lastTinePath: "",
 		kernelGraph: false,
 		kernelAutostart: false,
@@ -328,6 +331,10 @@ export default class TineOutlinePlugin extends Plugin {
 		// open Tine in its own tab — never by replacing the restored active note.
 		this.app.workspace.onLayoutReady(() => {
 			void this.startAfterLayout();
+			// 记录用户对 Tine 标签页的去留：手动关掉后，下次启动不再补开。
+			this.registerEvent(
+				this.app.workspace.on("layout-change", () => this.captureTineLayoutPresence()),
+			);
 		});
 	}
 
@@ -383,6 +390,9 @@ export default class TineOutlinePlugin extends Plugin {
 			syncProperties: raw?.syncProperties !== false,
 			preloadEditor: raw?.preloadEditor !== false,
 			startWithObsidian: raw?.startWithObsidian !== false,
+			// 老数据没有这个字段：默认视为上次没开 Tine，避免升级后又补开一次；
+			// 全新安装仍按设置页默认值自动打开。
+			tineOpenInLastLayout: raw === null ? true : raw?.tineOpenInLastLayout === true,
 			lastTinePath: typeof raw?.lastTinePath === "string" ? raw.lastTinePath : "",
 			kernelGraph: raw?.kernelGraph === true,
 			kernelAutostart: raw?.kernelAutostart === true,
@@ -423,6 +433,7 @@ export default class TineOutlinePlugin extends Plugin {
 			syncProperties: this.settings.syncProperties,
 			preloadEditor: this.settings.preloadEditor,
 			startWithObsidian: this.settings.startWithObsidian !== false,
+			tineOpenInLastLayout: this.settings.tineOpenInLastLayout === true,
 			lastTinePath: this.settings.lastTinePath ?? "",
 			kernelGraph: this.settings.kernelGraph === true,
 			kernelAutostart: this.settings.kernelAutostart === true,
@@ -753,6 +764,21 @@ export default class TineOutlinePlugin extends Plugin {
 		return this.settings.startWithObsidian !== false;
 	}
 
+	/** 当前工作区是否有 Tine 标签页。 */
+	private hasTineLeaf(): boolean {
+		return this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE).length > 0;
+	}
+
+	/** 布局变化时更新「上次是否开着 Tine」，只落一个小字段。 */
+	private captureTineLayoutPresence(): void {
+		const open = this.hasTineLeaf();
+		if (this.settings.tineOpenInLastLayout === open) return;
+		this.settings.tineOpenInLastLayout = open;
+		void this.saveSettings().catch((error: unknown) =>
+			this.kernelLog(`save tine layout state failed ${String(error)}`),
+		);
+	}
+
 	/** 记住最后真正显示过的 Tine 页面；只写一个小字段，不阻塞切换。 */
 	rememberLastTinePath(path: string): void {
 		if (!path || !MARKDOWN.test(path) || this.settings.lastTinePath === path) return;
@@ -825,13 +851,17 @@ export default class TineOutlinePlugin extends Plugin {
 			this.kernelLog(`startup convert failed ${String(error)}`);
 		}
 
-		let hasTineView = this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE).length > 0;
-		if (autoTine && !hasTineView) {
+		let hasTineView = this.hasTineLeaf();
+		// Restored tabs are user intent; remember them before deciding whether
+		// a closed tab needs to be reopened. Do not resurrect Tine when the
+		// previous layout had none — that is exactly a manual close.
+		if (hasTineView) this.captureTineLayoutPresence();
+		if (autoTine && !hasTineView && this.settings.tineOpenInLastLayout === true) {
 			const file = this.startupTineFile();
 			if (file) {
 				try {
 					await this.openFile(file, true);
-					hasTineView = this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE).length > 0;
+					hasTineView = this.hasTineLeaf();
 				} catch (error) {
 					this.kernelLog(`startup tine open failed ${String(error)}`);
 				}

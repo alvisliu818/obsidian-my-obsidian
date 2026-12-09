@@ -104,8 +104,9 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("随 Obsidian 启动打开 Tine")
 			.setDesc(
-				"启动后用一个新标签页打开上次在 Tine 里看的笔记；没有记录则打开最近的日记，再退回配置文件夹里的第一个笔记。"
-					+ "不会替换当前笔记。关闭后只在后台预热，等你手动打开 Tine。",
+				"启动后若上次布局里开着 Tine，就用标签页恢复上次在 Tine 里看的笔记；"
+					+ "如果上次已经手动关掉 Tine，则不会强行补开，等你再次手动打开。"
+					+ "不会替换当前笔记。关闭本项后只在后台预热，不自动打开 Tine。",
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.tine.settings.startWithObsidian !== false).onChange(async (value) => {
