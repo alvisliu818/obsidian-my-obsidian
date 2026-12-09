@@ -696,6 +696,25 @@ export class OneDriveClient {
     }
   }
 
+  /** Read the signed-in drive's quota for account/storage display. */
+  async getQuota(): Promise<{
+    total: number;
+    used: number;
+    remaining: number;
+  }> {
+    const response = await this.request("GET", "/me/drive?$select=quota");
+    const quota: Record<string, unknown> =
+      isRecord(response.json) && isRecord(response.json.quota)
+        ? response.json.quota
+        : {};
+    const total = typeof quota.total === "number" ? quota.total : 0;
+    const used = typeof quota.used === "number" ? quota.used : 0;
+    const remaining = typeof quota.remaining === "number"
+      ? quota.remaining
+      : Math.max(0, total - used);
+    return { total, used, remaining };
+  }
+
   /** Cross-check a /me/drive 404 with /me/drives. Diagnostic only: the
    *  default-drive failure still stops this round, but the report can now
    *  distinguish "no drive" from "drive exists under another alias" and

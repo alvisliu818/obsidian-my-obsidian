@@ -32560,6 +32560,79 @@ export class SyncExecutor {
     });
   }
 
+  /**
+   * Write one user-built merged text over the reviewed local conflict copy,
+   * then hand the exact new bytes to the ordinary keep-local upload path.
+   *
+   * The local write is the only new risk surface, so both reviewed versions
+   * are revalidated first. If the local side changed after the merge editor
+   * opened, nothing is written; if the cloud side changed, the remote guard
+   * rejects before the local file is touched. The decision token is rebound
+   * to the merged facts so `resolveConflictKeepLocal` can authorize the
+   * upload it performs, instead of reporting a stale "local changed" error.
+   */
+  async mergeConflictWithText(path: string, mergedText: string): Promise<boolean> {
+    if (this.stopSideActionForStateRecovery()) return false;
+    const conflict = this.state.pendingConflicts.find((c) => c.path === path);
+    if (!conflict?.local) {
+      this.notice("notice.conflict.failed", {
+        path,
+        reason: this.t("general.unknown"),
+      });
+      return false;
+    }
+    try {
+      if (!this.guardDecisionToken(conflict, "notice.conflict.failed")) return false;
+      if (!await this.guardReviewedLocalVersion(
+        path,
+        conflict.local,
+        "notice.conflict.failed",
+        { pendingKind: "conflict", item: conflict },
+      )) return false;
+      if (!await this.guardReviewedRemoteVersion(
+        conflict,
+        "notice.conflict.failed",
+        "conflict",
+        "safeSubset",
+      )) return false;
+
+      const bytes = new TextEncoder().encode(mergedText);
+      await this.scanner.io.writeBinary(path, bytes);
+      const stat = await this.scanner.io.stat(path);
+      const mergedLocal: LocalFileEntry = {
+        ...conflict.local,
+        path,
+        hash: await sha256Hex(bytes.buffer),
+        size: bytes.byteLength,
+        mtime: stat?.mtime ?? Date.now(),
+        binary: false,
+      };
+      // A merged text may change byte-level fingerprints; never carry the
+      // pre-merge weak hash or comparison receipts into the new decision.
+      delete mergedLocal.quickXorHash;
+      conflict.local = mergedLocal;
+      delete conflict.contentComparison;
+      delete conflict.textMergeEvidence;
+      conflict.decisionToken = this.createDecisionToken(conflict);
+      await this.state.upsertPendingConflicts([conflict]);
+
+      // This path owns the upload/side-action queue and all of its guards.
+      await this.resolveConflictKeepLocal(path, false);
+      const stillPending = this.state.pendingConflicts.some((c) => c.path === path);
+      if (!stillPending) {
+        this.notice("notice.conflict.merged", { path });
+      }
+      return true;
+    } catch (e) {
+      this.stopSideActionForAuthFailure(path, e);
+      this.notice("notice.conflict.failed", {
+        path,
+        reason: this.failureReason(e),
+      });
+      return false;
+    }
+  }
+
   /** Resolve a conflict: keep remote version (re-download). Batch callers pass
    *  `showSuccessNotice = false` and report only failures per item. */
   async resolveConflictKeepRemote(

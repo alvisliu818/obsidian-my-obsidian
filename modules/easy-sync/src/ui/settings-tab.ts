@@ -76,6 +76,20 @@ const XHS_URL =
 /** 旧宿主升级指引的唯一外链落点（官方下载页）。 */
 const OBSIDIAN_DOWNLOAD_URL = "https://obsidian.md/download";
 
+/** Storage row uses binary units; conflict sizes keep their existing MB cap. */
+function formatStorageSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  const decimals = value >= 100 || unit === 0 ? 0 : value >= 10 ? 1 : 2;
+  return `${value.toFixed(decimals)} ${units[unit]}`;
+}
+
 /** 设置页页脚语言：只用于文档链接分流（文案仍走 t()）。 */
 type SettingsFooterLanguage = "en" | "zh-cn";
 
@@ -727,6 +741,31 @@ export function buildLoginPage(
               }
             }
           });
+        },
+      },
+      {
+        name: t("settings.account.quota.name"),
+        desc: t("settings.account.quota.loading"),
+        visible: () => plugin.auth?.authState.isLoggedIn === true,
+        render: (setting) => {
+          void (async () => {
+            const quota = await plugin.getOneDriveQuota();
+            if (!quota) {
+              setting.setDesc(t("settings.account.quota.unavailable"));
+              return;
+            }
+            setting.setDesc(
+              quota.total > 0
+                ? t("settings.account.quota.desc", {
+                    used: formatStorageSize(quota.used),
+                    total: formatStorageSize(quota.total),
+                    remaining: formatStorageSize(quota.remaining),
+                  })
+                : t("settings.account.quota.used", {
+                    used: formatStorageSize(quota.used),
+                  }),
+            );
+          })();
         },
       },
       {

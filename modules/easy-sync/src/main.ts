@@ -2347,6 +2347,23 @@ export default class EasySyncPlugin extends Plugin {
     );
   }
 
+  /**
+   * Save a user-built per-hunk merge. The executor revalidates the reviewed
+   * local/cloud versions before touching either side; this facade only adds
+   * the same side-action busy gate as the keep-local/keep-remote actions.
+   */
+  async mergeConflictWithText(path: string, mergedText: string): Promise<boolean> {
+    let applied = false;
+    const accepted = await this.runSideActionIntent(
+      path,
+      "notice.conflict.failed",
+      async (executor) => {
+        applied = await executor.mergeConflictWithText(path, mergedText);
+      },
+    );
+    return accepted && applied;
+  }
+
   resolveConflictKeepRemote(path: string): Promise<boolean> {
     return this.runSideActionIntent(
       path,
@@ -10769,6 +10786,28 @@ export default class EasySyncPlugin extends Plugin {
       memory: state.localOnlyIgnoreMemory,
     });
     return { pendingUploads: facts.total, dismissed: facts.dismissed };
+  }
+
+  /**
+   * Read the signed-in OneDrive drive quota for the account settings row.
+   * A missing drive, expired auth, or a Graph failure returns null so the
+   * row can say "unavailable" without turning a read-only status probe into
+   * a sync error.
+   */
+  async getOneDriveQuota(): Promise<{
+    total: number;
+    used: number;
+    remaining: number;
+  } | null> {
+    if (!this.onedrive || this.auth?.authState.isLoggedIn !== true) return null;
+    try {
+      return await this.onedrive.getQuota();
+    } catch (error) {
+      this.diag.warn("onedrive", "drive quota read unavailable", {
+        error: describeError(error),
+      });
+      return null;
+    }
   }
 
   /** 设置页动作在弹框前捕获的操作 epoch（与范围设置变更同形）。 */

@@ -61990,6 +61990,168 @@ body.is-mobile .easy-sync-bundle-overview .easy-sync-bundle-diff-link {
   margin: 8px 0;
 }
 
+/* ---- Conflict Hunk Merge ---- */
+
+.easy-sync-merge-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 14px;
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-secondary);
+}
+
+.easy-sync-merge-entry-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: var(--line-height-tight);
+}
+
+.easy-sync-merge-entry button {
+  flex: 0 0 auto;
+}
+
+.easy-sync-merge-modal {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--easy-sync-modal-max-height);
+  padding: 4px;
+  overflow: hidden;
+}
+
+.easy-sync-merge-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.easy-sync-merge-intro,
+.easy-sync-merge-status {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: var(--line-height-tight);
+  margin-bottom: 8px;
+}
+
+.easy-sync-merge-status {
+  color: var(--text-normal);
+}
+
+.easy-sync-merge-context {
+  border-left: 2px solid var(--background-modifier-border);
+  margin: 2px 0 2px 2px;
+  padding: 3px 8px;
+  color: var(--text-faint);
+  font-family: var(--font-monospace);
+  font-size: 0.8em;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.easy-sync-merge-context-line {
+  min-height: 1.45em;
+}
+
+.easy-sync-merge-hunk {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-primary);
+  margin: 10px 0;
+  overflow: hidden;
+}
+
+.easy-sync-merge-hunk-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--background-secondary);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.easy-sync-merge-hunk-label {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.easy-sync-merge-hunk-spacer {
+  flex: 1 1 auto;
+}
+
+.easy-sync-merge-pick {
+  padding: 2px 9px;
+  font-size: var(--font-ui-small);
+  border-radius: 4px;
+  border: 1px solid var(--background-modifier-border);
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.easy-sync-merge-pick.is-selected {
+  border-color: var(--interactive-accent);
+  color: var(--interactive-accent);
+  background: var(--background-modifier-hover);
+}
+
+.easy-sync-merge-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1px;
+  background: var(--background-modifier-border);
+}
+
+.easy-sync-merge-side {
+  min-width: 0;
+  padding: 6px 8px;
+  background: var(--background-primary);
+}
+
+.easy-sync-merge-side.is-selected {
+  background: var(--background-modifier-hover);
+}
+
+.easy-sync-merge-side-local.is-selected {
+  box-shadow: inset 3px 0 0 rgba(var(--color-red-rgb), 0.55);
+}
+
+.easy-sync-merge-side-remote.is-selected {
+  box-shadow: inset 3px 0 0 var(--interactive-accent);
+}
+
+.easy-sync-merge-side-label {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  margin-bottom: 3px;
+}
+
+.easy-sync-merge-side pre {
+  margin: 0;
+  max-height: 14em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-monospace);
+  font-size: 0.82em;
+  line-height: 1.45;
+}
+
+@media (max-width: 640px) {
+  .easy-sync-merge-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .easy-sync-merge-entry {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
 /* Content-detail fixed-footer action colors (2026-10-25「颜色＝后果」): the
    container itself is the shared `.easy-sync-modal-footer.is-fixed`; only the
    keep-side tinting lives here. */

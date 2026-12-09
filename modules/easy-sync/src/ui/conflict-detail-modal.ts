@@ -33,6 +33,7 @@ import {
   FileComparisonModal,
   formatFileSize,
 } from "./file-comparison-modal";
+import { ConflictMergeModal } from "./conflict-merge-modal";
 
 /**
  * Keep both line-number columns only as wide as the largest number in this diff.
@@ -406,10 +407,47 @@ export class ConflictDetailModal extends FileComparisonModal {
               ` (${t("conflictDetail.diffRegionsLocated", { count: diff.parts.length })})`,
         );
         renderDisplayDiff(body, diff);
+        if (diff.complete) {
+          this.renderMergeEntry(body, localContent, remoteContent, t);
+        }
       }
     }
     loadingEl.remove();
     return { kind: "continue" };
+  }
+
+  /**
+   * Entry to the per-hunk merge editor. Only text conflicts with a complete
+   * line diff get this action; binary, oversized, or budget-truncated text
+   * keeps the two keep-side decisions and never offers a misleading editor.
+   */
+  private renderMergeEntry(
+    container: HTMLElement,
+    localContent: string,
+    remoteContent: string,
+    t: (key: string, params?: Record<string, string | number>) => string,
+  ): void {
+    const entry = container.createDiv("easy-sync-merge-entry");
+    entry.createDiv("easy-sync-merge-entry-desc").setText(
+      t("conflictDetail.mergeHint"),
+    );
+    const button = entry.createEl("button", {
+      text: t("conflictDetail.mergeAction"),
+      cls: "mod-cta",
+      attr: { type: "button" },
+    });
+    button.addEventListener("click", () => {
+      new ConflictMergeModal(
+        this.plugin,
+        this.item.path,
+        localContent,
+        remoteContent,
+        () => {
+          this.onResolved?.();
+          this.close();
+        },
+      ).open();
+    });
   }
 
   /**
