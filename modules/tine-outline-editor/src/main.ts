@@ -21,7 +21,7 @@ import { TineKernel, resolveTineIndexDb } from "./kernel";
 import { emitKernelEvent, kernelCall, setKernelProvider } from "./kernelRegistry";
 import { TineEditorHost } from "./editorHost";
 import { stopStaticServer } from "./server";
-import { GitAutoCommitter, type GitCommitResult, type GitRepoStatus } from "./gitAutoCommit";
+import { GitAutoCommitter, normalizeGitFolders, type GitCommitResult, type GitRepoStatus } from "./gitAutoCommit";
 import { TineOutlineSettingTab, DEFAULT_JOURNAL_TITLE_FORMAT } from "./settings";
 import { TreeLinkService } from "./treeLinks";
 import {
@@ -99,6 +99,10 @@ export interface TinePluginData {
 	gitAutoCommit?: boolean;
 	/** 自动提交的最大等待间隔（分钟）；编辑停止一分钟后的提交不受它限制。 */
 	gitCommitIntervalMinutes?: number;
+	/** 只自动提交这些库内文件夹（相对库根）；空数组表示整个库。 */
+	gitCommitFolders?: string[];
+	/** 页面属性 `editor: tine` / `editor:: tine` 的文件，即使不在文件夹范围也自动提交。 */
+	gitCommitPageProps?: boolean;
 }
 
 export default class TineOutlinePlugin extends Plugin {
@@ -114,6 +118,8 @@ export default class TineOutlinePlugin extends Plugin {
 		journalFormatApplied: false,
 		gitAutoCommit: false,
 		gitCommitIntervalMinutes: 10,
+		gitCommitFolders: [],
+		gitCommitPageProps: true,
 	};
 
 	/** `[[...]]` targets outside Tine's own graph (attachments, mounts). */
@@ -141,6 +147,8 @@ export default class TineOutlinePlugin extends Plugin {
 		this.gitAuto.configure(
 			this.settings.gitAutoCommit === true,
 			this.settings.gitCommitIntervalMinutes ?? 10,
+			this.settings.gitCommitFolders ?? [],
+			this.settings.gitCommitPageProps !== false,
 		);
 		// bridge 的 RPC 处理器通过注册表拿常驻内核，全插件一个进程。
 		setKernelProvider(() => this.ensureKernel());
@@ -238,27 +246,36 @@ export default class TineOutlinePlugin extends Plugin {
 				if (!(file instanceof TFile)) return;
 				this.pageChoice.delete(oldPath);
 				this.refreshTreeLinks();
-				this.gitAuto.noteChange();
+				this.gitAuto.noteChange(file.path, this.isPagePropTineFile(file));
 				for (const view of this.views) view.handleRename(oldPath, file.path);
 			}),
 		);
 		this.registerEvent(
 			this.app.vault.on("modify", (file) => {
 				this.pageChoice.delete(file.path);
-				this.gitAuto.noteChange();
+				this.gitAuto.noteChange(
+					file.path,
+					file instanceof TFile ? this.isPagePropTineFile(file) : false,
+				);
 			}),
 		);
 		this.registerEvent(
 			this.app.vault.on("delete", (file) => {
 				this.pageChoice.delete(file.path);
 				this.refreshTreeLinks();
-				this.gitAuto.noteChange();
+				this.gitAuto.noteChange(
+					file.path,
+					file instanceof TFile ? this.isPagePropTineFile(file) : false,
+				);
 			}),
 		);
 		this.registerEvent(
-			this.app.vault.on("create", () => {
+			this.app.vault.on("create", (file) => {
 				this.refreshTreeLinks();
-				this.gitAuto.noteChange();
+				this.gitAuto.noteChange(
+					file.path,
+					file instanceof TFile ? this.isPagePropTineFile(file) : false,
+				);
 			}),
 		);
 
@@ -360,6 +377,8 @@ export default class TineOutlinePlugin extends Plugin {
 			gitCommitIntervalMinutes: Number.isFinite(gitInterval)
 				? Math.min(1440, Math.max(1, Math.round(gitInterval)))
 				: 10,
+			gitCommitFolders: normalizeGitFolders(raw?.gitCommitFolders),
+			gitCommitPageProps: raw?.gitCommitPageProps !== false,
 			tineEditor: {
 				spellcheck: editor.spellcheck !== false,
 				spellcheckLanguages: typeof editor.spellcheckLanguages === "string"
@@ -388,6 +407,8 @@ export default class TineOutlinePlugin extends Plugin {
 			journalFormatApplied: this.settings.journalFormatApplied === true,
 			gitAutoCommit: this.settings.gitAutoCommit === true,
 			gitCommitIntervalMinutes: this.settings.gitCommitIntervalMinutes ?? 10,
+			gitCommitFolders: normalizeGitFolders(this.settings.gitCommitFolders),
+			gitCommitPageProps: this.settings.gitCommitPageProps !== false,
 			tineEditor: this.editorPrefs(),
 		});
 	}
@@ -457,11 +478,73 @@ export default class TineOutlinePlugin extends Plugin {
 		return Number.isFinite(value) ? Math.min(1440, Math.max(1, Math.round(value))) : 10;
 	}
 
+	/** 只自动提交这些库内文件夹；空数组表示整个库。 */
+	gitCommitFolders(): string[] {
+		return normalizeGitFolders(this.settings.gitCommitFolders);
+	}
+
+	/** 设置页文本框的回显值，一行一个文件夹。 */
+	gitCommitFoldersText(): string {
+		return this.gitCommitFolders().join("\n");
+	}
+
+	/** 页面属性指定 Tine 的文件是否也纳入自动提交。 */
+	gitCommitPageProps(): boolean {
+		return this.settings.gitCommitPageProps !== false;
+	}
+
+	/** 库内所有用页面属性显式指定给 Tine 的 Markdown 文件。 */
+	async gitPagePropFiles(): Promise<string[]> {
+		if (!this.gitCommitPageProps() || this.gitCommitFolders().length === 0) return [];
+		const files: string[] = [];
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			// 文件夹范围已经由 folder pathspec 覆盖，不必再逐个列文件。
+			if (inFolders(file.path, this.gitCommitFolders())) continue;
+			let choice: EditorChoice = null;
+			const frontmatter = this.app.metadataCache.getCache(file.path)?.frontmatter as
+				| Record<string, unknown>
+				| undefined;
+			choice = editorChoiceFromProps(frontmatter);
+			if (!choice) choice = await this.pageEditorChoice(file);
+			if (choice === "tine") files.push(file.path);
+		}
+		return files;
+	}
+
 	/** 设置页改 Git 策略：落库并把定时器换成新策略。 */
 	async setGitAutoCommit(enabled: boolean, intervalMinutes = this.gitCommitIntervalMinutes()): Promise<void> {
 		this.settings.gitAutoCommit = enabled;
 		this.settings.gitCommitIntervalMinutes = Math.min(1440, Math.max(1, Math.round(intervalMinutes)));
-		this.gitAuto.configure(this.settings.gitAutoCommit, this.settings.gitCommitIntervalMinutes);
+		this.gitAuto.configure(
+			this.settings.gitAutoCommit,
+			this.settings.gitCommitIntervalMinutes,
+			this.gitCommitFolders(),
+			this.gitCommitPageProps(),
+		);
+		await this.saveSettings();
+	}
+
+	/** 设置页改自动提交范围；只影响之后的状态检查和提交。 */
+	async setGitCommitFolders(folders: unknown): Promise<void> {
+		this.settings.gitCommitFolders = normalizeGitFolders(folders);
+		this.gitAuto.configure(
+			this.gitAutoCommitEnabled(),
+			this.gitCommitIntervalMinutes(),
+			this.settings.gitCommitFolders,
+			this.gitCommitPageProps(),
+		);
+		await this.saveSettings();
+	}
+
+	/** 设置页切换“页面属性文件也提交”。 */
+	async setGitCommitPageProps(value: boolean): Promise<void> {
+		this.settings.gitCommitPageProps = value;
+		this.gitAuto.configure(
+			this.gitAutoCommitEnabled(),
+			this.gitCommitIntervalMinutes(),
+			this.gitCommitFolders(),
+			this.gitCommitPageProps(),
+		);
 		await this.saveSettings();
 	}
 
@@ -847,6 +930,18 @@ export default class TineOutlinePlugin extends Plugin {
 			}
 			return original.call(this, state, eState);
 		};
+	}
+
+	/** 页面属性（仅 YAML 缓存）是否显式把该文件交给 Tine；用于 Git 事件的快速过滤。 */
+	private isPagePropTineFile(file: TFile): boolean {
+		try {
+			const frontmatter = this.app.metadataCache.getCache(file.path)?.frontmatter as
+				| Record<string, unknown>
+				| undefined;
+			return editorChoiceFromProps(frontmatter) === "tine";
+		} catch {
+			return false;
+		}
 	}
 
 	/** Page property first (most specific), then the folder list. */

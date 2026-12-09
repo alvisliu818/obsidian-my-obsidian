@@ -258,8 +258,12 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 			const bits = [
 				`分支 ${status.branch ?? "(未出生)"}`,
 				`HEAD ${status.head ?? "(无提交)"}`,
-				status.dirty ? "有未提交的更改" : "工作区干净",
+				status.scope.length > 0 ? `范围 ${status.scope.join("、")}` : "范围 整个库",
+				status.dirty
+					? (status.scope.length > 0 ? "范围内有未提交的更改" : "有未提交的更改")
+					: (status.scope.length > 0 ? "范围内工作区干净" : "工作区干净"),
 			];
+			if (status.error) bits.push(status.error);
 			if (last?.committed) bits.push(`上次：${last.message}`);
 			else if (last?.error) bits.push(`上次：${last.error}`);
 			gitStatusEl.setText(bits.join(" · "));
@@ -270,14 +274,47 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 			.setDesc(
 				"对应 Tine 的 Git 自动提交。开启后，编辑停止约 1 分钟提交一次，" +
 					"并至少每隔下面的分钟数提交一次（即使还在连续编辑）。" +
-					"只执行 git add -A + commit，不自动 push；默认关闭。" +
-					"注意：提交的是当前库仓库里的全部已跟踪改动（包括 Tine 之外的编辑），" +
-					"并遵守库的 .gitignore。",
+					"只执行 git add + commit，不自动 push；默认关闭。" +
+					"提交遵守库的 .gitignore；范围由下面的文件夹列表决定。",
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.tine.gitAutoCommitEnabled()).onChange(async (value) => {
 					await this.tine.setGitAutoCommit(value, this.tine.gitCommitIntervalMinutes());
 					if (value) await refreshGitStatus();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("自动提交范围（文件夹）")
+			.setDesc(
+				"留空 = 整个库。每行一个库内文件夹（如 Tine、20-Diary）。" +
+					"只对这些文件夹执行 git status/add/commit；其他文件夹的改动不会被自动提交，" +
+					"已经暂存的其他文件也不会被这次提交带走。" +
+					"页面属性显式指定给 Tine 的文件由下一项单独补充。",
+			)
+			.addTextArea((text) => {
+				text.inputEl.rows = 4;
+				text.inputEl.cols = 24;
+				text
+					.setPlaceholder("Tine\n20-Diary")
+					.setValue(this.tine.gitCommitFoldersText())
+					.onChange(async (value) => {
+						await this.tine.setGitCommitFolders(value);
+						await refreshGitStatus();
+					});
+			});
+
+		new Setting(containerEl)
+			.setName("页面属性指定 Tine 的文件也自动提交")
+			.setDesc(
+				"识别 YAML frontmatter 的 editor: tine，以及文件顶部属性块的 editor:: tine。" +
+					"这些文件即使不在上面的文件夹里，也会加入自动提交范围。" +
+					"仅在设置了文件夹范围时作为补充；留空即整个库时无需开启。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.gitCommitPageProps()).onChange(async (value) => {
+					await this.tine.setGitCommitPageProps(value);
+					await refreshGitStatus();
 				}),
 			);
 
@@ -303,7 +340,7 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("立即提交一次")
-			.setDesc("跳过等待，马上对当前库执行 add + commit；结果会显示在上面的状态行并弹一次提示。")
+			.setDesc("跳过等待，马上按上面的范围执行 add + commit；结果会显示在上面的状态行并弹一次提示。")
 			.addButton((button) =>
 				button.setButtonText("提交一次").onClick(async () => {
 					button.setDisabled(true);
