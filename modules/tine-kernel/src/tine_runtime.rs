@@ -168,6 +168,8 @@ impl TineRuntime {
             "backlinks" => self.backlinks(body),
             "unlinked" => self.unlinked(body),
             "inventory" => self.inventory(),
+            "journalFeed" => self.journal_feed(body),
+            "journalContentDays" => self.journal_content_days(),
             "warm" => self.warm(),
             "reload" => self.reload(),
             "host.windowReloaded" => self.host_window_reloaded(),
@@ -329,6 +331,47 @@ impl TineRuntime {
         json!({
             "ok": true,
             "json": serde_json::to_value(&wire).unwrap_or(Value::Null),
+        })
+    }
+
+    /// Journals feed from the live store, not the front-end's kernel seed.
+    /// Kernel graph mode seeds only the page in the URL (plus config), so a
+    /// feed read left on the browser graph sees one or two days instead of
+    /// the vault's journal inventory. The live store already owns every
+    /// journal page and its blocks.
+    fn journal_feed(&self, body: &Value) -> Value {
+        let limit = body
+            .get("limit")
+            .and_then(Value::as_u64)
+            .unwrap_or(3)
+            .max(1) as usize;
+        let before = body.get("beforeDay").and_then(Value::as_i64);
+        let through = body.get("throughDay").and_then(Value::as_i64);
+        let wait_for_references = body
+            .get("waitForReferences")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let Some(store) = self.store.as_deref() else {
+            return json!({"ok": false, "error": "store not open"});
+        };
+        use tine_graph_features::page_read_wire::{journal_feed_page, PageSource};
+        match journal_feed_page(PageSource::Live(store), limit, before, through, wait_for_references) {
+            Ok(page) => json!({
+                "ok": true,
+                "json": serde_json::to_value(&page).unwrap_or(Value::Null),
+            }),
+            Err(error) => json!({"ok": false, "error": format!("{error:?}")}),
+        }
+    }
+
+    fn journal_content_days(&mut self) -> Value {
+        let graph = match self.graph() {
+            Ok(graph) => graph,
+            Err(error) => return error,
+        };
+        json!({
+            "ok": true,
+            "json": tine_graph_features::graph_read_wire::journal_content_days(graph),
         })
     }
 

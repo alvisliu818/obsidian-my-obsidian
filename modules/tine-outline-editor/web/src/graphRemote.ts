@@ -70,6 +70,13 @@ export function openMockGraph(_files: Map<string, string>) {
   };
 }
 
+/** BigInt day cursors cross the host RPC as plain JSON numbers. */
+function dayArg(value: unknown): number | null {
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  return null;
+}
+
 function openSession(session: number) {
   const encoder = new TextEncoder();
   let opening: Promise<BrowserGraph> | undefined;
@@ -116,6 +123,35 @@ function openSession(session: number) {
         // 路线二：图只有当前页，全库读由常驻内核回答。形状与 wasm 一致
         // （反链是裸 RefGroup[]，清单是 {rev,entries,unreadable}），已取样核对。
         if (kernelMode) {
+          if (method === "journal_feed_page_json") {
+            try {
+              const reply = await rpc<{ json?: unknown }>(
+                "graph.journalFeed",
+                {
+                  limit: typeof call[1] === "number" ? call[1] : 3,
+                  beforeDay: dayArg(call[2]),
+                  waitForReferences: call[3] === true,
+                  throughDay: dayArg(call[4]),
+                },
+                60_000,
+              );
+              return JSON.stringify(reply.json ?? { pages: [] });
+            } catch (error) {
+              void rpc("page.diag", {
+                line: `kernel journalFeed failed ${String((error as Error)?.message ?? error)}`,
+              }).catch(() => undefined);
+            }
+          }
+          if (method === "journal_content_days_json") {
+            try {
+              const reply = await rpc<{ json?: unknown }>("graph.journalContentDays", {}, 60_000);
+              return JSON.stringify(reply.json ?? []);
+            } catch (error) {
+              void rpc("page.diag", {
+                line: `kernel journalContentDays failed ${String((error as Error)?.message ?? error)}`,
+              }).catch(() => undefined);
+            }
+          }
           const kernelOp =
             method === "get_backlinks_json"
               ? "graph.backlinks"

@@ -638,6 +638,34 @@ export class TineBridge {
         return kernelCall("backlinks", { name: (payload as { name?: string })?.name ?? "" }).then(
           (reply) => reply.json ?? [],
         );
+      case "graph.journalFeed": {
+        // The front-end kernel seed holds only the URL page, so its local
+        // journal feed sees one or two days. The resident kernel owns the
+        // full live store; ask it for the window instead.
+        const args = payload as {
+          limit?: number;
+          beforeDay?: number | null;
+          waitForReferences?: boolean;
+          throughDay?: number | null;
+        };
+        const started = Date.now();
+        const reply = await kernelCall(
+          "journalFeed",
+          {
+            limit: args.limit ?? 3,
+            beforeDay: args.beforeDay ?? null,
+            waitForReferences: args.waitForReferences === true,
+            throughDay: args.throughDay ?? null,
+          },
+          60_000,
+        );
+        this.timing(`graph.journalFeed ${Date.now() - started}ms`);
+        return { json: reply.json ?? null };
+      }
+      case "graph.journalContentDays":
+        return kernelCall("journalContentDays", {}).then((reply) => ({
+          json: reply.json ?? [],
+        }));
       case "graph.meta":
         // 核心里那份 GraphMeta（含 logical_outdenting / enable_tooltip 这类
         // 「活在核心里」的设置）原样交给前端，替代浏览器 mock 的空默认。
