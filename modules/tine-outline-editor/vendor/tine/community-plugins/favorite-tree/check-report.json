@@ -1,0 +1,51 @@
+{
+  "format": "tine-plugin-check/v1",
+  "checkedAt": "2026-12-02T11:46:32.741Z",
+  "status": "passed",
+  "risk": "review",
+  "plugin": {
+    "id": "page.tine.favorite-tree",
+    "version": "0.2.0",
+    "name": "Favorite tree quick filters"
+  },
+  "wasm": {
+    "bytes": 201305,
+    "sha256": "8aa95b6776585b0466465aa3b15149ac4eabe7bee1e6bf7949a08f4e3237a8ef",
+    "imports": [
+      {
+        "module": "env",
+        "name": "memory",
+        "kind": "memory"
+      }
+    ],
+    "exports": [
+      {
+        "name": "tine_alloc",
+        "kind": "function"
+      },
+      {
+        "name": "tine_handle",
+        "kind": "function"
+      },
+      {
+        "name": "tine_result_len",
+        "kind": "function"
+      },
+      {
+        "name": "__data_end",
+        "kind": "global"
+      },
+      {
+        "name": "__heap_base",
+        "kind": "global"
+      }
+    ]
+  },
+  "portGap": {
+    "status": "passed",
+    "blockers": 4,
+    "recommendation": "ship-reduced-port"
+  },
+  "errors": [],
+  "warnings": []
+}

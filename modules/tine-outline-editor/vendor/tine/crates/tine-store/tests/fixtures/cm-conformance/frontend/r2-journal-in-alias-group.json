@@ -1,0 +1,309 @@
+{
+  "backlinks": {
+    "Launch": [
+      {
+        "blocks": [
+          {
+            "children": [],
+            "collapsed": false,
+            "id": "page-property:Journal:oct 26th, 2026",
+            "raw": "alias:: Launch",
+            "tags": []
+          }
+        ],
+        "kind": "journal",
+        "page": "Oct 26th, 2026"
+      },
+      {
+        "blocks": [
+          {
+            "children": [],
+            "collapsed": false,
+            "id": "39c78c23-dc52-8b67-a31a-f3964843dad2",
+            "raw": "see [[2026-10-26]]",
+            "tags": []
+          },
+          {
+            "children": [],
+            "collapsed": false,
+            "id": "37047b18-956d-868b-bb22-82e4960d08d0",
+            "raw": "see [[Oct 26th, 2026]]",
+            "tags": []
+          }
+        ],
+        "kind": "page",
+        "page": "n"
+      }
+    ],
+    "Oct 26th, 2026": [
+      {
+        "blocks": [
+          {
+            "children": [],
+            "collapsed": false,
+            "id": "39c78c23-dc52-8b67-a31a-f3964843dad2",
+            "raw": "see [[2026-10-26]]",
+            "tags": []
+          },
+          {
+            "children": [],
+            "collapsed": false,
+            "id": "37047b18-956d-868b-bb22-82e4960d08d0",
+            "raw": "see [[Oct 26th, 2026]]",
+            "tags": []
+          }
+        ],
+        "kind": "page",
+        "page": "n"
+      }
+    ],
+    "n": []
+  },
+  "conflicts": [],
+  "counts": [
+    [
+      [
+        "pages/Launch.md",
+        3
+      ],
+      [
+        "pages/n.md",
+        0
+      ],
+      [
+        "journals/2026_10_26.md",
+        2
+      ]
+    ],
+    []
+  ],
+  "inventory": [
+    {
+      "day": null,
+      "is_journal": false,
+      "key": "launch",
+      "name": "Launch",
+      "target": {
+        "id": "pages/Launch.md",
+        "kind": "existing",
+        "others": []
+      }
+    },
+    {
+      "day": null,
+      "is_journal": false,
+      "key": "n",
+      "name": "n",
+      "target": {
+        "id": "pages/n.md",
+        "kind": "existing",
+        "others": []
+      }
+    },
+    {
+      "day": 20261026,
+      "is_journal": true,
+      "key": "oct 26th, 2026",
+      "name": "Oct 26th, 2026",
+      "target": {
+        "id": "journals/2026_10_26.md",
+        "kind": "existing",
+        "others": []
+      }
+    }
+  ],
+  "journalFileFormat": null,
+  "journalTitleFormat": null,
+  "keyOf": {
+    "Launch": "launch",
+    "Oct 26th, 2026": "Day 2026-10-26",
+    "n": "n"
+  },
+  "namespaceTree": [],
+  "open": {
+    "2026-10-26": {
+      "journal": [
+        "journal",
+        "Day 2026-10-26"
+      ],
+      "page": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    "Launch": {
+      "journal": [
+        "journal",
+        "launch"
+      ],
+      "page": [
+        "page",
+        "launch"
+      ]
+    },
+    "Oct 26th, 2026": {
+      "journal": [
+        "journal",
+        "Day 2026-10-26"
+      ],
+      "page": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    "n": {
+      "journal": [
+        "journal",
+        "n"
+      ],
+      "page": [
+        "page",
+        "n"
+      ]
+    }
+  },
+  "owner": {
+    "2026-10-26": {
+      "journal": "journals/2026_10_26.md",
+      "page": "journals/2026_10_26.md"
+    },
+    "Launch": {
+      "journal": null,
+      "page": "pages/Launch.md"
+    },
+    "Oct 26th, 2026": {
+      "journal": "journals/2026_10_26.md",
+      "page": "journals/2026_10_26.md"
+    },
+    "n": {
+      "journal": null,
+      "page": "pages/n.md"
+    }
+  },
+  "pages": [
+    {
+      "key": "Day 2026-10-26",
+      "kind": "journal",
+      "linkedRefs": 2,
+      "name": "Oct 26th, 2026",
+      "owner": "journals/2026_10_26.md",
+      "parent": null
+    },
+    {
+      "key": "launch",
+      "kind": "page",
+      "linkedRefs": 3,
+      "name": "Launch",
+      "owner": "pages/Launch.md",
+      "parent": null
+    },
+    {
+      "key": "n",
+      "kind": "page",
+      "linkedRefs": 0,
+      "name": "n",
+      "owner": "pages/n.md",
+      "parent": null
+    }
+  ],
+  "spellings": {
+    "2026-10-26": {
+      "backend": [
+        "journal",
+        "Day 2026-10-26"
+      ],
+      "day": [
+        2026,
+        10,
+        26
+      ],
+      "model": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    "Launch": {
+      "backend": [
+        "page",
+        "launch"
+      ],
+      "day": null,
+      "model": [
+        "page",
+        "launch"
+      ]
+    },
+    "Oct 26th, 2026": {
+      "backend": [
+        "journal",
+        "Day 2026-10-26"
+      ],
+      "day": [
+        2026,
+        10,
+        26
+      ],
+      "model": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    "n": {
+      "backend": [
+        "page",
+        "n"
+      ],
+      "day": null,
+      "model": [
+        "page",
+        "n"
+      ]
+    }
+  },
+  "tree": [
+    {
+      "children": [],
+      "page": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    {
+      "children": [],
+      "page": [
+        "page",
+        "launch"
+      ]
+    },
+    {
+      "children": [],
+      "page": [
+        "page",
+        "n"
+      ]
+    }
+  ],
+  "treeParent": [
+    {
+      "page": [
+        "journal",
+        "Day 2026-10-26"
+      ],
+      "parent": null
+    },
+    {
+      "page": [
+        "page",
+        "launch"
+      ],
+      "parent": null
+    },
+    {
+      "page": [
+        "page",
+        "n"
+      ],
+      "parent": null
+    }
+  ]
+}

@@ -10,8 +10,10 @@ service are integration code in this module. The copied Tine block editor,
 outline/document operations, renderer, CodeMirror integration and Markdown
 serializer are not replaced by the host's existing `md-editor` implementation.
 
-The module does not bundle Tine's native Rust desktop shell. Native application
-surfaces such as graph switching, Git, publishing, quick sharing and community
-plugin management are outside this module's UI. Browser-core graph reads,
-outline editing and the Tine page-save protocol are retained through the
-Obsidian adapter.
+The module does not build or ship Tine's native Rust desktop shell at runtime;
+the complete upstream source, including the Tauri shell, is vendored for
+provenance and standalone desktop builds. Native application surfaces such as
+graph switching, Git, publishing, quick sharing and community plugin management
+are outside this module's Obsidian UI. Browser-core graph reads, outline
+editing and the Tine page-save protocol are retained through the Obsidian
+adapter.

@@ -1,0 +1,50 @@
+{
+  "format": "tine-plugin-port-gap/v1",
+  "source": {
+    "ecosystem": "logseq",
+    "name": "logseq-plugin-breadcrumb-nav",
+    "repository": "https://github.com/b-yp/logseq-page-breadcrumb",
+    "revision": "rewritten single-file build: index.html 38906 bytes + bundled logseq.libs.js (no upstream commit pinned)"
+  },
+  "requestedBehavior": "Render a persistent breadcrumb for the block under the caret (page > root block > ... > current block), list sibling blocks when a crumb is hovered, list the next level from a trailing next-level icon with hover-to-drill-down, and scroll the target block to the top on click without changing the selection.",
+  "supportedSubset": [],
+  "blockers": [
+    {
+      "behavior": "Draw a breadcrumb bar inside the page header, above the outline, that updates as the caret or the route changes.",
+      "missingHostOperation": "views.register.breadcrumb",
+      "whyExistingApiIsInsufficient": "API 0.2/0.3 contributions are commands, slash commands and fixed block decorations only. A guest cannot inject HTML or CSS, and the decoration pipeline is not wired in production: PluginManager.decorateBlocks is documented 'Not called in production' (src/plugins/manager.ts:421).",
+      "proposedCapability": "views.register.breadcrumb",
+      "securityConsiderations": "The host renders the trail from its own store; the guest only supplies labels it already received in an event. No markup, no CSS, no arbitrary node handles.",
+      "reuseCase": "Outline maps, sticky-ancestor headers, zoom-in/out controls and any plugin that needs a positional indicator share the same surface.",
+      "fallback": "No plugin ships for this behavior; the maintained implementation is a host-side component in the Tine fork (src/components/PageBreadcrumb.tsx)."
+    },
+    {
+      "behavior": "Read the current block's ancestor chain (parent block texts plus the page title) to build the trail.",
+      "missingHostOperation": "graph.read.block-chain",
+      "whyExistingApiIsInsufficient": "A command event carries one PluginBlockSnapshot with id, raw, parentId and depth, but no ancestor texts and no page title. Walking parentId is impossible because a guest cannot query another block.",
+      "proposedCapability": "graph.read.block-chain",
+      "securityConsiderations": "Bound the chain by depth and to the current page; return texts only for blocks the user can already see. No subtree fan-out, no graph-wide scan.",
+      "reuseCase": "Breadcrumbs, parent pickers, 'move under...' commands and reference rewriters all need the same bounded upward walk.",
+      "fallback": "Only an immediate parent id is available; a single-hop parent link is not a breadcrumb and was deliberately not shipped."
+    },
+    {
+      "behavior": "Click a crumb or a menu row to reveal that block: expand collapsed ancestors and scroll it to the top without selecting it or entering edit mode.",
+      "missingHostOperation": "editor.reveal-block",
+      "whyExistingApiIsInsufficient": "Effects are notice, replace-block-text, insert-at-caret, block-decoration and set-setting. None moves the viewport, expands a collapsed ancestor or focuses a block.",
+      "proposedCapability": "editor.reveal-block",
+      "securityConsiderations": "The host resolves the target, expands only ancestors of that block, never writes graph data, and must not change the selection or the draft state.",
+      "reuseCase": "Search results, query result rows, linked-reference links and any 'go to block' command need the same primitive.",
+      "fallback": "None; a notice cannot stand in for navigation."
+    },
+    {
+      "behavior": "Hover menus for siblings and for the next level, with per-row drill-down and hover-to-expand child menus.",
+      "missingHostOperation": "views.register.popup-menu",
+      "whyExistingApiIsInsufficient": "The API has no popup, hover or menu surface. Notices are transient toasts with no items, no anchors and no click targets.",
+      "proposedCapability": "views.register.popup-menu",
+      "securityConsiderations": "Host-owned menu with a bounded item count, labels only, and a selection callback expressed as an editor.reveal-block effect rather than guest code.",
+      "reuseCase": "Tag pickers, reference pickers, template pickers and any command that needs to choose among more items than a palette row.",
+      "fallback": "None; encoding a menu in notice text or in a setting value is explicitly forbidden by the porting guide."
+    }
+  ],
+  "recommendation": "request-api-change"
+}

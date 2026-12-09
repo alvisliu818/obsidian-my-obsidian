@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tine — a fast, local, Logseq-compatible outliner</title>
+<meta name="description" content="Tine is a fast, local outliner that reads and writes the same Markdown graph as Logseq. Swap between the two on the same files — no import, no export, no lock-in.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+
+<!-- Social preview -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="Tine — a fast, local, Logseq-compatible outliner">
+<meta property="og:description" content="The same Markdown graph as Logseq, in a faster outliner. Swap freely between the two — no import, no export, no lock-in.">
+<meta property="og:image" content="img/hero.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+
+<header class="nav">
+  <a class="brand" href="#top" aria-label="Tine — home">
+    <svg class="mark" width="34" height="34" viewBox="0 0 64 80" aria-hidden="true">
+      <g stroke="currentColor" stroke-width="6" stroke-linecap="round" fill="none">
+        <path d="M16 14 V36"/><path d="M32 14 V36"/><path d="M48 14 V36"/>
+        <path d="M16 36 H48"/><path d="M32 36 V70"/>
+      </g>
+    </svg>
+    <span class="brand-word">Tine</span>
+  </a>
+  <nav class="nav-links">
+    <a href="guide/">Try it live</a>
+    <a href="#features">Features</a>
+    <a href="#mobile">Mobile</a>
+    <a href="compare.html">vs Logseq</a>
+    <a href="#community">Community</a>
+    <a class="nav-heart" href="#support">♥ Support</a>
+    <a class="nav-cta" href="https://github.com/martinkoutecky/tine/releases">Download</a>
+  </nav>
+</header>
+
+<main id="top">
+
+  <!-- RELEASE: 0.9.0, its feature video and the story -->
+  <section class="release-band" aria-labelledby="release-title">
+    <div class="release-card release-card-video">
+      <video class="release-video" controls playsinline preload="metadata" poster="img/tine-0.9-features.jpg"
+        width="1920" height="1080" aria-label="What is new in Tine 0.9, in 44 seconds">
+        <source src="img/tine-0.9-features.mp4" type="video/mp4">
+      </video>
+      <div class="release-text">
+        <p class="release-kicker">New · November 16, 2026</p>
+        <h2 id="release-title">Tine 0.9.0 is out</h2>
+        <p>Git built in, margin comments, sharing a page as a link or a site, a command line that
+          writes, and tabs in the sidebar: what is new, in 44 seconds.</p>
+        <div class="release-actions">
+          <a class="btn btn-primary" href="story/">Watch the story →</a>
+          <a class="btn btn-ghost" href="https://github.com/martinkoutecky/tine/releases/tag/v0.9.0">What's new in 0.9.0</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HERO -->
+  <section class="hero">
+    <div class="hero-glow" aria-hidden="true"></div>
+    <div class="hero-inner">
+      <p class="eyebrow">Local-first · open source · works on your Logseq graph</p>
+      <h1>The same graph.<br><span class="accent">A faster outliner.</span></h1>
+      <p class="lede">
+        Tine is a fast, local, <strong>Logseq-compatible</strong> outliner. It reads and writes the
+        <em>same</em> Markdown files Logseq does — so you can switch between the two whenever you
+        like, with no import, no export, and no lock-in.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/martinkoutecky/tine/releases">
+          Download Tine
+        </a>
+        <a class="btn btn-ghost" href="guide/">
+          Try it live in your browser
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/martinkoutecky/tine">
+          View source on GitHub
+        </a>
+      </div>
+      <div class="store-badges">
+        <a href="https://apps.apple.com/us/app/tineoutline/id6804403687"><img src="img/badge-app-store.svg" alt="Download on the App Store" height="40"></a>
+        <a href="https://play.google.com/store/apps/details?id=page.tine.app"><img class="badge-padded" src="img/badge-google-play.png" alt="Get it on Google Play" height="58"></a>
+        <a href="https://apps.microsoft.com/detail/9NCZ9VKJ1TXJ"><img src="img/badge-microsoft-store.svg" alt="Get it from Microsoft" height="40"></a>
+        <a href="https://f-droid.org/packages/page.tine.app/"><img class="badge-padded" src="img/badge-f-droid.png" alt="Get it on F-Droid" height="58"></a>
+      </div>
+      <p class="fineprint">
+        Linux · macOS · Windows · Android · iPhone &amp; iPad<br>
+        <strong>Beta testers welcome:</strong> <a href="#beta">try the next version early</a>.<br>
+        Free &amp; open source (AGPL-3.0). Not yet 1.0.
+      </p>
+    </div>
+    <figure class="hero-shot">
+      <video autoplay muted loop playsinline preload="auto" poster="img/guide-demo-poster.png"
+        aria-label="The live Guide: opening a link in a split pane, searching with Ctrl+K, and switching tabs">
+        <source src="img/guide-demo.webm" type="video/webm">
+        <source src="img/guide-demo.mp4" type="video/mp4">
+      </video>
+      <figcaption>Recorded in the <a href="guide/">live Guide</a> — a real Tine export you can try in your browser.</figcaption>
+    </figure>
+  </section>
+
+  <!-- TRY IT LIVE -->
+  <section id="try" class="wrap">
+    <h2 class="center-h">Try it right now — in your browser</h2>
+    <p class="section-lede center">
+      The Guide is Tine's own documentation graph, published with Tine's <strong>live export</strong>.
+      It's read-only, but everything else works: <kbd>Ctrl</kbd>+<kbd>K</kbd> search, tabs,
+      split view, back/forward, linked references. It's the quickest way to feel how Tine moves.
+    </p>
+    <div class="cta-row center">
+      <a class="btn btn-primary" href="guide/">Open the live Guide →</a>
+    </div>
+  </section>
+
+  <!-- EVERY PLATFORM -->
+  <section id="mobile" class="band">
+    <div class="band-inner platforms">
+      <div class="platforms-text">
+        <h2>Fast on every device you own</h2>
+        <p class="section-lede">
+          The same Rust core and the same Markdown files on <strong>Linux, macOS, Windows, Android,
+          and iPhone&nbsp;/&nbsp;iPad</strong> — so your graph opens quickly on the phone too, over the
+          sync you already use.
+        </p>
+        <ul class="checks">
+          <li><strong>Desktop</strong> — Linux (AppImage, .deb, .rpm), signed &amp; notarized macOS,
+            Windows installer or portable zip; the installers and AppImage update themselves in place.
+            <a href="https://github.com/martinkoutecky/tine/releases/latest">Releases</a></li>
+          <li><strong>macOS via Homebrew</strong> — <code>brew install --cask tine</code>.</li>
+          <li><strong>Linux via Flatpak</strong> — from the community repository
+            <a href="https://flatpark.org">FlatPark</a> (unofficial, approved by us).</li>
+          <li><strong>Windows via the Microsoft Store</strong> — on the
+            <a href="https://apps.microsoft.com/detail/9NCZ9VKJ1TXJ">Microsoft Store</a> (as TineOutline), which keeps it updated.</li>
+          <li><strong>Android</strong> — on <a href="https://play.google.com/store/apps/details?id=page.tine.app">Google Play</a>
+            or <a href="https://f-droid.org/packages/page.tine.app/">F-Droid</a>, both with automatic updates,
+            or the signed APK from <a href="https://github.com/martinkoutecky/tine/releases/latest">GitHub</a>.</li>
+          <li><strong>iPhone &amp; iPad</strong> — on the
+            <a href="https://apps.apple.com/us/app/tineoutline/id6804403687">App Store</a> (as TineOutline).</li>
+          <li id="beta"><strong>Betas: testers wanted</strong> — try the next version early. Beta testers are
+            welcome and genuinely help: Betas get the fixes first, and what you notice shapes the next stable
+            release. On iPhone &amp; iPad, install Apple’s TestFlight app, then open
+            <a href="https://testflight.apple.com/join/f2HQgJGn">the Tine Beta link</a>. On desktop and Android,
+            take the newest pre-release from <a href="https://github.com/martinkoutecky/tine/releases">GitHub</a>.
+            Tine Beta is a separate app that installs next to Tine, so you can keep both; on desktop it
+            updates itself to each new Beta. Report what you find on <a href="https://github.com/martinkoutecky/tine/issues">GitHub</a>.</li>
+        </ul>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://play.google.com/store/apps/details?id=page.tine.app">Get it on Google Play</a>
+          <a class="btn btn-ghost" href="https://apps.apple.com/us/app/tineoutline/id6804403687">App Store</a>
+          <a class="btn btn-ghost" href="https://testflight.apple.com/join/f2HQgJGn">iOS Beta (TestFlight)</a>
+          <a class="btn btn-ghost" href="https://github.com/martinkoutecky/tine/blob/master/docs/FEATURES.md#mobile-android">What works on mobile</a>
+        </div>
+      </div>
+      <img class="android-shot" src="img/tine-android.png" width="270" loading="lazy"
+        alt="Tine running on Android — a journal feed with tasks and nested blocks on a phone">
+    </div>
+  </section>
+
+  <!-- SAME GRAPH -->
+  <section id="why" class="wrap">
+    <h2 class="center-h">Built to sit <em>beside</em> Logseq — not replace it</h2>
+    <p class="section-lede center">
+      Tine isn't a fork or a clone trying to pull you away. It's an independent reimplementation
+      that deliberately targets Logseq's on-disk format, so your notes stay plain Markdown files
+      you fully own.
+    </p>
+    <div class="swap">
+      <div class="swap-app">Logseq</div>
+      <div class="swap-pipe" aria-hidden="true">
+        <span class="swap-arrows">⇄</span>
+        <code>your-graph/<small>journals/ · pages/ · assets/ · config.edn</small></code>
+      </div>
+      <div class="swap-app">Tine</div>
+    </div>
+    <ul class="checks narrow">
+      <li>Point Tine at the graph you already use and edit in either app — one at a time — on the
+        very same files.</li>
+      <li>Saves are byte-compatible Markdown that preserve your formatting, so they don't create
+        sync churn alongside the Logseq mobile app.</li>
+      <li>The Logseq features you rely on — queries, <code>/calc</code>, callouts, PDF annotation,
+        namespaces, properties, org-mode — read and written in the very same format.</li>
+    </ul>
+    <div class="cta-row center">
+      <a class="btn btn-ghost" href="compare.html">Feature-by-feature comparison with Logseq →</a>
+    </div>
+  </section>
+
+  <!-- FLAGSHIP FEATURES -->
+  <section id="features" class="wrap flagship">
+    <h2 class="center-h">What Tine adds on top</h2>
+    <p class="section-lede center">
+      These started as <em>"I wish Logseq did this."</em> You get them without giving up a single
+      feature of your file format.
+    </p>
+
+    <article class="feature-row">
+      <figure><img src="img/web-split.png" alt="Three panes — a tall sheet on the left, two stacked panes on the right — with the top-right pane highlighted in pane-select mode" loading="lazy"></figure>
+      <div>
+        <h3><a class="feature-link" href="guide/workflows-keep-context-visible.html">Split view and tabs</a></h3>
+        <p>Split the window into panes, each with its own tabs and history. <kbd>Alt</kbd>+click
+          opens a link <em>beside</em> what you're reading; <kbd>Ctrl</kbd>+click or middle-click
+          opens it in a background tab. Pin and drag tabs, move them between panes, and navigate panes from the keyboard.
+          The layout survives a restart.</p>
+      </div>
+    </article>
+
+    <article class="feature-row">
+      <figure><img src="img/query-builder.png" alt="The visual query builder with task, page and property conditions, and the query text below it" loading="lazy"></figure>
+      <div>
+        <h3><a class="feature-link" href="guide/workflows-find-and-revisit.html">Search that becomes a query</a></h3>
+        <p>Open every <kbd>Ctrl</kbd>+<kbd>K</kbd> result in a persistent tab, refine it with
+          friendly filters, and view the same matches as a list, table, or board. The visual
+          query editor and the query text stay in sync — edit either one — and an empty result
+          can tell you <em>why</em> it's empty. Name it when it deserves to become a query page.</p>
+      </div>
+    </article>
+
+    <article class="feature-row">
+      <figure><img src="img/web-sheets.png" alt="A Tine page showing a grid, a typed field table, and a task board over plain bullets" loading="lazy"></figure>
+      <div>
+        <h3><a class="feature-link" href="guide/features-sheets.html">Sheets</a></h3>
+        <p>Turn any bullet and its children into a spreadsheet-style <strong>grid</strong>, a typed
+          <strong>field table</strong>, or a <strong>board</strong> — with formula columns, filters,
+          aggregates, group-by, and CSV/TSV import. It's all still plain Logseq Markdown; the views
+          are harmless <code>tine.*</code> properties Logseq quietly ignores.</p>
+      </div>
+    </article>
+
+    <article class="feature-row">
+      <figure><img src="img/concord.png" alt="Concord's in-page review of two versions of a page, block by block, with a suggestion for each difference" loading="lazy"></figure>
+      <div>
+        <h3><a class="feature-link" href="guide/reference-files-external-edits-and-backups.html">Concord: calm conflicts, whatever you sync with</a></h3>
+        <p>When Syncthing, Dropbox or git leaves two versions of a page, Tine shows them side by
+          side <em>block by block</em>, pre-selects a suggestion from the last version both sides
+          agreed on, and lets you keep either, both, or a merge. A big <code>git checkout</code> or
+          sync burst is handled as one calm update, not a storm of reloads.</p>
+      </div>
+    </article>
+
+    <article class="feature-row">
+      <figure><img src="img/guide-demo-poster.png" alt="The Tine Guide published as a website with Tine's live export" loading="lazy"></figure>
+      <div>
+        <h3><a class="feature-link" href="guide/reference-files-external-edits-and-backups.html">Live export: publish a graph that still feels like Tine</a></h3>
+        <p>Export pages as a static site that keeps search, tabs, split view and navigation working
+          — no server needed. <a href="guide/">The Guide</a> is exactly that. From the app, or
+          <code>tine export live ~/notes</code> from the command line; your publication settings
+          decide which pages go out.</p>
+      </div>
+    </article>
+
+    <article class="feature-row">
+      <figure class="stack">
+        <img src="img/quick-capture.png" alt="Quick-capture with a page title filled in, capturing to a new page" loading="lazy">
+      </figure>
+      <div>
+        <h3><a class="feature-link" href="guide/features-quick-capture.html">Global quick-capture</a></h3>
+        <p>Bind a desktop hotkey and a small always-on-top box pops up from <em>any</em> app — with
+          the full editor — and files a bullet to today's journal, or to a new page. Even when Tine
+          isn't focused.</p>
+      </div>
+    </article>
+  </section>
+
+  <!-- EVERYTHING ELSE -->
+  <section id="more" class="band">
+    <div class="band-inner">
+      <h2 class="center-h">And a lot of smaller things</h2>
+      <div class="mini-grid">
+        <figure><img src="img/focus.png" alt="Focus mode with inactive blocks dimmed" loading="lazy">
+          <figcaption><strong>Focus &amp; dim</strong> — fade everything but the block you're on.</figcaption></figure>
+        <figure><img src="img/carry.png" alt="Carry unfinished tasks forward to today" loading="lazy">
+          <figcaption><strong>Carry tasks forward</strong> — roll unfinished tasks into today, with context.</figcaption></figure>
+        <figure><img src="img/pdf.png" alt="PDF text and area highlighting with a notes page" loading="lazy">
+          <figcaption><strong>PDF annotation</strong> — text and area highlights, stored Logseq-style.</figcaption></figure>
+        <figure><img src="img/waveform.png" alt="Audio waveform overlay player with skip and speed controls" loading="lazy">
+          <figcaption><strong>Audio waveform player</strong> — scrub, skip, change speed.</figcaption></figure>
+        <figure><img src="img/calc.png" alt="A live /calc block evaluating arithmetic with a variable" loading="lazy">
+          <figcaption><strong>Live <code>/calc</code></strong> — a Logseq feature, preserved.</figcaption></figure>
+        <figure><img src="img/callouts.png" alt="Colored note, warning, and tip callouts" loading="lazy">
+          <figcaption><strong>Callouts</strong> — same syntax as Logseq.</figcaption></figure>
+        <figure><img src="img/dark.png" alt="Tine's journals feed in dark mode" loading="lazy">
+          <figcaption><strong>Light or dark</strong> — follows your system; your custom CSS still applies.</figcaption></figure>
+        <figure><img src="img/tabs.png" alt="Built-in tabs across the top of the window" loading="lazy">
+          <figcaption><strong>Built-in tabs</strong> — pin, reorder, and an overview when they no longer fit.</figcaption></figure>
+      </div>
+
+      <details class="defaults">
+        <summary><strong>Better defaults — always one click back to Logseq.</strong>
+          Anything Tine does differently is badged <span class="og-chip">Differs from Logseq</span>
+          in Settings, with a <strong>↩ Match Logseq</strong> button.</summary>
+        <ul class="config-list">
+          <li><strong>Copy only the selected blocks</strong> — selecting just a parent no longer
+            copies its whole subtree. <span class="muted">(Logseq copies the subtree — one click to restore.)</span></li>
+          <li><strong>Strip <code>collapsed::</code> on copy</strong> so a paste into a text editor is clean. <span class="muted">(Toggle off to match Logseq.)</span></li>
+          <li><strong>Click a block reference to scroll to it</strong> in place, or switch back to Logseq's zoom-in behavior.</li>
+          <li><strong>Link-autocomplete default</strong> — create a new page (like Logseq) or link the first match.</li>
+          <li><strong>Fully remappable keyboard shortcuts</strong> — in Settings or via <code>config.edn :shortcuts</code>.</li>
+          <li><strong>Journal date format, file-format, and watcher mode</strong> — all read from your
+            <code>config.edn</code> and adjustable in-app.</li>
+        </ul>
+        <figure class="band-shot">
+          <img src="img/settings.png" alt="Settings panel showing remappable shortcuts and revertable options" loading="lazy">
+        </figure>
+      </details>
+    </div>
+  </section>
+
+  <!-- TRUST -->
+  <section id="trust" class="wrap">
+    <h2 class="center-h">Safe with your notes, open about how it's made</h2>
+    <div class="two-col">
+      <div>
+        <h3>Careful with your files</h3>
+        <ul class="checks">
+          <li><strong>Native speed without risk</strong> — a pure-Rust core and a tiny native
+            runtime, no Electron; typing never waits on disk.</li>
+          <li><strong>Conflicts are detected, never silently overwritten</strong> — and reviewed
+            block by block with Concord.</li>
+          <li><strong>Launch snapshots</strong> with one-click restore, delete-to-trash, and
+            transactional renames.</li>
+          <li><strong>No lock-in</strong> — it round-trips byte-for-byte with Logseq, so you can walk
+            away at any time and lose nothing.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Built by AI, in the open</h3>
+        <p>Tine is written entirely by AI: <strong>Claude Code</strong>, with help from
+          <strong>Codex</strong>. Martin decides what it should do and uses it himself, but he has
+          never read a line of its code. We think Tine shows how far that can go: fast, careful with
+          your files, and getting better week by week. It's still young software that no human has
+          reviewed, so keep backups, as you would anyway. Everything is open source (AGPL-3.0), and
+          your notes stay plain Markdown that you own.</p>
+      </div>
+    </div>
+    <p class="scope-note">
+      <strong>Not in Tine, by design:</strong> whiteboards, flashcards, Logseq/Obsidian plugin
+      compatibility, and built-in sync (bring Syncthing, Dropbox or git). For those, keep using
+      Logseq on the same graph — running both is the whole idea. On the radar: a graph view.
+      <a href="compare.html">Full comparison →</a>
+    </p>
+  </section>
+
+  <!-- CLOSING STRIP -->
+  <section id="community" class="band">
+    <div class="band-inner strip3">
+      <div id="download">
+        <h3>Try it on a copy of your graph</h3>
+        <p>Nothing to import, nothing to migrate — point Tine at a copy and see how it feels.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/martinkoutecky/tine/releases">Download</a>
+          <a class="btn btn-ghost" href="guide/">Guide</a>
+        </div>
+      </div>
+      <div>
+        <h3>Community</h3>
+        <p>Everything happens on GitHub: questions, ideas and screenshots in Discussions; bugs and
+          feature requests in issues.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/martinkoutecky/tine/discussions">Discussions</a>
+          <a class="btn btn-ghost" href="https://github.com/martinkoutecky/tine/issues">Issues</a>
+        </div>
+      </div>
+      <div id="support">
+        <h3>Support Tine</h3>
+        <p>Tine is free and built in the cracks of a busy life. A coffee genuinely makes me happy and
+          goes first toward running costs. One honest thing: <strong>it won't move Tine up my list or
+          buy a feature</strong> — it's a thank-you for what exists, no obligations either way. 🌱</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://ko-fi.com/martinkoutecky">Ko-fi</a>
+          <a class="btn btn-ghost" href="https://github.com/sponsors/martinkoutecky">GitHub Sponsors</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <div class="foot-inner">
+    <div class="foot-brand">
+      <svg class="mark" width="26" height="26" viewBox="0 0 64 80" aria-hidden="true">
+        <g stroke="currentColor" stroke-width="6" stroke-linecap="round" fill="none">
+          <path d="M16 14 V36"/><path d="M32 14 V36"/><path d="M48 14 V36"/>
+          <path d="M16 36 H48"/><path d="M32 36 V70"/>
+        </g>
+      </svg>
+      <span>Tine</span>
+    </div>
+    <nav class="foot-links">
+      <a href="https://github.com/martinkoutecky/tine">GitHub</a>
+      <a href="https://github.com/martinkoutecky/tine/releases">Releases</a>
+      <a href="guide/">Guide</a>
+      <a href="plugins.html">Plugins</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/martinkoutecky/tine/discussions">Community</a>
+      <a href="https://ko-fi.com/martinkoutecky">Support</a>
+      <a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</a>
+    </nav>
+    <p class="foot-note">
+      Tine is an independent reimplementation, not a fork — original Rust + SolidJS, no Logseq
+      source. It targets Logseq's on-disk format and adapts parts of Logseq's outliner CSS, so it is
+      a derivative work and is released under the same license.
+      <a href="https://logseq.com">Logseq</a> is © its authors. Tine is <strong>not affiliated with
+      or endorsed by Logseq.</strong>
+    </p>
+    <p class="foot-copy">© 2026 Martin Koutecký · Built as a faster, file-compatible companion to Logseq.</p>
+  </div>
+</footer>
+
+<!-- Lightbox: click any screenshot to view it full-size -->
+<div class="lightbox" id="lightbox" hidden>
+  <img id="lightbox-img" alt="">
+</div>
+<script>
+(function () {
+  var box = document.getElementById("lightbox");
+  var bimg = document.getElementById("lightbox-img");
+  function close() { box.hidden = true; bimg.removeAttribute("src"); document.body.style.overflow = ""; }
+  function open(img) {
+    bimg.src = img.currentSrc || img.src;
+    bimg.alt = img.alt || "";
+    box.hidden = false;
+    document.body.style.overflow = "hidden";
+  }
+  document.querySelectorAll(".hero-shot img, .shots img, .band-shot img, .solo-shot img, .feature-row img, .mini-grid img").forEach(function (img) {
+    img.classList.add("zoomable");
+    img.addEventListener("click", function () { open(img); });
+  });
+  box.addEventListener("click", close);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !box.hidden) close(); });
+})();
+</script>
+
+</body>
+</html>

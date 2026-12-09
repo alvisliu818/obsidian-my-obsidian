@@ -1,0 +1,172 @@
+import { describe, expect, it } from "vitest";
+import { BUILTIN_HIDE, rawOffsetToVisibleOffset } from "../editor/properties";
+import {
+  beyondFinalGlyph,
+  literalSpanAttrs,
+  rebulletedSourceByteToRawByte,
+  sourceByteFromPlainTextByte,
+  typographicPlainSpanAttrs,
+  utf16ToUtf8ByteOffset,
+  utf8ByteLength,
+  utf8ByteToUtf16Offset,
+} from "./spans";
+
+function decodeSm(attrs: { "data-sm"?: string } | undefined): [number, number, number][] {
+  return (attrs?.["data-sm"] ?? "").split(";").filter(Boolean)
+    .map((p) => p.split(":").map(Number) as [number, number, number]);
+}
+
+describe("span offset helpers", () => {
+  it("uses OG's ECMAScript trim set when rebasing NEL and BOM source bytes", () => {
+    expect("\u0085Title".trimStart()).toBe("\u0085Title");
+    expect("\ufeffTitle".trimStart()).toBe("Title");
+    expect(rebulletedSourceByteToRawByte("\u0085Title", 2)).toBe(0);
+    expect(rebulletedSourceByteToRawByte("\ufeffTitle", 2)).toBe(3);
+  });
+  it("turns symmetric inline literal delimiters into an exact body span", () => {
+    expect(literalSpanAttrs("code", [10, 16])).toEqual({ "data-so": "11", "data-se": "15" });
+    expect(literalSpanAttrs("文", [4, 11])).toEqual({ "data-so": "6", "data-se": "9" });
+    expect(literalSpanAttrs("code", [10, 17])).toEqual({ "data-so": "10", "data-sce": "17" });
+  });
+
+  it("converts UTF-16 offsets to UTF-8 byte offsets for emoji and CJK", () => {
+    const text = "a😀文";
+    expect(utf16ToUtf8ByteOffset(text, 0)).toBe(0);
+    expect(utf16ToUtf8ByteOffset(text, 1)).toBe(1);
+    expect(utf16ToUtf8ByteOffset(text, 3)).toBe(5);
+    expect(utf16ToUtf8ByteOffset(text, 4)).toBe(8);
+    expect(utf8ByteToUtf16Offset(text, 0)).toBe(0);
+    expect(utf8ByteToUtf16Offset(text, 1)).toBe(1);
+    expect(utf8ByteToUtf16Offset(text, 5)).toBe(3);
+    expect(utf8ByteToUtf16Offset(text, 8)).toBe(4);
+  });
+
+  it("maps exact plain text bytes linearly through the source span", () => {
+    expect(sourceByteFromPlainTextByte([10, 14], undefined, 0, 4)).toBe(10);
+    expect(sourceByteFromPlainTextByte([10, 14], undefined, 2, 4)).toBe(12);
+    expect(sourceByteFromPlainTextByte([10, 14], undefined, 4, 4)).toBe(14);
+    expect(sourceByteFromPlainTextByte([10, 14], undefined, 5, 4)).toBeNull();
+  });
+
+  it("maps span_map segments and snaps rendered gaps to the next source segment", () => {
+    expect(sourceByteFromPlainTextByte([2, 6], [[0, 2, 1], [1, 4, 2]], 0, 3)).toBe(2);
+    expect(sourceByteFromPlainTextByte([2, 6], [[0, 2, 1], [1, 4, 2]], 1, 3)).toBe(4);
+    expect(sourceByteFromPlainTextByte([2, 6], [[0, 2, 1], [1, 4, 2]], 2, 3)).toBe(5);
+    expect(sourceByteFromPlainTextByte([2, 6], [[0, 2, 1], [1, 4, 2]], 3, 3)).toBe(6);
+
+    const gapped: [number, number, number][] = [[0, 10, 1], [3, 20, 2]];
+    expect(sourceByteFromPlainTextByte([10, 22], gapped, 1, 5)).toBe(20);
+    expect(sourceByteFromPlainTextByte([10, 22], gapped, 2, 5)).toBe(20);
+    expect(sourceByteFromPlainTextByte([10, 22], gapped, 5, 5)).toBe(22);
+  });
+
+  it("rebases lsdoc re-bulleted source bytes to raw bytes with leading whitespace", () => {
+    const raw = "  😀abc";
+    expect(rebulletedSourceByteToRawByte(raw, 0)).toBe(0);
+    expect(rebulletedSourceByteToRawByte(raw, 2)).toBe(2);
+    expect(rebulletedSourceByteToRawByte(raw, 6)).toBe(6);
+    expect(rebulletedSourceByteToRawByte(raw, 999)).toBe(utf8ByteLength(raw));
+  });
+
+  it("typographic plains keep exact mapping: unchanged runs map, glyphs are gaps", () => {
+    // AST text "a -> b" (6 bytes) at source span [2, 8); rendered "a → b".
+    // Unchanged runs: "a " (2 bytes) and " b" (2 bytes); "→" is 3 rendered bytes.
+    const attrs = typographicPlainSpanAttrs("a -> b", [2, 8], undefined)!;
+    expect(attrs["data-so"]).toBe("2");
+    expect(attrs["data-se"]).toBe("8");
+    const sm = decodeSm(attrs);
+    expect(sm).toEqual([[0, 2, 2], [5, 6, 2]]);
+    // Click positions on the rendered "a → b" (7 bytes): "a"(0)→2; " "(1)→3;
+    // inside the glyph (2..4) snaps forward to the " b" run's source (6, i.e.
+    // right after the source "->"); "b"(6)→7.
+    expect(sourceByteFromPlainTextByte([2, 8], sm, 0, 7)).toBe(2);
+    expect(sourceByteFromPlainTextByte([2, 8], sm, 1, 7)).toBe(3);
+    expect(sourceByteFromPlainTextByte([2, 8], sm, 3, 7)).toBe(6);
+    expect(sourceByteFromPlainTextByte([2, 8], sm, 6, 7)).toBe(7);
+  });
+
+  it("typographic mapping composes through an existing span_map", () => {
+    // AST text "a*b--c" from escaped source "a\\*b--c" at span [2, 9):
+    // inner map: "a" [0→2], "*b--c" [1→4..9). Rendered: "a*b–c".
+    const inner: [number, number, number][] = [[0, 2, 1], [1, 4, 5]];
+    const attrs = typographicPlainSpanAttrs("a*b--c", [2, 9], inner)!;
+    const sm = decodeSm(attrs);
+    // Unchanged runs "a*b" and "c" compose: [0,2,1] stays split from [1,4,2]
+    // (inner boundary), "c" (rendered byte 6: after 3-byte en dash) → source 8.
+    expect(sm).toEqual([[0, 2, 1], [1, 4, 2], [6, 8, 1]]);
+  });
+
+  it("typographic plain that is ONLY a glyph degrades to coarse attrs", () => {
+    const attrs = typographicPlainSpanAttrs("->", [4, 6], undefined)!;
+    expect(attrs["data-so"]).toBe("4");
+    expect(attrs["data-se"]).toBeUndefined();
+    expect(attrs["data-sm"]).toBeUndefined();
+  });
+
+  it("maps raw offsets into the editor-visible buffer using hidden property lines", () => {
+    const raw = "alpha\nid:: 123\ncollapsed:: true\nbeta";
+    expect(rawOffsetToVisibleOffset(raw, raw.indexOf("beta") + 2, BUILTIN_HIDE)).toBe("alpha\nbe".length);
+    expect(rawOffsetToVisibleOffset(raw, raw.indexOf("123"), BUILTIN_HIDE)).toBe("alpha".length);
+
+    const fenced = "```\nid:: visible\n```\nid:: hidden\nz";
+    expect(rawOffsetToVisibleOffset(fenced, fenced.indexOf("visible"), BUILTIN_HIDE)).toBe("```\nid:: ".length);
+    expect(rawOffsetToVisibleOffset(fenced, fenced.indexOf("hidden"), BUILTIN_HIDE)).toBe("```\nid:: visible\n```".length);
+  });
+});
+
+// GH #465: which clicks count as "past the end of the block". The rule is
+// geometric on purpose — see beyondFinalGlyph's comment — so these are the
+// cases that decide whether the caret goes to the true source end.
+describe("beyondFinalGlyph (GH #465)", () => {
+  // One 20px line box from x=100 to x=200, then a shorter wrapped second line.
+  const twoLines = [
+    { top: 0, bottom: 20, right: 200 },
+    { top: 20, bottom: 40, right: 150 },
+  ];
+
+  it("is true only in the run-out past the last line's final glyph", () => {
+    expect(beyondFinalGlyph(twoLines, 160, 30)).toBe(true);
+    expect(beyondFinalGlyph(twoLines, 140, 30)).toBe(false); // still over text
+    expect(beyondFinalGlyph(twoLines, 150, 30)).toBe(false); // exactly at the edge
+  });
+
+  it("leaves a click past an earlier wrapped line to the ordinary span mapping", () => {
+    // x=180 is past nothing on line 1 (it runs to 200) and would be past the
+    // end of line 2 — but the click is on line 1, so it is not "the end".
+    expect(beyondFinalGlyph(twoLines, 180, 10)).toBe(false);
+    // Even beyond line 1's own right edge: that caret belongs at line 1's end,
+    // which is not the end of the block.
+    expect(beyondFinalGlyph(twoLines, 220, 10)).toBe(false);
+  });
+
+  it("ignores vertical space outside the block", () => {
+    expect(beyondFinalGlyph(twoLines, 300, 60)).toBe(false);
+    expect(beyondFinalGlyph(twoLines, 300, -10)).toBe(false);
+  });
+
+  it("finds the bottom band by coordinate, not by DOM order", () => {
+    // A float or inline-block can emit the visually-last rect first. Taking the
+    // last entry would measure the wrong line.
+    const outOfOrder = [
+      { top: 20, bottom: 40, right: 150 },
+      { top: 0, bottom: 20, right: 200 },
+    ];
+    expect(beyondFinalGlyph(outOfOrder, 160, 30)).toBe(true);
+    expect(beyondFinalGlyph(outOfOrder, 140, 30)).toBe(false);
+  });
+
+  it("treats sub-pixel line-box splits as one line", () => {
+    // Two rects of the same visual line whose bottoms differ by rounding: the
+    // rightmost must still count, or a click past the true end reads as "inside".
+    const split = [
+      { top: 0, bottom: 20, right: 120 },
+      { top: 0, bottom: 19.7, right: 200 },
+    ];
+    expect(beyondFinalGlyph(split, 210, 10)).toBe(true);
+    expect(beyondFinalGlyph(split, 160, 10)).toBe(false);
+  });
+
+  it("says nothing about a block that rendered no line boxes", () => {
+    expect(beyondFinalGlyph([], 100, 100)).toBe(false);
+  });
+});

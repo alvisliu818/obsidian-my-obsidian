@@ -1,0 +1,6 @@
+{
+  "files": {
+    "pages/x.md": "- ex\n",
+    "pages/q.md": "- see [[x]]\n"
+  }
+}

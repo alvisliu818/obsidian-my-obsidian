@@ -1,0 +1,15 @@
+[package]
+name = "tine-seen"
+version = "0.1.0"
+edition = "2021"
+
+# Standalone headless port of Tine's native bullet-date walk. It deliberately
+# depends on the same tine-core revision as the Tine app, so block parsing and
+# structural alignment match the native backend rather than a heuristic diff.
+[dependencies]
+git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tine-core = { path = "../../crates/tine-core" }
+
+[workspace]

@@ -1,0 +1,48 @@
+icon:: ⚡
+
+- # Global quick-capture
+	- A passing thought shouldn't make you switch windows. Bind a desktop shortcut and a small always-on-top capture box pops up over **any** app — with the full Tine editor — and files what you type straight into your graph. Tine doesn't even need to be focused.
+- ## What it looks like
+	- ![The quick-capture window — note the optional page-title field at the top](../assets/quick-capture.png)
+- ## Set it up (one time)
+	- **Tine does not register a system-wide hotkey itself.** The shortcut belongs to your operating system, and it only has to run one command: **`tine --capture`** (or `tine capture`). For Tine Beta installed from a Linux `.deb` or `.rpm` package the command is `tine-beta`: type `tine-beta` wherever this page says `tine` (with stable Tine installed too, `tine` would open stable Tine's capture box). If Tine is already running, that command opens the capture box in the running instance; if not, Tine starts and opens it. This is also why pressing **Ctrl+Shift+Enter** (**Cmd+Shift+Enter** on a Mac) in another app does nothing: that key is **Quick-capture: file to today's journal** under Keyboard shortcuts, and it works *inside* the capture box to file what you typed.
+	- **Linux** — bind a custom keyboard shortcut in your desktop environment that runs `tine --capture`:
+		- **GNOME** — Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts → **+**. Command: `tine --capture`. Pick a key like **Super+N**.
+		- **KDE** — System Settings → Shortcuts → Add → Command/URL. Command: `tine --capture`.
+		- **Other desktops** — add a custom keyboard shortcut that runs `tine --capture`. Use the binary's full path if it isn't on your `PATH`.
+		- The shortcut only runs a command, so it does not depend on X11 or Wayland global-shortcut support.
+	- **Windows** — give a shortcut to Tine a hotkey:
+		- 1. Open the Start menu, right-click **Tine**, choose **Open file location**. A folder with the Tine shortcut opens.
+		- 2. Copy that shortcut and paste it in the same folder (or on your Desktop). Rename the copy, say **Tine Quick Capture**.
+		- 3. Right-click the copy → **Properties**. In **Target**, add ` --capture` after the closing quote, for example `"C:\…\Tine.exe" --capture`.
+		- 4. Click in **Shortcut key** and press the key you want. Windows makes it **Ctrl+Alt+**_key_, for example **Ctrl+Alt+N**. Click **OK**.
+		- Windows honours the **Shortcut key** only for shortcuts that are in the Start menu or on the Desktop.
+	- **macOS** — make a Shortcut that runs Tine's program with `--capture`, and give it a key:
+		- 1. In Finder, right-click **Tine** in Applications → **Show Package Contents** → **Contents** → **MacOS**. The program in that folder is what you run; note its full path.
+		- 2. Open the **Shortcuts** app, create a new shortcut, and add the **Run Shell Script** action with that path followed by ` --capture`, for example `"/Applications/Tine.app/Contents/MacOS/tine" --capture` (use the path you noted).
+		- 3. Open the shortcut's details (the **i** button) and use **Add Keyboard Shortcut**. Press a combination that uses **Control**, **Option** or **Command**, and one that no other app already uses.
+	- **Without any shortcut** — turn on **Show Tine in the system tray** (Settings → Appearance) and choose **Quick Capture** from the tray or menu-bar icon.
+	- Now press your shortcut from anywhere — the box appears, you type, and it's saved.
+- ## Where your capture goes
+	- If saving takes too long, your text stays in the capture box with a plain retry. Retry **File capture** to finish the same capture without adding it twice. Once that snapshot saves, its unchanged text is removed; additions stay for your next capture. If you rewrote earlier text, the message reminds you that the earlier capture is already saved. A changed title with no remaining body stays in the box with an **Add text** reminder; it is not silently cleared.
+	- If the graph window reloads or switches graphs after taking your capture, but saving is unconfirmed, Tine keeps your text and reports that it may be in the previous graph. Check that graph before capturing it again. A delayed capture that never reached a graph is refused without that warning; retry to capture in the current graph. If the page did save but Tine can't tell that one of its own saves wrote your capture (for example, the page's file had changed outside Tine and you took the disk version), the capture box says it can't confirm the capture and keeps the text: check the page, and if the capture is missing, choose **Start a new capture**. **Esc** hides an unconfirmed capture without clearing its text or retry identity; reopen the capture box to see it again. **Start a new capture** is offered when the graph took the earlier attempt but saving is uncertain: it keeps the text, so remove anything already saved before filing it again. This protects retries during the running app session; the scratch box does not survive quitting the app.
+	- **Leave the title empty** → the text is appended to **today's journal**. This is the fast path: hotkey, type, done.
+	- **Type a page title** (the field at the top of the window) → it's filed to that **page** instead, created if it doesn't exist yet. Perfect for "add this to my Reading notes" without leaving what you're doing.
+	- Two keys in your graph's `config.edn` (the same ones Logseq reads) change where an untitled capture goes and what it looks like:
+		- `:quick-capture-options {:default-page "Inbox"}` files an untitled capture on that page (created if missing) instead of today's journal. Add `:insert-today? true` to keep sending untitled captures to today's journal, which wins over `:default-page`. Add `:redirect-page? true` to open the page after each capture. A page typed in the window always wins. A value of the wrong kind is ignored.
+		- `:quick-capture-templates {:text "**{time}** {text}"}` wraps the first bullet of a capture: `{time}` is the capture time, `{date}` today's date (use `[[{date}]]` for a link to the journal) and `{text}` what you typed. `{url}` is empty here; it matters for shares. Without this key the capture is filed as typed, with no timestamp. Remaining bullets, and the first bullet's children, follow unchanged.
+		- Logseq's other behaviour, filing to whichever page is open, is not copied: with nothing set, an untitled capture still goes to today's journal. If journals are turned off, it goes to a page named `quick capture`.
+	- It's the real editor in there: `[[` page links, `#` tags, `/` slash commands, and nested bullets all work.
+	- Paste an image (a screenshot) or a copied file into the box and it is saved into your graph's `assets` folder, with a link in the captured bullet. Dragging files onto the capture box is not supported yet.
+- ## Create one yourself
+	- 1. Open your system's keyboard-shortcut settings (Linux), or make a shortcut with a hotkey (Windows) or a Shortcut (macOS), as above.
+	- 2. Make it run `tine --capture`.
+	- 3. Press the shortcut while another app is focused, then type a quick note.
+	- 4. Leave the title empty for today's journal, or type a page title to file it there.
+	- 5. What you should see: the capture box saves real Logseq bullets into your graph without switching windows.
+- ## Tune the Enter key
+	- By default **Enter** starts a new bullet and **Ctrl+Shift+Enter** files the capture (so you can jot several lines first). Prefer Enter-to-file? Open Settings and flip **Quick-capture: Enter key**.
+	- If you unbind **Quick-capture: file to today's journal** in Keyboard Shortcuts, the capture box shows a **File capture** button so filing remains available without a key.
+	- The box auto-grows as you type, and it keeps your draft if it loses focus. **Esc** clears an unsubmitted draft. After a refused filing, **Esc** keeps the text too; reopen the capture box to file it into the current graph. Filing clears only the text whose save was confirmed.
+- ## Where next
+	- Captures land in today's journal or on a page you name — [[Workflows/Capture and plan your day]] builds the rest of the daily flow on top. This capture window is a desktop feature. On Android and iOS, the share sheet, the **Quick capture** shortcut and iOS Shortcuts file to the same place: [[Reference/Platforms and mobile]] covers them and what each platform ships.

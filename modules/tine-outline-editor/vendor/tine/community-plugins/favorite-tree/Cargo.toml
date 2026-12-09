@@ -1,0 +1,22 @@
+[package]
+name = "tine-plugin-favorite-tree"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+description = "Reduced Tine port of logseq-plugin-favorite-tree: tag hierarchy, quick-filter combinations and fixed order on the page header"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tine-plugin-sdk = { path = "../../plugin-sdk/rust" }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

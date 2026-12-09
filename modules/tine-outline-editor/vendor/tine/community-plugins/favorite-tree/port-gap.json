@@ -1,0 +1,55 @@
+{
+  "format": "tine-plugin-port-gap/v1",
+  "source": {
+    "ecosystem": "logseq",
+    "name": "logseq-plugin-favorite-tree",
+    "repository": "https://github.com/sethyuan/logseq-plugin-favorite-tree",
+    "revision": "v1.2.1 dist bundle sha256:658be0dbf48063fe72bc8a6053770d282d913ee1e3304224018a99aca30e30d9"
+  },
+  "requestedBehavior": "Render a hierarchical Favorites tree in the left sidebar: each favorite row expands into namespace children, pages tagged with that favorite page, and saved quick-filter combinations; rows are sorted by the page fixed:: property; filters apply on click; the sidebar can be resized and Alt+click expands or collapses a whole subtree.",
+  "supportedSubset": [
+    "A command on the page-header/property block applies the next quick-filters:: combination to Tine's filters:: page property, so Linked References shows the saved combination.",
+    "A command appends the page's current positive filters:: combination to quick-filters::, making a preset out of a filter built with Tine's chips.",
+    "A command writes the page's fixed:: order property, which Logseq's Favorite Tree reads when sorting; another command removes it.",
+    "All commands refuse body blocks, so they cannot silently turn ordinary text into page metadata."
+  ],
+  "blockers": [
+    {
+      "behavior": "Render nested favorite rows under each favorite in the left sidebar, including namespace and tag-derived children.",
+      "missingHostOperation": "views.register.favorite-tree",
+      "whyExistingApiIsInsufficient": "API 0.2/0.3 exposes commands, slash commands, fixed block decorations and scalar settings only. A guest has no DOM, no sidebar mount point, no click targets, and no host-rendered list or tree contribution.",
+      "proposedCapability": "views.register.favorite-tree",
+      "securityConsiderations": "The host must own rendering, virtualization, recursion limits, and navigation. The guest should supply only a bounded model of labels, page targets and child ids; never HTML, CSS, URLs or arbitrary layout.",
+      "reuseCase": "Namespace explorers, tag trees, table-of-contents panels and file browsers all need the same host-rendered tree surface.",
+      "fallback": "Ship page-header commands only and leave tree display to Tine's existing Favorites and namespace views; do not imitate a tree with encoded text or notices."
+    },
+    {
+      "behavior": "Derive child pages from every page's namespace, tags and page properties.",
+      "missingHostOperation": "graph.read.pages",
+      "whyExistingApiIsInsufficient": "A command receives one focused block. decorate-blocks sees only the current page's blocks, and raw text only with graph.read.visible; neither exposes a graph-wide page/property index. There is no datascript, query builder or page enumeration API for guests.",
+      "proposedCapability": "graph.read.pages",
+      "securityConsiderations": "Expose a bounded, read-only projection of page names, kinds, namespace parents, selected scalar properties and favorite membership. Host-side paging and result caps; no file paths, raw blocks or arbitrary queries.",
+      "reuseCase": "Query builders, breadcrumbs, tag panels, relation explorers and any favorites-derived hierarchy need a cheap page index.",
+      "fallback": "Use Tine's native namespace tree and tag views; the plugin only edits the open page's header."
+    },
+    {
+      "behavior": "List quick-filter combinations as sidebar rows and apply one when clicked.",
+      "missingHostOperation": "views.register.quick-filters",
+      "whyExistingApiIsInsufficient": "A command can only return text effects and notices. It cannot create a clickable row, bind a handler, open a page, or persist per-graph expansion state.",
+      "proposedCapability": "views.register.quick-filters",
+      "securityConsiderations": "The host renders labels and navigation; the guest returns a bounded list of plain-text labels and positive filter names. No HTML, URLs, or direct graph writes.",
+      "reuseCase": "Saved searches, query presets and reusable Linked References filter chips.",
+      "fallback": "Cycle the combinations from a command on the page header; the last step clears the filter."
+    },
+    {
+      "behavior": "Resize the left sidebar and Alt+click a disclosure to expand or collapse all descendants.",
+      "missingHostOperation": "sidebar.width",
+      "whyExistingApiIsInsufficient": "The guest API has no layout, pointer-modifier or collapse-tree authority, and scalar plugin settings are app-global rather than per-graph or per-sidebar.",
+      "proposedCapability": "sidebar.width",
+      "securityConsiderations": "Keep width as a host-owned, bounded preference; never let a guest inject CSS or drive pointer behavior outside its surface.",
+      "reuseCase": "Every sidebar panel that wants a user-resizable split.",
+      "fallback": "Use Tine's own sidebar splitter and disclosure controls."
+    }
+  ],
+  "recommendation": "ship-reduced-port"
+}

@@ -34,6 +34,20 @@
 只作用于主编辑区的新打开；侧栏、已经打开的标签页不强制转换。启动时恢复的 Markdown 标签页会按
 同一套规则转换一次。
 
+### 新建笔记也直接进 Tine
+
+Templater 的「文件创建时触发」默认关闭，而且它的创建回调有约 300 ms 延迟；只靠全局触发会让
+新建笔记先以 Markdown 打开。下面两个新建入口因此在**创建后、打开前**显式调用 Templater 的
+`write_template_to_file`，等 metadata cache 解析出 frontmatter 后再打开：
+
+- 虚拟文档树：设置 → 外部挂载 → 「新建笔记模板」，填库内相对路径，例如
+  `templates/tp-Tine新建笔记.md`。只对库内的「新建笔记的位置」生效；库外目录没有 TFile，
+  仍按空白文件创建。
+- Omnisearch：设置 → Omnisearch → 「Create note template」，填同一个路径。Create note
+  按钮和 Shift+Enter 创建都走它。
+
+模板本身只需带 `editor: tine`（可另加日期字段），路径留空则回退到 Templater 的文件夹模板。
+
 ## 退出 Tine
 
 - 视图右上角 `file-text` 按钮
@@ -173,7 +187,9 @@ JSON 值直传（布尔 / 字符串 / 数组 / null / 数字），分别落到 `
     引导、格式、日记标题格式、模板、每周起始日）改写成内核 `config.set`
   - `web/src/pageHostRemote.ts` — 把 Tine `backend()` 的 page 方法整体换成宿主 `page.*` RPC，
     `onPageMail` 订阅内核事件；启动时显式 `bindHost()` 让 document host 接管页面
-- `vendor/tine/` — 上游源码快照（AGPL-3.0，见 `NOTICE.md`）
+- `vendor/tine/` — 上游完整 Git 跟踪快照（AGPL-3.0，见 `NOTICE.md`）：包含
+  编辑器前端、Rust core、Tauri 桌面壳和脚本，可独立构建桌面端；插件只使用
+  其中的 `src/` 作为 Vite 运行时源码
 
 ## 测试
 
