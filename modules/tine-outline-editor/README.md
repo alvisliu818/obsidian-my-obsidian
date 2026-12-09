@@ -191,6 +191,25 @@ JSON 值直传（布尔 / 字符串 / 数组 / null / 数字），分别落到 `
   编辑器前端、Rust core、Tauri 桌面壳和脚本，可独立构建桌面端；插件只使用
   其中的 `src/` 作为 Vite 运行时源码
 
+## 独立桌面端开发
+
+`Tine Dev.cmd` 用 `vendor/tine/` 里的完整上游源码启动 Tauri 开发窗口，不再依赖
+`E:\HOME\Code\tine\tine`。双击后会：
+
+- 校验 Node.js / npm；
+- 首次运行时在 `vendor/tine/` 执行 `npm ci`（依赖已存在则跳过）；
+- 只清理占用 5181 且命令行属于本目录 `node_modules` 的残留 Vite 进程；
+- 执行 `node_modules\.bin\tauri.cmd dev --config src-tauri\tauri.dev.conf.json`。
+
+只想检查环境、不启动窗口时，可在命令行运行：
+
+```powershell
+modules\tine-outline-editor\Tine Dev.cmd --check
+```
+
+桌面端构建需要 Node.js 22.13+、Rust/Cargo 和 WebView2。首次启动会编译 Rust 依赖，之后走
+`vendor/tine/target` 的增量缓存。关闭启动它的控制台窗口会结束这次 `tauri dev`。
+
 ## 测试
 
 ```powershell
