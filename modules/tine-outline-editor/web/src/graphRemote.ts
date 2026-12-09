@@ -10,7 +10,7 @@
 import { loadBrowserCore } from "@tine/browserCore";
 import type { GraphRead } from "@tine/publishedGraphRpc";
 import type { BrowserGraph } from "@tine/render/wasm-core/lsdoc_wasm";
-import type { PageDto, PageRead, ResolvedPage } from "@tine/types";
+import type { PageDto, PageRead, PageReadSource, ResolvedPage } from "@tine/types";
 import type { PageRefusal } from "@tine/document";
 import { rpc } from "./rpc";
 
@@ -123,6 +123,40 @@ function openSession(session: number) {
         // 路线二：图只有当前页，全库读由常驻内核回答。形状与 wasm 一致
         // （反链是裸 RefGroup[]，清单是 {rev,entries,unreadable}），已取样核对。
         if (kernelMode) {
+          // 路线二：本地 WASM 图只种入冷启动页，其它页由常驻内核提供。按路径
+          // 打开（例如从 Journals 流 Alt+Down 到某一天的块）时，本地图没有该页，
+          // 会误报 "The selected physical page is no longer available at that
+          // path."。先查内核按 name 读同路径页，校验 id 完全一致才采用。
+          if (method === "get_page_by_path_json") {
+            const path = String(call[1] ?? "");
+            let local: { page: PageRead | null; source: PageReadSource | null } | null = null;
+            try {
+              local = JSON.parse(graph.get_page_by_path_json(path)) as {
+                page: PageRead | null;
+                source: PageReadSource | null;
+              };
+            } catch {
+              local = null;
+            }
+            if (local?.page) return JSON.stringify(local);
+            const fileName = path.replace(/\\/g, "/").split("/").pop() ?? "";
+            const name = fileName.replace(/\.md$/i, "");
+            const kind: "journal" | "page" = /\/journals\//i.test(path) ? "journal" : "page";
+            try {
+              const dto = await rpc<PageDto | null>("graph.page", { name, kind }, 60_000);
+              if (dto && String(dto.id).toLowerCase() === path.toLowerCase()) {
+                void rpc("page.diag", {
+                  line: `kernel page by path hit name=${name} path=${path}`,
+                }).catch(() => undefined);
+                return JSON.stringify({ page: dto, source: null });
+              }
+            } catch (error) {
+              void rpc("page.diag", {
+                line: `kernel page by path failed ${String((error as Error)?.message ?? error)}`,
+              }).catch(() => undefined);
+            }
+            return JSON.stringify(local ?? { page: null, source: null });
+          }
           if (method === "journal_feed_page_json") {
             try {
               const reply = await rpc<{ json?: unknown }>(
