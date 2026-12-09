@@ -7,7 +7,7 @@ import { REAPPLY_BURST_LIMIT, REAPPLY_BURST_WINDOW_MS, RIBBON_ARRANGER_PLUGINS, 
 import { RibbonGroup, UNGROUPED_ID, computeMenuRows, computeRibbonLayout, defaultGroups, normalizeGroups, normalizeMoreIcon, normalizeMoreTucked, pruneTucked } from "./core/ribbonGroups";
 import { cmdrHiddenSiblings, computeStatusBarOrder, deriveStatusBarIds, normalizeStatusBarOrder, splitStatusBarId } from "./core/statusBarItems";
 import { SEEN_CAP, StatusBarRule, applyStatusBarRules, normalizeStatusBarModes, normalizeStatusBarRules, normalizeStatusBarSeen, pushSeen } from "./core/statusBarRules";
-import { STATUS_BAR_MAX_CLASS, STATUS_BAR_MAX_LEFT_VAR, StatusBarLayout, normalizeStatusBarLayout } from "./core/statusBarLayout";
+import { STATUS_BAR_MAX_CLASS, STATUS_BAR_MAX_HEIGHT_VAR, STATUS_BAR_MAX_LEFT_VAR, StatusBarLayout, normalizeStatusBarLayout } from "./core/statusBarLayout";
 import { QuickMenu } from "./core/types";
 import { renderIcon } from "./ui/iconRender";
 import { RibbonOrganizerSettingTab } from "./ui/SettingTab";
@@ -208,7 +208,7 @@ export default class RibbonOrganizerPlugin extends Plugin {
     });
     this.app.workspace.onLayoutReady(() => {
       this.observeStatusBarMaxLeft();
-      this.updateStatusBarMaxLeft();
+      this.updateStatusBarMaxMetrics();
       this.bindStatusBarWheel();
       this.applyGrouping();
       this.applyStatusBarOrder();
@@ -216,9 +216,9 @@ export default class RibbonOrganizerPlugin extends Plugin {
     });
     this.registerEvent(this.app.workspace.on("layout-change", () => {
       this.observeStatusBarMaxLeft();
-      this.updateStatusBarMaxLeft();
+      this.updateStatusBarMaxMetrics();
     }));
-    this.registerDomEvent(window, "resize", () => this.updateStatusBarMaxLeft());
+    this.registerDomEvent(window, "resize", () => this.updateStatusBarMaxMetrics());
   }
 
   onunload(): void {
@@ -238,6 +238,7 @@ export default class RibbonOrganizerPlugin extends Plugin {
     document.body.removeClass("ribbon-organizer-sb-docked");
     document.body.removeClass(STATUS_BAR_MAX_CLASS);
     document.body.style.removeProperty(STATUS_BAR_MAX_LEFT_VAR);
+    document.body.style.removeProperty(STATUS_BAR_MAX_HEIGHT_VAR);
     if (this.statusBarSeenTimer !== null) {
       window.clearTimeout(this.statusBarSeenTimer);
       this.statusBarSeenTimer = null;
@@ -951,11 +952,13 @@ export default class RibbonOrganizerPlugin extends Plugin {
   private applyStatusBarLayout(): void {
     const max = this.settings.statusBarLayout === "max";
     document.body.toggleClass(STATUS_BAR_MAX_CLASS, max);
-    if (max) {
-      this.updateStatusBarMaxLeft();
-      const bar = statusBarContainer(this.app);
-      if (bar !== null) bar.scrollLeft = 0;
+    if (!max) {
+      document.body.style.removeProperty(STATUS_BAR_MAX_HEIGHT_VAR);
+      return;
     }
+    this.updateStatusBarMaxMetrics();
+    const bar = statusBarContainer(this.app);
+    if (bar !== null) bar.scrollLeft = 0;
   }
 
   /** 监听主编辑区尺寸/位置变化（侧栏折叠不触发 layout-change，但会改 mod-root 宽度）。 */
@@ -964,16 +967,20 @@ export default class RibbonOrganizerPlugin extends Plugin {
     this.statusBarLeftObserver = null;
     const root = document.querySelector(".workspace-split.mod-root");
     if (!(root instanceof HTMLElement)) return;
-    this.statusBarLeftObserver = new ResizeObserver(() => this.updateStatusBarMaxLeft());
+    this.statusBarLeftObserver = new ResizeObserver(() => this.updateStatusBarMaxMetrics());
     this.statusBarLeftObserver.observe(root);
   }
 
-  /** 最大模式从主编辑区（mod-root）左缘开始，不盖住左侧栏。 */
-  private updateStatusBarMaxLeft(): void {
+  /** 最大模式从主编辑区（mod-root）左缘开始，并给编辑区留出状态栏高度。 */
+  private updateStatusBarMaxMetrics(): void {
     if (this.settings.statusBarLayout !== "max") return;
     const root = document.querySelector(".workspace-split.mod-root");
     const left = root instanceof HTMLElement ? root.getBoundingClientRect().left : 0;
     document.body.style.setProperty(STATUS_BAR_MAX_LEFT_VAR, `${Math.max(0, left)}px`);
+    const bar = statusBarContainer(this.app);
+    if (bar !== null) {
+      document.body.style.setProperty(STATUS_BAR_MAX_HEIGHT_VAR, `${bar.getBoundingClientRect().height}px`);
+    }
   }
 
   /** 状态栏横向溢出时，把竖向滚轮转成横向滚动；滚动条由 CSS 隐藏。 */

@@ -60944,6 +60944,12 @@ body.ribbon-organizer-sb-max:not(.is-mobile) .status-bar:not(.ribbon-organizer-s
   overflow-y: hidden !important;
   scrollbar-width: none !important;
   -ms-overflow-style: none !important;
+  /* 最大模式左侧与编辑区相接，不要原生状态栏的左上圆角。 */
+  border-top-left-radius: 0 !important;
+}
+/* 把主编辑区高度收紧一个状态栏高度，避免正文底部被固定状态栏遮住。 */
+body.ribbon-organizer-sb-max:not(.is-mobile) .workspace-split.mod-root {
+  padding-bottom: var(--ribbon-organizer-sb-height, 33px) !important;
 }
 /* Flexbox 的自动外边距：内容未溢出时把整组图标推到右侧（保持原生观感），
    溢出后自动收为 0，滚动从最左项开始，所有图标都能滚到。 */
