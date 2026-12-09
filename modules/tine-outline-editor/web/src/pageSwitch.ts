@@ -36,10 +36,11 @@ export function installPageSwitch(hostReady: Promise<void> = Promise.resolve()):
     if (name === "page.ping") {
       // A parked frame can be frozen by the browser; the host asks first and
       // rebuilds at once instead of waiting out a page request that will never
-      // be read.
-      void rpc("page.pong", { nonce: (payload as { nonce?: number })?.nonce }).catch(
-        () => undefined
-      );
+      // be read. The answer also carries the lost page.ready state.
+      void rpc("page.pong", {
+        nonce: (payload as { nonce?: number })?.nonce,
+        ready: firstLoadDone(),
+      }).catch(() => undefined);
       return;
     }
     if (name === "journal.format") {

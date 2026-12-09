@@ -305,6 +305,12 @@ export class TineBridge {
         resolve(ready);
       };
       this.readyWaiters.add(settle);
+      // A preloaded frame may have sent page.ready before this bridge existed.
+      // Its ping answer carries first-load state, so recover that lost signal
+      // instead of waiting 90 seconds and rebuilding a healthy frame.
+      void this.probe(Math.min(1500, timeoutMs)).then((awake) => {
+        if (awake && this.ready) settle(true);
+      });
     });
   }
 
@@ -910,6 +916,9 @@ export class TineBridge {
       case "page.pong": {
         const waiter = this.pongWaiter;
         const nonce = (payload as { nonce?: number })?.nonce;
+        // page.ready can be lost when a preloaded frame boots before the host
+        // bridge attaches; the ping answer repairs that without a rebuild.
+        if ((payload as { ready?: boolean })?.ready === true) this.pageReadySignal();
         if (waiter && waiter.nonce === nonce) {
           this.pongWaiter = null;
           waiter.settle();
