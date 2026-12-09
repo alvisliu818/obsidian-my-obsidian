@@ -25,6 +25,7 @@ export type SyncNoticeOutcomeKind =
   | "remoteDeletes"
   | "mixedPending"
   | "review"
+  | "paused"
   | "cancelled"
   | "failed"
   | "authExpired";
@@ -50,6 +51,7 @@ type SyncProgressNoticeKind =
   | "verify"
   | "recovery"
   | "progress"
+  | "pausing"
   | "cancelling";
 
 interface SyncProgressNoticePresentation {
@@ -85,7 +87,9 @@ export function resolveSyncProgressNoticePresentation(
       ? Math.min(100, Math.max(0, Math.round((current / total) * 100)))
       : syncProgressPercent(progress);
   let kind: SyncProgressNoticeKind = "stage";
-  if (activity.kind === "cancelling") {
+  if (progress.pauseRequested) {
+    kind = "pausing";
+  } else if (activity.kind === "cancelling") {
     kind = "cancelling";
   } else if (activity.kind === "starting") {
     kind = "starting";
@@ -122,6 +126,8 @@ export function formatSyncProgressNoticeLabel(
   t: SyncStatusTranslator,
 ): string {
   switch (presentation.kind) {
+    case "pausing":
+      return t("notice.sync.pausing");
     case "cancelling":
       return t("notice.sync.cancelling");
     case "progress":
@@ -162,11 +168,12 @@ export function formatSyncProgressNoticeLabel(
 
 export function resolveSyncNoticeOutcome(
   result: SyncResult,
-  context: { pausedForReview?: boolean; cancelled?: boolean } = {},
+  context: { pausedForReview?: boolean; paused?: boolean; cancelled?: boolean } = {},
   completedFiles: readonly Pick<FileProgress, "actionType">[] = [],
 ): SyncNoticeOutcome | null {
   if (result.authExpired) return { kind: "authExpired", count: 0 };
   if (context.pausedForReview) return { kind: "review", count: 0 };
+  if (context.paused) return { kind: "paused", count: 0 };
   if (context.cancelled) return { kind: "cancelled", count: 0 };
   if (result.errors > 0 || !result.success) {
     return {

@@ -1783,6 +1783,11 @@ export class SyncExecutor {
   private sideActionBatchTotal = 0;
   private sideActionBatchSettled = 0;
   private cancelled = false;
+  /** User asked to pause, not discard, the running round. Checked at the
+   *  same boundaries as cancellation, but the in-flight request is deliberately
+   *  not aborted: the current file/checkpoint settles before the loop stops. */
+  private pauseRequested = false;
+  private pauseApplied = false;
   private cancelController: AbortController | null = null;
   private startGeneration = 0;
   private mutationSequence = 0;
@@ -3745,8 +3750,20 @@ export class SyncExecutor {
     this.invalidateLifecycle("cancel");
   }
 
+  /** Soft stop: stop scheduling at the next checkpoint, keep the current
+   *  request/checkpoint intact, and report the round as paused so the user can
+   *  resume from the same plan diff. Unlike {@link cancel}, this never aborts
+   *  the in-flight transfer. */
+  requestPause(): void {
+    if (this.cancelled || this.pauseRequested) return;
+    this.pauseRequested = true;
+    this.lifecycle.invalidate("pause");
+  }
+
   invalidateLifecycle(reason: string): void {
     this.cancelled = true;
+    this.pauseRequested = false;
+    this.pauseApplied = false;
     this.lifecycle.invalidate(reason);
     this.cancelController?.abort();
   }
@@ -3758,6 +3775,34 @@ export class SyncExecutor {
   private markCancelled(result: SyncResult): void {
     result.message = this.t("result.cancelled");
     if (result.runFacts) result.runFacts.termination = "cancelled";
+  }
+
+  /** Reason shown on rows whose shared checkpoint did not commit because the
+   *  round stopped at this epoch. A pause keeps its own wording; every other
+   *  invalidation (cancel, auth, lifecycle replacement) is a cancellation. */
+  private stopReasonText(): string {
+    return this.pauseRequested
+      && this.lifecycle.lastInvalidationReason === "pause"
+      ? this.t("result.paused")
+      : this.t("result.cancelled");
+  }
+
+  /** Mark a soft-stop round as paused. `termination` stays "cancelled" so the
+   *  existing drain, auto-sync pause and failure accounting keep their tested
+   *  behaviour; `pauseRequested` is the structured hint the UI uses to offer
+   *  「继续同步」. */
+  private markPaused(result: SyncResult): void {
+    result.message = this.t("result.paused");
+    const prior = result.runFacts;
+    result.runFacts = {
+      ...(prior ?? {
+        ordinaryPlanning: "not-entered" as const,
+        userFileChanges: "unknown" as const,
+      }),
+      termination: "cancelled",
+      pauseRequested: true,
+    };
+    this.pauseApplied = true;
   }
 
   /** Record that this run paused with a durable plan held for review.
@@ -3777,13 +3822,31 @@ export class SyncExecutor {
   }
 
   private canContinue(epoch: number, result?: SyncResult): boolean {
-    return !this.cancelled
-      && this.lifecycle.isCurrent(epoch)
-      && !result?.authExpired;
+    if (
+      this.cancelled
+      || result?.authExpired
+      || !this.lifecycle.isCurrent(epoch)
+    ) return false;
+    if (this.pauseRequested) {
+      // Any checkpoint that observes the pause is a real stop: remember it so
+      // run end cannot silently lose the paused outcome when the caller did
+      // not go through `shouldStop`.
+      this.pauseApplied = true;
+      return false;
+    }
+    return true;
   }
 
   private shouldStop(result: SyncResult, epoch: number): boolean {
     if (this.canContinue(epoch, result)) return false;
+    if (
+      this.pauseRequested
+      && !result.authExpired
+      && this.lifecycle.lastInvalidationReason === "pause"
+    ) {
+      this.markPaused(result);
+      return true;
+    }
     this.markCancelled(result);
     return true;
   }
@@ -14509,6 +14572,8 @@ export class SyncExecutor {
 
     this.running = true;
     this.cancelled = false;
+    this.pauseRequested = false;
+    this.pauseApplied = false;
     this.remoteRecoveryPreviewRequired = false;
     this.localVersionRecoveredDuringLedger = false;
     this.completeRemoteItems = null;
@@ -15685,6 +15750,26 @@ export class SyncExecutor {
       this.progressStore?.finish();
       callbacks.onStateChange?.();
     }
+
+    // A pause must remain the visible outcome even if a late per-file error
+    // arrives after the stop checkpoint. Cancellation/auth expiry always win:
+    // both clear `pauseApplied` through `invalidateLifecycle`. A round that
+    // was already complete when the request arrived stays complete instead of
+    // advertising a resume with nothing left to do.
+    if (
+      this.pauseApplied
+      && !result.authExpired
+      && !(
+        result.success
+        && result.errors === 0
+        && result.conflicts === 0
+        && result.deferred === 0
+      )
+    ) {
+      this.markPaused(result);
+    }
+    this.pauseRequested = false;
+    this.pauseApplied = false;
 
     return result;
   }
@@ -17408,7 +17493,7 @@ export class SyncExecutor {
           cancelled = true;
           this.revertDeferredCompletions(
             ctx.completions,
-            this.t("result.cancelled"),
+            this.stopReasonText(),
             callbacks,
           );
           ctx.rowsSettled = true;
@@ -17509,7 +17594,7 @@ export class SyncExecutor {
         : new Error(describeThrownValue(pipelineError));
     }
     if (!this.canContinue(operationEpoch, result)) {
-      revertUnsettledRows(this.t("result.cancelled"));
+      revertUnsettledRows(this.stopReasonText());
     }
   }
 
@@ -19160,7 +19245,7 @@ export class SyncExecutor {
     } else if (completions.length > 0) {
       this.revertDeferredCompletions(
         completions,
-        this.t("result.cancelled"),
+        this.stopReasonText(),
         callbacks,
       );
     }
@@ -33422,7 +33507,7 @@ export class SyncExecutor {
       }
     } else if (reportedPaths.length > 0) {
       // 取消落在批末：行已显示，检查点按契约等 epoch、本轮没有提交。
-      this.revertReportedWaveRows(reportedPaths, this.t("result.cancelled"));
+      this.revertReportedWaveRows(reportedPaths, this.stopReasonText());
     }
     const totalMs = performance.now() - wavePerfStartedAt;
     this.diag?.log("execute", "confirm delete wave settled", {

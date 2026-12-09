@@ -29,6 +29,8 @@ export interface LocaleStrings {
   // ---- Ribbon ----
   "ribbon.loggedOut": string;
   "ribbon.cancelling": string;
+  "ribbon.pausing": string;
+  "ribbon.paused": string;
   "ribbon.syncingPhase": string;
   "ribbon.attention": string;
   "ribbon.waitingForNetwork": string;
@@ -121,6 +123,7 @@ export interface LocaleStrings {
   "settings.autoSync.desc.disabled": string;
   "settings.autoSync.desc.enabled": string;
   "settings.autoSync.desc.paused": string;
+  "settings.autoSync.desc.userPaused": string;
   "settings.automaticHandling.name": string;
   "settings.automaticHandling.intro": string;
   "settings.automaticHandling.autoDeleteLocalFiles.name": string;
@@ -521,6 +524,7 @@ export interface LocaleStrings {
   "result.syncNotStarted": string;
   "result.alreadyRunning": string;
   "result.cancelled": string;
+  "result.paused": string;
   "result.generationMismatch": string;
   "result.lockBusy": string;
   "result.lockBusyWithHolder": string;
@@ -596,12 +600,15 @@ export interface LocaleStrings {
   "notice.sync.verifyProgress": string;
   "notice.sync.actionProgress": string;
   "notice.sync.cancelling": string;
+  "notice.sync.pausing": string;
   "notice.sync.completed": string;
   "notice.sync.conflicts": string;
   "notice.sync.remoteDeletes": string;
   "notice.sync.mixedPending": string;
   "notice.sync.review": string;
   "notice.sync.cancelled": string;
+  "notice.sync.paused": string;
+  "notice.sync.pausedCancelled": string;
   "notice.sync.failed": string;
   "notice.sync.authExpired": string;
   "notice.sync.thresholdSkippedInAuto": string;
@@ -831,6 +838,10 @@ export interface LocaleStrings {
   "syncView.progress.remoteScopeRecoveryFailureSummary": string;
   "syncView.cancelSync": string;
   "syncView.cancelling": string;
+  "syncView.pauseSync": string;
+  "syncView.pausing": string;
+  "syncView.pausedResume": string;
+  "syncView.resumeSync": string;
   "syncView.failure.contentUnavailable": string;
   "syncView.failure.network": string;
   "syncView.failure.rateLimited": string;
@@ -978,6 +989,7 @@ export interface LocaleStrings {
   "syncView.history.skipOmitted": string;
   "syncView.history.status.success": string;
   "syncView.history.status.partial": string;
+  "syncView.history.status.paused": string;
   "syncView.history.status.cancelled": string;
   "syncView.history.status.authExpired": string;
   "syncView.history.status.failed": string;

@@ -986,6 +986,10 @@ export default class EasySyncPlugin extends Plugin {
   retiredExternalPrefixes: string[] = [];
   diagLogEnabled = false;
   autoSyncPaused = false;
+  /** The last settled full round stopped through「暂停同步」rather than
+   *  取消. The files and baseline are already durable, so the next manual
+   *  round is a normal diff that skips completed files. */
+  private syncPausedAfterRun = false;
   lastResetFacts: DiagnosticResetFacts | null = null;
   rsAdoptionMarker: RsAdoptionMarker | null = null;
   notificationPopups: EasySyncNotificationPopupsLevel = "all";
@@ -3115,6 +3119,7 @@ export default class EasySyncPlugin extends Plugin {
         mutations: 0,
       });
     } else {
+      if (request.options?.recoveryOnly !== true) this.syncPausedAfterRun = false;
       this.progressStore.markStarted(
         request.options?.recoveryOnly === true
           ? "mutationRecovery"
@@ -3264,6 +3269,12 @@ export default class EasySyncPlugin extends Plugin {
       this.progressStore.state.completedFiles,
       this.i18n.t.bind(this.i18n),
     );
+    if (
+      request.resultOwner !== "reset"
+      && request.options?.recoveryOnly !== true
+    ) {
+      this.syncPausedAfterRun = this.isPausedResult(result);
+    }
     if (request.logLabel) {
       this.diag.log("execute", `${request.logLabel}: ${result.message}`, undefined, { urgent: true });
     }
@@ -3758,6 +3769,23 @@ export default class EasySyncPlugin extends Plugin {
    *  「取消同步」；弹框询问与写事务期间为假（那时各自的出口在弹框本身）。 */
   get isSyncEntryCancellable(): boolean {
     return this.entryCancelController !== null;
+  }
+
+  /** True while the last full round is paused and can be resumed. */
+  get isSyncPaused(): boolean {
+    return this.syncPausedAfterRun;
+  }
+
+  /** A full round is running and can take a soft pause request. Side-action
+   *  batches, mutation-recovery observations and the read-only entry
+   *  preparation are not pausable surfaces. */
+  get canPauseSync(): boolean {
+    const progress = this.progressStore.state;
+    return (this.syncExecutor?.isRunning ?? false)
+      && !this.syncPausedAfterRun
+      && !progress.cancelRequested
+      && !progress.pauseRequested
+      && progress.activityKind === "fullSync";
   }
 
   /** Verify the current account matches the vault's bound identity.
@@ -4702,6 +4730,14 @@ export default class EasySyncPlugin extends Plugin {
       || result.message === this.i18n.t("result.cancelled");
   }
 
+  /** Structured pause outcome. `termination` remains "cancelled" for the
+   *  existing drain contracts, so the run fact is the primary signal and the
+   *  localised message is only the legacy fallback. */
+  private isPausedResult(result: SyncResult): boolean {
+    return result.runFacts?.pauseRequested === true
+      || result.message === this.i18n.t("result.paused");
+  }
+
   private isPlanReviewPaused(result: SyncResult): boolean {
     return result.runFacts?.planReviewPaused === true
       || result.message === this.i18n.t("result.pausedForReview");
@@ -4717,6 +4753,7 @@ export default class EasySyncPlugin extends Plugin {
     const outcome = resolveSyncNoticeOutcome(result, {
       pausedForReview: this.isPlanReviewPaused(result),
       cancelled: this.isCancelled(result),
+      paused: this.syncPausedAfterRun,
     }, this.progressStore.state.completedFiles);
     if (
       !outcome
@@ -4729,6 +4766,7 @@ export default class EasySyncPlugin extends Plugin {
       remoteDeletes: "notice.sync.remoteDeletes",
       mixedPending: "notice.sync.mixedPending",
       review: "notice.sync.review",
+      paused: "notice.sync.paused",
       cancelled: "notice.sync.cancelled",
       failed: "notice.sync.failed",
       authExpired: "notice.sync.authExpired",
@@ -4739,6 +4777,7 @@ export default class EasySyncPlugin extends Plugin {
       remoteDeletes: NOTICE_PRIORITY.attention,
       mixedPending: NOTICE_PRIORITY.attention,
       review: NOTICE_PRIORITY.attention,
+      paused: NOTICE_PRIORITY.attention,
       cancelled: NOTICE_PRIORITY.action,
       failed: NOTICE_PRIORITY.failure,
       authExpired: NOTICE_PRIORITY.critical,
@@ -4869,7 +4908,24 @@ export default class EasySyncPlugin extends Plugin {
       });
       return;
     }
-    if (!this.syncExecutor?.isRunning) return;
+    if (!this.syncExecutor?.isRunning) {
+      // A paused round has no executor left to drain;「取消」here only
+      // dismisses the resume offer. Completed files and the baseline stay,
+      // exactly as they would after any manual cancellation.
+      if (this.syncPausedAfterRun) {
+        this.syncPausedAfterRun = false;
+        this.noticeCenter.show({
+          key: "sync-paused-cancelled",
+          message: this.i18n.t("notice.sync.pausedCancelled"),
+          priority: NOTICE_PRIORITY.info,
+          durationMs: 5_000,
+        });
+        this.updateStatusBar();
+        this.syncView?.render();
+      }
+      return;
+    }
+    this.syncPausedAfterRun = false;
     this.progressStore.requestCancel();
     this.scheduleSyncNoticeUpdate();
     this.syncExecutor.invalidateLifecycle("cancel");
@@ -4886,6 +4942,43 @@ export default class EasySyncPlugin extends Plugin {
       this.diag.warn("execute", "sync did not drain within 30s timeout");
     } else {
       this.diag.log("execute", "sync drained after cancellation");
+    }
+
+    this.updateStatusBar();
+    this.syncView?.render();
+  }
+
+  /** Soft-stop the running full round. The executor stops scheduling at its
+   *  next checkpoint without aborting the in-flight request; every file that
+   *  already settled keeps its history/baseline row, so「继续同步」is the
+   *  ordinary manual entry and naturally skips completed work. */
+  async pauseSync(): Promise<void> {
+    if (!this.canPauseSync) return;
+    const executor = this.syncExecutor;
+    if (!executor) return;
+    this.progressStore.requestPause();
+    executor.requestPause();
+    this.diag.log("execute", "sync pause requested, waiting for checkpoint...");
+    this.scheduleSyncNoticeUpdate();
+    this.updateStatusBar();
+    this.syncView?.render();
+
+    const deadline = Date.now() + 30_000;
+    while (executor.isRunning && Date.now() < deadline) {
+      await new Promise<void>((resolve) => compatSetTimeout(() => resolve(), 100));
+    }
+
+    if (executor.isRunning) {
+      this.diag.warn("execute", "sync did not pause within 30s timeout");
+    } else {
+      this.diag.log("execute", "sync stopped after pause request");
+    }
+
+    // The round may have settled between the click and the first checkpoint.
+    // With the entry lock released and no paused outcome, the flag would
+    // otherwise leave「正在暂停…」painted over a finished round.
+    if (!executor.isRunning && !this.isSyncEntryInProgress && !this.syncPausedAfterRun) {
+      this.progressStore.clearPauseRequest();
     }
 
     this.updateStatusBar();
@@ -5081,6 +5174,8 @@ export default class EasySyncPlugin extends Plugin {
         ...(preResetReportFile !== undefined ? { preResetReportFile } : {}),
         pluginVersion: this.manifest.version,
       };
+      // Reset wiped the state the paused round would resume from.
+      this.syncPausedAfterRun = false;
       // 规则行的「已读」记忆随重置一并清空（2026-10-12 用户裁决）：重置是用户的
       // 大扫除出口，设置页的规则随之重新显示——不再单设恢复入口、零新增文案。
       this.acknowledgedRules = [];
@@ -5311,6 +5406,12 @@ export default class EasySyncPlugin extends Plugin {
     },
   ): Promise<void> {
     const harmlessRejectedRun = result.message === this.i18n.t("result.alreadyRunning");
+    // A pause click can land after the executor settled but while its result
+    // is still being handled. The settled round owns the truth: only a paused
+    // result keeps the request alive.
+    if (!this.syncPausedAfterRun && !this.syncExecutor?.isRunning) {
+      this.progressStore.clearPauseRequest();
+    }
     const retryableMutationRecovery =
       result.mutationRecovery?.state === "network-unavailable"
       && !result.authExpired
@@ -12214,6 +12315,19 @@ export default class EasySyncPlugin extends Plugin {
     // form through the drain window made it the only carrier still claiming
     // work is moving (2026-09-29 三载体一致性门实测；is-cancelling 着色规则自
     // 2026-08-26 起就是备位，本轮启用，文案复用侧栏现役短句).
+    // A pending pause uses the same wide alert carrier as cancellation (the
+    // run is still moving until its checkpoint), with its own wording so the
+    // request is never read as a cancellation.
+    if (this.progressStore.state.pauseRequested) {
+      this.renderStatusBarItem(
+        this.statusBarEl,
+        RIBBON_STATUS_ICONS.cancelling,
+        "cancelling",
+        t("syncView.pausing"),
+      );
+      return;
+    }
+
     if (this.progressStore.state.cancelRequested) {
       this.renderStatusBarItem(
         this.statusBarEl,
@@ -12367,6 +12481,19 @@ export default class EasySyncPlugin extends Plugin {
       }
       return;
     }
+    // A user-paused round is an attention state with its own resume wording;
+    // the generic automatic-pause sentence would hide the fact that only a
+    // checkpoint remains.
+    if (this.syncPausedAfterRun) {
+      this.renderStatusBarItem(
+        this.statusBarEl,
+        RIBBON_STATUS_ICONS.attention,
+        "attention",
+        t("syncView.pausedResume"),
+      );
+      return;
+    }
+
     // The wide status reads an active automatic pause as "attention" (ribbon
     // and sidebar both use `autoSyncPaused`). While it is set every automatic
     // entry stays silent and only a user-initiated round resumes it, so the bar
@@ -12407,7 +12534,8 @@ export default class EasySyncPlugin extends Plugin {
     const status = this.getRibbonStatus();
     const recovery = this.getMutationRecoveryDisplayState();
     const hasHigherPriorityAttention =
-      (this.state?.planReviewActive ?? false)
+      this.syncPausedAfterRun
+      || (this.state?.planReviewActive ?? false)
       || (this.state?.pendingIssues.length ?? 0) > 0
       || (this.state?.pendingConflicts.length ?? 0) > 0
       || (this.state?.pendingRemoteDeletes.length ?? 0) > 0
@@ -12421,11 +12549,13 @@ export default class EasySyncPlugin extends Plugin {
               ? "ribbon.waitingForNetwork"
               : "ribbon.recoveryBlocked",
           )
-        : resolveRibbonStatusLabel(
-            status,
-            this.progressStore.state,
-            this.i18n.t.bind(this.i18n),
-          );
+        : status === "attention" && this.syncPausedAfterRun
+          ? this.i18n.t("ribbon.paused")
+          : resolveRibbonStatusLabel(
+              status,
+              this.progressStore.state,
+              this.i18n.t.bind(this.i18n),
+            );
     setIcon(this.ribbonEl, RIBBON_STATUS_ICONS[status]);
     setTooltip(this.ribbonEl, label);
     this.ribbonEl.setAttr("aria-label", label);
@@ -12437,7 +12567,8 @@ export default class EasySyncPlugin extends Plugin {
     const sideActionRunning = this.syncExecutor?.hasSideActionsInFlight ?? false;
     return resolveRibbonStatus({
       loggedIn: this.auth?.authState.isLoggedIn ?? false,
-      cancelling: this.progressStore.state.cancelRequested,
+      cancelling: this.progressStore.state.cancelRequested
+        || this.progressStore.state.pauseRequested === true,
       // 同步入口占用（检测/准备期）并入运行档：Ribbon 是「点同步」的入口本身，
       // 整段窗口保持「立即同步」会让用户以为没点上（2026-10-10 拍板）。
       syncing: isAnySyncActivityRunning(this.progressStore.state, fullSyncRunning, sideActionRunning)

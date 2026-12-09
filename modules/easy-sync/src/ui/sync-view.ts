@@ -109,6 +109,9 @@ interface StatusPanelState {
   planReviewDetailsState: "ready" | "recovering" | "retry";
   planReviewRefreshed: boolean;
   autoSyncPaused: boolean;
+  /** The last full round stopped through「暂停同步」; the next manual entry
+   *  resumes the same diff instead of starting a discarded-run narrative. */
+  syncPaused: boolean;
   mutationRecovery: MutationRecoveryDisplayState | null;
   latestHistory?: SyncHistoryEntry;
   progress: Readonly<SyncProgressState>;
@@ -220,6 +223,7 @@ export function resolveSyncViewPrimaryAction(input: {
   isLoggedIn: boolean;
   isRunning: boolean;
   canCancel: boolean;
+  syncPaused: boolean;
   planReviewActive: boolean;
   planReviewDetailsState: "ready" | "recovering" | "retry";
   reviewKind: string | null | undefined;
@@ -230,6 +234,9 @@ export function resolveSyncViewPrimaryAction(input: {
 }): SyncViewPrimaryActionKind {
   if (input.isLoggedIn && input.isRunning && input.canCancel) return { kind: "cancel" };
   if (input.isLoggedIn && input.isRunning) return { kind: "processing" };
+  // A paused round owns the next move: continue the same diff, ahead of a
+  // lingering recovery hint or plan-review branch.
+  if (input.isLoggedIn && input.syncPaused) return { kind: "sync-now" };
   if (input.isLoggedIn && input.planReviewActive) {
     if (input.planReviewDetailsState !== "ready") {
       return {
@@ -286,6 +293,9 @@ interface SyncViewContentKeyInput {
   progress: Readonly<SyncProgressState>;
   planReviewActive: boolean;
   planReviewDetailsState: "ready" | "recovering" | "retry";
+  /** Paused-after-run marker; enters the fingerprint so the status panel
+   *  rebuilds from 「取消同步」to「继续同步」without any other visible change. */
+  syncPaused: boolean;
   pendingIssues: PendingIssue[];
   /** Pre-grouped pending issues from doRender — the key builder reuses them
    *  instead of re-running the grouping a second time per render. */
@@ -1607,7 +1617,7 @@ export function buildSyncViewContentKey(
   input: SyncViewContentKeyInput,
 ): string {
   const authKey = `auth:${input.isInitializing ? 1 : 0}:${input.isLoggedIn ? 1 : 0}:${input.isPending ? 1 : 0}:${input.sessionPending ? 1 : 0}`;
-  const runKey = `run:${input.isRunning ? 1 : 0}:${input.canCancel ? 1 : 0}:${input.syncEntryInProgress ? 1 : 0}`;
+  const runKey = `run:${input.isRunning ? 1 : 0}:${input.canCancel ? 1 : 0}:${input.syncEntryInProgress ? 1 : 0}:${input.syncPaused ? 1 : 0}:${input.progress.pauseRequested ? 1 : 0}`;
   const recovery = input.mutationRecovery;
   const recoveryKey = recovery
     ? `recovery:${recovery.kind}:${recovery.total}:${recovery.settled}:${recovery.remaining}:${recovery.retryAt ?? ""}:${recovery.blockReason ?? ""}:${recovery.blockedOperationId ?? ""}:${recovery.manualResolutionAvailable ? 1 : 0}:${recovery.firstPath ?? ""}`
@@ -2562,6 +2572,7 @@ export class EasySyncSyncView extends ItemView {
       planReviewDetailsState,
       planReviewRefreshed,
       autoSyncPaused: this.plugin.autoSyncPaused,
+      syncPaused: this.plugin.isSyncPaused,
       mutationRecovery,
       latestHistory: syncState?.syncHistory[0],
       progress,
@@ -2576,6 +2587,7 @@ export class EasySyncSyncView extends ItemView {
       syncEntryInProgress,
       bodyMode,
       progress,
+      syncPaused: this.plugin.isSyncPaused,
       planReviewActive,
       planReviewDetailsState,
       pendingIssues,
@@ -3483,6 +3495,27 @@ export class EasySyncSyncView extends ItemView {
 
     const actions = panel.createDiv("easy-sync-primary-actions");
     const t = this.plugin.i18n.t.bind(this.plugin.i18n);
+    // A running full round gets「暂停」beside the existing「取消」. The pause
+    // request itself disables the button but leaves cancellation reachable —
+    // the checkpoint window must not become a dead end.
+    if (
+      state.isRunning
+      && !state.syncEntryInProgress
+      && state.progress.activityKind === "fullSync"
+      && !state.progress.cancelRequested
+    ) {
+      const pauseButton = new ButtonComponent(actions)
+        .setButtonText(t(state.progress.pauseRequested
+          ? "syncView.pausing"
+          : "syncView.pauseSync"));
+      if (state.progress.pauseRequested) {
+        pauseButton.setDisabled(true);
+      } else {
+        pauseButton.onClick(() => {
+          void this.plugin.pauseSync();
+        });
+      }
+    }
     const recoveryActionKey = state.mutationRecovery
       ? mutationRecoveryPrimaryActionKey(state.mutationRecovery)
       : null;
@@ -3493,6 +3526,7 @@ export class EasySyncSyncView extends ItemView {
       // 一颗点了只弹 busy 的「立即同步」。
       isRunning: state.isRunning || state.syncEntryInProgress,
       canCancel: state.canCancel,
+      syncPaused: state.syncPaused,
       planReviewActive: state.planReviewActive,
       planReviewDetailsState: state.planReviewDetailsState,
       reviewKind: this.plugin.state?.planReviewAuthorization?.reviewKind,
@@ -3507,6 +3541,15 @@ export class EasySyncSyncView extends ItemView {
       state,
       t,
     });
+    // Mirrors the reference dock: a paused round offers「继续同步」as the
+    // primary action and「取消」as the way to dismiss the resume offer.
+    if (state.syncPaused && !state.isRunning && !state.syncEntryInProgress) {
+      new ButtonComponent(actions)
+        .setButtonText(t("syncView.cancelSync"))
+        .onClick(() => {
+          void this.plugin.cancelSync();
+        });
+    }
   }
 
   /**
@@ -3601,9 +3644,11 @@ export class EasySyncSyncView extends ItemView {
         // Waiting/exhausted recovery uses the same entry and execution path;
         // only the visible label is "Retry" because it describes the user's
         // next move more honestly than a fresh sync.
-        const label = state.mutationRecovery?.kind === "waiting-network"
-          ? t("syncView.recovery.retry")
-          : t("command.syncNow");
+        const label = state.syncPaused
+          ? t("syncView.resumeSync")
+          : state.mutationRecovery?.kind === "waiting-network"
+            ? t("syncView.recovery.retry")
+            : t("command.syncNow");
         new ButtonComponent(actions)
           .setButtonText(label)
           .setCta()
@@ -3871,6 +3916,7 @@ export class EasySyncSyncView extends ItemView {
     planReviewActive: boolean;
     planReviewRefreshed: boolean;
     autoSyncPaused: boolean;
+    syncPaused: boolean;
     mutationRecovery: MutationRecoveryDisplayState | null;
     latestHistory?: SyncHistoryEntry;
     progress: Readonly<SyncProgressState>;
@@ -3884,6 +3930,17 @@ export class EasySyncSyncView extends ItemView {
     if (!state.isLoggedIn && state.isPending) {
       return { status: "loggedOut", label: t("syncView.status.awaitingLogin") };
     }
+    // The pause request is still in its checkpoint window: the run is moving,
+    // but「正在暂停…」must not be mistaken for a cancellation.
+    if (state.progress.pauseRequested) {
+      return { status: "cancelling", label: t("syncView.pausing") };
+    }
+    // A settled soft stop keeps its own resume sentence ahead of the generic
+    // automatic-pause attention copy (the latter is still set in settings for
+    // the next auto entry, but this round's next move is「继续同步」).
+    if (state.syncPaused && !state.isRunning && !state.syncEntryInProgress) {
+      return { status: "attention", label: t("syncView.pausedResume") };
+    }
 
     const status = resolveRibbonStatus({
       loggedIn: state.isLoggedIn,
@@ -3892,6 +3949,7 @@ export class EasySyncSyncView extends ItemView {
       needsAttention: state.pendingCount > 0
         || state.planReviewActive
         || state.autoSyncPaused
+        || state.syncPaused
         || state.mutationRecovery !== null,
       recentSuccess: state.lastSyncTime > 0,
     });
@@ -3940,7 +3998,11 @@ export class EasySyncSyncView extends ItemView {
         if (state.latestHistory && state.latestHistory.status !== "success") {
           return {
             status,
-            label: t(`syncView.history.status.${state.latestHistory.status}`),
+            label: t(
+              state.latestHistory.runFacts?.pauseRequested
+                ? "syncView.history.status.paused"
+                : `syncView.history.status.${state.latestHistory.status}`,
+            ),
           };
         }
         return { status, label: t("syncView.history.status.partial") };
@@ -5346,7 +5408,9 @@ export class EasySyncSyncView extends ItemView {
         }),
       );
       main.createSpan(`easy-sync-history-status is-${entry.status}`).setText(
-        t(`syncView.history.status.${entry.status}`),
+        t(entry.runFacts?.pauseRequested
+          ? "syncView.history.status.paused"
+          : `syncView.history.status.${entry.status}`),
       );
 
       const body = details.createDiv("easy-sync-history-detail");

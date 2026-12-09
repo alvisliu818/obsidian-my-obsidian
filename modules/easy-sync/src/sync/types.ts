@@ -794,6 +794,10 @@ export interface SyncRunFacts {
    * Structured replacement for localised-message sniffing
    * (review 2026-09-02, C9/C13 cross-cluster finding 6). */
   planReviewPaused?: boolean;
+  /** True when the user paused a running round. `termination` stays
+   * "cancelled" so every existing drain/cleanup contract keeps working, but
+   * the UI can offer「继续同步」instead of treating it as a discarded run. */
+  pauseRequested?: boolean;
   /** True when automatic sync hit the threshold gate but proceeded without
    * pausing (direction 3, user decision 2026-09-02): the caller shows a
    * one-line summary notice instead of the durable review flow. */

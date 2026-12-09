@@ -96,6 +96,10 @@ export interface SyncProgressState {
   currentActionType?: SyncActionType;
   /** True after the user requests cancellation and before the run settles */
   cancelRequested: boolean;
+  /** True after the user requests a pause and before the run settles. The run
+   *  stops at its next checkpoint; the already-completed files and baseline
+   *  stay in place, so a later manual round resumes from the same diff. */
+  pauseRequested?: boolean;
   /** Recently completed files (newest last, capped at 100 to avoid unbounded growth) */
   completedFiles: FileProgress[];
   /** True number of completed file actions this run; the retained list above is capped for display. */
@@ -170,6 +174,7 @@ export class SyncProgressStore {
       currentItemTotalBytes: 0,
       currentItemComplete: false,
       cancelRequested: false,
+      pauseRequested: false,
       completedFiles: [],
       completedCount: 0,
       startedAt: 0,
@@ -191,6 +196,7 @@ export class SyncProgressStore {
       currentItemTotalBytes: 0,
       currentItemComplete: false,
       cancelRequested: false,
+      pauseRequested: false,
       completedFiles: [],
       completedCount: 0,
       startedAt: 0,
@@ -249,6 +255,17 @@ export class SyncProgressStore {
 
   requestCancel(): void {
     this._state.cancelRequested = true;
+    this._state.pauseRequested = false;
+  }
+
+  requestPause(): void {
+    this._state.pauseRequested = true;
+  }
+
+  /** Drop a pause request that no longer owns a live round (the run settled
+   *  normally between the click and its first checkpoint). */
+  clearPauseRequest(): void {
+    this._state.pauseRequested = false;
   }
 
   finish(): void {
@@ -259,6 +276,7 @@ export class SyncProgressStore {
     this._state.currentItemComplete = false;
     this._state.currentActionType = undefined;
     this._state.cancelRequested = false;
+    this._state.pauseRequested = false;
   }
 
   /** Record a completed file */
@@ -327,6 +345,7 @@ export class SyncProgressStore {
     this._state.activityKind = activityKind;
     this._state.startedAt = Date.now();
     this._state.cancelRequested = false;
+    this._state.pauseRequested = false;
     this._state.completedFiles = [];
     this._state.completedCount = 0;
     this._state.recoveryVerification = undefined;
@@ -342,6 +361,7 @@ export class SyncProgressStore {
     this._state.currentItemComplete = false;
     this._state.currentActionType = undefined;
     this._state.cancelRequested = false;
+    this._state.pauseRequested = false;
     if (this._state.startedAt === 0) this._state.startedAt = Date.now();
   }
 

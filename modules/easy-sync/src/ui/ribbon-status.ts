@@ -56,6 +56,9 @@ export function resolveRibbonStatusLabel(
   progress: Readonly<SyncProgressState>,
   t: SyncStatusTranslator,
 ): string {
+  if (status === "cancelling") {
+    return t(progress.pauseRequested ? "ribbon.pausing" : "ribbon.cancelling");
+  }
   if (status !== "syncing") return t(`ribbon.${status}`);
   const activity = resolveSyncActivityPresentation(progress);
   const phase = trimSyncActivityLabel(translateSyncActivity(activity, t));

@@ -1169,9 +1169,11 @@ function buildAutoSyncPage(
   const autoSyncDesc = (): string =>
     !plugin.isAutoSyncMasterEnabled()
       ? t("settings.autoSync.desc.disabled")
-      : plugin.autoSyncPaused
-        ? t("settings.autoSync.desc.paused")
-        : t("settings.autoSync.desc.enabled");
+      : plugin.isSyncPaused
+        ? t("settings.autoSync.desc.userPaused")
+        : plugin.autoSyncPaused
+          ? t("settings.autoSync.desc.paused")
+          : t("settings.autoSync.desc.enabled");
   return {
     type: "page",
     name: t("settings.autoSync.name"),
