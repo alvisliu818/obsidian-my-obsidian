@@ -23,15 +23,22 @@ export function setShowWorkspaces(on: boolean): void {
 
 const KEY_SHOW_HELP_BUTTON = "show_help_button";
 const [showHelpButtonSig, setShowHelpButtonSig] = createSignal(true);
+let showHelpButtonListener: ((on: boolean) => void) | null = null;
 
 /** Reactive device preference for the corner "?" button (GH #926); reading is O(1).
  *  Off hides only the button: the help menu still opens from the palette and
  *  Settings → Help & diagnostics lists the same entries. */
 export const showHelpButton = showHelpButtonSig;
 
+/** Embed hook: observe user-driven changes without changing persistence. */
+export function setShowHelpButtonListener(listener: ((on: boolean) => void) | null): void {
+  showHelpButtonListener = listener;
+}
+
 /** One device write; failure rolls back and toasts through the shared preference writer. */
 export function setShowHelpButton(on: boolean): void {
   writePreference(showHelpButtonSig, setShowHelpButtonSig, on, next => backend().setAppBool(KEY_SHOW_HELP_BUTTON, next), msg("toast-save-help-button-failed"));
+  showHelpButtonListener?.(on);
 }
 
 const KEY_QUERY_TEXT_OPEN = "query_text_open";

@@ -42,6 +42,7 @@ export interface BridgeOptions {
 /** The subset of Tine device prefs the iframe reports back after its own UI changes. */
 export interface TineEditorPrefsPatch {
   wideMode?: boolean;
+  showHelpButton?: boolean;
   shortcuts?: Record<string, TineShortcutBinding>;
 }
 
@@ -963,11 +964,12 @@ export class TineBridge {
         }
       }
       case "editor.prefs.patch": {
-        const raw = payload as { wideMode?: unknown; shortcuts?: unknown } | undefined;
+        const raw = payload as { wideMode?: unknown; showHelpButton?: unknown; shortcuts?: unknown } | undefined;
         const patch: TineEditorPrefsPatch = {};
         if (typeof raw?.wideMode === "boolean") patch.wideMode = raw.wideMode;
+        if (typeof raw?.showHelpButton === "boolean") patch.showHelpButton = raw.showHelpButton;
         if (raw?.shortcuts !== undefined) patch.shortcuts = normalizeShortcutOverrides(raw.shortcuts);
-        if (patch.wideMode === undefined && patch.shortcuts === undefined) return false;
+        if (patch.wideMode === undefined && patch.showHelpButton === undefined && patch.shortcuts === undefined) return false;
         this.onEditorPrefsChange?.(patch);
         return true;
       }

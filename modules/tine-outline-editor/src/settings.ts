@@ -217,6 +217,15 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 				}),
 			);
 
+		new Setting(containerEl)
+			.setName("显示帮助悬浮按钮")
+			.setDesc("Tine 编辑区右下角的 ? 帮助悬浮图标；默认关闭。关闭后仍可从命令面板或 Tine 设置打开帮助。")
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.editorPrefs().showHelpButton).onChange(async (value) => {
+					await this.tine.updateEditorPrefs({ showHelpButton: value });
+				}),
+			);
+
 		this.shortcutSettings(containerEl);
 
 		new Setting(containerEl)

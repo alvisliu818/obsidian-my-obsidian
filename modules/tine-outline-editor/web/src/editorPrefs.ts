@@ -18,6 +18,7 @@ import { setAutoEmbedVideoLinks } from "@tine/pasteSettings";
 import { setHoverPreviewDelaySeconds } from "@tine/hoverPreviewSettings";
 import { setSpaceAfterRefCompletion } from "@tine/refCompletionSettings";
 import { setCopyStripCollapsed, setRefClickZoom } from "@tine/copySettings";
+import { setShowHelpButton, setShowHelpButtonListener, showHelpButton } from "@tine/navSettings";
 import { shortcutOverrides, setShortcutOverrides, setWideMode, wideMode } from "@tine/ui";
 import { commandDefaults } from "@tine/keybindings";
 import {
@@ -36,11 +37,14 @@ export interface EditorPrefs {
   copyStripCollapsed: boolean;
   refClickZoom: boolean;
   wideMode: boolean;
+  showHelpButton: boolean;
   shortcuts: Record<string, TineShortcutBinding>;
 }
 
 /** 宿主刚下发的宽屏值：信号变化若与之相同，是宿主回放，不再反向上报。 */
 let hostWide: boolean | null = null;
+/** 宿主正在应用帮助按钮开关时，Tine 的写入回调不要回声。 */
+let applyingHostHelp = false;
 /** 宿主刚下发的快捷键覆盖（JSON），用于区分回放和用户在 Tine 里的修改。 */
 let hostShortcuts: string | null = null;
 
@@ -80,6 +84,10 @@ export function applyEditorPrefs(raw: unknown): void {
     hostWide = prefs.wideMode;
     setWideMode(prefs.wideMode);
   }
+  if (typeof prefs.showHelpButton === "boolean" && showHelpButton() !== prefs.showHelpButton) {
+    applyingHostHelp = true;
+    setShowHelpButton(prefs.showHelpButton);
+  }
   if (prefs.shortcuts !== undefined) {
     const shortcuts = normalizeShortcutOverrides(prefs.shortcuts);
     hostShortcuts = JSON.stringify(shortcuts);
@@ -102,6 +110,17 @@ export function installEditorPrefs(): void {
     latest = payload;
     applyEditorPrefs(payload);
   };
+  // Tine's own settings toggle calls setShowHelpButton(); report that write
+  // back, but ignore the one the host just asked us to apply.
+  setShowHelpButtonListener((value) => {
+    if (applyingHostHelp) {
+      applyingHostHelp = false;
+      return;
+    }
+    void rpc("editor.prefs.patch", { showHelpButton: value }).catch((error) => {
+      console.error("Tine outline: saving help button failed", error);
+    });
+  });
   const boot = new URLSearchParams(window.location.search).get("prefs");
   if (boot) {
     try {

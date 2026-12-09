@@ -58,6 +58,8 @@ export interface TineEditorPrefs {
 	refClickZoom: boolean;
 	/** 宽屏模式：正文铺满窗格；关闭即窄屏阅读宽度。 */
 	wideMode: boolean;
+	/** Tine 编辑区右下角的帮助悬浮图标；默认关闭。 */
+	showHelpButton: boolean;
 	/** Tine 命令的键位覆盖，id → Tine 的绑定语法（字符串或备选数组）。 */
 	shortcuts: Record<string, TineShortcutBinding>;
 }
@@ -71,6 +73,7 @@ export const DEFAULT_TINE_EDITOR: TineEditorPrefs = {
 	copyStripCollapsed: true,
 	refClickZoom: false,
 	wideMode: false,
+	showHelpButton: false,
 	shortcuts: {},
 };
 
@@ -401,6 +404,7 @@ export default class TineOutlinePlugin extends Plugin {
 				copyStripCollapsed: editor.copyStripCollapsed !== false,
 				refClickZoom: editor.refClickZoom === true,
 				wideMode: editor.wideMode === true,
+				showHelpButton: editor.showHelpButton === true,
 				shortcuts: normalizeShortcutOverrides(editor.shortcuts),
 			},
 		};
