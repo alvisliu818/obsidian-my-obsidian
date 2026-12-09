@@ -6,7 +6,7 @@
  * part of opening a page. The host sends the note's name and current text; the
  * page is refreshed in the graph (no write back) and opened in place.
  */
-import { firstLoadDone } from "@tine/graphSession";
+import { firstLoadDone, graphMeta } from "@tine/graphSession";
 import { mainPaneRouter } from "@tine/router";
 import { graphSession } from "./graphRemote";
 import { onHostEvent, rpc } from "./rpc";
@@ -40,6 +40,16 @@ export function installPageSwitch(hostReady: Promise<void> = Promise.resolve()):
       void rpc("page.pong", { nonce: (payload as { nonce?: number })?.nonce }).catch(
         () => undefined
       );
+      return;
+    }
+    if (name === "journal.format") {
+      // The host is about to open Journals and wants the graph's real title
+      // format, not the host setting. A stale preload answers the default and
+      // is rebuilt rather than left showing `Dec 9th, 2026`.
+      void rpc("journal.format", {
+        id: (payload as { id?: number })?.id,
+        format: graphMeta()?.journal_page_title_format ?? "",
+      }).catch(() => undefined);
       return;
     }
     if (name === "route.journals") {

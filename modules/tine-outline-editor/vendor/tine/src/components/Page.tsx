@@ -48,7 +48,7 @@ import { PageBreadcrumb } from "./PageBreadcrumb";
 import { visibleBody, isRenderHiddenPageProp } from "../render/block";
 import { InlineText, PageRef } from "../render/inline";
 import { EmojiText } from "../render/emoji";
-import { journalTitle, currentDayKey, localDateFromDayKey, localDayKey, appNow, parseJournalTitle, formatJournal } from "../journal";
+import { journalTitle, currentDayKey, localDateFromDayKey, localDayKey, appNow, parseJournalTitle, displayJournalTitle } from "../journal";
 import { editingId, endEditForSurface, startEditing } from "../editorController";
 import type { BlockDto, PageRead, PageReadSource } from "../types";
 import { tagRef } from "../tags";
@@ -1040,8 +1040,10 @@ function PageSection(props: { page: FeedPage; routed: boolean; children?: JSX.El
   const displayedTitle = createMemo(() => {
     const meta = graphMeta();
     if (props.page.kind !== "journal" || !meta?.journal_page_title_format) return props.page.title;
-    const date = parseJournalTitle(props.page.name);
-    return date ? formatJournal(date, meta.journal_page_title_format) : props.page.title;
+    // A frame booted before the host format landed can still carry feed pages
+    // named with Tine's historical default. Parse those too, then render with
+    // the current graph format; never blank an unparseable name.
+    return displayJournalTitle(props.page.name, meta.journal_page_title_format) ?? props.page.title;
   });
   const pageActionsOpen = () => {
     const menu = contextMenu();
@@ -1314,7 +1316,7 @@ function PageSection(props: { page: FeedPage; routed: boolean; children?: JSX.El
       <Show when={!isPublishedExport() && !props.page.guide}>
         <PageBreadcrumb
           pageName={props.page.name}
-          pageLabel={props.page.title}
+          pageLabel={displayedTitle()}
           pageTarget={pageTarget()}
           roots={props.page.roots}
           surface={editSurface()}

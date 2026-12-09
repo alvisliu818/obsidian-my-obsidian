@@ -210,6 +210,23 @@ export class TineEditorHost {
       }
     }
 
+    // A frame preloaded before the configured format landed uses Tine's
+    // default journal names. Ask the live graph; a mismatch means a rebuild
+    // from the host snapshot is cheaper than leaving "Dec 9th, 2026" on screen.
+    const expectedFormat = this.plugin.journalTitleFormat().trim();
+    if (expectedFormat) {
+      const actualFormat = await this.bridge!.journalFormat();
+      if (actualFormat !== null && actualFormat !== expectedFormat) {
+        this.destroy();
+        const mounted = await this.coldMount(null);
+        if (!mounted.ok) return mounted;
+        this.adopt(view, container);
+        if (!(await this.bridge!.waitReady(90_000))) {
+          return { ok: false, message: "Tine 前端尚未就绪，请重开这个标签页。" };
+        }
+      }
+    }
+
     if (await this.bridge!.openJournals()) return { ok: true };
     return { ok: false, message: "Tine 没有响应 Journals 切换，请重开这个标签页。" };
   }

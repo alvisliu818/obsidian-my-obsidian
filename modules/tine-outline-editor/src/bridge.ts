@@ -180,6 +180,8 @@ export class TineBridge {
   private openWaiter: { id: number; settle: (ok: boolean) => void } | null = null;
   private routeSeq = 0;
   private routeWaiter: { id: number; settle: (ok: boolean) => void } | null = null;
+  private formatSeq = 0;
+  private formatWaiter: { id: number; settle: (format: string | null) => void } | null = null;
   private pingSeq = 0;
   private readonly kernelEventOff: () => void;
 
@@ -338,6 +340,39 @@ export class TineBridge {
   }
 
   /**
+   * Ask which journal title format the live browser graph is actually using.
+   * A frame preloaded before the host format was applied (or built from an old
+   * full snapshot) answers with the default, so the Journals command can
+   * rebuild it instead of showing `Dec 9th, 2026` forever.
+   */
+  async journalFormat(): Promise<string | null> {
+    if (this.disposed || !this.ready) return null;
+    const id = ++this.formatSeq;
+    const answer = new Promise<string | null>((resolve) => {
+      const timer = window.setTimeout(() => {
+        if (this.formatWaiter?.id === id) this.formatWaiter = null;
+        resolve(null);
+      }, 2_000);
+      this.formatWaiter = {
+        id,
+        settle: (format) => {
+          window.clearTimeout(timer);
+          resolve(format);
+        },
+      };
+    });
+    this.notify("journal.format", { id });
+    return answer;
+  }
+
+  private formatReply(payload: { id?: number; format?: string }): void {
+    const waiter = this.formatWaiter;
+    if (!waiter || waiter.id !== payload?.id) return;
+    this.formatWaiter = null;
+    waiter.settle(typeof payload.format === "string" ? payload.format : "");
+  }
+
+  /**
    * Ask the running app to switch to its Journals feed. This is a route
    * change, not a page open, so the graph and the frame stay alive. Returns
    * false when the front end does not acknowledge; the host then rebuilds.
@@ -383,6 +418,8 @@ export class TineBridge {
     this.openWaiter = null;
     this.routeWaiter?.settle(false);
     this.routeWaiter = null;
+    this.formatWaiter?.settle(null);
+    this.formatWaiter = null;
     for (const settle of [...this.readyWaiters]) settle(false);
     this.readyWaiters.clear();
     this.hostWindow.removeEventListener("message", this.onMessage);
@@ -839,6 +876,9 @@ export class TineBridge {
       case "route.opened":
         this.routeOpened(payload as { id?: number; ok?: boolean; reason?: string });
         return true;
+      case "journal.format":
+        this.formatReply(payload as { id?: number; format?: string });
+        return true;
       case "page.pong": {
         const waiter = this.pongWaiter;
         const nonce = (payload as { nonce?: number })?.nonce;
@@ -858,6 +898,13 @@ export class TineBridge {
     }
   }
 
+  private journalConfigText(): string {
+    const format = (this.journalTitleFormat?.() ?? "yyyy_MM_dd")
+      .replace(/\\/g, "\\\\")
+      .replace(/"/g, '\\"');
+    return `{:journal/page-title-format "${format}" :journal/file-name-format "${format}"}`;
+  }
+
   private async snapshot(initialPath?: string): Promise<{ paths: string[]; texts: string[]; times: Record<string, number>; root: string; kernelGraph?: boolean }> {
     if (this.kernelGraph?.()) {
       // 路线二：图在后端。帧仍需要一个「种子」：URL 里的初始页和
@@ -866,11 +913,7 @@ export class TineBridge {
       // 而宿主还没来得及 page.open。日记还需要同一份标题格式，否则页面
       // 名是默认的 `Dec 9th, 2026`，与 URL 里的 `2026_12_09` 不匹配。
       const paths: string[] = ["logseq/config.edn"];
-      const texts: string[] = [
-        `{:journal/page-title-format "${(this.journalTitleFormat?.() ?? "yyyy_MM_dd")
-          .replace(/\\/g, "\\\\")
-          .replace(/"/g, '\\"')}"}`,
-      ];
+      const texts: string[] = [this.journalConfigText()];
       const times: Record<string, number> = {};
       const seedPaths = new Set<string>();
       if (initialPath) {
@@ -915,6 +958,15 @@ export class TineBridge {
       texts.push(this.syncProperties() ? pageTextForTine(parts.raw, parts.body) : parts.body);
       times[entry.path] = entry.time;
       this.times.set(entry.path, entry.time);
+    }
+    // `readVaultSnapshot` only carries Markdown, so the browser graph would
+    // fall back to Tine's default journal title and show "Dec 9th, 2026". Seed
+    // the same minimal config the kernel graph gets; an existing snapshot
+    // config wins, so a real vault's other settings are not overwritten.
+    if (!paths.includes("logseq/config.edn")) {
+      paths.unshift("logseq/config.edn");
+      texts.unshift(this.journalConfigText());
+      times["logseq/config.edn"] = 0;
     }
     return {
       paths,

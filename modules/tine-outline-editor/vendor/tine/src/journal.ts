@@ -235,3 +235,16 @@ export function parseJournalTitle(name: string): Date | null {
   const parts = journalParts(name);
   return parts ? localCalendarDate(parts.y, parts.m - 1, parts.d) : null;
 }
+
+/** Display name for a feed page whose DTO may still carry the old default
+ *  title (`Dec 9th, 2026`). Parse with the graph's configured title first,
+ *  then with Tine's historical default, and render using `fmt`. Never returns
+ *  a guessed name: an unparseable name is left untouched. */
+export function displayJournalTitle(name: string, fmt: string): string | null {
+  let date = parseJournalTitle(name);
+  if (!date) {
+    const parts = parseJournalWith(name, DEFAULT_TITLE_FORMAT);
+    date = parts ? localCalendarDate(parts.y, parts.m - 1, parts.d) : null;
+  }
+  return date ? formatJournal(date, fmt) : null;
+}
