@@ -920,6 +920,25 @@ export function editorCommandFor(e: KeyboardEvent): string | null {
 /** Runnable global commands for the command palette / Ctrl-K Commands group:
  *  every global command with a run handler, with its effective binding. The
  *  switcher itself is excluded (no point launching the launcher). */
+export interface ExternalPaletteCommand {
+  id: string;
+  label: string;
+  english: string;
+  binding: string;
+  run: () => void;
+}
+
+/** Host-provided commands (Obsidian's own command registry, in the embedded
+ *  build) appended to the palette. Kept as a provider rather than a snapshot so
+ *  the host can refresh the catalog without rebuilding Tine's command table. */
+let externalPaletteCommandSource: (() => ExternalPaletteCommand[]) | null = null;
+
+export function setExternalPaletteCommandSource(
+  source: (() => ExternalPaletteCommand[]) | null,
+): void {
+  externalPaletteCommandSource = source;
+}
+
 export function paletteCommands(
   focusedPluginBlock: OwnedPluginBlockSnapshot | null = pluginFocusedBlock() ?? null
 ): { id: string; label: string; english: string; binding: string; run: () => void }[] {
@@ -942,7 +961,8 @@ export function paletteCommands(
         .catch((error) => pushToast(msg("commands-plugin-command-failed", { error: String(error) }), "error"));
     },
   }));
-  return [...builtIn, ...plugins];
+  const external = externalPaletteCommandSource?.() ?? [];
+  return [...builtIn, ...plugins, ...external];
 }
 
 export function runGlobalCommand(id: string): boolean {

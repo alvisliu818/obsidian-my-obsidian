@@ -899,6 +899,23 @@ export class TineBridge {
           return { opened: false };
         }
       }
+      case "commands.list":
+        // Tine's command palette also lists Obsidian's own command registry, so
+        // one launcher reaches both the editor and the vault.
+        return this.app.commands.listCommands().map((command) => ({
+          id: command.id,
+          name: command.name,
+        }));
+      case "commands.run": {
+        const id = String((payload as { id?: unknown })?.id ?? "");
+        if (!id) return false;
+        try {
+          return this.app.commands.executeCommandById(id);
+        } catch (error) {
+          this.timing(`commands.run FAILED id=${id} ${String((error as Error)?.message ?? error)}`);
+          return false;
+        }
+      }
       case "page.diag": {
         const line = String((payload as { line?: unknown })?.line ?? "");
         if (line) this.timing(line);

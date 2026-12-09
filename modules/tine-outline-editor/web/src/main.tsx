@@ -28,6 +28,7 @@ import { installPageSwitch } from "./pageSwitch";
 import { installEditorPrefs } from "./editorPrefs";
 import { installGraphCore } from "./graphCore";
 import { installPageHost } from "./pageHostRemote";
+import { installHostCommands } from "./hostCommands";
 import { rpc } from "./rpc";
 
 // Same style layers as Tine's desktop entry, in the same order.
@@ -133,6 +134,7 @@ try {
   root.replaceChildren();
   // 先换 page host，再挂 App：App 挂载时 document host 就会订阅 page-mail。
   installPageHost();
+  installHostCommands();
   render(() => <App />, root);
   installTreeLinks();
   installPageSwitch(pageHostBound);
