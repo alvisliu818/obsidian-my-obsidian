@@ -226,6 +226,15 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 				}),
 			);
 
+		new Setting(containerEl)
+			.setName("路径栏左右滚动")
+			.setDesc("标签页下方的页面路径超宽时保持单行，可用触控板或 Shift+滚轮左右滚动查看完整路径；不显示滚动条。关闭后沿用原来的换行和省略显示。")
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.editorPrefs().breadcrumbScroll).onChange(async (value) => {
+					await this.tine.updateEditorPrefs({ breadcrumbScroll: value });
+				}),
+			);
+
 		this.shortcutSettings(containerEl);
 
 		new Setting(containerEl)

@@ -38,6 +38,7 @@ export interface EditorPrefs {
   refClickZoom: boolean;
   wideMode: boolean;
   showHelpButton: boolean;
+  breadcrumbScroll: boolean;
   shortcuts: Record<string, TineShortcutBinding>;
 }
 
@@ -87,6 +88,9 @@ export function applyEditorPrefs(raw: unknown): void {
   if (typeof prefs.showHelpButton === "boolean" && showHelpButton() !== prefs.showHelpButton) {
     applyingHostHelp = true;
     setShowHelpButton(prefs.showHelpButton);
+  }
+  if (typeof prefs.breadcrumbScroll === "boolean") {
+    document.documentElement.classList.toggle("tine-breadcrumb-horizontal-scroll", prefs.breadcrumbScroll);
   }
   if (prefs.shortcuts !== undefined) {
     const shortcuts = normalizeShortcutOverrides(prefs.shortcuts);
