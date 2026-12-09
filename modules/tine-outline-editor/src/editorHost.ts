@@ -19,6 +19,7 @@ import * as path from "node:path";
 import { existsSync } from "node:fs";
 import type TineOutlinePlugin from "./main";
 import { TineBridge } from "./bridge";
+import type { TineShortcutCatalogRow } from "./shortcutCatalog";
 import { kernelCall } from "./kernelRegistry";
 import { ensureStaticServer, serverToken } from "./server";
 import type { TineOutlineView } from "./view";
@@ -263,6 +264,24 @@ export class TineEditorHost {
   /** 设置页改了编辑器偏好：推给正在跑的 iframe，不用重开视图。 */
   syncEditorPrefs(): void {
     this.bridge?.applyEditorPrefs(this.plugin.editorPrefs());
+  }
+
+  /**
+   * The settings page asks Tine itself for its command catalogue. A preloaded
+   * frame already has it; a cold plugin starts the hidden frame once so settings
+   * never has to guess labels or default bindings.
+   */
+  async requestShortcutCatalog(): Promise<TineShortcutCatalogRow[] | null> {
+    if (this.disposed) return null;
+    this.preload();
+    const deadline = Date.now() + 20_000;
+    while (!this.bridge && Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, 100));
+    }
+    const bridge = this.bridge;
+    if (!bridge) return null;
+    if (!(await bridge.waitReady(45_000))) return null;
+    return bridge.requestShortcutCatalog();
   }
 
   /** 读内核 GraphMeta；没有活着的 iframe 时返回 null（内核可能还没起来）。 */

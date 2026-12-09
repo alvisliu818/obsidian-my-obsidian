@@ -11,6 +11,7 @@ import type { App, TFile } from "obsidian";
 import { normalizePath, TFile as TFileClass } from "obsidian";
 import { mergeProperties, pageTextForTine, splitFrontmatter, headerToPreamble } from "./properties";
 import { kernelCall, onKernelEvent } from "./kernelRegistry";
+import { normalizeShortcutCatalog, normalizeShortcutOverrides, type TineShortcutBinding, type TineShortcutCatalogRow } from "./shortcutCatalog";
 
 export interface BridgeOptions {
   app: App;
@@ -41,6 +42,7 @@ export interface BridgeOptions {
 /** The subset of Tine device prefs the iframe reports back after its own UI changes. */
 export interface TineEditorPrefsPatch {
   wideMode?: boolean;
+  shortcuts?: Record<string, TineShortcutBinding>;
 }
 
 /** The host half of `links.*`: the view closes over its own leaf and plugin. */
@@ -189,6 +191,8 @@ export class TineBridge {
   private routeWaiter: { id: number; settle: (ok: boolean) => void } | null = null;
   private formatSeq = 0;
   private formatWaiter: { id: number; settle: (format: string | null) => void } | null = null;
+  private shortcutSeq = 0;
+  private shortcutWaiter: { id: number; settle: (rows: TineShortcutCatalogRow[]) => void } | null = null;
   private pingSeq = 0;
   private readonly kernelEventOff: () => void;
 
@@ -388,6 +392,38 @@ export class TineBridge {
   }
 
   /**
+   * Ask the live app for its remappable command catalogue. The plugin settings
+   * page needs labels and defaults that only Tine knows; a frame that is still
+   * loading answers later, while a dead one just times out.
+   */
+  async requestShortcutCatalog(timeoutMs = 8_000): Promise<TineShortcutCatalogRow[] | null> {
+    if (this.disposed || !this.ready) return null;
+    const id = ++this.shortcutSeq;
+    const answer = new Promise<TineShortcutCatalogRow[] | null>((resolve) => {
+      const timer = window.setTimeout(() => {
+        if (this.shortcutWaiter?.id === id) this.shortcutWaiter = null;
+        resolve(null);
+      }, timeoutMs);
+      this.shortcutWaiter = {
+        id,
+        settle: (rows) => {
+          window.clearTimeout(timer);
+          resolve(rows);
+        },
+      };
+    });
+    this.notify("editor.shortcuts.request", { id });
+    return answer;
+  }
+
+  private shortcutCatalogReply(payload: { id?: number; rows?: unknown }): void {
+    const waiter = this.shortcutWaiter;
+    if (!waiter || waiter.id !== payload?.id) return;
+    this.shortcutWaiter = null;
+    waiter.settle(normalizeShortcutCatalog(payload.rows));
+  }
+
+  /**
    * Ask the running app to switch to its Journals feed. This is a route
    * change, not a page open, so the graph and the frame stay alive. Returns
    * false when the front end does not acknowledge; the host then rebuilds.
@@ -435,6 +471,7 @@ export class TineBridge {
     this.routeWaiter = null;
     this.formatWaiter?.settle(null);
     this.formatWaiter = null;
+    this.shortcutWaiter = null;
     for (const settle of [...this.readyWaiters]) settle(false);
     this.readyWaiters.clear();
     this.hostWindow.removeEventListener("message", this.onMessage);
@@ -926,9 +963,16 @@ export class TineBridge {
         }
       }
       case "editor.prefs.patch": {
-        const raw = payload as { wideMode?: unknown } | undefined;
-        if (typeof raw?.wideMode !== "boolean") return false;
-        this.onEditorPrefsChange?.({ wideMode: raw.wideMode });
+        const raw = payload as { wideMode?: unknown; shortcuts?: unknown } | undefined;
+        const patch: TineEditorPrefsPatch = {};
+        if (typeof raw?.wideMode === "boolean") patch.wideMode = raw.wideMode;
+        if (raw?.shortcuts !== undefined) patch.shortcuts = normalizeShortcutOverrides(raw.shortcuts);
+        if (patch.wideMode === undefined && patch.shortcuts === undefined) return false;
+        this.onEditorPrefsChange?.(patch);
+        return true;
+      }
+      case "editor.shortcuts.catalog": {
+        this.shortcutCatalogReply(payload as { id?: number; rows?: unknown });
         return true;
       }
       case "page.diag": {

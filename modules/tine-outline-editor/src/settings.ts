@@ -1,7 +1,13 @@
-import { App, PluginSettingTab, Setting } from "obsidian";
+import { App, Modal, Notice, PluginSettingTab, Setting } from "obsidian";
 import type TineOutlinePlugin from "./main";
 import type { TineCoreFlag } from "./main";
 import { normalizeFolders } from "./routing";
+import {
+	formatShortcutInput,
+	parseShortcutInput,
+	type TineShortcutBinding,
+	type TineShortcutCatalogRow,
+} from "./shortcutCatalog";
 
 /** 新建 journal 的默认日期格式：与现有 `2026_09_19.md` 文件同名。 */
 export const DEFAULT_JOURNAL_TITLE_FORMAT = "yyyy_MM_dd";
@@ -25,6 +31,11 @@ const JOURNAL_TITLE_FORMATS: ReadonlyArray<[value: string, example: string]> = [
  */
 export class TineOutlineSettingTab extends PluginSettingTab {
 	private saveTimer: number | null = null;
+	/** Shortcut section DOM and rows, refreshed asynchronously from the iframe. */
+	private shortcutListEl: HTMLElement | null = null;
+	private shortcutRows: TineShortcutCatalogRow[] = [];
+	private shortcutFilter = "";
+	private shortcutRequest = 0;
 
 	constructor(app: App, plugin: TineOutlinePlugin) {
 		super(app, plugin);
@@ -205,6 +216,8 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 					await this.tine.updateEditorPrefs({ refClickZoom: value });
 				}),
 			);
+
+		this.shortcutSettings(containerEl);
 
 		new Setting(containerEl)
 			.setName("Journal 日期格式")
@@ -396,6 +409,174 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 	 * 内核图形开关：值不在 data.json，而是 config.edn。当前值来自 bridge 读到的
 	 * GraphMeta（iframe 启动时缓存）；改动直接写内核，写完用回传的 meta 校正 UI。
 	 */
+	/**
+	 * Tine 自带设置页的「快捷键」搬到这里：命令目录由运行中的 Tine iframe
+	 * 提供（label / 默认键位 / scope 都只有 Tine 知道），插件只保存覆盖。
+	 * 输入框接受 Tine 的绑定语法（`t w` 是两段序列，多个备选用逗号分隔），
+	 * 也可以点键盘按钮直接录制一个组合键。
+	 */
+	private shortcutSettings(containerEl: HTMLElement): void {
+		new Setting(containerEl).setName("Tine 快捷键").setHeading();
+		containerEl.createEl("p", {
+			cls: "setting-item-description",
+			text:
+				"这里直接修改 Tine 自己的命令键位，和 Tine 设置页的 Keyboard shortcuts 是同一份覆盖：保存进插件 data.json，重启后继续生效；"
+				+ "在 Tine 里改键位也会回写到这里。输入框里 t w 表示依次按 t、w 两段；多个备选键位用逗号分隔；留空表示解除绑定。",
+		});
+
+		new Setting(containerEl)
+			.setName("筛选命令")
+			.setDesc("按命令名、命令 id 或当前键位过滤；命令很多时用它快速定位。")
+			.addText((text) =>
+				text
+					.setPlaceholder("例如 toggle-wide-mode 或 t w")
+					.onChange((value) => {
+						this.shortcutFilter = value.trim();
+						this.renderShortcutRows();
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName("刷新命令目录")
+			.setDesc("目录由当前 Tine 前端提供；Tine 尚未启动时会在后台预热后读取。")
+			.addButton((button) =>
+				button
+					.setButtonText("刷新")
+					.setTooltip("重新从 Tine 读取命令与当前键位")
+					.onClick(() => void this.loadShortcutRows(true)),
+			);
+
+		this.shortcutFilter = "";
+		this.shortcutListEl = containerEl.createDiv({ cls: "tine-shortcut-list" });
+		this.shortcutRows = this.tine.shortcutCatalog();
+		if (this.shortcutRows.length > 0) this.renderShortcutRows();
+		else {
+			this.shortcutListEl.createEl("p", {
+				cls: "setting-item-description",
+				text: "正在从 Tine 读取快捷键目录…",
+			});
+		}
+		void this.loadShortcutRows(false);
+	}
+
+	private async loadShortcutRows(manual: boolean): Promise<void> {
+		const request = ++this.shortcutRequest;
+		const rows = await this.tine.refreshShortcutCatalog();
+		if (request !== this.shortcutRequest || !this.shortcutListEl) return;
+		if (rows && rows.length > 0) {
+			this.shortcutRows = rows;
+			this.renderShortcutRows();
+			if (manual) new Notice(`已读取 ${rows.length} 个 Tine 命令的快捷键`);
+			return;
+		}
+		if (this.shortcutRows.length > 0) {
+			this.renderShortcutRows();
+			return;
+		}
+		this.shortcutListEl.empty();
+		this.shortcutListEl.createEl("p", {
+			cls: "setting-item-description",
+			text:
+				"暂时读不到 Tine 的快捷键目录。请先打开一次 Tine 视图，或确认 Tine 前端已经构建并部署；"
+				+ "读取成功后这里会自动出现命令列表。",
+		});
+	}
+
+	private renderShortcutRows(): void {
+		const list = this.shortcutListEl;
+		if (!list) return;
+		list.empty();
+		const terms = this.shortcutFilter.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+		const matches = (...values: (string | undefined)[]) => {
+			const text = values.filter(Boolean).join(" ").toLocaleLowerCase();
+			return terms.every((term) => text.includes(term));
+		};
+		const rows = this.shortcutRows.filter((row) =>
+			matches(row.label, row.english, row.id, formatShortcutInput(row.effective), row.binding),
+		);
+		if (rows.length === 0) {
+			list.createEl("p", {
+				cls: "setting-item-description",
+				text: this.shortcutRows.length === 0 ? "还没有读到命令目录。" : "没有匹配的 Tine 命令。",
+			});
+			return;
+		}
+
+		const groups: { scope: TineShortcutCatalogRow["scope"]; title: string; description: string }[] = [
+			{ scope: "global", title: "全局快捷键", description: "应用各处可用；带修饰键的组合优先。" },
+			{ scope: "select", title: "选择模式", description: "没有文本编辑器焦点、选中块或页面时可用。" },
+			{ scope: "editor", title: "编辑状态", description: "在块编辑器里打字时可用。" },
+		];
+		for (const group of groups) {
+			const groupRows = rows.filter((row) => row.scope === group.scope);
+			if (groupRows.length === 0) continue;
+			const section = list.createDiv({ cls: "tine-shortcut-group" });
+			section.createEl("h4", { text: group.title });
+			section.createEl("p", { cls: "setting-item-description", text: group.description });
+			for (const row of groupRows) this.shortcutRow(section, row);
+		}
+	}
+
+	private shortcutRow(containerEl: HTMLElement, row: TineShortcutCatalogRow): void {
+		const defaultText = row.binding || "无";
+		const aliasText = row.alias ? ` · 备用 ${row.alias}` : "";
+		const setting = new Setting(containerEl)
+			.setName(row.label)
+			.setDesc(`${row.id} · 默认 ${defaultText}${aliasText}${row.overridden ? " · 已自定义" : ""}`);
+
+		setting.addText((text) => {
+			text
+				.setPlaceholder("未绑定")
+				.setValue(formatShortcutInput(row.effective))
+				.onChange(() => undefined);
+			text.inputEl.spellcheck = false;
+			text.inputEl.addClass("tine-shortcut-input");
+			text.inputEl.setAttribute("aria-label", `${row.label} 的 Tine 快捷键`);
+			// 原生 change 在回车或失焦时触发，避免每敲一个字都写盘、推 iframe。
+			text.inputEl.addEventListener("change", () => {
+				const next = parseShortcutInput(text.getValue());
+				const current = formatShortcutInput(row.effective);
+				if (formatShortcutInput(next) === current) return;
+				void this.saveShortcut(row.id, next);
+			});
+		});
+
+		setting.addExtraButton((button) =>
+			button
+				.setIcon("keyboard")
+				.setTooltip("录制一个 Tine 快捷键")
+				.onClick(() => {
+					new TineShortcutRecorderModal(this.app, (binding) => {
+						void this.saveShortcut(row.id, binding);
+					}).open();
+				}),
+		);
+
+		setting.addExtraButton((button) =>
+			button
+				.setIcon("rotate-ccw")
+				.setTooltip("恢复默认键位")
+				.setDisabled(!row.overridden)
+				.onClick(async () => {
+					await this.saveShortcut(row.id, null);
+				}),
+		);
+	}
+
+	private async saveShortcut(id: string, binding: TineShortcutBinding | null): Promise<void> {
+		try {
+			await this.tine.setTineShortcut(id, binding);
+			// Tine 前端会立刻收到新覆盖；拉回目录拿到真实的 effective（可能落回
+			// config.edn 或默认值），而不是由宿主猜测。
+			const rows = await this.tine.refreshShortcutCatalog();
+			if (rows && rows.length > 0) this.shortcutRows = rows;
+			this.renderShortcutRows();
+		} catch (error) {
+			console.error("Tine outline: saving shortcut failed", error);
+			new Notice(`保存 Tine 快捷键失败：${String((error as Error)?.message ?? error)}`);
+		}
+	}
+
 	private coreToggle(
 		containerEl: HTMLElement,
 		name: string,
@@ -423,3 +604,95 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 		}, 500);
 	}
 }
+
+/** One-chord recorder for the settings page. Multi-chord sequences remain
+ *  editable in the row text field; recording a single chord covers the common
+ *  case and mirrors Tine's own keycap capture. */
+class TineShortcutRecorderModal extends Modal {
+	private readonly onCapture: (binding: string) => void;
+	private readonly keydown = (event: KeyboardEvent) => this.capture(event);
+
+	constructor(app: App, onCapture: (binding: string) => void) {
+		super(app);
+		this.onCapture = onCapture;
+	}
+
+	onOpen(): void {
+		this.contentEl.empty();
+		this.contentEl.createEl("h2", { text: "录制 Tine 快捷键" });
+		this.contentEl.createEl("p", {
+			cls: "setting-item-description",
+			text: "按下要绑定的组合键；Esc 取消，Backspace 解除绑定。需要多段序列（例如 t w）时，取消后在输入框里直接填写。",
+		});
+		const status = this.contentEl.createEl("div", {
+			text: "等待按键…",
+			attr: { role: "status" },
+		});
+		status.style.cssText = "margin:16px 0;padding:12px;border:1px solid var(--background-modifier-border);border-radius:8px;font-family:var(--font-monospace);";
+		window.addEventListener("keydown", this.keydown, true);
+	}
+
+	onClose(): void {
+		window.removeEventListener("keydown", this.keydown, true);
+		this.contentEl.empty();
+	}
+
+	private capture(event: KeyboardEvent): void {
+		if (event.isComposing || event.keyCode === 229 || event.repeat) return;
+		if (event.key === "Escape") {
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			this.close();
+			return;
+		}
+		const binding = shortcutFromKeyboardEvent(event);
+		if (!binding) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		if (binding === "backspace" || binding === "delete") {
+			this.onCapture("false");
+			this.close();
+			return;
+		}
+		this.onCapture(binding);
+		this.close();
+	}
+}
+
+const MODIFIER_KEYS = new Set(["control", "shift", "alt", "meta", "super", "hyper", "os", "altgraph", "capslock"]);
+
+/** Turn an Obsidian keydown into the same chord string Tine's keybindings use. */
+function shortcutFromKeyboardEvent(event: KeyboardEvent): string | null {
+	const rawKey = event.key.toLowerCase();
+	if (MODIFIER_KEYS.has(rawKey) || /^(Control|Shift|Alt|Meta|OS|Super|Hyper)(Left|Right)?$/.test(event.code)) {
+		return null;
+	}
+	let key = event.code === "Tab" ? "tab" : rawKey;
+	if (event.shiftKey && event.code === "Slash" && key === "/") key = "?";
+	switch (key) {
+		case "arrowup": key = "up"; break;
+		case "arrowdown": key = "down"; break;
+		case "arrowleft": key = "left"; break;
+		case "arrowright": key = "right"; break;
+		case "escape": key = "esc"; break;
+		case " ":
+		case "spacebar": key = "space"; break;
+		default: break;
+	}
+	if (!key || key === "dead" || key === "unidentified") return null;
+
+	const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+	const parts: string[] = [];
+	if (isMac) {
+		if (event.ctrlKey) parts.push("ctrl");
+		if (event.metaKey) parts.push("mod");
+	} else {
+		if (event.ctrlKey) parts.push("mod");
+		if (event.metaKey) parts.push("super");
+	}
+	if (event.altKey) parts.push("alt");
+	if (event.shiftKey) parts.push("shift");
+	parts.push(key);
+	return parts.join("+");
+}
+

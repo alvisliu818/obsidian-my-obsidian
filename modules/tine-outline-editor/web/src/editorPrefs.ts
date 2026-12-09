@@ -12,13 +12,19 @@
  * embed has no core to apply them to.
  */
 import { createEffect, createRoot } from "solid-js";
-import { firstLoadDone } from "@tine/graphSession";
+import { firstLoadDone, graphMeta } from "@tine/graphSession";
 import { setSpellcheckEnabled, setSpellcheckLanguages } from "@tine/spellcheckSettings";
 import { setAutoEmbedVideoLinks } from "@tine/pasteSettings";
 import { setHoverPreviewDelaySeconds } from "@tine/hoverPreviewSettings";
 import { setSpaceAfterRefCompletion } from "@tine/refCompletionSettings";
 import { setCopyStripCollapsed, setRefClickZoom } from "@tine/copySettings";
-import { setWideMode, wideMode } from "@tine/ui";
+import { shortcutOverrides, setShortcutOverrides, setWideMode, wideMode } from "@tine/ui";
+import { commandDefaults } from "@tine/keybindings";
+import {
+  normalizeShortcutOverrides,
+  type TineShortcutBinding,
+  type TineShortcutCatalogRow,
+} from "../../src/shortcutCatalog";
 import { onHostEvent, rpc } from "./rpc";
 
 export interface EditorPrefs {
@@ -30,10 +36,30 @@ export interface EditorPrefs {
   copyStripCollapsed: boolean;
   refClickZoom: boolean;
   wideMode: boolean;
+  shortcuts: Record<string, TineShortcutBinding>;
 }
 
 /** 宿主刚下发的宽屏值：信号变化若与之相同，是宿主回放，不再反向上报。 */
 let hostWide: boolean | null = null;
+/** 宿主刚下发的快捷键覆盖（JSON），用于区分回放和用户在 Tine 里的修改。 */
+let hostShortcuts: string | null = null;
+
+/** Tine's own settings UI computes this from defaults + graph config + overrides.
+ *  The host settings page needs the same rows to show labels and effective keys. */
+function shortcutCatalog(): TineShortcutCatalogRow[] {
+  const config = (graphMeta()?.shortcuts ?? {}) as Record<string, TineShortcutBinding>;
+  const overrides = shortcutOverrides();
+  return commandDefaults().map((command) => ({
+    id: command.id,
+    label: command.label,
+    english: command.english,
+    binding: command.binding,
+    alias: command.id in overrides || command.id in config ? undefined : command.alias,
+    effective: overrides[command.id] ?? config[command.id] ?? command.binding,
+    overridden: command.id in overrides,
+    scope: command.scope,
+  }));
+}
 
 /** Apply whatever the payload carries; unknown or mistyped keys are skipped so
  *  a stale host cannot poison a newer editor. */
@@ -53,6 +79,11 @@ export function applyEditorPrefs(raw: unknown): void {
   if (typeof prefs.wideMode === "boolean") {
     hostWide = prefs.wideMode;
     setWideMode(prefs.wideMode);
+  }
+  if (prefs.shortcuts !== undefined) {
+    const shortcuts = normalizeShortcutOverrides(prefs.shortcuts);
+    hostShortcuts = JSON.stringify(shortcuts);
+    setShortcutOverrides(shortcuts);
   }
 }
 
@@ -81,10 +112,25 @@ export function installEditorPrefs(): void {
   }
   onHostEvent((name, payload) => {
     if (name === "editor.prefs") remember(payload);
+    if (name === "editor.shortcuts.request") {
+      const id = (payload as { id?: unknown } | undefined)?.id;
+      try {
+        void rpc("editor.shortcuts.catalog", {
+          id: typeof id === "number" ? id : undefined,
+          rows: shortcutCatalog(),
+        }).catch((error) => {
+          console.error("Tine outline: sending shortcut catalogue failed", error);
+        });
+      } catch (error) {
+        console.error("Tine outline: building shortcut catalogue failed", error);
+      }
+    }
   });
   // 宽屏模式是 Tine 自己 UI 里的开关（快捷键 / 设置页 / 命令面板）；
   // 它只写 iframe 的 localStorage，重启即丢。把信号变化回报宿主落库。
   let lastWide = wideMode();
+  // 快捷键同理：Tine 设置页写入 localStorage，插件 data.json 才是持久的。
+  let lastShortcuts = JSON.stringify(shortcutOverrides());
   createRoot(() => {
     createEffect(() => {
       if (firstLoadDone()) applyEditorPrefs(latest);
@@ -103,6 +149,22 @@ export function installEditorPrefs(): void {
       }
       void rpc("editor.prefs.patch", { wideMode: value }).catch((error) => {
         console.error("Tine outline: saving wide mode failed", error);
+      });
+    });
+    createEffect(() => {
+      const value = shortcutOverrides();
+      const signature = JSON.stringify(value);
+      if (signature === lastShortcuts) return;
+      lastShortcuts = signature;
+      if (hostShortcuts !== null) {
+        if (signature === hostShortcuts) {
+          hostShortcuts = null;
+          return;
+        }
+        hostShortcuts = null;
+      }
+      void rpc("editor.prefs.patch", { shortcuts: value }).catch((error) => {
+        console.error("Tine outline: saving shortcuts failed", error);
       });
     });
   });

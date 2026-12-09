@@ -23,6 +23,11 @@ import { TineEditorHost } from "./editorHost";
 import { stopStaticServer } from "./server";
 import { GitAutoCommitter, normalizeGitFolders, type GitCommitResult, type GitRepoStatus } from "./gitAutoCommit";
 import { TineOutlineSettingTab, DEFAULT_JOURNAL_TITLE_FORMAT } from "./settings";
+import {
+	normalizeShortcutOverrides,
+	type TineShortcutBinding,
+	type TineShortcutCatalogRow,
+} from "./shortcutCatalog";
 import { TreeLinkService } from "./treeLinks";
 import {
 	editorChoiceFromPageText,
@@ -53,6 +58,8 @@ export interface TineEditorPrefs {
 	refClickZoom: boolean;
 	/** 宽屏模式：正文铺满窗格；关闭即窄屏阅读宽度。 */
 	wideMode: boolean;
+	/** Tine 命令的键位覆盖，id → Tine 的绑定语法（字符串或备选数组）。 */
+	shortcuts: Record<string, TineShortcutBinding>;
 }
 
 export const DEFAULT_TINE_EDITOR: TineEditorPrefs = {
@@ -64,6 +71,7 @@ export const DEFAULT_TINE_EDITOR: TineEditorPrefs = {
 	copyStripCollapsed: true,
 	refClickZoom: false,
 	wideMode: false,
+	shortcuts: {},
 };
 
 /** 核心里 `GraphMeta` 的两个图形开关：值存在 config.edn，不在插件 data.json。 */
@@ -150,6 +158,8 @@ export default class TineOutlinePlugin extends Plugin {
 	private readonly pageChoice = new Map<string, { mtime: number; choice: EditorChoice }>();
 	private originalSetViewState: WorkspaceLeaf["setViewState"] | null = null;
 	private routing = false;
+	/** Last catalogue the live Tine iframe described; settings shows it without a rebuild. */
+	private shortcutCatalogRows: TineShortcutCatalogRow[] = [];
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -391,6 +401,7 @@ export default class TineOutlinePlugin extends Plugin {
 				copyStripCollapsed: editor.copyStripCollapsed !== false,
 				refClickZoom: editor.refClickZoom === true,
 				wideMode: editor.wideMode === true,
+				shortcuts: normalizeShortcutOverrides(editor.shortcuts),
 			},
 		};
 	}
@@ -423,8 +434,31 @@ export default class TineOutlinePlugin extends Plugin {
 	/** 改完偏好：落库并推给正在运行的 iframe（不需要重开视图）。 */
 	async updateEditorPrefs(patch: Partial<TineEditorPrefs>): Promise<void> {
 		this.settings.tineEditor = { ...this.editorPrefs(), ...patch };
+		// The catalogue carries effective bindings; a changed override makes the
+		// cached copy stale until the settings page asks the iframe again.
+		if (patch.shortcuts !== undefined) this.shortcutCatalogRows = [];
 		await this.saveSettings();
 		this.editor.syncEditorPrefs();
+	}
+
+	/** 设置页显示最近一次由 Tine 前端描述的命令目录。 */
+	shortcutCatalog(): TineShortcutCatalogRow[] {
+		return this.shortcutCatalogRows;
+	}
+
+	/** 从实时 Tine 前端取一份命令目录（含默认键位、当前生效键位和 scope）。 */
+	async refreshShortcutCatalog(): Promise<TineShortcutCatalogRow[] | null> {
+		const rows = await this.editor.requestShortcutCatalog();
+		if (rows) this.shortcutCatalogRows = rows;
+		return rows;
+	}
+
+	/** 写入/清除某个 Tine 命令的本地覆盖；null 表示恢复默认。 */
+	async setTineShortcut(id: string, binding: TineShortcutBinding | null): Promise<void> {
+		const shortcuts = { ...this.editorPrefs().shortcuts };
+		if (binding === null) delete shortcuts[id];
+		else shortcuts[id] = binding;
+		await this.updateEditorPrefs({ shortcuts });
 	}
 
 	/** 内核回传的 GraphMeta：bridge 读/写 config.edn 后都会送一份过来。 */
