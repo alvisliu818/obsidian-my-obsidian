@@ -214,6 +214,21 @@ modules\tine-outline-editor\Tine Dev.cmd --check
 桌面端构建需要 Node.js 22.13+、pnpm 12.6+、Rust/Cargo 和 WebView2。首次启动会编译 Rust 依赖，之后走
 `../tine-upstream/target` 的增量缓存。关闭启动它的控制台窗口会结束这次 `tauri dev`。
 
+### 最快启动：前端热更新，不编译 Rust
+
+日常只改前端时，双击同目录的 `Tine Dev Fast.cmd`：
+
+- 直接复用 `../tine-upstream/target/debug/tine.exe`，不再调用 `cargo`；
+- 只启动 Vite（5181），源码改动即时热更新；
+- 退出 Tine 后自动停掉本次启动的 Vite。
+
+首次仍需运行一次 `Tine Dev.cmd`，把 Rust debug 二进制编译出来并安装依赖。之后改了 Rust 代码，
+再跑一次 `Tine Dev.cmd` 重新编译，然后继续用 Fast 脚本。只检查环境不启动窗口：
+
+```powershell
+modules\tine-outline-editor\Tine Dev Fast.cmd --check
+```
+
 ## 测试
 
 ```powershell
