@@ -7,6 +7,7 @@
 - Base commit: `ec5b6c7943bf7f3ef6a59643b45762eefa1c08b4`
 - Fork sync commit: `ea83447` (`chore: sync Tine 0.10.0-beta.2 snapshot with Obsidian outline patches`)
 - Fork lockfile commit: `6aa5143` (`chore: add pnpm lockfile`)
+- Fork PowerShell-highlight commit: `f1a9cce` (`feat: highlight PowerShell fenced code blocks`)
 - License: AGPL-3.0-only; see `../tine-upstream/LICENSE` and the upstream README's licensing notes.
 
 The Tine source is a **build-time dependency**, not part of this repository's
