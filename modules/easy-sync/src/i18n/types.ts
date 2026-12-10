@@ -374,6 +374,10 @@ export interface LocaleStrings {
   "syncView.delete.confirmAllMessage": string;
   "syncView.delete.confirmAllWarning": string;
   "syncView.delete.reject": string;
+  "syncView.delete.rejectAll": string;
+  "syncView.delete.rejectAllTitle": string;
+  "syncView.delete.rejectAllMessage": string;
+  "syncView.delete.rejectAllWarning": string;
   "syncView.delete.reason": string;
   "syncView.folderSubtree.review": string;
   "syncView.folderSubtree.title": string;

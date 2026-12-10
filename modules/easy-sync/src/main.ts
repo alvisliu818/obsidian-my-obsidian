@@ -2994,6 +2994,22 @@ export default class EasySyncPlugin extends Plugin {
     );
   }
 
+  /**
+   * 批量行「全部保留并重新上传」：一次确认把整批待删条目交回现役上行链，
+   * 文件与文件夹壳共用一个队列任务（照批量删除先例，队列不在成员之间空转）。
+   */
+  rejectRemoteDeletes(paths: readonly string[]): Promise<boolean> {
+    const requestedPaths = [...new Set(paths)];
+    if (requestedPaths.length === 0) return Promise.resolve(false);
+    return this.runSideActionIntent(
+      requestedPaths[0],
+      "notice.delete.failed",
+      (executor) => executor.rejectRemoteDeletes(requestedPaths),
+      false,
+      true,
+    );
+  }
+
   dismissConflict(path: string): Promise<boolean> {
     return this.runSideActionIntent(
       path,

@@ -34154,107 +34154,213 @@ export class SyncExecutor {
     const actionType = initialPending?.folder
       ? SyncActionType.CreateRemoteFolder
       : SyncActionType.Upload;
-    return this.enqueueSideAction(path, actionType, async (operationEpoch) => {
-      if (!this.canContinue(operationEpoch)) return;
-      const pending = this.state.pendingRemoteDeletes.find((d) => d.path === path);
-      if (pending?.folder?.remoteId) {
-        const folderRejection = await this.rejectRemoteDeleteFolder({
-          pending,
-          path,
-          operationEpoch,
-        });
-        if (folderRejection.handled) return folderRejection.value;
-        return;
-      }
-      if (!pending?.local) {
-        this.notice("notice.delete.failed", { path, reason: this.t("general.unknown") });
-        return;
-      }
-      try {
-        if (!this.guardDecisionToken(pending, "notice.delete.failed")) return;
-        if (!await this.guardReviewedLocalVersion(path, pending.local, "notice.delete.failed", {
-          pendingKind: "delete",
-          item: pending,
-        })) return;
-        if (!await this.guardReviewedRemoteVersion(pending, "notice.delete.failed", "delete", "safeSubset")) return;
-        const reviewedLocal = pending.local;
-        if (!reviewedLocal) return;
-        const content = await this.scanner.io.readBinary(path);
-        const contentHash = typeof (this.scanner as LocalScanner & { inspectFile?: unknown }).inspectFile === "function"
-          ? await sha256Hex(content)
-          : reviewedLocal.hash;
-        if (contentHash !== reviewedLocal.hash || content.byteLength !== reviewedLocal.size) {
-          this.notice("notice.delete.failed", { path, reason: this.t("notice.localChangedSinceReview") });
-          return;
+    await this.enqueueSideAction(
+      path,
+      actionType,
+      (operationEpoch) => this.runRemoteDeleteRejection(path, operationEpoch, true),
+    );
+  }
+
+  /**
+   * Batch「全部保留并重新上传」: one queue entry settles every pending remote
+   * delete. Files and folder shells share one entry for the same reasons the
+   * confirm-delete batch does: the queue never empties between members, the
+   * panel keeps one continuous counter, and the remote scope + recovery
+   * journal are prepared once per batch instead of once per file. Folder
+   * shells run first (shallow to deep) because a recreated folder is the
+   * parent the restored files upload back into.
+   */
+  async rejectRemoteDeletes(paths: readonly string[]): Promise<void> {
+    if (this.stopSideActionForStateRecovery()) return;
+    const pendingByPath = new Map(
+      this.state.pendingRemoteDeletes.map((item) => [item.path, item]),
+    );
+    const batchPaths = [...new Set(paths)]
+      .filter((path) => pendingByPath.has(path))
+      .sort((leftPath, rightPath) => {
+        const leftIsFolder = Boolean(pendingByPath.get(leftPath)?.folder);
+        const rightIsFolder = Boolean(pendingByPath.get(rightPath)?.folder);
+        if (leftIsFolder !== rightIsFolder) return leftIsFolder ? -1 : 1;
+        if (leftIsFolder && rightIsFolder) {
+          return folderPathDepth(leftPath) - folderPathDepth(rightPath)
+            || leftPath.localeCompare(rightPath);
         }
-        if (!this.canContinue(operationEpoch)) return;
-        const restorePlan = this.buildRestoreFastPathPlan(pending, path);
-        const intent = this.createSideMutationIntent(pending, "upload");
-        let restoredWithoutUpload = false;
-        const committed = await this.runDurableSideMutation(intent, operationEpoch, async () => {
-          let restoredTarget: { driveItemId: string; eTag: string } | undefined;
-          if (restorePlan) {
-            const restoreOutcome = await this.tryRestoreReviewedDeletion({
-              pending,
-              path,
-              plan: restorePlan,
-              operationEpoch,
-            });
-            if (restoreOutcome.kind === "restored") {
-              restoredWithoutUpload = true;
-              return restoreOutcome.checkpoint;
-            }
-            if (restoreOutcome.kind === "abandon") {
-              throw new MutationNotAppliedError(
-                new Error(`Recycle-bin restore did not land: ${path}`),
-                true,
-              );
-            }
-            if (restoreOutcome.kind === "unresolved") {
-              throw restoreOutcome.error;
-            }
-            restoredTarget = restoreOutcome.restored;
-            if (!this.canContinue(operationEpoch)) {
-              throw new Error(
-                `Restore landed but the run was cancelled before fallback upload: ${path}`,
-              );
-            }
-          }
-          const uploadResult = await this.onedrive.uploadFile(
-            this.vaultName,
-            path,
-            content,
-            (uploaded, total) => this.updateSideActionProgress(uploaded, total),
-            restoredTarget?.eTag,
-            restoredTarget?.driveItemId,
+        return leftPath.localeCompare(rightPath);
+      });
+    if (batchPaths.length === 0) return;
+    // Same reversal as the per-item entry: a failed re-upload must not leave a
+    // confirmed delete decision behind.
+    await this.state.removeLocalDeleteDecisionPaths(batchPaths);
+    const hasFile = batchPaths.some((path) => !pendingByPath.get(path)?.folder);
+    const enqueueKey = batchPaths.find(
+      (path) => !this.queuedSideActionPaths.has(path),
+    );
+    if (enqueueKey === undefined) {
+      // Every row is already owned by an earlier queue entry; that entry
+      // settles it, so this confirmation adds nothing new.
+      this.notice("notice.delete.queueing");
+      return;
+    }
+    await this.enqueueSideAction(
+      enqueueKey,
+      hasFile ? SyncActionType.Upload : SyncActionType.CreateRemoteFolder,
+      async (operationEpoch) => {
+        for (const path of batchPaths) {
+          if (!this.canContinue(operationEpoch)) return false;
+          const pending = this.state.pendingRemoteDeletes.find(
+            (item) => item.path === path,
           );
-          const checkpoint = emptyMutationCheckpoint();
-          checkpoint.baseUpserts.push({
-            path, hash: reviewedLocal.hash, size: reviewedLocal.size, eTag: uploadResult.eTag ?? "",
-          });
-          this.state.cacheBaseContent(path, content);
-          checkpoint.remoteUpserts.push(this.toUploadedRemoteEntry(
-            path,
-            reviewedLocal,
-            uploadResult,
-            restorePlan?.expectedParentId ?? pending.remote?.parentId,
-          ));
-          checkpoint.pendingDeleteRemovals.push(path);
-          return checkpoint;
-        });
-        if (!committed) return;
-        this.notice(restoredWithoutUpload ? "notice.delete.restored" : "notice.delete.rejected", { path });
-        return true;
-      } catch (e) {
-        if (e instanceof MutationNotAppliedError && e.noticeAlreadyShown) return;
-        if (this.stopSideActionForAuthFailure(path, e)) return;
-        if (e instanceof OneDriveError && isRemoteMutationConflict(e)) {
-          await this.guardReviewedRemoteVersion(pending, "notice.delete.failed", "delete");
-          return;
+          if (!pending) {
+            // Another entry settled this row while the batch queued; it is
+            // done, not a failure to report (same rule as confirm-delete).
+            this.beginSideAction(path, SyncActionType.Upload);
+            this.completeSideAction(path, SyncActionType.Upload, true);
+            continue;
+          }
+          const rowActionType = pending.folder
+            ? SyncActionType.CreateRemoteFolder
+            : SyncActionType.Upload;
+          this.beginSideAction(path, rowActionType);
+          let succeeded = false;
+          try {
+            succeeded = await this.runRemoteDeleteRejection(
+              path,
+              operationEpoch,
+              false,
+            );
+          } catch (error) {
+            this.notice("notice.delete.failed", {
+              path,
+              reason: this.failureReason(error),
+            });
+          }
+          this.completeSideAction(path, rowActionType, succeeded);
         }
-        this.notice("notice.delete.failed", { path, reason: this.failureReason(e) });
+        return true;
+      },
+      undefined,
+      {
+        queuedPaths: batchPaths,
+        batchSize: batchPaths.length,
+        completionsOwnedByTask: true,
+        waitForRunningRound: true,
+      },
+    );
+  }
+
+  /**
+   * One row inside a rejection entry: empty-folder shell or file re-upload.
+   * Returns whether the row is settled; the caller owns the progress rows.
+   * A batch suppresses per-row success notices (its own row/failure feedback
+   * carries them), keeping only failures visible.
+   */
+  private async runRemoteDeleteRejection(
+    path: string,
+    operationEpoch: number,
+    showSuccessNotice: boolean,
+  ): Promise<boolean> {
+    if (!this.canContinue(operationEpoch)) return false;
+    const pending = this.state.pendingRemoteDeletes.find((d) => d.path === path);
+    if (pending?.folder?.remoteId) {
+      const folderRejection = await this.rejectRemoteDeleteFolder({
+        pending,
+        path,
+        operationEpoch,
+      });
+      if (folderRejection.handled) return folderRejection.value === true;
+      return false;
+    }
+    if (!pending?.local) {
+      this.notice("notice.delete.failed", { path, reason: this.t("general.unknown") });
+      return false;
+    }
+    try {
+      if (!this.guardDecisionToken(pending, "notice.delete.failed")) return false;
+      if (!await this.guardReviewedLocalVersion(path, pending.local, "notice.delete.failed", {
+        pendingKind: "delete",
+        item: pending,
+      })) return false;
+      if (!await this.guardReviewedRemoteVersion(pending, "notice.delete.failed", "delete", "safeSubset")) return false;
+      const reviewedLocal = pending.local;
+      if (!reviewedLocal) return false;
+      const content = await this.scanner.io.readBinary(path);
+      const contentHash = typeof (this.scanner as LocalScanner & { inspectFile?: unknown }).inspectFile === "function"
+        ? await sha256Hex(content)
+        : reviewedLocal.hash;
+      if (contentHash !== reviewedLocal.hash || content.byteLength !== reviewedLocal.size) {
+        this.notice("notice.delete.failed", { path, reason: this.t("notice.localChangedSinceReview") });
+        return false;
       }
-    });
+      if (!this.canContinue(operationEpoch)) return false;
+      const restorePlan = this.buildRestoreFastPathPlan(pending, path);
+      const intent = this.createSideMutationIntent(pending, "upload");
+      let restoredWithoutUpload = false;
+      const committed = await this.runDurableSideMutation(intent, operationEpoch, async () => {
+        let restoredTarget: { driveItemId: string; eTag: string } | undefined;
+        if (restorePlan) {
+          const restoreOutcome = await this.tryRestoreReviewedDeletion({
+            pending,
+            path,
+            plan: restorePlan,
+            operationEpoch,
+          });
+          if (restoreOutcome.kind === "restored") {
+            restoredWithoutUpload = true;
+            return restoreOutcome.checkpoint;
+          }
+          if (restoreOutcome.kind === "abandon") {
+            throw new MutationNotAppliedError(
+              new Error(`Recycle-bin restore did not land: ${path}`),
+              true,
+            );
+          }
+          if (restoreOutcome.kind === "unresolved") {
+            throw restoreOutcome.error;
+          }
+          restoredTarget = restoreOutcome.restored;
+          if (!this.canContinue(operationEpoch)) {
+            throw new Error(
+              `Restore landed but the run was cancelled before fallback upload: ${path}`,
+            );
+          }
+        }
+        const uploadResult = await this.onedrive.uploadFile(
+          this.vaultName,
+          path,
+          content,
+          (uploaded, total) => this.updateSideActionProgress(uploaded, total),
+          restoredTarget?.eTag,
+          restoredTarget?.driveItemId,
+        );
+        const checkpoint = emptyMutationCheckpoint();
+        checkpoint.baseUpserts.push({
+          path, hash: reviewedLocal.hash, size: reviewedLocal.size, eTag: uploadResult.eTag ?? "",
+        });
+        this.state.cacheBaseContent(path, content);
+        checkpoint.remoteUpserts.push(this.toUploadedRemoteEntry(
+          path,
+          reviewedLocal,
+          uploadResult,
+          restorePlan?.expectedParentId ?? pending.remote?.parentId,
+        ));
+        checkpoint.pendingDeleteRemovals.push(path);
+        return checkpoint;
+      });
+      if (!committed) return false;
+      if (showSuccessNotice) {
+        this.notice(restoredWithoutUpload ? "notice.delete.restored" : "notice.delete.rejected", { path });
+      }
+      return true;
+    } catch (e) {
+      if (e instanceof MutationNotAppliedError && e.noticeAlreadyShown) return false;
+      if (this.stopSideActionForAuthFailure(path, e)) return false;
+      if (e instanceof OneDriveError && isRemoteMutationConflict(e)) {
+        await this.guardReviewedRemoteVersion(pending, "notice.delete.failed", "delete");
+        return false;
+      }
+      this.notice("notice.delete.failed", { path, reason: this.failureReason(e) });
+      return false;
+    }
   }
 }
 

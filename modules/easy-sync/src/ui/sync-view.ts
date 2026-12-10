@@ -4609,6 +4609,34 @@ export class EasySyncSyncView extends ItemView {
     actions.addClass("easy-sync-primary-actions");
     actions.dataset.easySyncPlanRow = "batch-delete";
     const paths = pendingDeletes.map((item) => item.path);
+    // 批量处置的另一个出口：整批保留并重新上传（逐条行同一动作的并集）。
+    // 它不破坏本机文件，放主位（强调色）；删除全部仍是末尾的破坏性动作。
+    const rejectAllButton = new ButtonComponent(actions);
+    rejectAllButton
+      .setButtonText(t("syncView.delete.rejectAll", { count: paths.length }))
+      .setCta()
+      .onClick(() => {
+        void this.runItemAction(actions, async () => {
+          const confirmed = await new ConfirmModal(
+            this.plugin.app,
+            t("syncView.delete.rejectAllTitle", { count: paths.length }),
+            t("syncView.delete.rejectAll", { count: paths.length }),
+            t("confirm.cancel"),
+            t,
+            {
+              message: t("syncView.delete.rejectAllMessage", {
+                count: paths.length,
+              }),
+              warning: t("syncView.delete.rejectAllWarning"),
+            },
+          ).awaitConfirm();
+          if (!confirmed) return;
+          // 与批量删除同一加载态约定：确认后整批执行期间保持官方旋转。
+          rejectAllButton.buttonEl.addClass("mod-loading");
+          rejectAllButton.setDisabled(true);
+          await this.plugin.rejectRemoteDeletes(paths);
+        });
+      });
     const confirmAllButton = applyDestructiveButton(
       new ButtonComponent(actions),
     );
@@ -4654,6 +4682,19 @@ export class EasySyncSyncView extends ItemView {
     ) {
       confirmAllButton.buttonEl.addClass("mod-loading");
       confirmAllButton.setDisabled(true);
+    }
+    // 重挂后恢复批量保留的加载态：批量的上行链以 Upload /
+    // CreateRemoteFolder 上报当前行，与逐条保留同一动作类型族。
+    if (
+      this.plugin.syncExecutor?.hasSideActionsInFlight
+      && this.plugin.progressStore.state.activityKind === "sideAction"
+      && (this.plugin.progressStore.state.currentActionType
+          === SyncActionType.Upload
+        || this.plugin.progressStore.state.currentActionType
+          === SyncActionType.CreateRemoteFolder)
+    ) {
+      rejectAllButton.buttonEl.addClass("mod-loading");
+      rejectAllButton.setDisabled(true);
     }
   }
 
