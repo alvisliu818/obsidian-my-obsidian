@@ -11,6 +11,7 @@
 - Fork fast-launcher commit: `4243359` (`chore: add fast Windows dev launcher`)
 - Fork language-set commit: `639f19a` (`feat: register more fenced code block languages`)
 - Fork launcher-guidance commit: `b77170d` (`docs: update Fast launcher first-run guidance`)
+- Fork launcher-lifecycle commit: `955adab` (`Tie Tine Dev Fast to a job object so console and window close each other`)
 - License: AGPL-3.0-only; see `../tine-upstream/LICENSE` and the upstream README's licensing notes.
 
 The Tine source is a **build-time dependency**, not part of this repository's

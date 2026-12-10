@@ -263,7 +263,10 @@ node_modules\.bin\tauri.cmd dev --config src-tauri\tauri.dev.conf.json
 
 - 直接复用 `../tine-upstream/target/debug/tine.exe`，不再调用 `cargo`；
 - 只启动 Vite（5181），源码改动即时热更新；
-- 退出 Tine 后自动停掉本次启动的 Vite。
+- 关闭 Tine 窗口后自动停掉本次启动的 Vite；关闭启动器控制台（或 Ctrl+C）时 Tine 也一并关闭。
+
+两个方向都不留后台进程：启动器用 Windows Job Object（`KILL_ON_JOB_CLOSE`）把 Vite 和 Tine 绑成一组，
+控制台被关掉时内核回收 Job 句柄，组内进程随之终止；Tine 正常退出时启动器关闭句柄并释放 Vite。
 
 首次使用前仍需安装依赖并编译一次 debug 二进制：
 
