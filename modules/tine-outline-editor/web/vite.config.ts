@@ -6,7 +6,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const vendorSrc = path.resolve(here, "../vendor/tine/src");
+const vendorSrc = path.resolve(here, "../../tine-upstream/src");
 const outDir = path.resolve(here, "../web-dist");
 
 /**
@@ -25,7 +25,7 @@ function remoteGraph(): Plugin {
       if (source !== "./mockGraph" && source !== "../mockGraph") return null;
       if (!importer) return null;
       const normalized = importer.split(path.sep).join("/");
-      if (!normalized.includes("/vendor/tine/src/")) return null;
+      if (!normalized.includes("/tine-upstream/src/")) return null;
       return remote;
     },
   };
@@ -104,7 +104,7 @@ function embedDefaults(): Plugin {
     name: "tine-obsidian-embed-defaults",
     enforce: "pre",
     transform(code, id) {
-      if (!id.replace(/\\/g, "/").endsWith("/vendor/tine/src/mock.ts")) return null;
+      if (!id.replace(/\\/g, "/").endsWith("/tine-upstream/src/mock.ts")) return null;
       return code.replace("let mockGuideAnnounced = false;", "let mockGuideAnnounced = true;");
     },
   };

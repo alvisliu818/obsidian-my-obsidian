@@ -4,12 +4,12 @@ version = "0.1.0"
 edition = "2021"
 
 # 第一段验证 crate：只证明「用 Tine 自己的 Rust 图引擎、在进程里打开一个库」这条路
-# 跑得通，以及 open 的耗时/内存。路径依赖指向本地 Tine 源码工作树（UPSTREAM.md
-# 记录的 commit），正式化时要改成 vendor 进仓库的 crate。
+# 跑得通，以及 open 的耗时/内存。路径依赖指向 modules/tine-upstream 的 Tine fork
+# 工作树；源码由 .gitignore 排除，不随主仓分发。
 [dependencies]
-tine-store = { path = "vendor/tine/crates/tine-store" }
-tine-core = { path = "vendor/tine/crates/tine-core" }
-tine-graph-features = { path = "vendor/tine/crates/tine-graph-features" }
+tine-store = { path = "../tine-upstream/crates/tine-store" }
+tine-core = { path = "../tine-upstream/crates/tine-core" }
+tine-graph-features = { path = "../tine-upstream/crates/tine-graph-features" }
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"

@@ -187,17 +187,18 @@ JSON 值直传（布尔 / 字符串 / 数组 / null / 数字），分别落到 `
     引导、格式、日记标题格式、模板、每周起始日）改写成内核 `config.set`
   - `web/src/pageHostRemote.ts` — 把 Tine `backend()` 的 page 方法整体换成宿主 `page.*` RPC，
     `onPageMail` 订阅内核事件；启动时显式 `bindHost()` 让 document host 接管页面
-- `vendor/tine/` — 上游完整 Git 跟踪快照（AGPL-3.0，见 `NOTICE.md`）：包含
+- `../tine-upstream/` — Tine fork 工作树（AGPL-3.0，见 `NOTICE.md` 与 `UPSTREAM.md`）：包含
   编辑器前端、Rust core、Tauri 桌面壳和脚本，可独立构建桌面端；插件只使用
-  其中的 `src/` 作为 Vite 运行时源码
+  其中的 `src/` 作为 Vite 运行时源码。该目录自带 `.git`，被主仓 `.gitignore` 排除，
+  不随主仓分发。
 
 ## 独立桌面端开发
 
-`Tine Dev.cmd` 用 `vendor/tine/` 里的完整上游源码启动 Tauri 开发窗口，不再依赖
-独立的上游工作仓库。上游 Git 仓库直接位于 `E:\HOME\Code\tine`。双击后会：
+`Tine Dev.cmd` 用 `../tine-upstream` 里的完整 Tine fork 源码启动 Tauri 开发窗口。
+双击后会：
 
-- 校验 Node.js / npm；
-- 首次运行时在 `vendor/tine/` 执行 `npm ci`（依赖已存在则跳过）；
+- 校验 Node.js / pnpm；
+- 首次运行时在 `../tine-upstream` 执行 `pnpm install --frozen-lockfile`（依赖已存在则跳过）；
 - 只清理占用 5181 且命令行属于本目录 `node_modules` 的残留 Vite 进程；
 - 执行 `node_modules\.bin\tauri.cmd dev --config src-tauri\tauri.dev.conf.json`。
 
@@ -207,8 +208,8 @@ JSON 值直传（布尔 / 字符串 / 数组 / null / 数字），分别落到 `
 modules\tine-outline-editor\Tine Dev.cmd --check
 ```
 
-桌面端构建需要 Node.js 22.13+、Rust/Cargo 和 WebView2。首次启动会编译 Rust 依赖，之后走
-`vendor/tine/target` 的增量缓存。关闭启动它的控制台窗口会结束这次 `tauri dev`。
+桌面端构建需要 Node.js 22.13+、pnpm 12.6+、Rust/Cargo 和 WebView2。首次启动会编译 Rust 依赖，之后走
+`../tine-upstream/target` 的增量缓存。关闭启动它的控制台窗口会结束这次 `tauri dev`。
 
 ## 测试
 

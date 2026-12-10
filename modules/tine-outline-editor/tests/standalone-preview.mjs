@@ -159,7 +159,7 @@ window.addEventListener("message", async (event) => {
 
 async function main() {
   if (!fs.existsSync(path.join(dist, "index.html"))) {
-    throw new Error("web-dist is missing; run npm run build in the module first");
+    throw new Error("web-dist is missing; run pnpm run build in the module first");
   }
   await seedVault();
 

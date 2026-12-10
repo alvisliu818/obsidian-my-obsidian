@@ -105,8 +105,12 @@ dist-release/
 /modules/tine-outline-editor/web-dist/
 /modules/tine-outline-editor/tests/artifacts/
 
-# 上游 tine 用本地 junction（不随仓库分发）
-modules/tine-kernel/vendor/tine
+# 嵌套独立仓：Tine fork 工作树放在 modules/tine-upstream（自带 .git 目录），本仓不跟踪
+/modules/tine-upstream/
+
+# 上游 Tine 源码不再 vendor 进主仓；tine-kernel / tine-outline-editor 直接引用 modules/tine-upstream
+/modules/tine-kernel/vendor/tine/
+/modules/tine-outline-editor/vendor/tine/
 
 # Tine 原生块级归因 helper 的本地构建产物（源码在 Tine fork tools/tine-seen）
 modules/tine-kernel/tools/*.exe

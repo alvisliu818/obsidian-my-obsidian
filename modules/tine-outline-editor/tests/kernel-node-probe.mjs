@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const ROOT = "E:/HOME/Code/obsidian/obsidian-my-obsidian/modules/tine-outline-editor/vendor/tine/src/render/wasm-core";
+const ROOT = "E:/HOME/Code/obsidian/obsidian-my-obsidian/modules/tine-upstream/src/render/wasm-core";
 const glue = await import(pathToFileURL(`${ROOT}/lsdoc_wasm.js`).href);
 
 const bytesTs = readFileSync(`${ROOT}/lsdoc_wasm_bytes.ts`, "utf8");

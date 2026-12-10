@@ -1,14 +1,14 @@
-# Tine 内核自检：依赖目录 → 编译 → 冒烟。
+# Tine 内核自检：上游工作树 → 编译 → 冒烟。
 # 用法：
-#   pwsh -File scripts/tine-verify.ps1 [-RebuildVendor] [-Vault "<库路径>"]
+#   pwsh -File scripts/tine-verify.ps1 [-RebuildUpstream] [-Vault "<库路径>"]
 param(
-    [switch]$RebuildVendor,
+    [switch]$RebuildUpstream,
     [string]$Vault = "E:\HOME\Local\logseq-e2e-vault"
 )
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$vendor = Join-Path $repoRoot "modules\tine-kernel\vendor\tine\crates\tine-store\Cargo.toml"
+$upstream = Join-Path $repoRoot "modules\tine-upstream\crates\tine-store\Cargo.toml"
 $exe = Join-Path $repoRoot "modules\tine-kernel\target\release\tine-kernel.exe"
 $results = @()
 
@@ -23,9 +23,9 @@ function Step($name, [scriptblock]$action) {
     }
 }
 
-Step "vendor" {
-    if ($RebuildVendor -or -not (Test-Path $vendor)) {
-        & pwsh -File (Join-Path $repoRoot "scripts\setup-tine-vendor.ps1") | Out-Null
+Step "upstream" {
+    if ($RebuildUpstream -or -not (Test-Path $upstream)) {
+        & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot "scripts\setup-tine-upstream.ps1") | Out-Null
     }
 }
 

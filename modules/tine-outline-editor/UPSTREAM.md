@@ -1,0 +1,57 @@
+# Tine source provenance
+
+- Upstream project: Tine
+- Upstream version: 0.10.0-beta.2
+- Fork remote: `ssh://git@github.com/alvisliu818/tine.git`
+- Working tree: `../tine-upstream` (sibling of this module)
+- Base commit: `ec5b6c7943bf7f3ef6a59643b45762eefa1c08b4`
+- Fork sync commit: `ea83447` (`chore: sync Tine 0.10.0-beta.2 snapshot with Obsidian outline patches`)
+- Fork lockfile commit: `6aa5143` (`chore: add pnpm lockfile`)
+- License: AGPL-3.0-only; see `../tine-upstream/LICENSE` and the upstream README's licensing notes.
+
+The Tine source is a **build-time dependency**, not part of this repository's
+tracked tree. The main repository's `.gitignore` excludes
+`/modules/tine-upstream/`; `tine-kernel` and this module reference it by relative
+path. The deployed Obsidian plugin contains only built artifacts, never Tine
+source.
+
+The fork working tree contains the full Git-tracked source of Tine 0.10.0-beta.2:
+`src/`, `crates/`, `src-tauri/`, `scripts/`, `docs/`, `website/`, `packaging/`,
+`flatpak/`, `fastlane/`, `plugin-sdk/`, `community-plugins/`, `tools/` and
+`tests/`. Build products (`node_modules/`, `target/`, `dist/`, untracked
+`src-tauri/gen` outputs) are excluded.
+
+Five runtime files retain the integration patches required by the Obsidian
+iframe adapter; all other tracked files match the base commit byte-for-byte:
+
+- `src/components/Page.tsx`
+- `src/journal.ts`
+- `src/journalSections.ts`
+- `src/keybindings.ts`
+- `src/navSettings.ts`
+
+These patches add the embed hooks imported by this module
+(`displayJournalTitle`, `setExternalPaletteCommandSource`,
+`setShowHelpButtonListener`, `journalSectionsPages`) and keep journal headings
+in sync with the host graph's title format.
+
+The fork uses pnpm (`packageManager: pnpm@12.6.0`); install with
+`pnpm install --frozen-lockfile`.
+
+The source tree contains upstream test fixtures with paths longer than Windows'
+legacy `MAX_PATH`; check it out with `git config core.longpaths true` on Windows.
+
+## Standalone desktop build
+
+```powershell
+cd modules\tine-upstream
+pnpm install --frozen-lockfile
+pnpm exec tauri build --no-bundle
+
+$env:TINE_GRAPH = "E:\HOME\BaiduSyncdisk"
+.\target\release\tine.exe
+```
+
+`pnpm run app` starts the full Tauri development window. Desktop builds need
+Node.js 22.13+, pnpm 12.6+, Rust/Cargo and the platform WebView (WebView2 on
+Windows). The Android/iOS projects are not part of the desktop build.
