@@ -15,7 +15,14 @@ const STUB = path.resolve('src/mobile-stub.ts');
 const HOST_MAIN = path.resolve('src/main.ts');
 const MONACO_STATIC = path.resolve('src/mobile-monaco-static.ts');
 
-const KEEP_EASY = [/modules\/easy-sync\//];
+const KEEP_EASY = [
+  /modules\/easy-sync\//,
+  // 宿主共用的纯 Obsidian/纯函数 helper：新建笔记模板与原生大纲折叠。
+  // 两者都不依赖 Node/Electron，移动端保留真实实现，避免 main.ts 的静态
+  // import 落到空 stub 后丢失模板/折叠行为。
+  /modules\/shared\/newNoteTemplate/,
+  /modules\/shared\/outlineFold/,
+];
 // Material Icon Theme 是纯 DOM 模块（无 Node/Electron 依赖），移动端原生文件树与
 // 虚拟树都靠它出图标；虚拟树的 iconTheme 桥会经宿主 moduleInstance 取本模块实例，
 // 所以只要在构建时保留模块并登记 descriptor 即可生效。
