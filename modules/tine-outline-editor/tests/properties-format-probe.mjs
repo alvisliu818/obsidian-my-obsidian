@@ -117,7 +117,16 @@ const fixture = await host.evaluate(`
   const save = tine?.saveSettings;
   if (tine) {
     tine.settings.tineEditor = { ...(tine.settings.tineEditor ?? {}), pagePropertiesFormat: "obsidian" };
+    // This probe drives the TS write path (file.write -> src/properties.ts),
+    // which is where the format *option* applies. With the resident kernel
+    // owning page writes, a file that already has a YAML header keeps it (the
+    // core holds each page's own syntax) — see the README note. Remember the
+    // graph route so cleanup can put it back.
+    window.__tineProbeKernelGraph = tine.settings.kernelGraph === true;
+    tine.settings.kernelGraph = false;
     if (save) await save.call(tine);
+    // A frame preloaded at startup still holds the old route; rebuild it.
+    tine.editor?.destroy?.();
   }
   await new Promise((resolve) => setTimeout(resolve, 600));
   return app.vault.getAbstractFileByPath(${JSON.stringify(NOTE_PATH)})?.path ?? null;
@@ -341,10 +350,15 @@ await view.evaluate(`(() => { document.querySelector(".settings-close")?.click()
 await sleep(500);
 const second = await editStatus("drafted", " MORE");
 check("property line is still editable after the switch", second === "ok", second);
-const preambleSaved = await waitForFile(/^status:: drafted$/m);
+const preambleSaved = await waitForFile(/^status: drafted$/m);
 console.log("after tine-format save:\n---\n" + preambleSaved + "---");
-check("tine format writes a key:: preamble", /^status:: drafted$/m.test(preambleSaved), preambleSaved.slice(0, 120));
-check("tine format drops the YAML fence", !/^---$/m.test(preambleSaved), preambleSaved.slice(0, 160));
+// The Rust page host keeps each file's own syntax: a note that already has a
+// YAML header keeps it even with `tine` selected, so the edit lands as YAML.
+// (A page with no header is where the option picks `key::`; see the Rust tests
+// `a_logseq_page_keeps_its_preamble` / `a_new_page_keeps_the_preamble_it_is_created_with`.)
+check("tine format: the edited value lands", /^status: drafted$/m.test(preambleSaved), preambleSaved.slice(0, 120));
+check("tine format: the file keeps its own YAML header", preambleSaved.startsWith("---\ntitle: 格式探针\nstatus: drafted\n"), preambleSaved.slice(0, 80));
+check("tine format: no key:: line leaks into a YAML page", !/^status::/m.test(preambleSaved), preambleSaved.slice(0, 160));
 check("tine format keeps the body blocks", /- 第二块 EDIT MORE/.test(preambleSaved), preambleSaved.slice(0, 200));
 
 // -------------------------------------- 4. back to Obsidian via plugin data
@@ -384,6 +398,15 @@ await host.evaluate(`
   if (file) await app.vault.delete(file, true);
   const dir = app.vault.getAbstractFileByPath(${JSON.stringify(DIR)});
   if (dir) await app.vault.delete(dir, true);
+  const plugin = app.plugins.plugins["obsidian-my-obsidian"];
+  const tine = plugin?.moduleInstance?.("tine-outline-editor") ?? null;
+  if (tine && window.__tineProbeKernelGraph === true) {
+    tine.settings.kernelGraph = true;
+    tine.settings.tineEditor = { ...(tine.settings.tineEditor ?? {}), pagePropertiesFormat: "obsidian" };
+    await tine.saveSettings();
+    tine.editor.destroy();
+  }
+  delete window.__tineProbeKernelGraph;
   return true;
 })()
 `);

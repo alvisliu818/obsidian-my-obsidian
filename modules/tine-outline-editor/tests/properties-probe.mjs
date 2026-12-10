@@ -349,7 +349,12 @@ check("the header keeps a single fence", saved.startsWith("---\ntitle: 属性探
 
 // ------------------------------------------------- what other plugins read
 
-const cache = await host.evaluate(`
+// The page host writes the file itself; Obsidian's metadata cache catches up
+// through the vault watcher a moment later, so poll it the same way the file
+// bytes were polled above.
+let cache = null;
+for (let i = 0; i < 40; i++) {
+  cache = await host.evaluate(`
 (() => {
   const file = app.vault.getAbstractFileByPath(${JSON.stringify(NOTE_PATH)});
   const cached = app.metadataCache.getFileCache(file);
@@ -364,6 +369,9 @@ const cache = await host.evaluate(`
   };
 })()
 `);
+  if (cache?.status === "done") break;
+  await sleep(250);
+}
 console.log("metadata cache:", JSON.stringify(cache));
 check("Obsidian reads the edited property", cache?.status === "done", JSON.stringify(cache));
 check("Obsidian keeps the list a list", Array.isArray(cache?.tags) && cache.tags.includes("beta"), JSON.stringify(cache));

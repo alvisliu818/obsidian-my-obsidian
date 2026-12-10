@@ -151,8 +151,25 @@ Obsidian 格式的理由）；切回 `obsidian` 时会重新生成 frontmatter�
 两套格式的实机验证见 `tests/properties-format-probe.mjs`（Tine 里改属性 → 默认写 YAML →
 在 Tine 设置页切成 `tine` → 再改一次写成 `key::` → 切回 → 又变回 YAML）。
 
-> 独立桌面端（`tine-upstream` 的 Tauri 壳）的写盘由 Rust 内核负责，它只认 `key::` 属性块；
-> 这个格式开关在桌面端目前只保存偏好，写盘语法尚未跟随（Obsidian 插件里已完全生效）。
+## 内核与桌面端也认 Obsidian 的页面属性
+
+Rust 侧（`tine-store` 的 `PageHost`，常驻内核与独立桌面端共用）原来只认 `key::` 前导，
+YAML frontmatter 在它眼里就是页首散文。现在按**文件自身语法**识别（`crates/tine-core/src/
+page_properties_yaml.rs` + `crates/tine-store/src/model/obsidian_properties.rs`）：
+
+- **读**：`.md` 开头是 `---` 围栏时，把这行头翻成 Tine 的 `key::` 前导交给编辑器与 DTO。
+  编辑器、属性面板、页级 tags、`tine.journal-sections` 标记因此都能用。
+- **写**：编辑器保存的前导折回文件里**原来那个头**，逐行合并——未改动的键保留原字节（引号、
+  block list、注释、嵌套 map 都不动），改过的键就地改写，删掉的键去掉，新键追加。
+  没改属性的一次保存**字节级不变**（`model::obsidian_properties` 的集成用例对真 Store 断言过）。
+- **查询与别名**：`page_header::page_property_lines` / `page_alias_spellings` 也走同一份转换，
+  所以 `(property …)` 查询和 `alias:` 解析在 YAML 页面上一样能用。
+- **不改格式**：没有 `---` 头的 Logseq 页面完全照旧；Org 页面不参与。
+
+边界：`tine` 选项在**常驻内核/桌面端**里只是"新页面与无头页面的写法"，已有 YAML 头的页面
+会被内核按文件语法保持成 YAML（TS 侧的 `file.write` 路径不走内核，仍按选项转换）。
+测试：`cargo test -p tine-core --lib page_properties_yaml`、`cargo test -p tine-store --lib
+obsidian_properties`。
 
 映射实现在 `src/properties.ts`（纯函数 + `tests/properties.test.ts`）。
 
