@@ -9152,10 +9152,11 @@ export default class EasySyncPlugin extends Plugin {
    * 运行时库外根：桌面端用设备绝对路径根；移动端只用一个合成的库内
    * 挂载根，把全部 `_external/...` 映射到 `externalMobileFolder`。
    * 移动端不沿用 data.json 里可能残留的桌面根，避免绝对路径误用。
+   * 关闭同步时也保留这个停用根，让挂载文件夹继续留在普通库扫描之外，
+   * 避免同一目录改走普通库路径后出现重复远端键。
    */
   private buildRuntimeExternalRoots(): ExternalSyncRoot[] {
     if (this.platformFacts.isDesktopApp) return this.externalSyncRoots;
-    if (!this.externalMobileSyncEnabled) return [];
     const folder = normalizeExternalMobileFolder(this.externalMobileFolder)
       ?? DEFAULT_EXTERNAL_MOBILE_FOLDER;
     return [{
@@ -9164,7 +9165,7 @@ export default class EasySyncPlugin extends Plugin {
       label: folder,
       remoteSubpath: EXTERNAL_ROOT_PREFIX,
       includePaths: [],
-      enabled: true,
+      enabled: this.externalMobileSyncEnabled,
       storage: "vault",
       vaultFolder: folder,
     }];

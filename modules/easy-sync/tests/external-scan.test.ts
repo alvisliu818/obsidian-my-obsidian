@@ -228,6 +228,28 @@ describe("移动端库内挂载", () => {
     }
   });
 
+  it("停用移动端同步后，挂载文件夹仍不参与普通库扫描", () => {
+    const originalDesktop = Platform.isDesktopApp;
+    const originalMobile = Platform.isMobileApp;
+    setMobile(true);
+    try {
+      const holder: ExternalSyncRoot[] = [];
+      const vault = makeFakeVault();
+      const scanner = new LocalScanner(
+        vault as never,
+        {},
+        "test-plugin",
+        new LocalIoRouter(vault as never, () => holder, new FakeExternalFs()),
+      );
+      activate(holder, scanner, [{ ...mobileRoot, enabled: false }]);
+      expect(scanner.shouldSyncPath("_external/Notes/a.md")).toBe(false);
+      expect(scanner.shouldSyncPath("external/Notes/a.md")).toBe(false);
+    } finally {
+      Platform.isDesktopApp = originalDesktop;
+      Platform.isMobileApp = originalMobile;
+    }
+  });
+
   it("挂载文件夹缺失时 fail-closed，避免误删云端库外文件", async () => {
     const originalDesktop = Platform.isDesktopApp;
     const originalMobile = Platform.isMobileApp;

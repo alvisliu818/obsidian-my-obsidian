@@ -74,7 +74,7 @@ function nodeRequire(id: string): unknown {
   return eval("require")(id);
 }
 
-/** 允许单测注入 fake fs；生产环境懒加载 fs.promises（移动端不会走到这里）。 */
+/** 允许单测注入 fake fs；生产环境仅在设备存储根上懒加载 fs.promises。 */
 export function createNodeFsPromises(): NodeFsPromisesLike {
   const fs = nodeRequire("fs") as {
     promises: {

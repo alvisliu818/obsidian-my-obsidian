@@ -73,7 +73,7 @@ function descTextEl(setting: Setting): HTMLElement {
   ) ?? setting.descEl;
 }
 
-/** 库外同步根：列表 + 添加表单（仅桌面端可用；移动端只展示说明）。 */
+/** 库外同步根：桌面端列表/添加表单；移动端只展示库内挂载设置。 */
 export function applyExternalRootsRow(
   setting: Setting,
   host: SettingsPageRowHost,
@@ -117,10 +117,12 @@ export function applyExternalRootsRow(
     });
     off.setCssStyles({ opacity: "0.8", fontSize: "12px" });
   }
-  if (roots.length === 0 && plugin.platformFacts.isDesktopApp) {
-    wrap.createDiv({ text: t("settings.externalRoots.empty") });
-  }
-  for (const root of roots) {
+  const desktop = plugin.platformFacts.isDesktopApp;
+  if (desktop) {
+    if (roots.length === 0) {
+      wrap.createDiv({ text: t("settings.externalRoots.empty") });
+    }
+    for (const root of roots) {
     const block = wrap.createDiv({ cls: "easy-sync-external-root" });
     block.setCssStyles({
       display: "flex",
@@ -279,8 +281,9 @@ export function applyExternalRootsRow(
             }));
     }
   }
+  }
 
-  if (!plugin.platformFacts.isDesktopApp) {
+  if (!desktop) {
     const mobile = wrap.createDiv({ cls: "easy-sync-external-mobile" });
     mobile.setCssStyles({
       display: "flex",

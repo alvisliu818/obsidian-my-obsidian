@@ -786,12 +786,13 @@ export class LocalScanner {
 
   /**
    * 移动端挂载文件夹的普通库路径不参与普通库同步；同一个文件夹的内容
-   * 会以 `_external/...` 路径单独扫描，避免重复上传/重复计划。
+   * 会以 `_external/...` 路径单独扫描，避免重复上传/重复计划。停用同步
+   * 时也保持排除，防止该目录突然改走普通库路径。
    */
   private isPathInMobileMountFolder(path: string): boolean {
     if (hostPlatformFacts.isDesktopApp) return false;
     const root = this.externalRoots.find(
-      (candidate) => candidate.storage === "vault" && candidate.enabled,
+      (candidate) => candidate.storage === "vault",
     );
     const folder = root?.vaultFolder ?? root?.absPath;
     if (!folder) return false;
