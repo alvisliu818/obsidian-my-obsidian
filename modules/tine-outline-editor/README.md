@@ -216,7 +216,7 @@ modules\tine-outline-editor\Tine Dev.cmd --check
 
 ### 最快启动：前端热更新，不编译 Rust
 
-日常只改前端时，双击同目录的 `Tine Dev Fast.cmd`：
+日常只改前端时，双击源码根 `../tine-upstream/Tine Dev Fast.cmd`；本目录的同名脚本只是转发入口。
 
 - 直接复用 `../tine-upstream/target/debug/tine.exe`，不再调用 `cargo`；
 - 只启动 Vite（5181），源码改动即时热更新；
