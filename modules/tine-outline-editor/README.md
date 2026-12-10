@@ -197,22 +197,16 @@ JSON 值直传（布尔 / 字符串 / 数组 / null / 数字），分别落到 `
 
 ## 独立桌面端开发
 
-`Tine Dev.cmd` 用 `../tine-upstream` 里的完整 Tine fork 源码启动 Tauri 开发窗口。
-双击后会：
-
-- 校验 Node.js / pnpm；
-- 首次运行时在 `../tine-upstream` 执行 `pnpm install --frozen-lockfile`（依赖已存在则跳过）；
-- 只清理占用 5181 且命令行属于本目录 `node_modules` 的残留 Vite 进程；
-- 执行 `node_modules\.bin\tauri.cmd dev --config src-tauri\tauri.dev.conf.json`。
-
-只想检查环境、不启动窗口时，可在命令行运行：
+`Tine Dev.cmd` 已移除，需要编译 Rust 或调试桌面壳时，直接在源码根运行 Tauri：
 
 ```powershell
-modules\tine-outline-editor\Tine Dev.cmd --check
+cd modules\tine-upstream
+pnpm install --frozen-lockfile
+node_modules\.bin\tauri.cmd dev --config src-tauri\tauri.dev.conf.json
 ```
 
 桌面端构建需要 Node.js 22.13+、pnpm 12.6+、Rust/Cargo 和 WebView2。首次启动会编译 Rust 依赖，之后走
-`../tine-upstream/target` 的增量缓存。关闭启动它的控制台窗口会结束这次 `tauri dev`。
+`../tine-upstream/target` 的增量缓存。关闭 `tauri dev` 的控制台窗口会结束本次开发服务。
 
 ### 最快启动：前端热更新，不编译 Rust
 
@@ -222,8 +216,16 @@ modules\tine-outline-editor\Tine Dev.cmd --check
 - 只启动 Vite（5181），源码改动即时热更新；
 - 退出 Tine 后自动停掉本次启动的 Vite。
 
-首次仍需运行一次 `Tine Dev.cmd`，把 Rust debug 二进制编译出来并安装依赖。之后改了 Rust 代码，
-再跑一次 `Tine Dev.cmd` 重新编译，然后继续用 Fast 脚本。只检查环境不启动窗口：
+首次使用前仍需安装依赖并编译一次 debug 二进制：
+
+```powershell
+cd modules\tine-upstream
+pnpm install --frozen-lockfile
+node_modules\.bin\tauri.cmd dev --config src-tauri\tauri.dev.conf.json
+```
+
+编译完成后关闭 `tauri dev`，再双击 Fast 脚本。之后改了 Rust 代码，重复上面的 `tauri dev` 重新编译，
+然后继续用 Fast 脚本。只检查环境不启动窗口：
 
 ```powershell
 modules\tine-upstream\Tine Dev Fast.cmd --check
