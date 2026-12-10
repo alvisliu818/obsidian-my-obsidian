@@ -7009,7 +7009,7 @@ export class SyncExecutor {
           readyPath,
           content as ArrayBuffer,
         );
-        const readyBytes = await this.scanner.vault.adapter.readBinary(readyPath);
+        const readyBytes = await this.scanner.io.readBinary(readyPath);
         if (
           readyBytes.byteLength !== (content as ArrayBuffer).byteLength
           || await sha256Hex(readyBytes) !== downloaded.hash

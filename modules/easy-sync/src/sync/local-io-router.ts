@@ -8,7 +8,6 @@
 
 import type { DataAdapter, Vault } from "obsidian";
 import {
-  buildExternalSyncPath,
   resolveExternalSyncPath,
   type ExternalSyncRoot,
   type ResolvedExternalPath,
@@ -191,6 +190,10 @@ export class LocalIoRouter {
     return resolveExternalSyncPath(path, this.getExternalRoots());
   }
 
+  private isVaultStorage(external: ResolvedExternalPath): boolean {
+    return external.root.storage === "vault";
+  }
+
   private fs(): NodeFsPromisesLike {
     if (!this.fsPromises) this.fsPromises = createNodeFsPromises();
     return this.fsPromises;
@@ -204,6 +207,16 @@ export class LocalIoRouter {
     const external = this.resolveExternal(path);
     if (!external) {
       const stat = await this.adapter().stat(path);
+      if (!stat) return null;
+      const type = (stat as { type?: unknown }).type;
+      return {
+        type: type === "folder" ? "folder" : "file",
+        size: stat.size,
+        mtime: stat.mtime,
+      };
+    }
+    if (this.isVaultStorage(external)) {
+      const stat = await this.adapter().stat(external.absPath);
       if (!stat) return null;
       const type = (stat as { type?: unknown }).type;
       return {
@@ -228,6 +241,9 @@ export class LocalIoRouter {
   async exists(path: string): Promise<boolean> {
     const external = this.resolveExternal(path);
     if (!external) return this.adapter().exists(path);
+    if (this.isVaultStorage(external)) {
+      return this.adapter().exists(external.absPath);
+    }
     try {
       await this.fs().access(external.absPath);
       return true;
@@ -241,6 +257,17 @@ export class LocalIoRouter {
   async lstat(path: string): Promise<LocalStat | null> {
     const external = this.resolveExternal(path);
     if (!external) return null;
+    if (this.isVaultStorage(external)) {
+      const stat = await this.adapter().stat(external.absPath);
+      if (!stat) return null;
+      const type = (stat as { type?: unknown }).type;
+      return {
+        type: type === "folder" ? "folder" : "file",
+        size: stat.size,
+        mtime: stat.mtime,
+        isSymbolicLink: false,
+      };
+    }
     try {
       const stat = await this.fs().lstat(external.absPath);
       return {
@@ -258,12 +285,18 @@ export class LocalIoRouter {
   async readBinary(path: string): Promise<ArrayBuffer> {
     const external = this.resolveExternal(path);
     if (!external) return this.adapter().readBinary(path);
+    if (this.isVaultStorage(external)) {
+      return this.adapter().readBinary(external.absPath);
+    }
     return toArrayBuffer(await this.fs().readFile(external.absPath));
   }
 
   async readText(path: string): Promise<string> {
     const external = this.resolveExternal(path);
     if (!external) return this.adapter().read(path);
+    if (this.isVaultStorage(external)) {
+      return this.adapter().read(external.absPath);
+    }
     return this.fs().readFileText(external.absPath);
   }
 
@@ -273,6 +306,10 @@ export class LocalIoRouter {
       await this.adapter().writeBinary(path, content);
       return;
     }
+    if (this.isVaultStorage(external)) {
+      await this.adapter().writeBinary(external.absPath, content);
+      return;
+    }
     await this.fs().writeFile(external.absPath, new Uint8Array(content));
   }
 
@@ -280,6 +317,10 @@ export class LocalIoRouter {
     const external = this.resolveExternal(path);
     if (!external) {
       await this.adapter().mkdir(path);
+      return;
+    }
+    if (this.isVaultStorage(external)) {
+      await this.adapter().mkdir(external.absPath);
       return;
     }
     await this.fs().mkdir(external.absPath, { recursive: true });
@@ -292,7 +333,17 @@ export class LocalIoRouter {
       await this.adapter().rename(from, to);
       return;
     }
-    if (!source || !target || source.root.id !== target.root.id) {
+    if (!source || !target) {
+      throw new Error(`跨库外根的移动不受支持: ${from} -> ${to}`);
+    }
+    if (this.isVaultStorage(source) || this.isVaultStorage(target)) {
+      if (!this.isVaultStorage(source) || !this.isVaultStorage(target)) {
+        throw new Error(`跨库外根的移动不受支持: ${from} -> ${to}`);
+      }
+      await this.adapter().rename(source.absPath, target.absPath);
+      return;
+    }
+    if (source.root.id !== target.root.id) {
       throw new Error(`跨库外根的移动不受支持: ${from} -> ${to}`);
     }
     await this.fs().rename(source.absPath, target.absPath);
@@ -305,6 +356,10 @@ export class LocalIoRouter {
       await this.adapter().remove(path);
       return;
     }
+    if (this.isVaultStorage(external)) {
+      await this.adapter().remove(external.absPath);
+      return;
+    }
     await this.fs().unlink(external.absPath);
   }
 
@@ -315,6 +370,30 @@ export class LocalIoRouter {
   async trash(path: string): Promise<boolean> {
     const external = this.resolveExternal(path);
     if (!external) return false;
+    if (this.isVaultStorage(external)) {
+      const adapter = this.adapter() as DataAdapter & {
+        trashLocal?: (target: string) => Promise<void>;
+        trashSystem?: (target: string) => Promise<void>;
+      };
+      if (typeof adapter.trashLocal === "function") {
+        try {
+          await adapter.trashLocal(external.absPath);
+          return true;
+        } catch {
+          // Fall through to the system trash when the vault-local trash
+          // implementation is unavailable on this mobile host.
+        }
+      }
+      if (typeof adapter.trashSystem === "function") {
+        try {
+          await adapter.trashSystem(external.absPath);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    }
     const shell = electronShell();
     if (typeof shell?.trashItem !== "function") return false;
     await shell.trashItem(external.absPath);
@@ -325,20 +404,28 @@ export class LocalIoRouter {
   async removeDir(path: string): Promise<void> {
     const external = this.resolveExternal(path);
     if (!external) {
-      const adapter = this.adapter() as DataAdapter & {
-        rmdir?: (target: string, recursive: boolean) => Promise<void>;
-      };
-      if (typeof adapter.rmdir === "function") {
-        await adapter.rmdir(path, true);
-        return;
-      }
-      const listed = await this.adapter().list(path);
-      for (const file of listed.files) await this.adapter().remove(file);
-      for (const folder of listed.folders) await this.removeDir(folder);
-      await this.adapter().rmdir?.(path, false).catch(() => undefined);
+      await this.removeAdapterDirectory(path);
+      return;
+    }
+    if (this.isVaultStorage(external)) {
+      await this.removeAdapterDirectory(external.absPath);
       return;
     }
     await this.fs().rm(external.absPath, { recursive: true, force: true });
+  }
+
+  private async removeAdapterDirectory(path: string): Promise<void> {
+    const adapter = this.adapter() as DataAdapter & {
+      rmdir?: (target: string, recursive: boolean) => Promise<void>;
+    };
+    if (typeof adapter.rmdir === "function") {
+      await adapter.rmdir(path, true);
+      return;
+    }
+    const listed = await this.adapter().list(path);
+    for (const file of listed.files) await this.adapter().remove(file);
+    for (const folder of listed.folders) await this.removeAdapterDirectory(folder);
+    await this.adapter().rmdir?.(path, false).catch(() => undefined);
   }
 
   /** 列出一个目录；返回值是完整同步路径（与 adapter.list 语义一致）。 */
@@ -351,8 +438,9 @@ export class LocalIoRouter {
     const entries = await this.readDir(path);
     const files: string[] = [];
     const folders: string[] = [];
+    const base = path.replace(/\/+$/, "");
     for (const entry of entries) {
-      const child = buildExternalSyncPath(external.root, entry.name);
+      const child = `${base}/${entry.name}`;
       if (entry.isDirectory) folders.push(child);
       else if (entry.isFile) files.push(child);
     }
@@ -367,6 +455,23 @@ export class LocalIoRouter {
     const external = this.resolveExternal(path);
     if (!external) {
       const listed = await this.adapter().list(path);
+      return [
+        ...listed.files.map((file) => ({
+          name: file.split("/").pop() ?? file,
+          isFile: true,
+          isDirectory: false,
+          isSymbolicLink: false,
+        })),
+        ...listed.folders.map((folder) => ({
+          name: folder.split("/").pop() ?? folder,
+          isFile: false,
+          isDirectory: true,
+          isSymbolicLink: false,
+        })),
+      ];
+    }
+    if (this.isVaultStorage(external)) {
+      const listed = await this.adapter().list(external.absPath);
       return [
         ...listed.files.map((file) => ({
           name: file.split("/").pop() ?? file,

@@ -117,7 +117,7 @@ export function applyExternalRootsRow(
     });
     off.setCssStyles({ opacity: "0.8", fontSize: "12px" });
   }
-  if (roots.length === 0) {
+  if (roots.length === 0 && plugin.platformFacts.isDesktopApp) {
     wrap.createDiv({ text: t("settings.externalRoots.empty") });
   }
   for (const root of roots) {
@@ -281,7 +281,75 @@ export function applyExternalRootsRow(
   }
 
   if (!plugin.platformFacts.isDesktopApp) {
-    wrap.createDiv({ text: t("settings.externalRoots.mobileDisabled") });
+    const mobile = wrap.createDiv({ cls: "easy-sync-external-mobile" });
+    mobile.setCssStyles({
+      display: "flex",
+      flexDirection: "column",
+      gap: "6px",
+      marginTop: "8px",
+      paddingTop: "8px",
+      borderTop: "1px solid var(--background-modifier-border)",
+    });
+    mobile.createDiv({
+      text: t("settings.externalRoots.mobileMountTitle"),
+    }).setCssStyles({ fontWeight: "600" });
+    mobile.createDiv({
+      text: t("settings.externalRoots.mobileMountDesc"),
+    }).setCssStyles({ opacity: "0.8", fontSize: "12px" });
+
+    new Setting(mobile)
+      .setName(t("settings.externalRoots.mobileMountEnabled"))
+      .setDesc(t("settings.externalRoots.mobileMountEnabledDesc"))
+      .addToggle((toggle) =>
+        toggle
+          .setValue(plugin.externalMobileSyncEnabled)
+          .onChange(async (value) => {
+            try {
+              await plugin.setExternalMobileSyncEnabled(value);
+              host.noteExclusionChange();
+            } catch (error) {
+              new Notice(
+                `${t("settings.externalRoots.error")}: ${describeError(error)}`,
+              );
+            }
+            host.refresh();
+          }));
+
+    let mobileFolder = plugin.externalMobileFolder;
+    new Setting(mobile)
+      .setName(t("settings.externalRoots.mobileMountFolder"))
+      .setDesc(t("settings.externalRoots.mobileMountFolderDesc"))
+      .addText((text) =>
+        text
+          .setPlaceholder(t("settings.externalRoots.mobileMountFolderPlaceholder"))
+          .setValue(mobileFolder)
+          .onChange((value) => {
+            mobileFolder = value;
+          }))
+      .addButton((button) =>
+        button
+          .setButtonText(t("settings.externalRoots.mobileMountSave"))
+          .setCta()
+          .onClick(async () => {
+            try {
+              await plugin.setExternalMobileFolder(mobileFolder);
+              new Notice(t("settings.externalRoots.mobileMountSavedNotice", {
+                path: plugin.externalMobileFolder,
+              }));
+              host.noteExclusionChange();
+            } catch (error) {
+              new Notice(
+                `${t("settings.externalRoots.error")}: ${describeError(error)}`,
+              );
+            }
+            host.refresh();
+          }));
+
+    mobile.createDiv({
+      text: t("settings.externalRoots.mobileMountPreview", {
+        path: plugin.externalMobileFolder,
+      }),
+    }).setCssStyles({ opacity: "0.7", fontSize: "12px" });
     return;
   }
 

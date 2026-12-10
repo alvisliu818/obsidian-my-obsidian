@@ -10,6 +10,7 @@ import {
   isPathUnderSubpath,
   mirrorSubpathFromAbsPath,
   normalizeExternalIncludePaths,
+  normalizeExternalMobileFolder,
   normalizeExternalRelativePath,
   normalizeExternalSubpath,
   normalizeExternalSyncRoots,
@@ -41,6 +42,16 @@ describe("external-roots 路径规范化", () => {
     expect(normalizeExternalSubpath("_external")).toBeNull();
     expect(normalizeExternalSubpath("_external/../etc")).toBeNull();
     expect(normalizeExternalSubpath("_external/./x")).toBeNull();
+  });
+
+  it("移动端挂载文件夹只接受库相对路径", () => {
+    expect(normalizeExternalMobileFolder("external")).toBe("external");
+    expect(normalizeExternalMobileFolder(" 外部\\OneDrive ")).toBe("外部/OneDrive");
+    expect(normalizeExternalMobileFolder("")).toBeNull();
+    expect(normalizeExternalMobileFolder("/external")).toBeNull();
+    expect(normalizeExternalMobileFolder("C:\\external")).toBeNull();
+    expect(normalizeExternalMobileFolder("_external")).toBeNull();
+    expect(normalizeExternalMobileFolder("a/../b")).toBeNull();
   });
 
   it("非法字符被净化，空名回退", () => {

@@ -19,11 +19,17 @@ export const EXTERNAL_TMP_DIR_NAME = ".easy-sync-tmp";
 /** OneDrive 单条路径上限（留出余量）。 */
 export const MAX_EXTERNAL_SYNC_PATH_LENGTH = 400;
 
+/** 移动端库内挂载文件夹的默认值。 */
+export const DEFAULT_EXTERNAL_MOBILE_FOLDER = "external";
+
 /** 一个库外同步根。 */
 export interface ExternalSyncRoot {
   /** 稳定 id；重命名挂载不影响同步路径。 */
   id: string;
-  /** 库外绝对路径（Windows `D:\Data\Notes`，POSIX `/data/notes`）。 */
+  /**
+   * 磁盘绝对路径（Windows `D:\Data\Notes`，POSIX `/data/notes`）；
+   * 移动端库内挂载时为库相对路径（如 `external`）。
+   */
   absPath: string;
   /** 显示名。 */
   label: string;
@@ -37,8 +43,16 @@ export interface ExternalSyncRoot {
    * 扫描路径仍是 `_external/Data/Notes/a.md`，远端布局不因收窄范围改变。
    */
   includePaths: string[];
-  /** 桌面端是否参与同步；移动端一律跳过。 */
+  /** 该根是否参与同步。 */
   enabled: boolean;
+  /**
+   * 存储位置；省略时按桌面端设备绝对路径处理。
+   * `vault` 表示移动端库内挂载：`absPath`/`vaultFolder` 是库相对路径，
+   * 读写走 Obsidian `DataAdapter`，不触碰 Node fs。
+   */
+  storage?: "device" | "vault";
+  /** `storage=vault` 时实际使用的库内文件夹。 */
+  vaultFolder?: string;
 }
 
 /** Windows 文件名非法字符（含控制字符）。 */
@@ -69,6 +83,26 @@ export function normalizeExternalSubpath(raw: string): string | null {
   }
   if (segments[0] !== EXTERNAL_ROOT_PREFIX) return null;
   if (segments.length < 2) return null;
+  return segments.join("/");
+}
+
+/**
+ * 规范化移动端库内挂载文件夹：库相对路径、非绝对路径、不能落在
+ * `_external` 保留前缀下，也不能含 `.`/`..` 段。空输入返回 null。
+ */
+export function normalizeExternalMobileFolder(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/") || /^[A-Za-z]:[\\/]/.test(trimmed)) {
+    return null;
+  }
+  const normalized = normalizeSyncSlashPath(trimmed);
+  if (!normalized) return null;
+  const segments = normalized.split("/");
+  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    return null;
+  }
+  if (segments[0].toLowerCase() === EXTERNAL_ROOT_PREFIX) return null;
   return segments.join("/");
 }
 
@@ -240,7 +274,7 @@ export interface ResolvedExternalPath {
   root: ExternalSyncRoot;
   /** 根内相对路径（正斜杠，无首尾斜杠；根自身为空串）。 */
   relativePath: string;
-  /** 磁盘绝对路径。 */
+  /** 磁盘绝对路径；`storage=vault` 时是库内挂载路径。 */
   absPath: string;
 }
 
@@ -314,6 +348,8 @@ export function normalizeExternalSyncRoots(value: unknown): ExternalSyncRoot[] {
   for (const item of value) {
     if (typeof item !== "object" || item === null) continue;
     const record = item as Record<string, unknown>;
+    // 移动端库内挂载是运行时合成根，不进入桌面端持久化列表。
+    if (record.storage === "vault") continue;
     const absPath = typeof record.absPath === "string"
       ? record.absPath.trim()
       : "";

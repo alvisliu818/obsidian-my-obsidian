@@ -710,6 +710,7 @@ export class LocalScanner {
   }
 
   shouldSyncPath(path: string): boolean {
+    if (this.isPathInMobileMountFolder(path)) return false;
     const gate = this.externalPathGate(path);
     if (gate === "deny") return false;
     // 库外根与库内文件走同一套范围规则（含白名单/黑名单/排除文件夹）。
@@ -719,6 +720,7 @@ export class LocalScanner {
   shouldSyncFolderPath(path: string): boolean {
     const normalized = normalizeVaultRelativePath(path);
     if (!normalized) return false;
+    if (this.isPathInMobileMountFolder(normalized)) return false;
     const gate = this.externalPathGate(normalized);
     if (gate === "deny") return false;
     return !isExcludedDirectory(
@@ -755,6 +757,19 @@ export class LocalScanner {
    */
   private externalPathGate(path: string): "allow" | "deny" | "neutral" {
     if (!isExternalPrefixPath(path)) return "neutral";
+    if (!hostPlatformFacts.isDesktopApp) {
+      // 移动端不再「跳过」：`_external/...` 映射到库内挂载文件夹后参与
+      // 双向同步。没有挂载根、总开关关闭或命中退休前缀时一律 deny，
+      // 避免远端库外路径被误当成普通库内文件。
+      if (!this.externalSyncEnabled) return "deny";
+      if (isPathProtectedByRetiredPrefix(path, this.retiredExternalPrefixes)) {
+        return "deny";
+      }
+      const mobile = resolveExternalSyncPath(path, this.externalRoots);
+      if (!mobile || mobile.root.storage !== "vault") return "deny";
+      if (!mobile.root.enabled) return "deny";
+      return isPathInExternalRootScope(mobile.root, path) ? "allow" : "deny";
+    }
     if (
       this.externalRoots.length === 0
       && this.retiredExternalPrefixes.length === 0
@@ -763,15 +778,33 @@ export class LocalScanner {
     if (isPathProtectedByRetiredPrefix(path, this.retiredExternalPrefixes)) {
       return "deny";
     }
-    if (!hostPlatformFacts.isDesktopApp) return "deny";
     const resolved = resolveExternalSyncPath(path, this.externalRoots);
     if (!resolved) return "deny";
     if (!resolved.root.enabled) return "deny";
     return isPathInExternalRootScope(resolved.root, path) ? "allow" : "deny";
   }
 
+  /**
+   * 移动端挂载文件夹的普通库路径不参与普通库同步；同一个文件夹的内容
+   * 会以 `_external/...` 路径单独扫描，避免重复上传/重复计划。
+   */
+  private isPathInMobileMountFolder(path: string): boolean {
+    if (hostPlatformFacts.isDesktopApp) return false;
+    const root = this.externalRoots.find(
+      (candidate) => candidate.storage === "vault" && candidate.enabled,
+    );
+    const folder = root?.vaultFolder ?? root?.absPath;
+    if (!folder) return false;
+    const normalizedFolder = normalizeVaultRelativePath(folder);
+    const normalizedPath = normalizeVaultRelativePath(path);
+    if (!normalizedFolder || !normalizedPath) return false;
+    return normalizedPath === normalizedFolder
+      || normalizedPath.startsWith(`${normalizedFolder}/`);
+  }
+
   /** Scanner 内部的统一范围判断（文件/文件夹）。 */
   private isPathExcludedByScope(path: string, kind: "file" | "folder"): boolean {
+    if (this.isPathInMobileMountFolder(path)) return true;
     if (this.externalPathGate(path) === "deny") return true;
     return kind === "folder"
       ? isExcludedDirectory(path, this.config, this.configDir, this.pluginId)
@@ -1217,9 +1250,11 @@ export class LocalScanner {
     recoveryCopies: string[];
   }): Promise<void> {
     if (!this.externalSyncEnabled) return;
-    if (!hostPlatformFacts.isDesktopApp) return;
+    const desktop = hostPlatformFacts.isDesktopApp;
     for (const root of this.externalRoots) {
       if (!root.enabled) continue;
+      if (desktop && root.storage === "vault") continue;
+      if (!desktop && root.storage !== "vault") continue;
       await this.scanExternalRoot(root, args);
     }
   }
@@ -1248,6 +1283,8 @@ export class LocalScanner {
       return;
     }
     if (!stat) {
+      // 挂载文件夹可以尚不存在：由主插件在启用/加载时创建；这里若仍缺失就
+      // fail-closed，避免把「文件夹被删掉」误判成空目录后删除云端库外文件。
       this.diag?.warn("scan", `external root is missing — ${rootPath}`);
       args.failedPaths.push(rootPath);
       return;
@@ -1504,6 +1541,9 @@ export class LocalScanner {
     let fileCount = 0;
     for (const file of allFiles) {
       const path = file.path;
+      // 移动端挂载文件夹由 scanExternalRoots 以 `_external/...` 路径扫描，
+      // 普通库路径不再参与，避免同一文件生成两份同步键。
+      if (this.isPathInMobileMountFolder(path)) continue;
       scannedPaths.add(path);
       observedFilePaths.add(path);
 

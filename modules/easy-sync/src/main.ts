@@ -94,11 +94,13 @@ import {
 } from "./sync/sync-executor";
 import { SyncPathSettingsUpdateError } from "./sync/sync-path-settings-error";
 import {
+  DEFAULT_EXTERNAL_MOBILE_FOLDER,
   EXTERNAL_ROOT_PREFIX,
   defaultRemoteSubpath,
   isAbsoluteLocalPath,
   isPathUnderSubpath,
   normalizeExternalIncludePaths,
+  normalizeExternalMobileFolder,
   normalizeExternalRelativePath,
   normalizeExternalSubpath,
   normalizeExternalSyncRoots,
@@ -410,6 +412,11 @@ const KEY_EXTERNAL_SYNC_ROOTS = "external-sync-roots";
 const KEY_RETIRED_EXTERNAL_PREFIXES = "retired-external-prefixes";
 /** 库外同步总开关（设备本地）。 */
 const KEY_EXTERNAL_SYNC_ENABLED = "external-sync-enabled";
+/** 移动端库外同步：把远端 `_external/...` 映射到库内文件夹（设备本地）。 */
+const KEY_EXTERNAL_MOBILE_SYNC_ENABLED = "external-mobile-sync-enabled";
+const KEY_EXTERNAL_MOBILE_FOLDER = "external-mobile-folder";
+/** 移动端运行时合成根 id；不写入 data.json。 */
+const MOBILE_EXTERNAL_RUNTIME_ROOT_ID = "mobile-vault-external-root";
 const KEY_AUTO_SYNC_PAUSED = "auto-sync-paused";
 const KEY_LAST_RESET_FACTS = "last-reset-facts";
 const KEY_RS_ADOPTION_MARKER = "rs-adoption-marker";
@@ -535,6 +542,10 @@ export interface SyncPathSettings {
   externalSyncRoots: ExternalSyncRoot[];
   /** 库外同步总开关。 */
   externalSyncEnabled: boolean;
+  /** 移动端是否把 `_external/...` 映射到库内文件夹。 */
+  externalMobileSyncEnabled: boolean;
+  /** 移动端库内挂载文件夹（库相对路径）。 */
+  externalMobileFolder: string;
   /** 已移除根的保留前缀；其远端数据不参与计划，也不会被删除。 */
   retiredExternalPrefixes: string[];
 }
@@ -582,6 +593,8 @@ function syncPathSettingsFingerprint(
       enabled: root.enabled,
     })),
     externalSyncEnabled: settings.externalSyncEnabled,
+    externalMobileSyncEnabled: settings.externalMobileSyncEnabled,
+    externalMobileFolder: settings.externalMobileFolder,
     retiredExternalPrefixes: [...settings.retiredExternalPrefixes].sort(),
   });
 }
@@ -662,6 +675,7 @@ function syncPathSettingsExpandFileScope(
     || (!previous.syncHotkeys && candidate.syncHotkeys)
     || (!previous.syncCorePlugins && candidate.syncCorePlugins)
     || (!previous.syncBookmarks && candidate.syncBookmarks)
+    || (!previous.externalMobileSyncEnabled && candidate.externalMobileSyncEnabled)
   ) return true;
 
   const previousCommunityPolicy = createEffectiveCommunityPluginSyncPolicy(
@@ -989,6 +1003,12 @@ export default class EasySyncPlugin extends Plugin {
   externalSyncRoots: ExternalSyncRoot[] = [];
   /** 库外同步总开关。 */
   externalSyncEnabled = true;
+  /** 移动端库外同步：把远端 `_external/...` 映射进库内文件夹。 */
+  externalMobileSyncEnabled = true;
+  /** 移动端库内挂载文件夹（默认 external）。 */
+  externalMobileFolder = DEFAULT_EXTERNAL_MOBILE_FOLDER;
+  /** 移动端挂载文件夹创建的去重 promise。 */
+  private externalMobileMountEnsurePromise: Promise<void> | null = null;
   /** 已移除根的保留前缀：只用于阻止远端删除，不再扫描。 */
   retiredExternalPrefixes: string[] = [];
   diagLogEnabled = false;
@@ -7902,6 +7922,14 @@ export default class EasySyncPlugin extends Plugin {
         data[KEY_EXTERNAL_SYNC_ROOTS],
       );
       this.externalSyncEnabled = data[KEY_EXTERNAL_SYNC_ENABLED] !== false;
+      this.externalMobileSyncEnabled =
+        data[KEY_EXTERNAL_MOBILE_SYNC_ENABLED] !== false;
+      this.externalMobileFolder =
+        normalizeExternalMobileFolder(
+          typeof data[KEY_EXTERNAL_MOBILE_FOLDER] === "string"
+            ? data[KEY_EXTERNAL_MOBILE_FOLDER]
+            : "",
+        ) ?? DEFAULT_EXTERNAL_MOBILE_FOLDER;
       this.retiredExternalPrefixes = normalizeRetiredExternalPrefixes(
         data[KEY_RETIRED_EXTERNAL_PREFIXES],
       );
@@ -8128,6 +8156,8 @@ export default class EasySyncPlugin extends Plugin {
       pathScopeExceptions: [...this.pathScopeExceptions],
       externalSyncRoots: this.externalSyncRoots.map((root) => ({ ...root })),
       externalSyncEnabled: this.externalSyncEnabled,
+      externalMobileSyncEnabled: this.externalMobileSyncEnabled,
+      externalMobileFolder: this.externalMobileFolder,
       retiredExternalPrefixes: [...this.retiredExternalPrefixes],
     };
   }
@@ -8171,6 +8201,8 @@ export default class EasySyncPlugin extends Plugin {
       (root) => ({ ...root }),
     );
     data[KEY_EXTERNAL_SYNC_ENABLED] = settings.externalSyncEnabled;
+    data[KEY_EXTERNAL_MOBILE_SYNC_ENABLED] = settings.externalMobileSyncEnabled;
+    data[KEY_EXTERNAL_MOBILE_FOLDER] = settings.externalMobileFolder;
     data[KEY_RETIRED_EXTERNAL_PREFIXES] = [...settings.retiredExternalPrefixes];
   }
 
@@ -8195,6 +8227,8 @@ export default class EasySyncPlugin extends Plugin {
       (root) => ({ ...root }),
     );
     this.externalSyncEnabled = settings.externalSyncEnabled;
+    this.externalMobileSyncEnabled = settings.externalMobileSyncEnabled;
+    this.externalMobileFolder = settings.externalMobileFolder;
     this.retiredExternalPrefixes = [...settings.retiredExternalPrefixes];
     this.applySyncPathSettings();
     if (typeof this.syncExecutor?.setCommunityPluginSyncPolicy === "function") {
@@ -8267,6 +8301,12 @@ export default class EasySyncPlugin extends Plugin {
       ),
       externalSyncEnabled:
         patch.externalSyncEnabled ?? previous.externalSyncEnabled,
+      externalMobileSyncEnabled:
+        patch.externalMobileSyncEnabled ?? previous.externalMobileSyncEnabled,
+      externalMobileFolder:
+        normalizeExternalMobileFolder(
+          patch.externalMobileFolder ?? previous.externalMobileFolder,
+        ) ?? previous.externalMobileFolder,
       retiredExternalPrefixes: normalizeRetiredExternalPrefixes(
         patch.retiredExternalPrefixes ?? previous.retiredExternalPrefixes,
       ),
@@ -8335,6 +8375,9 @@ export default class EasySyncPlugin extends Plugin {
         candidate.externalSyncRoots,
       )
       && previous.externalSyncEnabled === candidate.externalSyncEnabled
+      && previous.externalMobileSyncEnabled
+        === candidate.externalMobileSyncEnabled
+      && previous.externalMobileFolder === candidate.externalMobileFolder
       && samePathPatternList(
         previous.retiredExternalPrefixes,
         candidate.retiredExternalPrefixes,
@@ -9095,13 +9138,79 @@ export default class EasySyncPlugin extends Plugin {
   /** Apply the single effective local/remote path policy to the scanner. */
   applySyncPathSettings(): void {
     this.scanner?.setExternalRoots(
-      this.externalSyncRoots,
+      this.buildRuntimeExternalRoots(),
       this.retiredExternalPrefixes,
       this.externalSyncEnabled,
     );
     this.scanner?.setConfig(
       this.buildSyncPathScanConfig(this.captureSyncPathSettings()),
     );
+    this.ensureExternalMobileMountFolder();
+  }
+
+  /**
+   * 运行时库外根：桌面端用设备绝对路径根；移动端只用一个合成的库内
+   * 挂载根，把全部 `_external/...` 映射到 `externalMobileFolder`。
+   * 移动端不沿用 data.json 里可能残留的桌面根，避免绝对路径误用。
+   */
+  private buildRuntimeExternalRoots(): ExternalSyncRoot[] {
+    if (this.platformFacts.isDesktopApp) return this.externalSyncRoots;
+    if (!this.externalMobileSyncEnabled) return [];
+    const folder = normalizeExternalMobileFolder(this.externalMobileFolder)
+      ?? DEFAULT_EXTERNAL_MOBILE_FOLDER;
+    return [{
+      id: MOBILE_EXTERNAL_RUNTIME_ROOT_ID,
+      absPath: folder,
+      label: folder,
+      remoteSubpath: EXTERNAL_ROOT_PREFIX,
+      includePaths: [],
+      enabled: true,
+      storage: "vault",
+      vaultFolder: folder,
+    }];
+  }
+
+  /** 确保移动端挂载文件夹存在；失败只记诊断，扫描会 fail-closed。 */
+  private ensureExternalMobileMountFolder(): void {
+    if (this.platformFacts.isDesktopApp || !this.externalMobileSyncEnabled) {
+      return;
+    }
+    if (this.externalMobileMountEnsurePromise) return;
+    const folder = normalizeExternalMobileFolder(this.externalMobileFolder)
+      ?? DEFAULT_EXTERNAL_MOBILE_FOLDER;
+    this.externalMobileMountEnsurePromise = (async () => {
+      const adapter = this.app.vault.adapter;
+      if (await adapter.exists(folder)) return;
+      const vault = this.app.vault as typeof this.app.vault & {
+        createFolder?: (path: string) => Promise<unknown>;
+      };
+      try {
+        if (typeof vault.createFolder === "function") {
+          await vault.createFolder(folder);
+          return;
+        }
+      } catch {
+        // Fall through to segment-wise adapter mkdir.
+      }
+      const segments = folder.split("/");
+      let current = "";
+      for (const segment of segments) {
+        current = current ? `${current}/${segment}` : segment;
+        if (!await adapter.exists(current)) {
+          await adapter.mkdir(current);
+        }
+      }
+    })()
+      .catch((error: unknown) => {
+        this.diag?.warn(
+          "settings",
+          `failed to create mobile external mount folder — ${folder}`,
+          error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+        );
+      })
+      .finally(() => {
+        this.externalMobileMountEnsurePromise = null;
+      });
   }
 
   getCommunityPluginParticipation():
@@ -12060,6 +12169,44 @@ export default class EasySyncPlugin extends Plugin {
   async setExternalSyncEnabled(enabled: boolean): Promise<void> {
     await this.updateSyncPathSettings({ externalSyncEnabled: enabled });
     if (enabled) this.autoSyncDirtyHint.mark();
+  }
+
+  /** 移动端库外同步开关；关闭后移动端不再把 `_external` 映射进库内。 */
+  async setExternalMobileSyncEnabled(enabled: boolean): Promise<void> {
+    await this.updateSyncPathSettings({
+      externalMobileSyncEnabled: enabled,
+    });
+    if (enabled) {
+      this.ensureExternalMobileMountFolder();
+      this.autoSyncDirtyHint.mark();
+    }
+  }
+
+  /**
+   * 设置移动端库内挂载文件夹。必须是不含 `.`/`..` 的库相对路径，
+   * 不能是绝对路径、`_external` 保留前缀或库配置目录。
+   */
+  async setExternalMobileFolder(folder: string): Promise<void> {
+    const normalized = normalizeExternalMobileFolder(folder);
+    if (!normalized) {
+      throw new Error("移动端挂载文件夹必须是库内相对路径，且不能包含 . 或 ..");
+    }
+    const configDir = getConfigDir(this.app.vault);
+    if (
+      normalized === configDir
+      || normalized.startsWith(`${configDir}/`)
+    ) {
+      throw new Error("移动端挂载文件夹不能是 Obsidian 配置目录");
+    }
+    const stat = await this.app.vault.adapter.stat(normalized);
+    if (stat && (stat as { type?: unknown }).type !== "folder") {
+      throw new Error("移动端挂载路径已存在且不是文件夹");
+    }
+    await this.updateSyncPathSettings({
+      externalMobileFolder: normalized,
+    });
+    this.ensureExternalMobileMountFolder();
+    this.autoSyncDirtyHint.mark();
   }
 
   /** 启用/停用根；停用只停止参与本轮计划，不删除远端。 */

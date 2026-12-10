@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { Platform } from "obsidian";
 
 import { LocalIoRouter } from "../src/sync/local-io-router";
 import { LocalScanner } from "../src/sync/local-scanner";
@@ -138,6 +139,118 @@ describe("LocalScanner 库外根扫描", () => {
     const { holder, scanner } = makeScanner();
     activate(holder, scanner, [notesRoot]);
     expect(scanner.shouldSyncPath("_external/Unknown/a.md")).toBe(false);
+  });
+});
+
+describe("移动端库内挂载", () => {
+  const mobileRoot: ExternalSyncRoot = {
+    id: "mobile",
+    absPath: "external",
+    label: "external",
+    remoteSubpath: "_external",
+    includePaths: [],
+    enabled: true,
+    storage: "vault",
+    vaultFolder: "external",
+  };
+
+  function setMobile(isMobile: boolean): void {
+    const platform = Platform as unknown as {
+      isDesktopApp: boolean;
+      isMobileApp: boolean;
+    };
+    platform.isDesktopApp = !isMobile;
+    platform.isMobileApp = isMobile;
+  }
+
+  function makeVaultAdapter() {
+    const vault = makeFakeVault();
+    const adapter = (vault as unknown as {
+      adapter: {
+        mkdir: (path: string) => Promise<void>;
+        writeBinary: (path: string, content: ArrayBuffer) => Promise<void>;
+        readBinary: (path: string) => Promise<ArrayBuffer>;
+      };
+    }).adapter;
+    return { vault, adapter };
+  }
+
+  function bytes(text: string): ArrayBuffer {
+    const encoded = new TextEncoder().encode(text);
+    return encoded.buffer.slice(
+      encoded.byteOffset,
+      encoded.byteOffset + encoded.byteLength,
+    ) as ArrayBuffer;
+  }
+
+  it("把 _external 路径映射到库内文件夹，并排除普通库路径", async () => {
+    const originalDesktop = Platform.isDesktopApp;
+    const originalMobile = Platform.isMobileApp;
+    setMobile(true);
+    try {
+      const { vault, adapter } = makeVaultAdapter();
+      await adapter.mkdir("external");
+      await adapter.mkdir("external/Notes");
+      await adapter.writeBinary("external/Notes/a.md", bytes("hello"));
+
+      const holder: ExternalSyncRoot[] = [];
+      const router = new LocalIoRouter(
+        vault as never,
+        () => holder,
+        new FakeExternalFs(),
+      );
+      const scanner = new LocalScanner(vault as never, {}, "test-plugin", router);
+      activate(holder, scanner, [mobileRoot]);
+
+      const result = await scanner.scanAll();
+      expect(result.entries.map((entry) => entry.path)).toEqual([
+        "_external/Notes/a.md",
+      ]);
+      expect(result.folders.map((folder) => folder.path).sort()).toEqual([
+        "_external",
+        "_external/Notes",
+      ]);
+      expect(result.complete).toBe(true);
+      expect(scanner.shouldSyncPath("_external/Notes/a.md")).toBe(true);
+      expect(scanner.shouldSyncPath("external/Notes/a.md")).toBe(false);
+      expect(await router.list("_external/Notes")).toEqual({
+        files: ["_external/Notes/a.md"],
+        folders: [],
+      });
+
+      await router.writeBinary("_external/Notes/b.md", bytes("world"));
+      expect(new TextDecoder().decode(
+        await adapter.readBinary("external/Notes/b.md"),
+      )).toBe("world");
+    } finally {
+      Platform.isDesktopApp = originalDesktop;
+      Platform.isMobileApp = originalMobile;
+    }
+  });
+
+  it("挂载文件夹缺失时 fail-closed，避免误删云端库外文件", async () => {
+    const originalDesktop = Platform.isDesktopApp;
+    const originalMobile = Platform.isMobileApp;
+    setMobile(true);
+    try {
+      const holder: ExternalSyncRoot[] = [];
+      const vault = makeFakeVault();
+      const scanner = new LocalScanner(
+        vault as never,
+        {},
+        "test-plugin",
+        new LocalIoRouter(vault as never, () => holder, new FakeExternalFs()),
+      );
+      activate(holder, scanner, [mobileRoot]);
+
+      const result = await scanner.scanAll();
+      expect(result.entries).toEqual([]);
+      expect(result.failedPaths).toContain("_external");
+      expect(result.complete).toBe(false);
+    } finally {
+      Platform.isDesktopApp = originalDesktop;
+      Platform.isMobileApp = originalMobile;
+    }
   });
 });
 
