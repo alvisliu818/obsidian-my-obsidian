@@ -25,6 +25,7 @@ import {
   VIEW_TYPE_NEW_TAB,
   installNewTabHijack,
   openNewTab,
+  closeStrayEmptySidebarTabs,
 } from './panels/newTab';
 import { TagFilterPanelView, VIEW_TYPE_TAG_FILTER_PANEL } from './panels/tagFilterPanel';
 import { MountEditorModal, MountListModal, MountPositionModal, VaultMountPickModal } from './panels/mountModals';
@@ -296,6 +297,9 @@ export default class VirtualTreePlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       void unifyExplorerLeaves().then(() => dedupeMountPanels());
       window.setTimeout(() => void unifyExplorerLeaves().then(() => dedupeMountPanels()), 3000);
+      // 侧栏残留的空「新标签页」是历史布局/原生「+」留下的，启动后清掉。
+      closeStrayEmptySidebarTabs(this.app);
+      window.setTimeout(() => closeStrayEmptySidebarTabs(this.app), 1500);
       // 属性标签（tags）：首屏后预取一次（daemon 可能比宿主晚起，面板 onOpen
       // 还会再拉一次兜底），树行徽标才有数据。
       void this.refreshPropTags();
@@ -321,6 +325,7 @@ export default class VirtualTreePlugin extends Plugin {
         if (layoutEnforceTimer) window.clearTimeout(layoutEnforceTimer);
         layoutEnforceTimer = window.setTimeout(() => {
           layoutEnforceTimer = 0;
+          closeStrayEmptySidebarTabs(this.app);
           if (!this.settings.vaultVirtualExplorer) return;
           void this.enforceUnifiedPanel();
         }, 400);

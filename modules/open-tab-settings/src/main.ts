@@ -637,13 +637,22 @@ export default class OpenTabSettingsPlugin extends Plugin {
         focus = focus ?? this.app.vault.getConfig('focusNewTab') as boolean;
         const settings = {...this.settings, replaceEmptyTabs: true, ...override};
 
-        const activeLeaf = workspace.getMostRecentLeaf() // will be in main area or floating window
+        // 只在主工作区/浮窗选叶（2026-12-10 用户报「有时会在左侧栏打开新标签页」）：
+        // 无参 getMostRecentLeaf() 可能把侧栏叶算进来，随后 Platform.isPhone
+        // 分支又强制 group=activeTabGroup，新标签就落进左侧栏。优先用当前
+        // 主区叶（保留浮窗语义），侧栏焦点时退回 rootSplit。
+        const focused = workspace.activeLeaf;
+        const focusedMain = focused && isMainLeaf(focused) ? focused : null;
+        const activeLeaf = focusedMain
+            ?? workspace.getMostRecentLeaf(workspace.rootSplit)
             // 刚 reload/布局恢复中可能尚无焦点叶(2026-11-19:attach E2E 实测必抛
             // "No tab group found")——退化取布局树首叶。**注意:1.15.1 的
             // Workspace 已移除 getLeaves()**(原型 86 方法实测无此键,typings
             // 1.14.4 仍文档)——workspace.getLeaves() 在运行时是 undefined,
             // 必须走 rootSplit 树行走。
-            ?? firstLayoutLeaf(workspace);
+            ?? firstLayoutLeaf(workspace)
+            // 主区确实一个叶都没有时退回旧行为，宁可位置不理想也别抛错。
+            ?? workspace.getMostRecentLeaf();
         if (!activeLeaf) throw new Error("No tab group found.");
         const root = activeLeaf.getRoot();
         const activeTabGroup = activeLeaf.parent as unknown as TabGroup;
@@ -731,16 +740,22 @@ export default class OpenTabSettingsPlugin extends Plugin {
         const settings = {...this.settings, ...override};
 
         const activeLeaf = workspace.getActiveViewOfType(View)?.leaf;
-        if (activeLeaf?.canNavigate()) {
+        // 侧栏叶也是 View，且部分视图 canNavigate()=true（搜索、书签等）。
+        // 不设防的话，焦点在左侧栏时普通点击会把文件直接开进侧栏叶，或把
+        // 侧栏叶当成复用目标（2026-12-10 用户报「有时在左侧栏打开新标签页」）。
+        const activeMainLeaf = activeLeaf && isMainLeaf(activeLeaf) ? activeLeaf : null;
+        if (activeMainLeaf?.canNavigate()) {
             // reuseUnmodifiedTab: reuse the active tab only if it hasn't been edited; if it has
             // unsaved edits, open the file in a new tab instead of clobbering the current one.
-            if (!settings.reuseUnmodifiedTab || !this.isLeafEdited(activeLeaf)) {
-                return activeLeaf;
+            if (!settings.reuseUnmodifiedTab || !this.isLeafEdited(activeMainLeaf)) {
+                return activeMainLeaf;
             }
             return this.createNewLeaf(focus, settings);
         }
 
-        const container = activeLeaf?.getContainer() ?? workspace.rootSplit;
+        // 侧栏 div 的 iterateLeaves 里也可能有 canNavigate() 的叶；普通打开
+        // 一律从主区找可复用叶，找不到再在主区新建。
+        const container = activeMainLeaf?.getContainer() ?? workspace.rootSplit;
 
         let leaf: WorkspaceLeaf|null = null;
         workspace.iterateLeaves(container, (l) => {

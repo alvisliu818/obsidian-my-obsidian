@@ -133,6 +133,19 @@ function tabGroupOf(app: App, container: HTMLElement | null): WorkspaceTabs | nu
   return group;
 }
 
+/** 主区最近标签组：无参 getLeaf('tab') 在移动端可能落到抽屉/侧栏的组里，
+ *  启动台必须固定回主区（2026-12-10 用户报「有时会在左侧栏打开新标签页」）。 */
+function mainAreaTabGroup(app: App): WorkspaceTabs | null {
+  try {
+    const ws = app.workspace;
+    const leaf = ws.getMostRecentLeaf?.(ws.rootSplit) ?? null;
+    const group = leaf?.parent as WorkspaceTabs | null;
+    return group && Array.isArray(group.children) ? group : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 打开启动台。command / 启动走单例复用；点「+」走 newTab（复用宿主建出的空叶）。 */
 export async function openNewTab(
   plugin: VirtualTreePlugin,
@@ -140,10 +153,17 @@ export async function openNewTab(
 ): Promise<void> {
   const { workspace } = plugin.app;
   if (!opts?.newTab) {
-    const existing = workspace.getLeavesOfType(VIEW_TYPE_NEW_TAB)[0];
+    // 只复用主区的启动台；侧栏里残留的旧叶直接清掉，避免它一直挂在
+    // 左侧栏（历史版本 getLeaf('tab') 在抽屉里建过叶）。
+    const existing = workspace
+      .getLeavesOfType(VIEW_TYPE_NEW_TAB)
+      .find((l) => l.getRoot?.() === workspace.rootSplit);
     if (existing) {
       workspace.revealLeaf(existing);
       return;
+    }
+    for (const stray of workspace.getLeavesOfType(VIEW_TYPE_NEW_TAB)) {
+      if (stray.getRoot?.() !== workspace.rootSplit) stray.detach();
     }
   }
   let leaf: WorkspaceLeaf | null = null;
@@ -157,14 +177,51 @@ export async function openNewTab(
       console.warn('[virtual-tree] createLeafInTabGroup failed', e);
     }
   }
+  if (!leaf) {
+    // 没指定组（命令面板 / 启动自动打开）时固定主区，不跟 activeLeaf 走。
+    const group = mainAreaTabGroup(plugin.app);
+    if (group) {
+      try {
+        leaf = (workspace as unknown as {
+          createLeafInTabGroup: (group: WorkspaceTabs) => WorkspaceLeaf;
+        }).createLeafInTabGroup(group);
+      } catch (e) {
+        console.warn('[virtual-tree] createLeafInTabGroup(main) failed', e);
+      }
+    }
+  }
   if (!leaf) leaf = workspace.getLeaf('tab');
   await leaf.setViewState({ type: VIEW_TYPE_NEW_TAB, active: true });
   workspace.revealLeaf(leaf);
 }
 
+/** 清掉侧栏里残留的宿主空标签（type=empty）。历史布局/原生「+」可能在
+ *  左侧栏留下一个「新标签页」，它没有导航能力，只会让用户以为开错了地方。
+ *  只清理同组还有其他叶子的情况，避免把整个侧栏组拆没。 */
+export function closeStrayEmptySidebarTabs(app: App): number {
+  let closed = 0;
+  for (const leaf of app.workspace.getLeavesOfType('empty')) {
+    const root = leaf.getRoot?.() as { containerEl?: HTMLElement } | undefined;
+    const cls = root?.containerEl?.classList;
+    const inSidebar = !!cls && (
+      cls.contains('mod-left-split') ||
+      cls.contains('mod-right-split') ||
+      (cls.contains('workspace-drawer') && (cls.contains('mod-left') || cls.contains('mod-right')))
+    );
+    if (!inSidebar) continue;
+    const siblings = (leaf.parent as unknown as { children?: unknown[] } | null)?.children;
+    if (!Array.isArray(siblings) || siblings.length <= 1) continue;
+    leaf.detach();
+    closed++;
+  }
+  return closed;
+}
+
 /**
- * 捕获阶段拦主区标签条的「+」：与思源版本同一哲学（不新增按钮，直接接管宿主
- * 入口）。侧栏的标签条同样带 .workspace-tab-header-new-tab，必须排除。
+ * 捕获阶段拦标签条的「+」：与思源版本同一哲学（不新增按钮，直接接管宿主
+ * 入口）。侧栏（桌面 .mod-left-split/.mod-right-split、移动端 .workspace-drawer）
+ * 的「+」不再原地建一个空标签，而是把启动台开到主区——侧栏里的「新标签页」
+ * 没有任何用途，还容易误触（2026-12-10 用户报「有时会在左侧栏打开新标签页」）。
  * 带修饰键/中键放行，保留原生多开行为。
  */
 export function installNewTabHijack(plugin: VirtualTreePlugin, isEnabled: () => boolean): () => void {
@@ -177,10 +234,12 @@ export function installNewTabHijack(plugin: VirtualTreePlugin, isEnabled: () => 
     const btn = target?.closest?.('.workspace-tab-header-new-tab') as HTMLElement | null;
     if (!btn) return;
     const container = btn.closest('.workspace-tab-header-container') as HTMLElement | null;
-    if (!container || container.closest('.mod-left-split, .mod-right-split')) return;
+    if (!container) return;
     e.preventDefault();
     e.stopPropagation();
-    const group = tabGroupOf(plugin.app, container);
+    const sidebar = container.closest('.mod-left-split, .mod-right-split, .workspace-drawer');
+    // 侧栏「+」不给 group，让 openNewTab 固定选主区组。
+    const group = sidebar ? null : tabGroupOf(plugin.app, container);
     void openNewTab(plugin, { newTab: true, group });
   };
   state.handler = handler;
