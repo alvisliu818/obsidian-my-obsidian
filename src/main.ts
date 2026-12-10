@@ -2639,22 +2639,97 @@ export default class MyObsidianPlugin extends Plugin {
 	}
 
 	/**
+	 * Drop a view type left behind by a previous plugin instance.
+	 *
+	 * A BRAT update runs the OLD bundle's onunload before loading the new one.
+	 * Old versions only called module.onunload and left their view types in the
+	 * app registry, so the first boot of the fixed bundle would still hit
+	 * "Attempting to register an existing view type". Only called for types this
+	 * host instance has not registered yet, so real duplicates inside one boot
+	 * still fail loudly.
+	 */
+	private dropStaleViewType(type: string): void {
+		try {
+			const registry = (this.app as unknown as {
+				viewRegistry?: {
+					viewByType?: Map<string, unknown>;
+					getViewCreatorByType?: (t: string) => unknown;
+					unregisterView?: (t: string) => void;
+				};
+			}).viewRegistry;
+			if (!registry) return;
+			const exists = registry.viewByType?.has?.(type) ?? !!registry.getViewCreatorByType?.(type);
+			if (!exists) return;
+			console.warn(
+				`[my-obsidian] stale view type "${type}" from a previous instance; unregistering before re-register`,
+			);
+			registry.unregisterView?.(type);
+		} catch (e) {
+			console.warn(`[my-obsidian] failed to drop stale view type ${type}`, e);
+		}
+	}
+
+	/**
+	 * Fully tear down one module instance.
+	 *
+	 * Modules are started with `onload()` directly, never `Plugin.load()`, so
+	 * their `_loaded` stays false. Obsidian's `Component.unload()` returns early
+	 * on `!_loaded`, which means every `registerView`/`addCommand`/`registerEvent`
+	 * cleanup stays behind. Reloading the plugin in the same session (BRAT
+	 * "update" does disablePlugin + enablePlugin) then re-registers a view type
+	 * that is still taken and the module dies with "Attempting to register an
+	 * existing view type". Restarting Obsidian only helps because the registry
+	 * is new. Drain children and cleanup callbacks ourselves, then run onunload
+	 * once and await it.
+	 */
+	private async unloadModuleInstance(inst: SubPluginLike, label: string): Promise<void> {
+		const p = inst as unknown as {
+			_loaded?: boolean;
+			_children?: Array<{ unload?: () => void }>;
+			_events?: Array<() => void>;
+			onunload?: () => unknown;
+		};
+		p._loaded = false;
+		const children = p._children;
+		if (Array.isArray(children)) {
+			while (children.length > 0) {
+				try {
+					children.pop()?.unload?.();
+				} catch (e) {
+					console.error(`[my-obsidian] ${label} child unload failed`, e);
+				}
+			}
+		}
+		const events = p._events;
+		if (Array.isArray(events)) {
+			while (events.length > 0) {
+				try {
+					events.pop()?.();
+				} catch (e) {
+					console.error(`[my-obsidian] ${label} cleanup callback failed`, e);
+				}
+			}
+		}
+		try {
+			await p.onunload?.();
+		} catch (e) {
+			console.error(`[my-obsidian] ${label} onunload failed`, e);
+		}
+	}
+
+	/**
 	 * 真正卸载一个模块再启动它。
 	 *
 	 * 只给「数据被替换/重置」用：模块自己的注册（视图/命令/事件）在卸载时由
-	 * Obsidian 的 Component 回收，重新 onload 会再注册一遍；视图若还开着，
-	 * 会变成没有视图实例的叶（面板里提示用户重开）。
+	 * 上面的 unloadModuleInstance 回收，重新 onload 会再注册一遍；视图若还
+	 * 开着，会变成没有视图实例的叶（面板里提示用户重开）。
 	 */
 	async reloadModule(id: string): Promise<void> {
 		const d = this.descriptors.find((x) => x.id === id);
 		if (!d) return;
 		const inst = this.live.get(id);
 		if (inst) {
-			try {
-				inst.onunload?.();
-			} catch (e) {
-				console.error(`[my-obsidian] ${id} failed to unload before reload`, e);
-			}
+			await this.unloadModuleInstance(inst, id);
 			this.live.delete(id);
 			this.capturedTabs.delete(id);
 			this.moduleBootErrors.delete(id);
@@ -2670,11 +2745,7 @@ export default class MyObsidianPlugin extends Plugin {
 		await this.saveSettings();
 		const inst = this.live.get(id);
 		if (inst) {
-			try {
-				await inst.onunload?.();
-			} catch (e) {
-				console.error(`[my-obsidian] ${id} failed to unload while disabling`, e);
-			}
+			await this.unloadModuleInstance(inst, id);
 			this.live.delete(id);
 			this.capturedTabs.delete(id);
 			this.moduleBootErrors.delete(id);
@@ -2756,11 +2827,10 @@ export default class MyObsidianPlugin extends Plugin {
 			}
 		}
 		for (const [id, inst] of this.live) {
-			try {
-				inst.onunload?.();
-			} catch (e) {
-				console.error(`[my-obsidian] ${id} failed to unload`, e);
-			}
+			// 同步部分（children/_events/onunload 的前半段）必须在 enablePlugin
+			// 之前跑完：BRAT 更新就是 disable → enable，视图类型晚一步释放就会
+			// 撞 "Attempting to register an existing view type"。
+			void this.unloadModuleInstance(inst, id);
 		}
 		this.live.clear();
 	}
@@ -3375,10 +3445,14 @@ export default class MyObsidianPlugin extends Plugin {
 				type: string,
 				creator: unknown,
 			) => {
+				const firstInThisBoot = !host.moduleViewTypes.has(type);
 				host.moduleViewTypes.add(type);
 				const byModule = host.moduleViewTypesById.get(d.id) ?? [];
 				if (!byModule.includes(type)) byModule.push(type);
 				host.moduleViewTypesById.set(d.id, byModule);
+				// 旧版 bundle 卸载时不会回收视图类型；升级后的第一次启动由这里
+				// 清掉遗留项，否则 BRAT 更新后仍然只能重启 Obsidian。
+				if (firstInThisBoot) host.dropStaleViewType(type);
 				registerViewOfModule.call(inst, type, creator);
 			};
 		}
@@ -3431,7 +3505,14 @@ export default class MyObsidianPlugin extends Plugin {
 			installDataviewIndexBridge(this.app as App, String(d.manifest?.version ?? ""));
 		}
 		const modT0 = performance.now();
-		await inst.onload();
+		try {
+			await inst.onload();
+		} catch (e) {
+			// 半启动的模块也会留下视图/命令/事件注册；不清掉，热重载时下一次
+			// registerView 同样会撞已存在的视图类型。
+			await this.unloadModuleInstance(inst, d.id);
+			throw e;
+		}
 		const modMs = Math.round(performance.now() - modT0);
 		this.moduleInitMs[d.id] = modMs;
 		(window as unknown as { __moduleInitMs?: Record<string, number> }).__moduleInitMs =
@@ -3440,11 +3521,7 @@ export default class MyObsidianPlugin extends Plugin {
 		// 后台启动期间插件被停用：onload 可能刚返回（无法中断），不要再把实例
 		// 挂进 live / 注册兼容别名，否则 onunload 已经扫过的实例会重新泄漏。
 		if (this.unloading) {
-			try {
-				inst.onunload?.();
-			} catch (e) {
-				console.error(`[my-obsidian] ${d.id} unload after abort failed`, e);
-			}
+			await this.unloadModuleInstance(inst, d.id);
 			return null;
 		}
 		// 1.15：Component.addChild 改为「父 _loaded 时才立即 load 子，否则挂
@@ -3543,16 +3620,13 @@ export default class MyObsidianPlugin extends Plugin {
 			await inst.onload();
 		} catch (e) {
 			console.error(`[my-obsidian] companion ${c.id} onload failed`, e);
+			await this.unloadModuleInstance(inst, c.id);
 			new Notice(`伴生模块 ${c.name} 启动失败，其他功能不受影响（见控制台）`);
 			return;
 		}
 		this.moduleInitMs[c.id] = Math.round(performance.now() - t0);
 		if (this.unloading) {
-			try {
-				inst.onunload?.();
-			} catch (e) {
-				console.error(`[my-obsidian] companion ${c.id} unload after abort failed`, e);
-			}
+			await this.unloadModuleInstance(inst, c.id);
 			return;
 		}
 		this.live.set(c.id, inst);
