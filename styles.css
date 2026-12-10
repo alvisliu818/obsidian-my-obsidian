@@ -80325,6 +80325,24 @@ body.fleurdict-reading-mode .fleurdict-highlight-green {
   padding-right: 16px !important;
 }
 
+/* === 移动端 HOME 安全区（2026-12-10 用户报「Home 页面被遮住部分」）===
+   life-home 是自定义视图，内容直接从 view-content 顶端开始：移动端状态栏
+   （safe-area-inset-top）和固定在 38–82px 的 view-header 会压住顶部的日期，
+   底部浮动导航栏（52px 高 + 10px 外边距）又会盖住最后一节。这里让内容整体
+   避开这两块；桌面端布局本来就有 header 占位，不加这条。 */
+.is-mobile.show-view-header .view-content.life-home {
+  padding-top: calc(
+    var(--safe-area-inset-top) + var(--view-header-height, 44px)
+  ) !important;
+}
+.is-mobile:not(.show-view-header) .view-content.life-home {
+  padding-top: calc(var(--safe-area-inset-top) + 8px) !important;
+}
+.is-mobile .view-content.life-home {
+  /* 52px 导航栏 + 10px 下边距，再留 10px 呼吸；底部安全区另加。 */
+  padding-bottom: calc(72px + var(--safe-area-inset-bottom, 0px)) !important;
+}
+
 /* ==================== Sync Engine (modules/sync-engine) ==================== */
 /* 上游 Hēsperus（MIT）整仓嵌套在 modules/sync-engine，本段是它的
    dist/styles.css 原文（UnoCSS 生成，3.4.3 起内部类名已隔离）。
