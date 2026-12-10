@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	headerToPreamble,
 	mergeProperties,
+	normalizePagePropertyFormat,
 	pageTextForTine,
 	splitFrontmatter,
 	splitPreamble,
@@ -170,5 +171,57 @@ describe("mergeProperties", () => {
 		);
 		expect(merged.header).toBe(header("title: 探针\nstatus: done\ntags: [alpha]"));
 		expect(merged.body).toBe("- 块\n");
+	});
+});
+
+describe("mergeProperties — Tine (preamble) format", () => {
+	const raw = header("title: 探针\nstatus: draft\nrating: 5\ntags: [alpha, beta]");
+
+	it("writes the properties as a key:: value block instead of YAML", () => {
+		const merged = mergeProperties(raw, "title:: 探针\nstatus:: done\nrating:: 6\ntags:: alpha, gamma\n\n- 块\n", "tine");
+		expect(merged.header).toBe("title:: 探针\nstatus:: done\nrating:: 6\ntags:: alpha, gamma\n");
+		expect(merged.body).toBe("- 块\n");
+	});
+
+	it("keeps YAML list syntax out of the preamble", () => {
+		const merged = mergeProperties("", "tags:: a, b\n\n- 块\n", "tine");
+		expect(merged.header).toBe("tags:: a, b\n");
+	});
+
+	it("writes an empty value as a bare property line", () => {
+		const merged = mergeProperties("", "status::\n\n- 块\n", "tine");
+		expect(merged.header).toBe("status::\n");
+	});
+
+	it("keeps the journal-sections marker a preamble line", () => {
+		const merged = mergeProperties("", "tine.journal-sections:: true\n\n- 块\n", "tine");
+		expect(merged.header).toBe("tine.journal-sections:: true\n");
+	});
+
+	it("round-trips a page that is already a preamble", () => {
+		const merged = mergeProperties("", "title:: 探针\nstatus:: draft\n\n- 块\n", "tine");
+		expect(merged.header).toBe("title:: 探针\nstatus:: draft\n");
+		expect(merged.body).toBe("- 块\n");
+	});
+
+	it("drops keys a preamble cannot express when converting a YAML header", () => {
+		const withHidden = header(["cover:", "  image: photo.png", "note: kept # comment", "title: 探针"].join("\n"));
+		const merged = mergeProperties(withHidden, "title:: 探针\n\n- 块\n", "tine");
+		expect(merged.header).toBe("title:: 探针\n");
+	});
+
+	it("drops the block when every property is deleted", () => {
+		const merged = mergeProperties(raw, "\n- 块\n", "tine");
+		expect(merged.header).toBe("");
+		expect(merged.body).toBe("- 块\n");
+	});
+});
+
+describe("normalizePagePropertyFormat", () => {
+	it("keeps the Obsidian format unless Tine is asked for explicitly", () => {
+		expect(normalizePagePropertyFormat("tine")).toBe("tine");
+		expect(normalizePagePropertyFormat("obsidian")).toBe("obsidian");
+		expect(normalizePagePropertyFormat(undefined)).toBe("obsidian");
+		expect(normalizePagePropertyFormat("yaml")).toBe("obsidian");
 	});
 });

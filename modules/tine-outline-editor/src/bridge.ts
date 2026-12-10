@@ -10,7 +10,14 @@
 import type { App, TFile } from "obsidian";
 import { normalizePath, TFile as TFileClass } from "obsidian";
 import { vaultPathFromFileUrl } from "./filePath";
-import { mergeProperties, pageTextForTine, splitFrontmatter, headerToPreamble } from "./properties";
+import {
+  headerToPreamble,
+  mergeProperties,
+  normalizePagePropertyFormat,
+  pageTextForTine,
+  splitFrontmatter,
+  type PagePropertyFormat,
+} from "./properties";
 import { kernelCall, onKernelEvent } from "./kernelRegistry";
 import { normalizeShortcutCatalog, normalizeShortcutOverrides, type TineShortcutBinding, type TineShortcutCatalogRow } from "./shortcutCatalog";
 
@@ -26,6 +33,8 @@ export interface BridgeOptions {
   links?: BridgeLinkHost;
   /** Whether frontmatter and page properties are kept in sync (default yes). */
   syncProperties?: () => boolean;
+  /** Syntax the properties are written back in (default the Obsidian YAML header). */
+  propertiesFormat?: () => PagePropertyFormat;
   /** Route 2: the graph lives in the resident kernel; no whole-vault snapshot. */
   kernelGraph?: () => boolean;
   /** Called when a page switch is refused, with the front end's own reason. */
@@ -46,6 +55,8 @@ export interface BridgeOptions {
 export interface TineEditorPrefsPatch {
   wideMode?: boolean;
   showHelpButton?: boolean;
+  /** 在 Tine 设置页里改的页面属性落盘语法。 */
+  pagePropertiesFormat?: PagePropertyFormat;
   shortcuts?: Record<string, TineShortcutBinding>;
 }
 
@@ -182,6 +193,8 @@ export class TineBridge {
   private readonly onError?: (message: string) => void;
   private readonly links?: BridgeLinkHost;
   private readonly syncProperties: () => boolean;
+  /** 属性落盘语法：Obsidian 的 YAML frontmatter（默认）或 Tine 的 `key::` 前导。 */
+  private readonly propertiesFormat: () => PagePropertyFormat;
   /** 路线二开关：true 时宿主不灌整库快照，图由常驻内核按需提供。 */
   private readonly kernelGraph?: () => boolean;
   private readonly times = new Map<string, number>();
@@ -295,6 +308,7 @@ export class TineBridge {
     this.onError = options.onError;
     this.links = options.links;
     this.syncProperties = options.syncProperties ?? (() => true);
+    this.propertiesFormat = options.propertiesFormat ?? (() => "obsidian");
     this.kernelGraph = options.kernelGraph;
     this.onOpenFailure = options.onOpenFailure;
     this.onCoreMeta = options.onCoreMeta;
@@ -694,26 +708,15 @@ export class TineBridge {
 
   /**
    * 上行：Tine 的 `pre_block` 是 `key::` preamble（或 null），磁盘要的是
-   * YAML 头。`mergeProperties` 只改能双向表达的行，Tine 没看到的键原样保留。
+   * 用户选的属性语法。`mergeProperties` 只改能双向表达的行，Tine 没看到的键原样保留。
    */
   private async pageDtoForSubmit(key: string, dto: Record<string, unknown>): Promise<unknown> {
     if (!dto || typeof dto !== "object") return dto;
     const preBlock = typeof dto.pre_block === "string" ? dto.pre_block : "";
-    if (preBlock.trimStart().startsWith("---")) {
+    const format = normalizePagePropertyFormat(this.propertiesFormat());
+    if (preBlock.trimStart().startsWith("---") && format === "obsidian") {
       // 已经是磁盘头（直接来自旧 buffer 的 DTO），不要二次折。
       this.frontmatter.set(key, preBlock);
-      return dto;
-    }
-    // `tine.journal-sections` 是 Tine 内核按 pre-block 页面属性索引的标记；
-    // 若折成 YAML 头，内核的 page-property 查询看不到它，今天日记下方的区域
-    // 就不会出现。这个页面通常只有这一条属性，保留成 Tine 原生 preamble。
-    const marker = preBlock
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .find((line) => /^tine\.journal-sections::\s*true$/i.test(line));
-    if (marker && preBlock.split(/\r?\n/).filter((line) => line.trim()).length === 1) {
-      this.frontmatter.delete(key);
-      dto.pre_block = marker;
       return dto;
     }
     const original = await this.headerOf(key);
@@ -721,7 +724,7 @@ export class TineBridge {
       if (original) dto.pre_block = original.replace(/\n$/, "");
       return dto;
     }
-    const merged = mergeProperties(original, preBlock);
+    const merged = mergeProperties(original, preBlock, format);
     const header = merged.header ? merged.header.replace(/\n$/, "") : "";
     if (header) this.frontmatter.set(key, header);
     else this.frontmatter.delete(key);
@@ -1096,12 +1099,25 @@ export class TineBridge {
         }
       }
       case "editor.prefs.patch": {
-        const raw = payload as { wideMode?: unknown; showHelpButton?: unknown; shortcuts?: unknown } | undefined;
+        const raw = payload as {
+          wideMode?: unknown;
+          showHelpButton?: unknown;
+          pagePropertiesFormat?: unknown;
+          shortcuts?: unknown;
+        } | undefined;
         const patch: TineEditorPrefsPatch = {};
         if (typeof raw?.wideMode === "boolean") patch.wideMode = raw.wideMode;
         if (typeof raw?.showHelpButton === "boolean") patch.showHelpButton = raw.showHelpButton;
+        if (raw?.pagePropertiesFormat === "obsidian" || raw?.pagePropertiesFormat === "tine") {
+          patch.pagePropertiesFormat = raw.pagePropertiesFormat;
+        }
         if (raw?.shortcuts !== undefined) patch.shortcuts = normalizeShortcutOverrides(raw.shortcuts);
-        if (patch.wideMode === undefined && patch.showHelpButton === undefined && patch.shortcuts === undefined) return false;
+        if (
+          patch.wideMode === undefined
+          && patch.showHelpButton === undefined
+          && patch.pagePropertiesFormat === undefined
+          && patch.shortcuts === undefined
+        ) return false;
         this.onEditorPrefsChange?.(patch);
         return true;
       }
@@ -1259,7 +1275,7 @@ export class TineBridge {
     }
     let text: string;
     if (this.syncProperties()) {
-      const merged = mergeProperties(original, payload.text);
+      const merged = mergeProperties(original, payload.text, normalizePagePropertyFormat(this.propertiesFormat()));
       text = merged.header ? `${merged.header}\n${merged.body}` : merged.body;
       this.frontmatter.set(path, merged.header);
     } else {

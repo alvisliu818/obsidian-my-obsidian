@@ -123,6 +123,37 @@ Abstract Folder 的 `graph.parentToChildren` 里也真的出现了这条边。
 
 关掉这个开关则回到旧行为：frontmatter 原样保留在文件顶部，Tine 只负责正文块。
 
+### 写入格式：Obsidian（YAML）还是 Tine（`key::`）
+
+属性在 Tine 编辑器里**永远显示成 `key:: value` 属性行**（Tine 的前端只认这个模型）；
+开关只决定它写进 `.md` 文件的语法：
+
+| 选项 | 文件里长什么样 | Obsidian 侧 |
+| --- | --- | --- |
+| `obsidian`（默认） | `---` / `title: x` / `---` 的 YAML frontmatter | 属性面板、搜索、标签、Dataview、Abstract Folder 全部可读 |
+| `tine` | 文件顶部的 `title:: x` 属性行，空行后接正文 | 只当正文文字，没有属性 |
+
+两个入口改的是同一份值：
+
+- **Tine 设置页**（Tine 编辑器里 设置 → 文件 → 页面属性格式），
+- **本模块设置页**（插件设置 → Tine 大纲编辑器 → 页面属性写入格式）。
+
+值存在插件 `data.json` 的 `tineEditor.pagePropertiesFormat`（`obsidian` / `tine`）；Tine
+设置页的改动经 `editor.prefs.patch` 回到宿主落库，插件设置页的改动经 `editor.prefs` 推给
+正在运行的编辑器，两边不需要重开视图。切换在**下一次保存**时生效。
+
+`tine` 格式只保留属性块能表达的部分：嵌套对象、块标量、带行内注释的值转不过去（这是选择
+Obsidian 格式的理由）；切回 `obsidian` 时会重新生成 frontmatter。`tine.journal-sections`
+标记在两种格式下都落盘（YAML 里是 `tine.journal-sections: true`），今天日记下方的区域
+仍然找得到它——宿主的 `graph.journalSections` 扫描对 `:` 和 `::` 都认。
+
+映射实现在 `src/properties.ts`（纯函数 + `tests/properties.test.ts`）；
+两套格式的实机验证见 `tests/properties-format-probe.mjs`（Tine 里改属性 → 默认写 YAML →
+在 Tine 设置页切成 `tine` → 再改一次写成 `key::` → 切回 → 又变回 YAML）。
+
+> 独立桌面端（`tine-upstream` 的 Tauri 壳）的写盘由 Rust 内核负责，它只认 `key::` 属性块；
+> 这个格式开关在桌面端目前只保存偏好，写盘语法尚未跟随（Obsidian 插件里已完全生效）。
+
 映射实现在 `src/properties.ts`（纯函数 + `tests/properties.test.ts`）。
 
 ## 页面写入由内核 PageHost 负责
@@ -149,6 +180,7 @@ Tine 的文档层接管页面后：
 - 文件夹清单文本框，输入后 0.5 秒防抖保存
 - 「双中括号链接也指向虚拟文档树的库外文件」开关（默认开）
 - 「页面属性与 YAML frontmatter 双向同步」开关（默认开）
+- 「页面属性写入格式」下拉：Obsidian — YAML frontmatter（默认）/ Tine — `key::` 属性块
 - 「Tine 编辑器」一节：拼写检查与语言、粘贴视频链接自动嵌入、悬浮预览延迟、补全后补空格、
   复制去掉 `collapsed::`、点击块引用缩放（默认值与 Tine 桌面端一致）
 
@@ -241,8 +273,12 @@ pwsh -File tests/obsidian-test-desktop.ps1 -Open
 node tests/routing-probe.mjs                  # 页面属性 / 文件夹 / 退出命令
 node tests/links-probe.mjs                    # 索引 / 补全 / 渲染 / 点击四条链路（CDP）
 node tests/properties-probe.mjs               # 属性读、属性改、metadataCache、Abstract Folder 边
+node tests/properties-format-probe.mjs        # YAML / key:: 两种写入格式 + Tine 设置页开关
 node tests/obsidian-probe.mjs --command       # 编辑器渲染 + 真实编辑 + Ctrl+S 写回
 ```
+
+探针的 CDP 端口默认按各自脚本里的值（路由/属性/链接类 9261，格式探针 9260）；用
+`TINE_PROBE_CDP=http://127.0.0.1:9260` 可以统一指向同一个测试实例。
 
 `links-probe.mjs` 会在测试库里造夹具（`_tine-links/` 下的 csv、png、md）和临时库外挂载，跑完自己
 清理。它需要在**获得焦点的窗口**里跑：Chromium 报 `document.hidden` 时 Tine 会虚拟化掉所有块，

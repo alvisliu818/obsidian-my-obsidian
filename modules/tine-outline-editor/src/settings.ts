@@ -86,6 +86,27 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName("页面属性写入格式")
+			.setDesc(
+				"在 Tine 里改的属性，写进 .md 文件时用哪种语法。" +
+					"Obsidian（默认）= YAML frontmatter（文件顶部的 --- 块），Obsidian 的属性面板、搜索、标签、Dataview 都能读；" +
+					"Tine = 文件顶部的 key:: value 属性行（Logseq/Tine 格式），Obsidian 只当正文文字。" +
+					"两种格式在 Tine 里都显示成同样的属性行，切换后下一次保存生效。" +
+					"同一开关也在 Tine 自己的设置页里（设置 → 文件/属性），两边同步。",
+			)
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption("obsidian", "Obsidian — YAML frontmatter")
+					.addOption("tine", "Tine — key:: value 属性块")
+					.setValue(this.tine.editorPrefs().pagePropertiesFormat)
+					.onChange(async (value) => {
+						await this.tine.updateEditorPrefs({
+							pagePropertiesFormat: value === "tine" ? "tine" : "obsidian",
+						});
+					}),
+			);
+
+		new Setting(containerEl)
 			.setName("预加载并常驻 Tine 编辑器")
 			.setDesc(
 				"整个工作区只用一个 Tine 编辑器实例：启动时在后台先把它拉起来，换笔记、来回切标签页都只换页面，"

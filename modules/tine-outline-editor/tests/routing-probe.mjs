@@ -5,7 +5,7 @@
  *
  * Usage: node tests/routing-probe.mjs
  */
-const CDP = "http://127.0.0.1:9261";
+const CDP = process.env.TINE_PROBE_CDP || "http://127.0.0.1:9261";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function connect() {

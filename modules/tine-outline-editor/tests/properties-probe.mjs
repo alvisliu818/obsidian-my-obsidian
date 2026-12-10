@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const CDP = "http://127.0.0.1:9261";
+const CDP = process.env.TINE_PROBE_CDP || "http://127.0.0.1:9261";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const failures = [];
 function check(name, ok, detail) {

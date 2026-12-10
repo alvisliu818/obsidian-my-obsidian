@@ -27,6 +27,24 @@
  * made on purpose, because it is what makes the list editable in Tine.
  */
 
+/**
+ * How a page's properties are written into the Markdown file.
+ *
+ * Tine's editor always shows them as `key:: value` lines (its Logseq model);
+ * this only decides the syntax the file keeps on disk:
+ *
+ *   - `obsidian` (default): YAML frontmatter, so Obsidian's own property panel,
+ *     search, tags and Dataview read them;
+ *   - `tine`: the same properties as a Logseq preamble at the top of the file
+ *     (back to the Tine/Logseq vault model; Obsidian then sees them as text).
+ */
+export type PagePropertyFormat = "obsidian" | "tine";
+
+/** Anything but an explicit `tine` stays on the Obsidian format. */
+export function normalizePagePropertyFormat(value: unknown): PagePropertyFormat {
+	return value === "tine" ? "tine" : "obsidian";
+}
+
 export interface FrontmatterParts {
 	/** The whole header, both `---` fences included. */
 	raw: string;
@@ -293,7 +311,8 @@ function rewriteEntry(entry: HeaderEntry, value: string): string {
 }
 
 export interface MergedNote {
-	/** The new header, fences included; empty when there are no properties. */
+	/** The new property block in the selected format, its own trailing newline
+	 *  included; empty when there are no properties. */
 	header: string;
 	/** The body, without the blank lines the header used to sit behind. */
 	body: string;
@@ -314,7 +333,7 @@ function yamlEntries(yaml: string): Array<[string, string]> {
 }
 
 /**
- * Fold what Tine saved back into the note's frontmatter.
+ * Fold what Tine saved back into the note's property block.
  *
  * `originalHeader` is the header the page was opened with (empty for a note
  * that had none), so keys removed in Tine disappear and keys added there
@@ -323,8 +342,21 @@ function yamlEntries(yaml: string): Array<[string, string]> {
  * Tine may hand the page back either as `key:: value` lines (its own model) or
  * as a `---` fenced block once the header has been edited in place, so both
  * shapes are accepted as the property source.
+ *
+ * `format` decides the syntax written back:
+ *
+ *   - `obsidian` (default): the YAML frontmatter this bridge has always written,
+ *     edited line by line so comments, ordering and keys Tine never saw survive;
+ *   - `tine`: a Logseq preamble (`key:: value` lines) at the top of the file.
+ *     Only what a preamble can express is written — nested maps, block scalars
+ *     and commented values are dropped there, which is the whole point of the
+ *     Obsidian format.
  */
-export function mergeProperties(originalHeader: string, savedText: string): MergedNote {
+export function mergeProperties(
+	originalHeader: string,
+	savedText: string,
+	format: PagePropertyFormat = "obsidian",
+): MergedNote {
 	const wrapped = splitFrontmatter(savedText);
 	const preamble = splitPreamble(savedText);
 	const entries: Array<[string, string]> = wrapped.raw ? yamlEntries(wrapped.yaml) : preamble.entries;
@@ -336,6 +368,11 @@ export function mergeProperties(originalHeader: string, savedText: string): Merg
 	const saved = new Map<string, string>();
 	for (const [key, value] of entries) saved.set(key, value);
 	const written = new Set<string>();
+	if (format === "tine") {
+		const lines = preambleLines(blocks, entries, saved, written);
+		if (!lines.length) return { header: "", body };
+		return { header: `${lines.join("\n")}\n`, body };
+	}
 	const lines: string[] = [];
 
 	for (const block of blocks) {
@@ -378,4 +415,32 @@ export function mergeProperties(originalHeader: string, savedText: string): Merg
 	while (lines.length && lines[lines.length - 1].trim() === "") lines.pop();
 	if (!lines.length) return { header: "", body };
 	return { header: `---\n${lines.join("\n")}\n---\n`, body };
+}
+
+/**
+ * The same merge as a Logseq preamble: one `key:: value` line per property, in
+ * header order, new keys appended. A preamble cannot hold a nested map, a block
+ * scalar or an inline comment, so those entries of the old header are not
+ * carried over (they only exist while the file is on the YAML format).
+ */
+function preambleLines(
+	blocks: HeaderBlock[],
+	entries: Array<[string, string]>,
+	saved: Map<string, string>,
+	written: Set<string>,
+): string[] {
+	const lines: string[] = [];
+	for (const block of blocks) {
+		if (block.kind !== "entry" || !representable(block)) continue;
+		const value = saved.get(block.key);
+		if (value === undefined) continue;
+		written.add(block.key);
+		lines.push(value ? `${block.key}:: ${value}` : `${block.key}::`);
+	}
+	for (const [key, value] of entries) {
+		const persisted = key.trim().toLowerCase() === "tine.journal-sections";
+		if (written.has(key) || (isHiddenKey(key) && !persisted)) continue;
+		lines.push(value ? `${key}:: ${value}` : `${key}::`);
+	}
+	return lines;
 }

@@ -40,6 +40,7 @@ import {
 	normalizeFolders,
 	type EditorChoice,
 } from "./routing";
+import { normalizePagePropertyFormat, type PagePropertyFormat } from "./properties";
 
 const MARKDOWN = /\.(md|markdown)$/i;
 
@@ -64,6 +65,9 @@ export interface TineEditorPrefs {
 	wideMode: boolean;
 	/** Tine 编辑区右下角的帮助悬浮图标；默认关闭。 */
 	showHelpButton: boolean;
+	/** 页面属性写进 .md 的语法：`obsidian` = YAML frontmatter（默认），
+	 *  `tine` = 文件顶部的 `key:: value` 属性块（Logseq/Tine 格式）。 */
+	pagePropertiesFormat: PagePropertyFormat;
 	/** Tine 命令的键位覆盖，id → Tine 的绑定语法（字符串或备选数组）。 */
 	shortcuts: Record<string, TineShortcutBinding>;
 }
@@ -78,6 +82,7 @@ export const DEFAULT_TINE_EDITOR: TineEditorPrefs = {
 	refClickZoom: false,
 	wideMode: false,
 	showHelpButton: false,
+	pagePropertiesFormat: "obsidian",
 	shortcuts: {},
 };
 
@@ -421,6 +426,7 @@ export default class TineOutlinePlugin extends Plugin {
 				refClickZoom: editor.refClickZoom === true,
 				wideMode: editor.wideMode === true,
 				showHelpButton: editor.showHelpButton === true,
+				pagePropertiesFormat: normalizePagePropertyFormat(editor.pagePropertiesFormat),
 				shortcuts: normalizeShortcutOverrides(editor.shortcuts),
 			},
 		};

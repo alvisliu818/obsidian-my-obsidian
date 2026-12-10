@@ -20,6 +20,12 @@ import { setSpaceAfterRefCompletion } from "@tine/refCompletionSettings";
 import { setCopyStripCollapsed, setRefClickZoom } from "@tine/copySettings";
 import { setShowHelpButton, setShowHelpButtonListener, showHelpButton } from "@tine/navSettings";
 import { shortcutOverrides, setShortcutOverrides, setWideMode, wideMode } from "@tine/ui";
+import {
+  normalizePagePropertyFormat,
+  pagePropertyFormat,
+  setPagePropertyFormat,
+  type PagePropertyFormat,
+} from "@tine/pagePropertyFormat";
 import { commandDefaults } from "@tine/keybindings";
 import {
   normalizeShortcutOverrides,
@@ -38,8 +44,13 @@ export interface EditorPrefs {
   refClickZoom: boolean;
   wideMode: boolean;
   showHelpButton: boolean;
+  /** 页面属性写进 .md 的语法：Obsidian 的 YAML frontmatter 或 Tine 的 `key::` 属性块。 */
+  pagePropertiesFormat: PagePropertyFormat;
   shortcuts: Record<string, TineShortcutBinding>;
 }
+
+/** 宿主刚下发的页面属性格式：信号变化若与之相同，是宿主回放，不再反向上报。 */
+let hostPropertyFormat: PagePropertyFormat | null = null;
 
 /** 宿主刚下发的宽屏值：信号变化若与之相同，是宿主回放，不再反向上报。 */
 let hostWide: boolean | null = null;
@@ -87,6 +98,10 @@ export function applyEditorPrefs(raw: unknown): void {
   if (typeof prefs.showHelpButton === "boolean" && showHelpButton() !== prefs.showHelpButton) {
     applyingHostHelp = true;
     setShowHelpButton(prefs.showHelpButton);
+  }
+  if (prefs.pagePropertiesFormat !== undefined) {
+    hostPropertyFormat = normalizePagePropertyFormat(prefs.pagePropertiesFormat);
+    setPagePropertyFormat(hostPropertyFormat);
   }
   if (prefs.shortcuts !== undefined) {
     const shortcuts = normalizeShortcutOverrides(prefs.shortcuts);
@@ -150,6 +165,9 @@ export function installEditorPrefs(): void {
   let lastWide = wideMode();
   // 快捷键同理：Tine 设置页写入 localStorage，插件 data.json 才是持久的。
   let lastShortcuts = JSON.stringify(shortcutOverrides());
+  // 页面属性格式在 Tine 设置页（设置 → 文件）里也能改：回到宿主落库，
+  // 由宿主决定写盘语法（桌面端自己存 tine-settings.json，这里只回报宿主）。
+  let lastPropertyFormat = pagePropertyFormat();
   createRoot(() => {
     createEffect(() => {
       if (firstLoadDone()) applyEditorPrefs(latest);
@@ -168,6 +186,21 @@ export function installEditorPrefs(): void {
       }
       void rpc("editor.prefs.patch", { wideMode: value }).catch((error) => {
         console.error("Tine outline: saving wide mode failed", error);
+      });
+    });
+    createEffect(() => {
+      const value = pagePropertyFormat();
+      if (value === lastPropertyFormat) return;
+      lastPropertyFormat = value;
+      if (hostPropertyFormat !== null) {
+        if (value === hostPropertyFormat) {
+          hostPropertyFormat = null;
+          return;
+        }
+        hostPropertyFormat = null;
+      }
+      void rpc("editor.prefs.patch", { pagePropertiesFormat: value }).catch((error) => {
+        console.error("Tine outline: saving the page-properties format failed", error);
       });
     });
     createEffect(() => {

@@ -19,6 +19,7 @@ import * as path from "node:path";
 import { existsSync } from "node:fs";
 import type TineOutlinePlugin from "./main";
 import { TineBridge } from "./bridge";
+import { normalizePagePropertyFormat } from "./properties";
 import type { TineShortcutCatalogRow } from "./shortcutCatalog";
 import { kernelCall } from "./kernelRegistry";
 import { ensureStaticServer, serverToken } from "./server";
@@ -519,6 +520,7 @@ export class TineEditorHost {
         this.lastOpenFailure = reason;
       },
       syncProperties: () => this.plugin.settings.syncProperties !== false,
+      propertiesFormat: () => normalizePagePropertyFormat(this.plugin.editorPrefs().pagePropertiesFormat),
       kernelGraph: () => this.plugin.settings.kernelGraph === true,
       onCoreMeta: (meta) => this.plugin.rememberCoreMeta(meta),
       onFileWritten: (path) => this.plugin.gitAuto.noteChange(path),
