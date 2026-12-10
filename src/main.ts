@@ -72,6 +72,7 @@ import CurrentViewPlugin from "../modules/current-view/src/main";
 // 插件；模块只提供本地安装/应用/恢复，默认不改用户主题。见
 // modules/blue-topaz/NOTICE.md。
 import BlueTopazPlugin from "../modules/blue-topaz/src/main";
+import { installCreateAndOpenMarkdownHook } from "../modules/shared/newNoteTemplate";
 import AttachmentManagerPlugin from "../modules/attachment-manager/src/main";
 import AudioRecorderPlugin from "../modules/audio-recorder/src/main";
 import MediaJournalPlugin from "../modules/media-journal/src/main";
@@ -1842,6 +1843,9 @@ export default class MyObsidianPlugin extends Plugin {
 		}
 		// ===== 临时内存插桩结束 =====
 		await this.loadSettings();
+		// Native Obsidian "new note" and other plugins that use
+		// fileManager.createAndOpenMarkdownFile get the same template.
+		installCreateAndOpenMarkdownHook(this.app);
 		const hostTab = new MyObsidianSettingTab(this.app, this, {
 			settings: this.settings,
 			descriptors: this.descriptors,

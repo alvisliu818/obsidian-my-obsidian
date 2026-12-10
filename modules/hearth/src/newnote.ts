@@ -34,6 +34,7 @@ import {
 } from "./templater";
 import { effectiveNewNoteButtonLabel, type HomeSettings } from "./types";
 import { promptForText } from "./ui";
+import { applyNewNoteTemplate } from "../../shared/newNoteTemplate";
 
 /** Obsidian's own name for a note created with no name of its own. Used when no
  * filename pattern is set, and when a pattern expands to nothing legal. */
@@ -177,6 +178,7 @@ async function createBlankNote(
 			folder,
 			blankNoteName(pattern, new Date(), promptValue),
 		);
+		await applyNewNoteTemplate(app, file, settings.newNoteTemplate);
 		await openNewNote(app, from, file, false);
 	} catch (err) {
 		// Fall back to the core command if the internal API shape changes.

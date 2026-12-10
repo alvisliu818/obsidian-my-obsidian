@@ -705,7 +705,8 @@ export interface VirtualTreeSettings {
    */
   mountNewNotePath: string;
   /**
-   * 「新建笔记…」使用的 Templater 模板（库内相对路径）。
+   * 所有「新建笔记」入口在打开前统一应用的 Templater 模板（库内相对路径）。
+   * 留空 = 跟随 Templater 的文件夹模板。
    * 留空 = 跟随 Templater 的文件夹模板；没有匹配则保持空笔记。
    * 模板在文件创建后、打开前应用，避免首次打开被路由到普通编辑器。
    */

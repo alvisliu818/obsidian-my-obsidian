@@ -25,6 +25,7 @@
 import { ItemView, Menu, Notice, TFile, TFolder, setIcon, type TAbstractFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type VirtualTreePlugin from "../main";
 import { isOfficeLockFileName } from "../../../shared/officeLock";
+import { createVaultNoteWithTemplate } from "../../../shared/newNoteTemplate";
 import {
 	vxExpandedForReveal,
 	vxFlatten,
@@ -230,18 +231,12 @@ export class VaultExplorerView extends ItemView {
 			return b;
 		};
 		btn("lucide-edit", "新建笔记", () => {
-			const before = new Set(
-				this.app.workspace
-					.getLeavesOfType("markdown")
-					.map((l) => (l.view as unknown as { file?: TFile }).file?.path ?? ""),
-			);
-			void this.app.fileManager.createAndOpenMarkdownFile("", "tab").then(() => {
-				// 新建后确保落点标签被激活；部分打开设置会把新标签留在后台。
-				const leaf = this.app.workspace.getLeavesOfType("markdown").find((l) => {
-					const path = (l.view as unknown as { file?: TFile }).file?.path;
-					return !!path && !before.has(path);
-				});
-				if (leaf) this.app.workspace.setActiveLeaf(leaf, { focus: true });
+			void createVaultNoteWithTemplate(this.app, {
+				templatePath: this.plugin.settings.mountNewNoteTemplate,
+				newLeaf: "tab",
+				activate: true,
+			}).catch((err) => {
+				new Notice(`新建笔记失败：${(err as Error)?.message ?? '未知错误'}`);
 			});
 		});
 		btn("lucide-folder-plus", "新建文件夹", () => {
@@ -444,7 +439,16 @@ export class VaultExplorerView extends ItemView {
 				item
 					.setTitle("新建笔记")
 					.setIcon("file-plus")
-					.onClick(() => void this.app.fileManager.createAndOpenMarkdownFile(`${row.path}/`, "tab")),
+					.onClick(() => {
+						void createVaultNoteWithTemplate(this.app, {
+							folder: target as TFolder,
+							templatePath: this.plugin.settings.mountNewNoteTemplate,
+							newLeaf: "tab",
+							activate: true,
+						}).catch((err) => {
+							new Notice(`新建笔记失败：${(err as Error)?.message ?? '未知错误'}`);
+						});
+					}),
 			);
 			menu.addItem((item) =>
 				item

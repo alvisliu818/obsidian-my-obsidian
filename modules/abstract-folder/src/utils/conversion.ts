@@ -3,6 +3,7 @@ import { App, TFolder, TFile, TAbstractFile, Notice, normalizePath } from "obsid
 import { AbstractFolderPluginSettings } from "../settings";
 import { FolderIndexer } from "../indexer";
 import { AbstractFolderFrontmatter } from "../types";
+import { applyNewNoteTemplate } from "../../../shared/newNoteTemplate";
 
 export interface ConversionOptions {
     createParentNotes: boolean;
@@ -94,6 +95,9 @@ export async function convertFoldersToPluginFormat(
         if (!folderNote && options.createParentNotes) {
             try {
                 folderNote = await app.vault.create(potentialParentNotePath, "");
+                await applyNewNoteTemplate(app, folderNote, undefined, {
+                    waitForMetadata: false,
+                });
                 updatedCount++;
             } catch (e) {
                 Logger.warn(`[Abstract Folder] Could not create folder note at ${potentialParentNotePath} for folder ${folder.path}`, e);

@@ -18,6 +18,7 @@ import {
   hasWikilinkSyntax
 } from '@mnaoumov/obsidian-lib/link';
 import { normalizeLinkName } from '@mnaoumov/obsidian-lib/link-name';
+import { applyNewNoteTemplate } from '../../../shared/newNoteTemplate';
 import {
   createFolderSafe,
   getAvailablePath
@@ -193,7 +194,9 @@ async function createNote(app: App, sourceFile: TFile, linkPath: string): Promis
   const parentFolder = app.fileManager.getNewFileParent(sourceFile.path);
   const notePath = getAvailablePath(app, join(parentFolder.path, `${safeLinkPath}.md`));
   await createFolderSafe(app, dirname(notePath));
-  return await app.vault.create(notePath, '');
+  const created = await app.vault.create(notePath, '');
+  await applyNewNoteTemplate(app, created, undefined, { waitForMetadata: false });
+  return created;
 }
 
 /**

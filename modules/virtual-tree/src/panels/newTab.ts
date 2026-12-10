@@ -55,6 +55,7 @@ import { vaultJoinPath } from '../features/vaultFs';
 import { openExternalUrl } from '../features/linkMount';
 import { iconForEntry } from '../features/iconTheme';
 import { buildWebSearchUrl } from './newTabSearch';
+import { createVaultNoteWithTemplate } from '../../../shared/newNoteTemplate';
 
 export const VIEW_TYPE_NEW_TAB = 'vt-new-tab';
 
@@ -719,11 +720,13 @@ export class NewTabView extends ItemView {
     menu.showAtMouseEvent(ev);
   }
 
-  /** 顶部按钮：走 Obsidian 自己的「新建笔记并打开」。 */
+  /** 顶部按钮：新建笔记并套用同一个 Templater 模板。 */
   private newNote(): void {
-    void this.app.fileManager
-      .createAndOpenMarkdownFile('', 'tab')
-      .catch((e) => new Notice(`新建笔记失败：${(e as Error)?.message ?? '未知错误'}`));
+    void createVaultNoteWithTemplate(this.app, {
+      templatePath: this.plugin.settings.mountNewNoteTemplate,
+      newLeaf: 'tab',
+      activate: true,
+    }).catch((e) => new Notice(`新建笔记失败：${(e as Error)?.message ?? '未知错误'}`));
   }
 
   /** 搜索建议里的「新建笔记」：按关键词创建，重名由 Obsidian 的文件管理器处理。 */
@@ -735,7 +738,12 @@ export class NewTabView extends ItemView {
       .slice(0, 80);
     const name = safe || '未命名';
     try {
-      const file = await this.app.fileManager.createNewMarkdownFile(this.app.vault.getRoot(), name);
+      const file = await createVaultNoteWithTemplate(this.app, {
+        folder: this.app.vault.getRoot(),
+        baseName: name,
+        templatePath: this.plugin.settings.mountNewNoteTemplate,
+        open: false,
+      });
       const leaf = this.app.workspace.getLeaf('tab');
       await leaf.openFile(file);
       this.app.workspace.setActiveLeaf(leaf, { focus: true });

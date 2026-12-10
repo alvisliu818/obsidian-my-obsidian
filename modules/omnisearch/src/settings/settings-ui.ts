@@ -86,7 +86,7 @@ export function injectSettingsUserInterface(
   new Setting(containerEl)
     .setName('Create note template')
     .setDesc(
-      htmlDescription(`Templater template applied before the new note is opened, for both the create button and <code>shift ↵</code>. Use a vault-relative path such as <code>templates/tp-Tine新建笔记.md</code>. Empty = follow Templater's folder templates, or create a blank note.`)
+      htmlDescription(`Templater template applied before the new note is opened, for both the create button and <code>shift ↵</code>. Use a vault-relative path such as <code>templates/tp-Tine新建笔记.md</code>. Empty = use the virtual tree's shared new-note template; if that is also empty, follow Templater's folder templates, or create a blank note.`)
     )
     .addText(text =>
       text

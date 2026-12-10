@@ -77,7 +77,7 @@ import {
 // 文件属性（file-props 模块）：右键「文件属性…」与工具栏「文件属性」共用。
 import { filePropsOf } from '../../../file-props/src/main';
 import { AutoHideChrome } from '../../../shared/autoHideChrome';
-import { applyNewNoteTemplate } from '../../../shared/newNoteTemplate';
+import { applyNewNoteTemplate, renderNewNoteTemplateText } from '../../../shared/newNoteTemplate';
 import {
   compileFilter,
   compileHideRules,
@@ -116,6 +116,7 @@ import {
   scanExternal,
   validateEntryName,
   linkVaultPath,
+  writeExternalText,
 } from '../features/extFs';
 import { ConfirmModal, NamePromptModal, NewFileModal, withSequence } from './promptModals';
 import { pickAttachmentName } from '../features/attachmentName';
@@ -4467,6 +4468,15 @@ export class MountPanelView extends ItemView {
     });
   }
 
+  private async newFilePayload(fullName: string): Promise<Uint8Array> {
+    if (!/\.(md|markdown)$/i.test(fullName)) return new Uint8Array(0);
+    const text = await renderNewNoteTemplateText(this.app, {
+      baseName: fullName.replace(/\.(md|markdown)$/i, ''),
+      templatePath: this.plugin.settings.mountNewNoteTemplate,
+    });
+    return new TextEncoder().encode(text ?? '');
+  }
+
   private promptNewFile(mount: ExternalMount, dirAbs: string, dirRel: string): void {
     // 双输入框（文件名/扩展名,用户 2026-11-20）：文件名默认 untitled,扩展名
     // 记忆上一次成功创建的值（缺省 md）;名字空 = untitled;默认名重名 →
@@ -4493,18 +4503,19 @@ export class MountPanelView extends ItemView {
               ? remoteChildVPath(mount.path, dirRel)
               : mount.path;
           const target = remoteChildVPath(dir, fullName);
-          const push = isGitRepoPath(target)
-            ? gitUploadFile(target, new Uint8Array(0))
-            : isOneDrivePath(target)
-              ? odUploadFile(target, new Uint8Array(0))
-              : bdUploadFile(target, new Uint8Array(0));
-          void push.then(
-            () => {
-              new Notice(`已提交 ${fullName}`);
-              rememberExt(fullName);
-              this.rescan(mount, dirRel);
-              this.openCreatedFile(mount, fullName, dirRel ? `${dirRel}/${fullName}` : fullName, target);
-            },
+          void (async () => {
+            const payload = await this.newFilePayload(fullName);
+            const push = isGitRepoPath(target)
+              ? gitUploadFile(target, payload)
+              : isOneDrivePath(target)
+                ? odUploadFile(target, payload)
+                : bdUploadFile(target, payload);
+            await push;
+            new Notice(`已提交 ${fullName}`);
+            rememberExt(fullName);
+            this.rescan(mount, dirRel);
+            this.openCreatedFile(mount, fullName, dirRel ? `${dirRel}/${fullName}` : fullName, target);
+          })().catch(
             (err) => new Notice(`创建失败:${(err as Error)?.message ?? '未知错误'}`),
           );
         },
@@ -4530,13 +4541,20 @@ export class MountPanelView extends ItemView {
             new Notice(`已存在同名条目：${target.slice(target.lastIndexOf('/') + 1)}`);
             return;
           }
-          void this.app.vault.create(target, '').then(
-            () => {
-              new Notice(`已创建 ${target.slice(target.lastIndexOf('/') + 1)}`);
-              rememberExt(fullName);
-              this.rescan(mount, dirRel);
-              this.openCreatedFile(mount, fullName, dirRel ? `${dirRel}/${fullName}` : fullName, target);
-            },
+          void (async () => {
+            const file = await this.app.vault.create(target, '');
+            if (/\.(md|markdown)$/i.test(fullName)) {
+              await applyNewNoteTemplate(
+                this.app,
+                file,
+                this.plugin.settings.mountNewNoteTemplate,
+              );
+            }
+            new Notice(`已创建 ${target.slice(target.lastIndexOf('/') + 1)}`);
+            rememberExt(fullName);
+            this.rescan(mount, dirRel);
+            this.openCreatedFile(mount, fullName, dirRel ? `${dirRel}/${fullName}` : fullName, target);
+          })().catch(
             (err) => new Notice(`创建失败：${(err as Error)?.message ?? '未知错误'}`),
           );
         },
@@ -4553,15 +4571,31 @@ export class MountPanelView extends ItemView {
           fullName === 'untitled'
             ? withSequence(abs0, (c) => exists(c))
             : abs0;
-        const r = createEmptyFile(target);
-        if (!r.ok) {
-          new Notice(`创建失败：${r.error ?? '未知错误'}`);
-          return;
-        }
-        new Notice(`已创建 ${target.slice(target.lastIndexOf('/') + 1)}`);
-        rememberExt(fullName);
-        this.rescan(mount, dirRel);
-        this.openCreatedFile(mount, fullName, dirRel ? `${dirRel}/${fullName}` : fullName, target);
+        void (async () => {
+          if (/\.(md|markdown)$/i.test(fullName)) {
+            const created = await this.createNewNoteFile(
+              target,
+              fullName,
+              this.plugin.settings.mountNewNoteTemplate,
+            );
+            if (!created.ok) {
+              new Notice(`创建失败：${created.error ?? '未知错误'}`);
+              return;
+            }
+          } else {
+            const r = createEmptyFile(target);
+            if (!r.ok) {
+              new Notice(`创建失败：${r.error ?? '未知错误'}`);
+              return;
+            }
+          }
+          new Notice(`已创建 ${target.slice(target.lastIndexOf('/') + 1)}`);
+          rememberExt(fullName);
+          this.rescan(mount, dirRel);
+          this.openCreatedFile(mount, fullName, dirRel ? `${dirRel}/${fullName}` : fullName, target);
+        })().catch(
+          (err) => new Notice(`创建失败：${(err as Error)?.message ?? '未知错误'}`),
+        );
       },
     ).open();
   }
@@ -4705,27 +4739,53 @@ export class MountPanelView extends ItemView {
     ).open();
   }
 
+  /** Write an external note after rendering its template in a vault staging file. */
+  private async writeExternalNoteFile(
+    abs: string,
+    fileName: string,
+    templatePath: string,
+  ): Promise<{ ok: boolean; error?: string }> {
+    const text = await renderNewNoteTemplateText(this.app, {
+      baseName: fileName.replace(/\.(md|markdown)$/i, ''),
+      templatePath,
+    });
+    const r = createEmptyFile(abs);
+    if (!r.ok) return { ok: false, error: r.error };
+    if (text !== null) {
+      try {
+        writeExternalText(abs, text);
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    }
+    return { ok: true };
+  }
+
   /**
-   * Create the note before it is mounted.  A path inside the vault goes
-   * through `vault.create`, so the template can be applied to a real `TFile`
-   * before the first open.  Paths outside the vault stay on the direct-disk
-   * route (Templater only operates on vault files).
+   * Create the note before it is mounted.  Paths inside the vault go through
+   * `vault.create`, so the template can be applied to a real `TFile` before
+   * the first open. Paths outside the vault have no `TFile`; the template is
+   * rendered in a short-lived vault staging note and then written to disk.
    */
-  private async createNewNoteFile(abs: string): Promise<{ ok: boolean; file?: TFile; error?: string }> {
+  private async createNewNoteFile(
+    abs: string,
+    fileName: string,
+    templatePath: string,
+  ): Promise<{ ok: boolean; file?: TFile; error?: string }> {
     const base = this.plugin.vaultBasePath().replace(/\\/g, '/').replace(/\/+$/, '');
     const normalized = abs.replace(/\\/g, '/');
-    if (!base) {
-      const r = createEmptyFile(abs);
-      return { ok: r.ok, error: r.error };
-    }
+    if (!base) return this.writeExternalNoteFile(abs, fileName, templatePath);
     const prefix = `${base.toLowerCase()}/`;
     if (!normalized.toLowerCase().startsWith(prefix)) {
-      const r = createEmptyFile(abs);
-      return { ok: r.ok, error: r.error };
+      return this.writeExternalNoteFile(abs, fileName, templatePath);
     }
     const rel = vaultRelPath(normalized.slice(base.length + 1));
     try {
       const file = await this.app.vault.create(rel, '');
+      await applyNewNoteTemplate(this.app, file, templatePath);
       return { ok: true, file };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -4761,17 +4821,14 @@ export class MountPanelView extends ItemView {
           return;
         }
         void (async () => {
-          const created = await this.createNewNoteFile(abs);
+          const created = await this.createNewNoteFile(
+            abs,
+            fileName,
+            this.plugin.settings.mountNewNoteTemplate,
+          );
           if (!created.ok) {
             new Notice(`创建失败：${created.error ?? '未知错误'}`);
             return;
-          }
-          if (created.file) {
-            await applyNewNoteTemplate(
-              this.app,
-              created.file,
-              this.plugin.settings.mountNewNoteTemplate,
-            );
           }
           return this.plugin.addMount({
             path: abs,

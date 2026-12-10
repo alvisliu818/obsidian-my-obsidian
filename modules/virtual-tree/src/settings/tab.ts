@@ -926,7 +926,9 @@ export class VirtualTreeSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName('新建笔记模板')
       .setDesc(
-        '虚拟文档树右键「新建笔记…」时，在打开前应用的 Templater 模板（库内相对路径，例如 templates/tp-Tine新建笔记.md）。' +
+        '虚拟文档树所有新建笔记入口在打开前统一应用的 Templater 模板（库内相对路径，例如 templates/tp-Tine新建笔记.md）：' +
+          '挂载面板右键「新建笔记…」、新建文件时扩展名为 md/markdown、新标签页顶部按钮与搜索建议「新建笔记」、文件浏览器顶部按钮与文件夹右键「新建笔记」；' +
+          '库外目录会先在库内临时渲染模板，再把结果写入目标文件。' +
           '留空 = 跟随 Templater 的文件夹模板；模板不存在时仍创建空笔记。',
       )
       .addText((t) =>

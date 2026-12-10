@@ -20,6 +20,7 @@ import {
 } from "./unreferencedExternal";
 import { UnreferencedFilesView, VIEW_TYPE_UNREFERENCED_FILES } from "./unreferencedView";
 import { Utils } from "./utils";
+import { applyNewNoteTemplate } from "../../shared/newNoteTemplate";
 
 export type OrphanedFilesSortOrder = "alphabetical" | "size";
 
@@ -221,7 +222,10 @@ export default class FindOrphanedFilesPlugin extends Plugin {
 
         if (filesToCreate) {
             for (const file of filesToCreate) {
-                await this.app.vault.create(file, "");
+                const created = await this.app.vault.create(file, "");
+                await applyNewNoteTemplate(this.app, created, undefined, {
+                    waitForMetadata: false,
+                });
             }
         }
     }

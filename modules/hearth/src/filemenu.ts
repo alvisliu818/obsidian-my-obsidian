@@ -2,6 +2,7 @@ import { Notice, TFile, TFolder, type App, type Menu, type OpenViewState, type T
 import { t } from "./i18n";
 import { promptForText } from "./ui";
 import { hearthMenu } from "./uidesign";
+import { applyNewNoteTemplate } from "../../shared/newNoteTemplate";
 
 /**
  * The `source` the file explorer gives `file-menu` handlers. Core plugins
@@ -127,6 +128,7 @@ const FRESH: OpenViewState = { active: true, state: { mode: "source" }, eState: 
 async function newNote(folder: TFolder, opts: FileMenuOptions): Promise<void> {
 	const path = availablePath(dirPrefix(folder), t().fileMenu.untitled, "md", taken(opts.app));
 	const file = await opts.app.vault.create(path, "");
+	await applyNewNoteTemplate(opts.app, file);
 	opts.open(file, FRESH);
 }
 
