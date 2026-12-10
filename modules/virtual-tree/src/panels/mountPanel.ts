@@ -1576,7 +1576,23 @@ export class MountPanelView extends ItemView {
     const mountsToRender = focusTargets.length
       ? mounts.filter((m) => focusTargets.some((t) => t.mountId === m.id))
       : mounts;
-    for (const m of mountsToRender) this.renderMount(contentEl, m);
+    // 单个挂载渲染失败不得吃掉后面的挂载：此前异常会中断整个循环，
+    // 用户看到的是「展开上一个挂载，下面那个挂载整行消失」（2026-12-10
+    // Android 实报）。这里就地兜底成一行错误，其余挂载照常绘制。
+    for (const m of mountsToRender) {
+      try {
+        this.renderMount(contentEl, m);
+      } catch (error) {
+        console.error('[virtual-tree] mount render failed:', m.id, error);
+        const section = contentEl.createDiv({ cls: 'logseq-mount-section' });
+        const head = section.createDiv({ cls: 'logseq-mount-head' });
+        head.createSpan({ text: mountDisplayName(m) });
+        section.createDiv({
+          cls: 'logseq-mount-error',
+          text: `渲染失败：${(error as Error)?.message ?? '未知错误'}`,
+        });
+      }
+    }
     // Restore the scroll position BEFORE the first paint so the viewport band
     // is computed against the real scrollTop, not the post-clamp 0. Clamping
     // to the new scrollable range keeps collapses (shrunk content) honest.

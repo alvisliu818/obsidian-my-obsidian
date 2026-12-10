@@ -98,8 +98,18 @@ export function fsMod(): NodeFsLike {
   return nodeRequire('fs') as NodeFsLike;
 }
 
-function pathMod(): { join(...p: string[]): string; basename(p: string, ext?: string): string; extname(p: string): string } {
-  return (hooks.path ?? nodeRequire('path')) as never;
+/**
+ * Join a vault base path with extra segments, natively for the host OS.
+ *
+ * Deliberately does NOT go through Node's `path`: on mobile the bundle has no
+ * `require`, so `require('path')` is undefined and any `.join` call throws
+ * mid-render (2026-12-10 实报：展开库根时下方 Git 挂载整行消失——渲染循环被
+ * `linkTargetFor` 的 TypeError 打断)。分隔符按 base 自己判断，Windows 盘符
+ * 路径照旧拼反斜杠。
+ */
+function joinMountPath(vaultBase: string, ...segments: string[]): string {
+  const sep = vaultBase.includes('\\') ? '\\' : '/';
+  return `${vaultBase.replace(/[\\/]+$/, '')}${sep}${segments.join(sep)}`;
 }
 
 /** Lowercased extension without the dot ('' when there is none). */
@@ -914,8 +924,7 @@ export const MOUNT_FOLDER = 'Mounts';
 
 /** Absolute path of the folder that holds the links for one mount. */
 export function linkRootFor(vaultBase: string, mountId: string): string {
-  const p = pathMod();
-  return p.join(vaultBase, MOUNT_FOLDER, mountId);
+  return joinMountPath(vaultBase, MOUNT_FOLDER, mountId);
 }
 
 /**
@@ -927,8 +936,7 @@ export function linkRootFor(vaultBase: string, mountId: string): string {
  * links from each other when several files are mounted one by one.
  */
 export function linkTargetFor(vaultBase: string, _mountId: string, linkName: string): string {
-  const p = pathMod();
-  return p.join(vaultBase, MOUNT_FOLDER, linkName);
+  return joinMountPath(vaultBase, MOUNT_FOLDER, linkName);
 }
 
 /** Vault-relative path for a link, used to open it through Obsidian. */

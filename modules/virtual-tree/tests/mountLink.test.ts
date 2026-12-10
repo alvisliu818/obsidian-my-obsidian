@@ -163,6 +163,18 @@ describe('link paths — visible folder, never dot-prefixed', () => {
     expect(linkTargetFor('E:\\vault', 'abc', 'note.md')).toBe('E:\\vault\\Mounts\\note.md');
   });
 
+  it('joins without Node path, so the mobile bundle cannot throw mid-render', () => {
+    // 移动端整包没有 require("path")：这里若走 Node path.join，展开任意库内
+    // 挂载都会在 isLinked 里抛 TypeError，渲染循环中断、后面的挂载整行消失
+    // （2026-12-10 Android 实报）。纯字符串拼接对 POSIX 库根同样要正确。
+    expect(linkRootFor('/storage/emulated/0/BaiduSyncdisk', 'abc')).toBe(
+      '/storage/emulated/0/BaiduSyncdisk/Mounts/abc',
+    );
+    expect(linkTargetFor('/storage/emulated/0/BaiduSyncdisk/', 'abc', 'note.md')).toBe(
+      '/storage/emulated/0/BaiduSyncdisk/Mounts/note.md',
+    );
+  });
+
   it('builds the vault-relative path Obsidian needs to open a link', () => {
     expect(linkVaultPath('inbox')).toBe('Mounts/inbox');
     expect(linkVaultPath('inbox', 'sub/a.md')).toBe('Mounts/inbox/sub/a.md');
