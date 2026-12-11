@@ -5,7 +5,10 @@ import {
   projectRemoteOnlyFilesFromDelta,
   type RemoteOnlyRemoteFile,
 } from "../src/sync/remote-only-downloads";
-import { applyForcedRemoteDownloadPlan } from "../src/sync/sync-direction";
+import {
+  applyForcedRemoteDownloadPlan,
+} from "../src/sync/sync-direction";
+import { generateFileDecisionPlanV2 } from "../src/sync/file-decision-planner-v2";
 import type { DriveItem } from "../src/onedrive/types";
 import {
   PLAN_REASON,
@@ -175,6 +178,40 @@ describe("applyForcedRemoteDownloadPlan", () => {
       SyncActionType.Download,
     ]);
     expect(rewritten[0].remote).toBe(remoteEntry);
+  });
+
+  it("can force a remote-only over-limit skip when the planner kept its remote facts", () => {
+    const remoteEntry = {
+      path: "PDF/book.pdf",
+      driveId: "id:pdf",
+      eTag: "etag:pdf",
+      cTag: "ctag:pdf",
+      size: 4096,
+      mtime: 1,
+    };
+    const generated = generateFileDecisionPlanV2({
+      localEntries: [],
+      remoteEntries: [remoteEntry] as never,
+      baseEntries: [],
+      skippedLarge: [],
+      configDir: ".obsidian",
+      maxFileSizeBytes: 1024,
+    });
+    expect(generated.items[0]).toMatchObject({
+      type: SyncActionType.SkipLargeFile,
+      path: "PDF/book.pdf",
+      remote: remoteEntry,
+    });
+
+    const rewritten = applyForcedRemoteDownloadPlan(
+      generated.items,
+      new Set(["PDF/book.pdf"]),
+    );
+    expect(rewritten[0]).toMatchObject({
+      type: SyncActionType.Download,
+      path: "PDF/book.pdf",
+      remote: remoteEntry,
+    });
   });
 
   it("never overwrites a path that still has local content", () => {
