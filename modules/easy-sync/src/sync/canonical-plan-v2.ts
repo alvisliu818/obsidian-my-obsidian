@@ -23,6 +23,7 @@ import {
 } from "./automatic-handling-policy";
 import { PLAN_REASON, type PlanReason } from "./plan-reason";
 import {
+  applyForcedRemoteDownloadPlan,
   applyOneWayLocalDeletedPullBackPlan,
   applyOneWayLocalOnlyCopyPlan,
   DEFAULT_SYNC_DIRECTION,
@@ -226,6 +227,14 @@ export interface FinalizeCanonicalPlanInputV2 {
    * review impact count) and the remote delete follow is forced on.
    */
   syncDirection?: SyncDirection;
+  /**
+   * Explicitly selected remote-only paths from the "云端独有文件" panel. Each
+   * matching plan row whose local side is absent is rewritten to `Download`
+   * after the ordinary decisions (and their delete/conflict verdicts) are
+   * known, but before decision tokens and the review impact count are bound.
+   * Absent keeps every existing caller on today's exact output.
+   */
+  forcedDownloadPaths?: ReadonlySet<string>;
   baselineReconstructionIncomplete: boolean;
   pendingContentComparisons?: readonly PendingContentComparisonV2[];
   verifiedRemoteContentHashesById?: ReadonlyMap<string, string>;
@@ -2078,6 +2087,12 @@ export async function finalizeCanonicalPlanCandidateV2(
       ? (path) => isExcludedFromOneWaySyncPath(path, input.configDir)
       : undefined,
   );
+  if (input.forcedDownloadPaths && input.forcedDownloadPaths.size > 0) {
+    items = applyForcedRemoteDownloadPlan(
+      items,
+      input.forcedDownloadPaths,
+    );
+  }
   items = bindCanonicalDecisionTokensV2(items, {
     envelope: input.envelope,
     vaultName: input.vaultName,

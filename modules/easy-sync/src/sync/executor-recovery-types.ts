@@ -88,6 +88,8 @@ export type FinalizeCanonicalContentVerificationArgs = {
   refreshVerificationDownloadUrls: (
     items: ReadonlyArray<SyncPlanItem>,
   ) => Promise<void>;
+  /** Explicit "云端独有文件" selections forwarded to the canonical finalizer. */
+  forcedDownloadPaths?: ReadonlySet<string>;
 };
 
 export type FinalizeCanonicalContentVerificationOutcome = {

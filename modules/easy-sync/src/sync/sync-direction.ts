@@ -209,6 +209,43 @@ function pullBackFolderItem(item: SyncPlanItem): SyncPlanItem {
   };
 }
 
+/**
+ * Explicit user-requested restore of remote-only files ("云端独有文件" panel).
+ *
+ * The ordinary planner reads an absent local file with a committed baseline as
+ * either "propagate the local delete to the cloud" (`DeleteRemote`) or "local
+ * deleted, remote modified" (`Conflict`). Both answers are correct for an
+ * unattended round but wrong for this explicit panel: the user has just named
+ * these exact paths and asked for the cloud copy. Rewrite only those paths,
+ * only while the local side is still absent, and leave every other decision
+ * untouched. The rewrite happens in `finalizeCanonicalPlanCandidateV2` before
+ * decision tokens are bound, so the sealed plan, its digest and the download
+ * execution path all see an ordinary `Download` action.
+ */
+export function applyForcedRemoteDownloadPlan(
+  items: readonly SyncPlanItem[],
+  forcedDownloadPaths: ReadonlySet<string>,
+): SyncPlanItem[] {
+  if (forcedDownloadPaths.size === 0) return [...items];
+  return items.map((item) => {
+    if (!forcedDownloadPaths.has(item.path)) return item;
+    if (item.local || !item.remote) return item;
+    if (item.type === SyncActionType.Download) return item;
+    if (
+      item.type !== SyncActionType.DeleteRemote
+      && item.type !== SyncActionType.Conflict
+      && item.type !== SyncActionType.SkipLargeFile
+    ) {
+      return item;
+    }
+    return {
+      type: SyncActionType.Download,
+      path: item.path,
+      remote: item.remote,
+    };
+  });
+}
+
 function localOnlyCopyKindForOneWayItem(
   item: SyncPlanItem,
 ): LocalOnlyCopyKindV1 | null {

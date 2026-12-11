@@ -142,6 +142,74 @@ export function isAnchoredDescendantV2(path: string, root: string): boolean {
   return path.normalize("NFC").startsWith(`${root.normalize("NFC")}/`);
 }
 
+/** Narrow a delta page set to the descendants of the content root.
+ *
+ * The delta endpoint can echo the root itself (or an ancestor), and a stale
+ * page can legitimately contain unrelated siblings. Building paths directly
+ * from that set would either throw on a missing parent or invent paths outside
+ * the synced tree; every caller that starts from a raw delta therefore goes
+ * through this selector before `buildRemoteIndexV2`.
+ */
+export function selectFilesRootDescendantsV2(
+  liveItems: readonly DriveItem[],
+  filesRootId: string,
+): DriveItem[] {
+  const childrenByParent = new Map<string, DriveItem[]>();
+  for (const item of liveItems) {
+    const parentId = item.parentReference?.id;
+    if (!parentId) throw new Error(`Remote identity incomplete: ${item.id}`);
+    const siblings = childrenByParent.get(parentId) ?? [];
+    siblings.push(item);
+    childrenByParent.set(parentId, siblings);
+  }
+
+  const descendants: DriveItem[] = [];
+  const descendantIds = new Set<string>();
+  const pending = [filesRootId];
+  while (pending.length > 0) {
+    const parentId = pending.shift()!;
+    for (const child of childrenByParent.get(parentId) ?? []) {
+      if (child.id === filesRootId || descendantIds.has(child.id)) {
+        throw new Error(`Remote hierarchy cycle: ${child.id}`);
+      }
+      descendantIds.add(child.id);
+      descendants.push(child);
+      if (child.folder) pending.push(child.id);
+    }
+  }
+
+  const filesRoot = liveItems.find((item) => item.id === filesRootId);
+  const allowedOutside = new Set<string>([filesRootId]);
+  if (filesRoot?.parentReference?.id) {
+    let ancestorId: string | undefined = filesRoot.parentReference.id;
+    while (ancestorId) {
+      allowedOutside.add(ancestorId);
+      const ancestor = liveItems.find((item) => item.id === ancestorId);
+      ancestorId = ancestor?.parentReference?.id;
+    }
+    const outsidePending = (childrenByParent.get(filesRoot.parentReference.id) ?? [])
+      .filter((item) => item.id !== filesRootId);
+    while (outsidePending.length > 0) {
+      const outside = outsidePending.shift()!;
+      if (allowedOutside.has(outside.id)) continue;
+      allowedOutside.add(outside.id);
+      if (outside.folder) {
+        outsidePending.push(...(childrenByParent.get(outside.id) ?? []));
+      }
+    }
+  }
+
+  const unresolved = liveItems.filter(
+    (item) => !descendantIds.has(item.id) && !allowedOutside.has(item.id),
+  );
+  if (unresolved.length > 0) {
+    throw new Error(
+      `Remote hierarchy outside known files root: ${unresolved[0].id}`,
+    );
+  }
+  return descendants;
+}
+
 /** Build and validate a staging identity index. No state is published here. */
 export function buildRemoteIndexV2(
   items: DriveItem[],

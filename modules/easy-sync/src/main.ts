@@ -180,6 +180,11 @@ import type {
   SyncPlan,
 } from "./sync/types";
 import {
+  collectRemoteOnlyFileCandidates,
+  projectRemoteOnlyFilesFromDelta,
+  type RemoteOnlyFileCandidate,
+} from "./sync/remote-only-downloads";
+import {
   DEFAULT_MAX_FILE_SIZE_MB,
   normalizeMaxFileSizeMb,
   UNLIMITED_MAX_FILE_SIZE_MB,
@@ -2401,6 +2406,84 @@ export default class EasySyncPlugin extends Plugin {
       "notice.conflict.failed",
       (executor) => executor.resolveConflictKeepRemote(path),
     );
+  }
+
+  /**
+   * Fresh cloud read for the "云端独有文件" panel.
+   *
+   * Uses a full delta (no committed cursor) so files added since the last round
+   * are visible, projects their stable paths, then subtracts every path the
+   * vault currently occupies. The panel's availability flags come from the same
+   * scanner gates the ordinary planner uses: out-of-scope and version-less rows
+   * stay visible but unselectable; over-limit rows stay selectable because a
+   * manual restore explicitly overrides the automatic size gate while still
+   * committing a baseline.
+   */
+  async listRemoteOnlyFiles(
+    options: { onProgress?: (fetchedItems: number) => void } = {},
+  ): Promise<RemoteOnlyFileCandidate[]> {
+    if (this.auth?.authState.isLoggedIn !== true) {
+      throw new Error(this.t("syncView.remoteOnly.notLoggedIn"));
+    }
+    await this.ensureStateLoaded();
+    const onedrive = this.onedrive;
+    const state = this.state;
+    const scanner = this.scanner;
+    const scope = state?.remoteScope ?? null;
+    if (!onedrive || !state || !scanner || !scope) {
+      throw new Error(this.t("syncView.remoteOnly.stateUnavailable"));
+    }
+    let fetchedItems = 0;
+    const delta = await onedrive.getDeltaByFolderId(
+      scope.filesRootId,
+      undefined,
+      (page) => {
+        fetchedItems += page.values.length;
+        options.onProgress?.(fetchedItems);
+      },
+    );
+    if (!sameSyncScope(state.remoteScope, scope)) {
+      throw new Error(this.t("syncView.remoteOnly.scopeChanged"));
+    }
+    const remoteFiles = projectRemoteOnlyFilesFromDelta(
+      delta.value,
+      scope.filesRootId,
+    );
+    return collectRemoteOnlyFileCandidates({
+      remoteFiles,
+      localPaths: this.app.vault.getAllLoadedFiles().map((entry) => entry.path),
+      basePaths: state.baseSnapshot.map((entry) => entry.path),
+      shouldSyncPath: (path) => scanner.shouldSyncPath(path),
+      isLargeFile: (path, size) => scanner.isLargeFile(path, size),
+    });
+  }
+
+  /**
+   * Start one ordinary sync round whose canonical plan forces the selected
+   * remote-only paths to `Download`. The executor keeps ownership of transfer,
+   * verification, receipts, checkpoints and baseline commits; this facade only
+   * applies the same busy gate every manual round uses.
+   */
+  async startRemoteOnlySync(
+    paths: readonly string[],
+  ): Promise<SyncResult | null> {
+    const requested = [...new Set(paths)].filter((path) => path.length > 0);
+    if (requested.length === 0) return null;
+    const executor = this.syncExecutor;
+    if (!executor || executor.isRunning || executor.hasSideActionsInFlight) {
+      this.noticeCenter.show({
+        key: "remote-only-download-busy",
+        message: this.t("syncView.remoteOnly.busy"),
+        priority: NOTICE_PRIORITY.attention,
+        durationMs: 6_000,
+      });
+      return null;
+    }
+    return this.dispatchSyncRun({
+      mode: "manual",
+      options: { forcedDownloadPaths: new Set(requested) },
+      logLabel: "remote-only-download",
+    });
   }
 
   /** 冲突批量在飞方向；侧栏重挂时按它恢复对应按钮的加载态。 */

@@ -244,6 +244,7 @@ import {
 import {
   buildRemoteIndexV2,
   projectRemoteIndexV2,
+  selectFilesRootDescendantsV2,
   type RemoteIndexV2,
 } from "./remote-index-v2";
 import {
@@ -872,6 +873,11 @@ export interface SyncRunOptions {
   /** Internal, device-local restore authorities derived from persisted V2
    * participation plus a fresh, complete remote plugin catalog. */
   communityPluginJoinAuthorizations?: readonly CommunityPluginJoinAuthorization[];
+  /** Explicitly selected remote-only paths from the EasySync "云端独有文件"
+   *  panel. The canonical finalizer rewrites matching absent-local rows to
+   *  `Download`; every other decision and every unselected path keeps the
+   *  ordinary two-way/one-way semantics. */
+  forcedDownloadPaths?: ReadonlySet<string>;
 }
 
 function excludeSelectedCommunityPluginFiles(
@@ -11321,6 +11327,9 @@ export class SyncExecutor {
     /** Raw local folder scan paths; same prune-only contract. Undefined when
      *  the folder scan is incomplete. */
     localFolderPathsPresent?: ReadonlySet<string>;
+    /** Explicit "云端独有文件" selections; forwarded verbatim into the
+     *  canonical finalizer so only the reviewed paths become downloads. */
+    forcedDownloadPaths?: ReadonlySet<string>;
     /** Bound scope for folder decision facts (also used by the review gate). */
     decisionScope: LocalDeleteDecisionScopeV1;
   }): Promise<
@@ -11345,6 +11354,7 @@ export class SyncExecutor {
       refreshVerificationDownloadUrls,
       localPathsPresent,
       localFolderPathsPresent,
+      forcedDownloadPaths,
       decisionScope,
     } = args;
     let { canonicalPlanCandidate, migrationCandidateEnvelope } = args;
@@ -11380,6 +11390,7 @@ export class SyncExecutor {
       baselineReconstructionIncomplete,
       resolveCanonicalRemoteContentHash,
       refreshVerificationDownloadUrls,
+      forcedDownloadPaths,
     });
     finalizedCanonicalPlan = canonicalContentVerification.finalizedCanonicalPlan;
     canonicalPlanCandidate = canonicalContentVerification.canonicalPlanCandidate;
@@ -11520,7 +11531,7 @@ export class SyncExecutor {
       plan, migrationCandidateEnvelope, v2PlanState,
       verifiedFirstSyncRemoteHashesById, automaticHandlingPolicy,
       baselineReconstructionIncomplete, resolveCanonicalRemoteContentHash,
-      refreshVerificationDownloadUrls,
+      refreshVerificationDownloadUrls, forcedDownloadPaths,
     } = args;
     let { canonicalPlanCandidate } = args;
     let finalizedCanonicalPlan: FinalizedCanonicalPlanV2 | null = null;
@@ -11557,6 +11568,7 @@ export class SyncExecutor {
             contentComparison: item.contentComparison,
           }),
         ),
+        forcedDownloadPaths,
         verifiedRemoteContentHashesById:
           verifiedFirstSyncRemoteHashesById,
         resolveRemoteContentHash: resolveCanonicalRemoteContentHash,
@@ -15405,6 +15417,7 @@ export class SyncExecutor {
         refreshVerificationDownloadUrls,
         localPathsPresent: scannedLocalPaths,
         localFolderPathsPresent: scannedLocalFolderPaths,
+        forcedDownloadPaths: options.forcedDownloadPaths,
         decisionScope: {
           vaultName: this.vaultName,
           accountId: this.state.boundAccountId,
@@ -30532,58 +30545,7 @@ export class SyncExecutor {
     liveItems: DriveItem[],
     filesRootId: string,
   ): DriveItem[] {
-    const childrenByParent = new Map<string, DriveItem[]>();
-    for (const item of liveItems) {
-      const parentId = item.parentReference?.id;
-      if (!parentId) throw new Error(`Remote identity incomplete: ${item.id}`);
-      const siblings = childrenByParent.get(parentId) ?? [];
-      siblings.push(item);
-      childrenByParent.set(parentId, siblings);
-    }
-
-    const descendants: DriveItem[] = [];
-    const descendantIds = new Set<string>();
-    const pending = [filesRootId];
-    while (pending.length > 0) {
-      const parentId = pending.shift()!;
-      for (const child of childrenByParent.get(parentId) ?? []) {
-        if (child.id === filesRootId || descendantIds.has(child.id)) {
-          throw new Error(`Remote hierarchy cycle: ${child.id}`);
-        }
-        descendantIds.add(child.id);
-        descendants.push(child);
-        if (child.folder) pending.push(child.id);
-      }
-    }
-
-    const filesRoot = liveItems.find((item) => item.id === filesRootId);
-    const allowedOutside = new Set<string>([filesRootId]);
-    if (filesRoot?.parentReference?.id) {
-      let ancestorId: string | undefined = filesRoot.parentReference.id;
-      while (ancestorId) {
-        allowedOutside.add(ancestorId);
-        const ancestor = liveItems.find((item) => item.id === ancestorId);
-        ancestorId = ancestor?.parentReference?.id;
-      }
-      const outsidePending = (childrenByParent.get(filesRoot.parentReference.id) ?? [])
-        .filter((item) => item.id !== filesRootId);
-      while (outsidePending.length > 0) {
-        const outside = outsidePending.shift()!;
-        if (allowedOutside.has(outside.id)) continue;
-        allowedOutside.add(outside.id);
-        if (outside.folder) {
-          outsidePending.push(...(childrenByParent.get(outside.id) ?? []));
-        }
-      }
-    }
-
-    const unresolved = liveItems.filter(
-      (item) => !descendantIds.has(item.id) && !allowedOutside.has(item.id),
-    );
-    if (unresolved.length > 0) {
-      throw new Error(`Remote hierarchy outside known files root: ${unresolved[0].id}`);
-    }
-    return descendants;
+    return selectFilesRootDescendantsV2(liveItems, filesRootId);
   }
 
   private hasLegacyFilesRootPollution(

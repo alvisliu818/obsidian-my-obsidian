@@ -61,6 +61,7 @@ import { formatFileSize } from "./file-comparison-modal";
 import { EmptyFolderResolutionModal } from "./empty-folder-resolution-modal";
 import { ConflictDetailModal } from "./conflict-detail-modal";
 import { ConfigSyncModal } from "./config-sync-modal";
+import { RemoteOnlyFilesModal } from "./remote-only-files-modal";
 import { MutationRecoveryResolutionModal } from "./mutation-recovery-resolution-modal";
 import {
   RIBBON_STATUS_ICONS,
@@ -3237,6 +3238,14 @@ export class EasySyncSyncView extends ItemView {
       t("syncView.openScopeManage"),
       () => {
         new ConfigSyncModal(this.plugin).open();
+      },
+    );
+    this.createIconButton(
+      buttons,
+      "cloud-download",
+      t("syncView.remoteOnly.tooltip"),
+      () => {
+        new RemoteOnlyFilesModal(this.plugin).open();
       },
     );
 

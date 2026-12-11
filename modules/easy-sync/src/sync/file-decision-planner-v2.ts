@@ -324,7 +324,12 @@ function classifyFileDecision(
       && !isPathMatchedByPatterns(path, largeFileExceptions)
       && !isPathMatchedByPatterns(path, pathScopeExceptions)
     ) {
-      return { type: SyncActionType.SkipLargeFile, path, reason: "reason.fileExceedsSizeLimit" };
+      return {
+        type: SyncActionType.SkipLargeFile,
+        path,
+        remote,
+        reason: "reason.fileExceedsSizeLimit",
+      };
     }
     return localEntry
       ? { type: SyncActionType.Download, path, local: localEntry, remote }
