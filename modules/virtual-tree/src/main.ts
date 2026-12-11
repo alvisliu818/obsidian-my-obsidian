@@ -536,6 +536,9 @@ export default class VirtualTreePlugin extends Plugin {
     this.register(() => window.removeEventListener(ICON_THEME_CHANGED_EVENT, onIconThemeChanged));
 
     // ---------- Commands ----------
+    // A visible entry point on mobile, where a lost sidebar layout otherwise
+    // leaves no way back to the virtual explorer.
+    this.addRibbonIcon('folder-tree', '虚拟文档树', () => void this.activatePanel(VIEW_TYPE_MOUNT_PANEL));
     this.addCommand({
       id: 'open-mount-panel',
       name: 'Open the mount panel (folders outside the vault)',

@@ -321,6 +321,12 @@ export function isEasySyncSelfSyncFilePath(
   configDir = DEFAULT_CONFIG_DIR,
   pluginId = "easy-sync",
 ): boolean {
+  // The aggregate host ships two different entry builds: desktop loads
+  // bundle.cjs through a thin main.js, while mobile needs the full main.js.
+  // Syncing that entry through OneDrive would overwrite the other platform's
+  // plugin with an unloadable file, so the host plugin keeps its self-sync
+  // files device-local and is deployed per device.
+  if (pluginId === "obsidian-my-obsidian") return false;
   const prefix = normalizeVaultPathKey(
     getEasySyncPaths(configDir, pluginId).pluginDirPrefix,
   );
