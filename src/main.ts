@@ -2115,6 +2115,30 @@ export default class MyObsidianPlugin extends Plugin {
 		}, 0);
 	}
 
+	/**
+	 * Boot one module without letting a single stuck module stall every module
+	 * behind it (a missing panel usually means the queue never reached it).
+	 * Mobile gets a shorter leash: its visible panels should appear quickly,
+	 * while a network module may still be settling in the background.
+	 */
+	private async bootModuleWithinBudget(d: ModuleDescriptor): Promise<void> {
+		const limit = Platform.isMobileApp ? 20_000 : 60_000;
+		let timer = 0;
+		const timeout = new Promise<void>((resolve) => {
+			timer = window.setTimeout(() => {
+				console.warn(`[my-obsidian] ${d.id}: boot exceeded ${limit}ms; continuing`);
+				const bootlog = ((window as unknown as { __bootlog?: string[] }).__bootlog ??= []);
+				bootlog.push(`${d.id}: timeout after ${limit}ms`);
+				resolve();
+			}, limit);
+		});
+		try {
+			await Promise.race([this.bootModule(d), timeout]);
+		} finally {
+			if (timer) window.clearTimeout(timer);
+		}
+	}
+
 	/** 后台按原顺序启动剩余模块，每个之间让出一次事件循环，保证界面能绘制。 */
 	private async drainBootQueue(generation: number): Promise<void> {
 		if (this.bootDraining) return;
@@ -2123,7 +2147,7 @@ export default class MyObsidianPlugin extends Plugin {
 			while (this.bootRemaining.length > 0) {
 				if (this.unloading || generation !== this.bootGeneration) return;
 				const d = this.bootRemaining[0];
-				await this.bootModule(d);
+				await this.bootModuleWithinBudget(d);
 				this.bootRemaining.shift();
 				await this.yieldBootTurn();
 			}

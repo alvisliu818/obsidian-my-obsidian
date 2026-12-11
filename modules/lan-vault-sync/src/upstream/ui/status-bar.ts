@@ -6,9 +6,13 @@ import type { HealthSummary } from '../diagnostics/health';
 export class StatusBar {
   private el: HTMLElement;
 
-  constructor(plugin: Plugin) {
+  constructor(plugin: Plugin, onActivate?: () => void) {
     this.el = plugin.addStatusBarItem();
     this.el.addClass('lan-sync-status');
+    if (onActivate) {
+      this.el.addClass('mod-clickable');
+      this.el.addEventListener('click', onActivate);
+    }
     this.update('idle');
   }
 

@@ -4,6 +4,7 @@
 const zh = {
   title: "局域网同步",
   manualTitle: "任务同步",
+  manualRibbon: "局域网手动任务",
   manualCommand: "手动三方同步",
   intro: "在同一个局域网内，把本库文件夹与另一台 Obsidian 设备的共享根做三方同步。",
   server: "本机服务",
@@ -122,6 +123,7 @@ const zh = {
 const en: typeof zh = {
   title: "LAN Sync",
   manualTitle: "Task Sync",
+  manualRibbon: "LAN manual tasks",
   manualCommand: "Manual three-way sync",
   intro: "Sync a vault folder with another Obsidian device's shared root over the local network.",
   server: "This device's server",

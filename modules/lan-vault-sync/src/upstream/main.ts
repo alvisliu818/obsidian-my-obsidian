@@ -124,6 +124,11 @@ export default class LANSyncPlugin extends Plugin {
         exportDiagnostics: () => this.exportDiagnostics(),
       });
     });
+    // A visible entry point: commands alone hid the panel from anyone who did
+    // not already know its name.
+    this.addRibbonIcon("radio-tower", t("ribbon.openPanel"), () => {
+      void this.activateView();
+    });
 
     // Register sync log view
     // Recovery center: old versions kept before sync changed a file.
@@ -142,7 +147,7 @@ export default class LANSyncPlugin extends Plugin {
     this.registerView(SYNC_LOG_VIEW_TYPE, (leaf: WorkspaceLeaf) => new SyncLogView(leaf, this.syncLogService!));
 
     // Status bar
-    this.statusBar = new StatusBar(this);
+    this.statusBar = new StatusBar(this, () => void this.activateView());
 
     // Settings tab
     this.addSettingTab(new LANSyncSettingTab(this.app, this));

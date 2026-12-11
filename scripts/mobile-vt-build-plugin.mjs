@@ -195,14 +195,16 @@ export const mobileEasyPlugin = makePlugin(
 
 export const mobileVtPlugin = makePlugin(
   KEEP_VT,
-  [ENTRY.easy, ENTRY.lan, ENTRY.icon, ENTRY.tree],
+  // LAN last: its network engine must never delay the UI modules before it.
+  [ENTRY.easy, ENTRY.icon, ENTRY.tree, ENTRY.lan],
   'mobile-vt-easysync-icons-tree',
   [...HOST_HELPERS, 'codeFileView'],
 );
 
 export const mobileCorePlugin = makePlugin(
   KEEP_CORE,
-  [ENTRY.easy, ENTRY.lan, ENTRY.icon, ENTRY.tree, ENTRY.md, ENTRY.code, ENTRY.crumb],
+  // LAN last: boot the visible panels first, then bring the network up.
+  [ENTRY.easy, ENTRY.icon, ENTRY.tree, ENTRY.md, ENTRY.code, ENTRY.crumb, ENTRY.lan],
   'mobile-core-easysync-icons-tree-md-code',
   // core 必须保留真实 codeFileView：它注册库内 .py/.ts 等扩展名的 CodeMirror 视图，
   // stub 掉会导致打开代码文件落到 empty 占位视图。
@@ -212,7 +214,8 @@ export const mobileCorePlugin = makePlugin(
 
 export const mobileGitSavePlugin = makePlugin(
   KEEP_GIT_SAVE,
-  [ENTRY.easy, ENTRY.lan, ENTRY.icon, ENTRY.tree, ENTRY.md, ENTRY.code, ENTRY.crumb, ENTRY.life, ENTRY.save],
+  // LAN last: boot the visible panels first, then bring the network up.
+  [ENTRY.easy, ENTRY.icon, ENTRY.tree, ENTRY.md, ENTRY.code, ENTRY.crumb, ENTRY.life, ENTRY.save, ENTRY.lan],
   'mobile-git-save-easysync-icons-tree-code-life-savecontrol',
   // 与 core 同：保留真实 codeFileView（库内代码扩展名视图），Monaco 懒包改静态。
   HOST_HELPERS,

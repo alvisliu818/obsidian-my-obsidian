@@ -90,7 +90,7 @@ export default class LanVaultSyncModule extends UpstreamPlugin {
     };
     this.manual = new LanSyncController(host);
 
-    this.addRibbonIcon("network", t.manualTitle, () => {
+    this.addRibbonIcon("list-checks", t.manualRibbon, () => {
       this.openManualSyncPanel();
     });
     this.addCommand({

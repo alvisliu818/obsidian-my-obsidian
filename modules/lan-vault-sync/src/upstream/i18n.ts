@@ -19,6 +19,7 @@ const en = {
   "common.copy": "Copy",
 
   // Commands
+  "ribbon.openPanel": "LAN Sync panel",
   "cmd.toggle": "Turn sync on or off",
   "cmd.openPanel": "Open sync panel",
   "cmd.openLog": "Open sync log",
@@ -198,6 +199,7 @@ const zh: Record<I18nKey, string> = {
   "common.copy": "复制",
 
   "cmd.toggle": "开启或关闭同步",
+  "ribbon.openPanel": "局域网同步面板",
   "cmd.openPanel": "打开同步面板",
   "cmd.openLog": "打开同步日志",
   "cmd.addPeer": "按地址添加设备",
