@@ -456,6 +456,11 @@ export default class LANSyncPlugin extends Plugin {
     this.coordinator?.updateIgnoredPaths(this.settings.ignoredPaths);
   }
 
+  /** Push an edited send size limit to the running sync service. */
+  applyMaxFileSize(): void {
+    this.coordinator?.updateMaxFileSizeMB(this.settings.maxFileSizeMB ?? 0);
+  }
+
   async startSync(): Promise<void> {
     if (this.coordinator) {
       await this.stopSync();

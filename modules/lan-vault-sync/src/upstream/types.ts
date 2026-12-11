@@ -33,6 +33,8 @@ export interface LANSyncSettings {
   historyMaxMB: number;
   /** Largest file taken from a peer, in MB; 0 for no limit. */
   maxReceiveMB: number;
+  /** Largest file sent to peers, in MB; 0 for no limit. Files over it stay local. */
+  maxFileSizeMB: number;
 }
 
 export const DEFAULT_SETTINGS: LANSyncSettings = {
@@ -56,6 +58,9 @@ export const DEFAULT_SETTINGS: LANSyncSettings = {
   // A phone may not have room for a large file (or the memory to receive it
   // where its storage cannot append); a desktop takes any size.
   maxReceiveMB: canUseNodeRuntime() ? 0 : PHONE_MAX_RECEIVE_MB,
+  // No limit unless the user sets one, so installs from before this setting
+  // keep syncing every file they used to.
+  maxFileSizeMB: 0,
 };
 
 // ─── Device ──────────────────────────────────────────────

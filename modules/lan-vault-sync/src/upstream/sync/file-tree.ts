@@ -19,12 +19,13 @@ export async function buildFileTree(
   vault: Vault,
   filter: FileFilter,
   cache?: FileHashCache,
+  onCacheChange?: () => void,
 ): Promise<FileTreeSnapshot> {
   const files = new Map<string, FileMeta>();
   const allFiles = vault.getFiles();
 
   for (const file of allFiles) {
-    if (filter.shouldIgnore(file.path)) continue;
+    if (filter.shouldIgnoreFile(file.path, file.stat.size)) continue;
 
     let isText = filter.isTextFile(file.path);
     let hash = '';
@@ -44,6 +45,7 @@ export async function buildFileTree(
         continue;
       }
       cache?.set(file.path, { mtime: file.stat.mtime, size: file.stat.size, hash, plain: filter.isTextFile(file.path) ? isText : undefined });
+      onCacheChange?.();
     }
 
     files.set(file.path, {
@@ -56,7 +58,10 @@ export async function buildFileTree(
   }
 
   if (cache) {
-    for (const path of cache.keys()) if (!files.has(path)) cache.delete(path);
+    for (const path of cache.keys()) if (!files.has(path)) {
+      cache.delete(path);
+      onCacheChange?.();
+    }
   }
 
   return { files, timestamp: Date.now() };

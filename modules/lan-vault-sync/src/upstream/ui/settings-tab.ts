@@ -13,6 +13,8 @@ import { normalizeSyncFolder } from "../sync/sync-scope";
 addStrings("en", {
   "set.maxReceiveMB": "Largest file to receive (MB)",
   "set.maxReceiveMBDesc": "Files from other devices larger than this are not taken on this device; the sync log says which. 0 for no limit. Phones start at 200, computers with no limit.",
+  "set.maxFileSizeMB": "Largest file to send (MB)",
+  "set.maxFileSizeMBDesc": "Files larger than this are not sent to other devices and stay on this device. 0 for no limit. Set 1 to match a OneDrive sync limited to 1 MB.",
   "set.manualHeading": "Manual three-way sync",
   "set.manualOpen": "Open task panel",
   "set.manualOpenDesc": "Preview and run explicit folder-to-folder tasks with the HTTP server/client engine. Real-time sync must be stopped while a manual task runs.",
@@ -21,6 +23,8 @@ addStrings("en", {
 addStrings("zh", {
   "set.maxReceiveMB": "接收文件的大小上限（MB）",
   "set.maxReceiveMBDesc": "其他设备发来的文件超过此大小时，本设备不接收，同步日志会记下是哪些文件。填 0 表示不限。手机默认 200，电脑默认不限。",
+  "set.maxFileSizeMB": "发送文件的大小上限（MB）",
+  "set.maxFileSizeMBDesc": "超过此大小的文件不发送给其他设备，只留在本机。填 0 表示不限。填 1 可与限制为 1 MB 的 OneDrive 同步范围保持一致。",
   "set.manualHeading": "手动三方同步",
   "set.manualOpen": "打开任务面板",
   "set.manualOpenDesc": "用 HTTP 服务端/客户端引擎预览并执行明确的本机文件夹到对端共享根任务。执行手动任务时必须先停止实时同步。",
@@ -410,6 +414,20 @@ export class LANSyncSettingTab extends PluginSettingTab {
           if (!isNaN(num) && num >= 0) {
             this.plugin.settings.maxReceiveMB = num;
             await this.plugin.saveSettings();
+          }
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName(t("set.maxFileSizeMB"))
+      .setDesc(t("set.maxFileSizeMBDesc"))
+      .addText((text) =>
+        text.setValue(String(this.plugin.settings.maxFileSizeMB ?? 0)).onChange(async (value) => {
+          const num = parseInt(value, 10);
+          if (!isNaN(num) && num >= 0) {
+            this.plugin.settings.maxFileSizeMB = num;
+            await this.plugin.saveSettings();
+            this.plugin.applyMaxFileSize();
           }
         }),
       );

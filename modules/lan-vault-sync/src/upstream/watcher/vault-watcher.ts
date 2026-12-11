@@ -37,12 +37,18 @@ export class VaultWatcher {
     private workspace?: Workspace,
     /** Sync only this folder (settings.syncFolder); "" for the whole vault. */
     syncFolder: string = "",
+    /** Largest file to send (settings.maxFileSizeMB); 0 for no limit. */
+    maxFileSizeMB: number = 0,
   ) {
-    this.filter = new FileFilter(ignoredPaths, syncFolder);
+    this.filter = new FileFilter(ignoredPaths, syncFolder, maxFileSizeMB);
   }
 
   updateIgnoredPaths(paths: string[]): void {
     this.filter.updateIgnoredPaths(paths);
+  }
+
+  updateMaxFileSizeMB(mb: number): void {
+    this.filter.updateMaxFileSizeMB(mb);
   }
 
   onFileChanged(cb: (event: FileChangeEvent) => void): void {
@@ -176,7 +182,7 @@ export class VaultWatcher {
 
     const path = file.path;
 
-    if (this.filter.shouldIgnore(path)) return;
+    if (this.filter.shouldIgnoreFile(path, file.stat?.size ?? 0)) return;
 
     // Skip events caused by our own remote writes. Text modifications are
     // let through: the coordinator recognises its own writes by content, so
@@ -241,6 +247,7 @@ export class VaultWatcher {
       return;
     }
     if (!(file instanceof TFile)) return;
+    if (this.filter.shouldIgnoreFile(file.path, file.stat?.size ?? 0)) return;
     logger.debug(`Moved into sync: ${file.path}`);
     this._emit("create", file.path);
   }
@@ -259,7 +266,7 @@ export class VaultWatcher {
     if (!(file instanceof TFile)) return;
 
     const path = file.path;
-    if (this.filter.shouldIgnore(path) || !this.filter.isTextFile(path)) return;
+    if (this.filter.shouldIgnoreFile(path, file.stat?.size ?? 0) || !this.filter.isTextFile(path)) return;
 
     this._queueModify(path, undefined, editor.getValue(), "editor");
   }

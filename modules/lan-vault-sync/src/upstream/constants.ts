@@ -65,6 +65,8 @@ export let TOMBSTONE_FILE = "";
 export let REVIVED_FILE = "";
 /** Files and their hashes as of the last time sync ran. */
 export let FILE_INDEX_FILE = "";
+/** Cached per-file hashes, so a large vault's first file list is cheap after a restart. */
+export let HASH_CACHE_FILE = "";
 /**
  * Per peer and note, the content this device last had in common with that
  * peer (see FileMeta.agreed), and times learned for notes' versions (see
@@ -81,6 +83,7 @@ export function setConfigDir(configDir: string): void {
   TOMBSTONE_FILE = `${PLUGIN_STATE_DIR}/deleted-files.json`;
   REVIVED_FILE = `${PLUGIN_STATE_DIR}/revived-files.json`;
   FILE_INDEX_FILE = `${PLUGIN_STATE_DIR}/synced-files.json`;
+  HASH_CACHE_FILE = `${PLUGIN_STATE_DIR}/hash-cache.json`;
   AGREED_HASHES_FILE = `${PLUGIN_STATE_DIR}/agreed-files.json`;
   SYNC_LOG_FILE_PATH = `${PLUGIN_STATE_DIR}/sync-log.json`;
 }
@@ -113,7 +116,13 @@ export const INCOMING_DIR = ".lan-vault-sync/incoming";
 /** Default limit for files received on a phone, in MB (desktops have none). */
 export const PHONE_MAX_RECEIVE_MB = 200;
 
-export const WS_PING_INTERVAL_MS = 10000;
+/**
+ * Ping cadence, and how many pings a peer may miss before it is dropped.
+ * A large vault's first file-list build can occupy the main thread for
+ * minutes; 30s × 10 keeps the connection alive through that scan instead of
+ * tearing it down halfway and starting over.
+ */
+export const WS_PING_INTERVAL_MS = 30000;
 
 /**
  * Version of the sync protocol. Devices only connect when theirs match.

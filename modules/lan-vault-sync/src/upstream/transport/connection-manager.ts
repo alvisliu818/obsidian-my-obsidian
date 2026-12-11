@@ -117,7 +117,7 @@ const HANDSHAKE_TIMEOUT_MS = 10_000;
  * Counting ping ticks rather than elapsed time keeps a stalled event loop
  * from dropping a live peer.
  */
-const MAX_MISSED_PINGS = 3;
+const MAX_MISSED_PINGS = 10;
 
 /** Bytes an incoming connection may send before its pairing messages. */
 const PRE_AUTH_MAX_BYTES = 256 * 1024;

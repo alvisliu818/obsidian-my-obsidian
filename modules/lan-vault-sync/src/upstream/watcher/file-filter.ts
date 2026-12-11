@@ -5,15 +5,32 @@ export class FileFilter {
   private ignoredPaths: string[];
   /** See settings.syncFolder; null (an invalid folder) ignores everything. */
   private scope: SyncScope;
+  /** See settings.maxFileSizeMB; 0 for no limit. */
+  private maxFileSizeBytes = 0;
 
   /** `syncFolder`: sync only this folder (settings.syncFolder); "" for the whole vault. */
-  constructor(ignoredPaths: string[], syncFolder: string = '') {
+  constructor(ignoredPaths: string[], syncFolder: string = '', maxFileSizeMB: number = 0) {
     this.ignoredPaths = ignoredPaths;
     this.scope = normalizeSyncFolder(syncFolder);
+    this.updateMaxFileSizeMB(maxFileSizeMB);
   }
 
   updateIgnoredPaths(paths: string[]): void {
     this.ignoredPaths = paths;
+  }
+
+  updateMaxFileSizeMB(mb: number): void {
+    this.maxFileSizeBytes = mb > 0 ? Math.round(mb * 1024 * 1024) : 0;
+  }
+
+  /** False when the file is over settings.maxFileSizeMB (0 = no limit). */
+  isWithinMaxFileSize(size: number): boolean {
+    return this.maxFileSizeBytes === 0 || size <= this.maxFileSizeBytes;
+  }
+
+  /** Ignored path or scope, or too large to send. */
+  shouldIgnoreFile(filePath: string, size: number): boolean {
+    return this.shouldIgnore(filePath) || !this.isWithinMaxFileSize(size);
   }
 
   /** The folder this device syncs, as a scope (see sync-scope). */

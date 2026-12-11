@@ -51,7 +51,7 @@ import {
   SyncState,
 } from "../types";
 import { logger } from "../logger";
-import { FILE_INDEX_FILE } from "../constants";
+import { FILE_INDEX_FILE, HASH_CACHE_FILE } from "../constants";
 import { ensureParentDirectory, ensureVaultParentFolder, isCaseVariant, isSafeSyncPath, unportableNameChars } from "../utils/path-utils";
 import { supportsIncomingConnections } from "../utils/runtime";
 import { parsePeerAddress } from "../discovery/manual-peers";
@@ -92,6 +92,8 @@ export class SyncCoordinator {
   /** Hashes of all files read at start; see _primeKnownHashes. */
   private primed: Promise<void> = Promise.resolve();
   private hashCache: FileHashCache = new Map();
+  /** Whether the on-disk hash cache lags the in-memory one. */
+  private hashCacheDirty = false;
   private persistTimer: number | null = null;
   private pendingInitialBootstrapPeers = new Set<string>();
   /** Tracks file paths where we are the conflict "loser" and must NOT seed
@@ -250,7 +252,7 @@ export class SyncCoordinator {
     // Generate a vault ID from the vault name
     this.vaultId = effectiveVaultId(settings, vault.getName());
 
-    this.filter = new FileFilter(settings.ignoredPaths, settings.syncFolder ?? "");
+    this.filter = new FileFilter(settings.ignoredPaths, settings.syncFolder ?? "", settings.maxFileSizeMB ?? 0);
     this.stateMachine = new SyncStateMachine();
     this.connectionManager = new ConnectionManager(settings, this.vaultId);
     this.connectionManager.setInstance(this.instance);
@@ -291,6 +293,7 @@ export class SyncCoordinator {
       settings.ignoredPaths,
       options?.workspace,
       settings.syncFolder ?? "",
+      settings.maxFileSizeMB ?? 0,
     );
 
     const localDevice: DeviceInfo = {
@@ -427,6 +430,7 @@ export class SyncCoordinator {
       this.stateMachine.transition("discovering");
       await this.tombstones.load();
       await this._loadFileIndex();
+      await this._loadHashCache();
       await this.agreed.load();
 
       // Start WebSocket server
@@ -527,6 +531,7 @@ export class SyncCoordinator {
     await this.docManager.persistAll();
     await this.tombstones.flush();
     await this._saveFileIndex();
+    await this._saveHashCache();
     await this.agreed.save();
     await this.eventLog.flush();
     await this.versionStore?.flush().catch(() => undefined);
@@ -581,6 +586,12 @@ export class SyncCoordinator {
   updateIgnoredPaths(paths: string[]): void {
     this.filter.updateIgnoredPaths(paths);
     this.watcher.updateIgnoredPaths(paths);
+  }
+
+  /** Apply an edited send size limit without restarting sync. */
+  updateMaxFileSizeMB(mb: number): void {
+    this.filter.updateMaxFileSizeMB(mb);
+    this.watcher.updateMaxFileSizeMB(mb);
   }
 
   // ─── Private: Wire up callbacks ─────────────────────────
@@ -2231,7 +2242,9 @@ export class SyncCoordinator {
   private async _buildTree(): Promise<FileTreeSnapshot> {
     // Unchanged files keep their hash, so the periodic sync does not read
     // the whole vault every time.
-    const tree = await buildFileTree(this.vault, this.filter, this.hashCache);
+    const tree = await buildFileTree(this.vault, this.filter, this.hashCache, () => {
+      this.hashCacheDirty = true;
+    });
     for (const [path, meta] of tree.files) {
       this.knownHashes.set(path, meta.hash);
       // Peers could not store it; see _unportableName.
@@ -2556,6 +2569,50 @@ export class SyncCoordinator {
     }
   }
 
+  private async _loadHashCache(): Promise<void> {
+    const adapter = this.vault.adapter;
+    if (!adapter) return;
+    try {
+      const saved = await readJsonWithBackup<{
+        version?: number;
+        entries?: Record<string, { mtime?: unknown; size?: unknown; hash?: unknown; plain?: unknown }>;
+      }>(adapter, HASH_CACHE_FILE, (file, why) => this._noteStateBackupUsed(file, why));
+      if (!saved || saved.version !== 1 || !saved.entries || typeof saved.entries !== "object") return;
+      for (const [path, entry] of Object.entries(saved.entries)) {
+        if (
+          typeof entry?.mtime !== "number"
+          || typeof entry?.size !== "number"
+          || typeof entry?.hash !== "string"
+          || entry.hash.length !== 64
+        ) continue;
+        this.hashCache.set(path, {
+          mtime: entry.mtime,
+          size: entry.size,
+          hash: entry.hash,
+          plain: typeof entry.plain === "boolean" ? entry.plain : undefined,
+        });
+      }
+      this.hashCacheDirty = false;
+    } catch (err) {
+      logger.warn("Could not read the file hash cache:", err);
+    }
+  }
+
+  private async _saveHashCache(): Promise<void> {
+    if (!this.hashCacheDirty) return;
+    const adapter = this.vault.adapter;
+    if (!adapter) return;
+    const entries: Record<string, { mtime: number; size: number; hash: string; plain?: boolean }> = {};
+    for (const [path, entry] of this.hashCache) entries[path] = entry;
+    try {
+      await ensureParentDirectory(adapter, HASH_CACHE_FILE);
+      await writeAtomic(adapter, HASH_CACHE_FILE, JSON.stringify({ version: 1, entries }));
+      this.hashCacheDirty = false;
+    } catch (err) {
+      logger.warn("Could not save the file hash cache:", err);
+    }
+  }
+
   /**
    * Record the notes a peer's file list shows with the same content as
    * ours: that content is what this device and that peer last had in common
@@ -2635,7 +2692,9 @@ export class SyncCoordinator {
 
   private async _primeKnownHashes(): Promise<void> {
     try {
-      const tree = await buildFileTree(this.vault, this.filter, this.hashCache);
+      const tree = await buildFileTree(this.vault, this.filter, this.hashCache, () => {
+        this.hashCacheDirty = true;
+      });
       for (const [path, meta] of tree.files) {
         // Deleted while the list was being read: its events have been seen.
         if (!(this.vault.getAbstractFileByPath(path) instanceof TFile)) continue;
