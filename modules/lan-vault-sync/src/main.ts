@@ -10,6 +10,7 @@
 
 import { Notice, Platform, getLanguage } from "obsidian";
 import UpstreamPlugin from "./upstream/main";
+import { SYNC_VIEW_TYPE } from "./upstream/constants";
 import { LanSyncController, type LanSyncHost } from "./manual/controller";
 import { LanManualSettingsStore } from "./manual/settings-store";
 import {
@@ -61,6 +62,10 @@ export default class LanVaultSyncModule extends UpstreamPlugin {
 
   async onload(): Promise<void> {
     await super.onload();
+
+    if (Platform.isMobileApp) {
+      this.app.workspace.onLayoutReady(() => this.ensureMobileDrawerTab());
+    }
 
     this.manualStore = new LanManualSettingsStore(this.app, this.manifest.id);
     await this.migrateManualSettings();
@@ -114,6 +119,23 @@ export default class LanVaultSyncModule extends UpstreamPlugin {
 
   override openManualSyncPanel(): void {
     this.manual?.openPanel();
+  }
+
+  /**
+   * Mobile hides the side ribbon, so a registered view that is only reachable
+   * through the command palette looks like a missing panel. Keep one LAN tab in
+   * the left drawer so it appears in the drawer's tab list.
+   */
+  private ensureMobileDrawerTab(): void {
+    if (!Platform.isMobileApp) return;
+    const workspace = this.app.workspace;
+    const alreadyInDrawer = workspace
+      .getLeavesOfType(SYNC_VIEW_TYPE)
+      .some((leaf) => leaf.parent === workspace.leftSplit);
+    if (alreadyInDrawer) return;
+    const leaf = workspace.getLeftLeaf(true);
+    if (!leaf) return;
+    void leaf.setViewState({ type: SYNC_VIEW_TYPE, active: false });
   }
 
   /** Used by EasySync's start guard: only a manual task is a vault writer. */
