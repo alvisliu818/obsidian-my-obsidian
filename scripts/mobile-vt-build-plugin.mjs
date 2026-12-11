@@ -17,6 +17,9 @@ const MONACO_STATIC = path.resolve('src/mobile-monaco-static.ts');
 
 const KEEP_EASY = [
   /modules\/easy-sync\//,
+  // LAN Vault Sync 的移动端是纯客户端：上游实时引擎用 WebView 原生
+  // WebSocket，手动三方引擎走 requestUrl；两者都不监听端口。
+  /modules\/lan-vault-sync\//,
   // 宿主共用的纯 Obsidian/纯函数 helper：新建笔记模板与原生大纲折叠。
   // 两者都不依赖 Node/Electron，移动端保留真实实现，避免 main.ts 的静态
   // import 落到空 stub 后丢失模板/折叠行为。
@@ -66,6 +69,18 @@ const ENTRY = {
 \t\t\tsummary: "双向 OneDrive 同步：冲突保护、移动端支持、可选的设置/插件同步。",
 \t\t\tdesktopOnly: false,
 \t\t\tcls: EasySyncPlugin as unknown as ModuleDescriptor["cls"],
+\t\t},`,
+  lan: `\t\t{
+\t\t\t// MOBILE_BUILD：手机只做客户端，不监听端口；服务端入口在
+\t\t\t// Platform.isDesktopApp 下才可用。
+\t\t\tid: "lan-vault-sync",
+\t\t\tname: "LAN Vault Sync",
+\t\t\tmanifest: { version: "0.5.4" },
+\t\t\tmigrateFrom: "lan-vault-sync",
+\t\t\tskipWhenPluginEnabled: "lan-vault-sync",
+\t\t\tsummary: "局域网同步：实时 Yjs CRDT 双向同步（加密传输、版本历史、恢复中心、设备发现/配对），外加手动三方任务同步（手机作客户端、任务配置、计划预览与勾选执行、基线、冲突副本、删除保护）。",
+\t\t\tdesktopOnly: false,
+\t\t\tcls: LanSyncPlugin as unknown as ModuleDescriptor["cls"],
 \t\t},`,
   tree: `\t\t{
 \t\t\t// MOBILE_BUILD：虚拟文档树保留为移动端模块。
@@ -173,21 +188,21 @@ function makePlugin(keep, modules, name, helpers, staticMonaco = false) {
 
 export const mobileEasyPlugin = makePlugin(
   KEEP_EASY,
-  [ENTRY.easy],
+  [ENTRY.easy, ENTRY.lan],
   'mobile-easy-sync-only',
   [...HOST_HELPERS, 'codeFileView'],
 );
 
 export const mobileVtPlugin = makePlugin(
   KEEP_VT,
-  [ENTRY.easy, ENTRY.icon, ENTRY.tree],
+  [ENTRY.easy, ENTRY.lan, ENTRY.icon, ENTRY.tree],
   'mobile-vt-easysync-icons-tree',
   [...HOST_HELPERS, 'codeFileView'],
 );
 
 export const mobileCorePlugin = makePlugin(
   KEEP_CORE,
-  [ENTRY.easy, ENTRY.icon, ENTRY.tree, ENTRY.md, ENTRY.code, ENTRY.crumb],
+  [ENTRY.easy, ENTRY.lan, ENTRY.icon, ENTRY.tree, ENTRY.md, ENTRY.code, ENTRY.crumb],
   'mobile-core-easysync-icons-tree-md-code',
   // core 必须保留真实 codeFileView：它注册库内 .py/.ts 等扩展名的 CodeMirror 视图，
   // stub 掉会导致打开代码文件落到 empty 占位视图。
@@ -197,7 +212,7 @@ export const mobileCorePlugin = makePlugin(
 
 export const mobileGitSavePlugin = makePlugin(
   KEEP_GIT_SAVE,
-  [ENTRY.easy, ENTRY.icon, ENTRY.tree, ENTRY.md, ENTRY.code, ENTRY.crumb, ENTRY.life, ENTRY.save],
+  [ENTRY.easy, ENTRY.lan, ENTRY.icon, ENTRY.tree, ENTRY.md, ENTRY.code, ENTRY.crumb, ENTRY.life, ENTRY.save],
   'mobile-git-save-easysync-icons-tree-code-life-savecontrol',
   // 与 core 同：保留真实 codeFileView（库内代码扩展名视图），Monaco 懒包改静态。
   HOST_HELPERS,

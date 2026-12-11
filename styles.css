@@ -91492,3 +91492,759 @@ body.auto-hide-header .workspace-tab-header-container + .workspace-tab-container
 .editing-toolbar-update-modal .changelog-content a {
   text-decoration: underline;
 }
+
+/* ── EasySync LAN sync ─────────────────────────────────────────────────── */
+.easy-sync-lan-modal {
+  width: min(820px, 94vw);
+}
+
+.easy-sync-lan-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 72vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.easy-sync-lan-intro {
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.easy-sync-lan-section {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 14px;
+  background: var(--background-secondary);
+}
+
+.easy-sync-lan-section-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.easy-sync-lan-section-head,
+.easy-sync-lan-server-status,
+.easy-sync-lan-token-row,
+.easy-sync-lan-address,
+.easy-sync-lan-row,
+.easy-sync-lan-footer,
+.easy-sync-lan-footer-actions,
+.easy-sync-lan-select-all {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.easy-sync-lan-section-head {
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.easy-sync-lan-server-status {
+  margin-bottom: 6px;
+}
+
+.easy-sync-lan-token-row {
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.easy-sync-lan-token-row code {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--background-primary);
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.easy-sync-lan-addresses {
+  margin-top: 10px;
+}
+
+.easy-sync-lan-address {
+  margin-top: 4px;
+}
+
+.easy-sync-lan-address code {
+  font-size: 12px;
+}
+
+.easy-sync-lan-label {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.easy-sync-lan-hint,
+.easy-sync-lan-muted {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 6px 0 0;
+}
+
+.easy-sync-lan-row {
+  justify-content: space-between;
+  padding: 9px 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.easy-sync-lan-row-main {
+  min-width: 0;
+}
+
+.easy-sync-lan-row-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.easy-sync-lan-row-sub {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.easy-sync-lan-row-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.easy-sync-lan-row-actions button {
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
+.easy-sync-lan-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+  white-space: nowrap;
+  background: var(--background-modifier-hover);
+  color: var(--text-muted);
+}
+
+.easy-sync-lan-chip.is-ok { color: var(--text-success); background: color-mix(in srgb, var(--text-success) 14%, transparent); }
+.easy-sync-lan-chip.is-off { color: var(--text-muted); }
+.easy-sync-lan-chip.is-conflict { color: var(--text-error); background: color-mix(in srgb, var(--text-error) 14%, transparent); }
+.easy-sync-lan-chip.is-push { color: var(--text-accent); }
+.easy-sync-lan-chip.is-pull { color: var(--text-success); }
+.easy-sync-lan-chip.is-delete { color: var(--text-error); }
+.easy-sync-lan-chip.is-muted { color: var(--text-faint); }
+.easy-sync-lan-chip.is-skip { color: var(--text-muted); }
+
+.easy-sync-lan-footer {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.easy-sync-lan-form .setting-item {
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.easy-sync-lan-form .setting-item:first-child {
+  border-top: 0;
+}
+
+.easy-sync-lan-plan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.easy-sync-lan-plan-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  background: var(--background-secondary);
+}
+
+.easy-sync-lan-plan-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.easy-sync-lan-plan-path {
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.easy-sync-lan-plan-meta {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.easy-sync-lan-status {
+  min-height: 20px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.easy-sync-lan-progress {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--background-modifier-border);
+}
+
+.easy-sync-lan-progress-bar {
+  height: 100%;
+  width: 0;
+  background: var(--interactive-accent);
+  transition: width 0.15s ease;
+}
+
+.easy-sync-lan-result {
+  color: var(--text-success);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.easy-sync-lan-error {
+  color: var(--text-error);
+}
+
+.easy-sync-lan-selection-label {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .easy-sync-lan-modal { width: 96vw; }
+  .easy-sync-lan-content { max-height: 78vh; }
+  .easy-sync-lan-row { align-items: flex-start; flex-direction: column; }
+  .easy-sync-lan-row-actions { width: 100%; justify-content: flex-end; }
+  .easy-sync-lan-footer { align-items: stretch; }
+  .easy-sync-lan-footer-actions { width: 100%; justify-content: flex-end; }
+}
+
+/* ─── LAN Vault Sync (senjanson, MIT) ───────────────────────────── */
+/* ─── Status Bar ───────────────────────────────── */
+.lan-sync-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.lan-sync-status-icon {
+  font-size: 14px;
+}
+
+.lan-sync-status-text {
+  font-size: 12px;
+}
+
+/* ─── Sync View Panel ──────────────────────────── */
+.lan-sync-section {
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.lan-sync-section h4 {
+  margin: 0 0 8px 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.lan-sync-status-badge {
+  padding: 4px 8px;
+  border-radius: 4px;
+  display: inline-block;
+  font-size: 13px;
+}
+
+.lan-sync-state-watching {
+  color: var(--text-success);
+}
+
+.lan-sync-state-error {
+  color: var(--text-error);
+}
+
+.lan-sync-state-idle {
+  color: var(--text-muted);
+}
+
+.lan-sync-muted {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-style: italic;
+}
+
+.lan-sync-device-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.lan-sync-device-list li {
+  padding: 4px 0;
+  font-size: 13px;
+}
+
+.lan-sync-device-name {
+  font-weight: 500;
+}
+
+.lan-sync-device-addr {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* ─── Logs ─────────────────────────────────────── */
+.lan-sync-logs {
+  max-height: 300px;
+  overflow-y: auto;
+  font-family: var(--font-monospace);
+  font-size: 11px;
+}
+
+.lan-sync-log-entry {
+  padding: 2px 0;
+  border-bottom: 1px solid var(--background-modifier-border-hover);
+  color: var(--text-muted);
+}
+
+/* ─── Settings: Peer List ──────────────────────── */
+.lan-sync-peer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  margin: 2px 0;
+  background: var(--background-secondary);
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.lan-sync-peer-remove {
+  background: none;
+  border: none;
+  color: var(--text-error);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 4px;
+}
+
+.lan-sync-peer-remove:hover {
+  opacity: 0.7;
+}
+
+/* ─── Manual Sync ──────────────────────────────── */
+.lan-sync-manual-sync {
+  margin-bottom: 12px;
+}
+
+.lan-sync-progress-bar-outer {
+  width: 100%;
+  height: 8px;
+  background: var(--background-modifier-border);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+
+.lan-sync-progress-bar-inner {
+  height: 100%;
+  background: var(--interactive-accent);
+  border-radius: 4px;
+  transition: width 0.3s ease;
+  /* Set from the settings tab as the sync goes on. */
+  width: var(--lan-sync-progress, 0%);
+}
+
+.lan-sync-progress-bar-inner.lan-sync-progress-complete {
+  background: var(--text-success);
+}
+
+.lan-sync-progress-bar-inner.lan-sync-progress-error {
+  background: var(--text-error);
+}
+
+.lan-sync-progress-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+/* ─── QR Code Section ──────────────────────────── */
+.lan-sync-qr-section {
+  margin: 12px 0;
+}
+
+.lan-sync-qr-canvas {
+  display: flex;
+  justify-content: center;
+  padding: 16px;
+  background: #ffffff;
+  border-radius: 8px;
+  margin: 8px 0;
+  border: 1px solid var(--background-modifier-border);
+}
+
+.lan-sync-qr-svg {
+  display: block;
+  margin: 0 auto;
+}
+
+.lan-sync-qr-info {
+  text-align: center;
+  margin: 8px 0;
+}
+
+.lan-sync-qr-address {
+  font-family: var(--font-monospace);
+  font-size: 14px;
+  font-weight: 500;
+  margin: 4px 0;
+}
+
+.lan-sync-qr-uri {
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  word-break: break-all;
+  margin: 2px 0;
+}
+
+/* ─── Copyable elements ────────────────────────── */
+.lan-sync-copyable {
+  cursor: pointer;
+  border-radius: 3px;
+  transition: background 0.15s ease;
+}
+
+.lan-sync-copyable:hover {
+  background: var(--background-modifier-hover);
+}
+
+.lan-sync-copyable:active {
+  background: var(--background-modifier-active-hover);
+}
+
+/* ─── Sync Log View ────────────────────────────── */
+.sync-log-container {
+  padding: 8px;
+}
+
+.sync-log-filter-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.sync-log-filter-select {
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: 12px;
+  min-width: 100px;
+}
+
+.sync-log-search-input {
+  flex: 1;
+  min-width: 120px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: 12px;
+}
+
+.sync-log-date-group {
+  margin-bottom: 12px;
+}
+
+.sync-log-date-header {
+  margin: 0 0 6px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.sync-log-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  margin: 2px 0;
+  border-radius: 4px;
+  border-left: 3px solid transparent;
+  transition: background 0.1s ease;
+}
+
+.sync-log-entry:hover {
+  background: var(--background-secondary);
+}
+
+.sync-log-type-remote-overwrite {
+  border-left-color: var(--color-orange);
+}
+
+.sync-log-type-remote-delete {
+  border-left-color: var(--text-error);
+}
+
+.sync-log-type-local-send {
+  border-left-color: var(--interactive-accent);
+}
+
+.sync-log-type-initial-sync-receive {
+  border-left-color: var(--text-success);
+}
+
+.sync-log-type-conflict-backup {
+  border-left-color: var(--color-yellow);
+}
+
+.sync-log-icon {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.sync-log-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sync-log-info {
+  flex: 1;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.sync-log-path {
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sync-log-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.sync-log-label-remote-overwrite {
+  color: var(--color-orange);
+}
+
+.sync-log-label-remote-delete {
+  color: var(--text-error);
+}
+
+.sync-log-label-local-send {
+  color: var(--interactive-accent);
+}
+
+.sync-log-label-initial-sync-receive {
+  color: var(--text-success);
+}
+
+.sync-log-label-conflict-backup {
+  color: var(--color-yellow);
+}
+
+.sync-log-actions {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.sync-log-action-btn {
+  background: none;
+  border: none;
+  padding: 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sync-log-action-btn:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.sync-log-action-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ─── Sync Log Modal ───────────────────────────── */
+.sync-log-modal {
+  width: 80vw;
+  max-width: 800px;
+}
+
+.sync-log-modal-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  padding-bottom: 8px;
+}
+
+.sync-log-modal-tab {
+  padding: 6px 16px;
+  border: none;
+  border-radius: 4px 4px 0 0;
+  background: none;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.sync-log-modal-tab.is-active {
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  font-weight: 600;
+}
+
+.sync-log-modal-body {
+  max-height: 50vh;
+  overflow-y: auto;
+  margin-bottom: 12px;
+}
+
+.sync-log-modal-content {
+  padding: 12px;
+  background: var(--background-secondary);
+  border-radius: 4px;
+  font-size: 12px;
+  overflow-x: auto;
+  margin: 0;
+}
+
+.sync-log-modal-content code {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.sync-log-modal-error {
+  color: var(--text-error);
+  font-style: italic;
+}
+
+.sync-log-modal-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding-top: 8px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+/* ─── Diff View ────────────────────────────────── */
+.sync-log-diff-legend {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.sync-log-diff {
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  background: var(--background-secondary);
+  border-radius: 4px;
+  padding: 8px;
+  overflow-x: auto;
+}
+
+.sync-log-diff-line {
+  white-space: pre-wrap;
+  word-break: break-all;
+  padding: 1px 4px;
+  border-radius: 2px;
+}
+
+.sync-log-diff-add {
+  background: rgba(0, 180, 0, 0.15);
+  color: var(--text-success);
+}
+
+.sync-log-diff-remove {
+  background: rgba(220, 0, 0, 0.15);
+  color: var(--text-error);
+}
+
+.sync-log-diff-same {
+  color: var(--text-muted);
+}
+
+/* Recovery center */
+.lan-sync-recovery-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+
+.lan-sync-recovery-bar input {
+  flex: 1;
+  flex-shrink: 0;
+}
+
+.lan-sync-recovery-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 6px;
+}
+
+.lan-sync-recovery-entry {
+  margin: 6px 0;
+}
+
+.lan-sync-recovery-actions,
+.lan-sync-held-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* Settings: the folder sync is limited to, beside its button. */
+.lan-sync-sync-folder {
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(220px, 40vw);
+  flex-shrink: 0;
+}
+

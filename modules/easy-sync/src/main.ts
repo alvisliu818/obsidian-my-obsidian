@@ -4541,9 +4541,28 @@ export default class EasySyncPlugin extends Plugin {
     });
   }
 
+  /** LAN Sync is a separate module; look it up at runtime so EasySync keeps
+   *  booting even when that module is disabled. */
+  private isLanSyncBusy(): boolean {
+    const plugins = (this.app as unknown as {
+      plugins?: {
+        plugins?: Record<
+          string,
+          { moduleInstance?: (id: string) => { isRunning?: () => boolean } | null }
+        >;
+      };
+    }).plugins?.plugins;
+    const lan = plugins?.["obsidian-my-obsidian"]?.moduleInstance?.("lan-vault-sync");
+    return lan?.isRunning?.() === true;
+  }
+
   /** Start a manual sync */
   async startManualSync(): Promise<void> {
     if (!this.syncExecutor) return;
+    if (this.isLanSyncBusy()) {
+      new Notice("局域网同步正在进行，请等它结束后再启动 OneDrive 同步");
+      return;
+    }
     if (!this.hasCompletedSyncState() && !(this.state?.planReviewActive ?? false)) {
       await this.startFirstSync();
       return;
@@ -7463,6 +7482,7 @@ export default class EasySyncPlugin extends Plugin {
     }
     if (!this.auth?.authState.isLoggedIn) return true;
     if (!this.syncExecutor) return false;
+    if (this.isLanSyncBusy()) return false;
     if (
       this.opLock !== null
       || this.syncExecutor.isRunning

@@ -502,6 +502,13 @@ const EasySyncPlugin = (
 		default: new (app: unknown, manifest: unknown) => SubPluginLike;
 	}
 ).default;
+// Lan Vault Sync（2026-12-11 并入）：上游实时 Yjs 引擎 + 本仓手动三方任务同步，
+// 同一个模块、同一个开关；不进入 EasySync 的 OneDrive 状态机。
+const LanSyncPlugin = (
+	require("../modules/lan-vault-sync/src/main") as {
+		default: new (app: unknown, manifest: unknown) => SubPluginLike;
+	}
+).default;
 // sync-embeds v2.0.3（uthvah，MIT）：上游是 6 个纯 CJS JS 文件（module.exports
 // = class），无 TS/类型声明，走 require 桥不进宿主 tsc；唯一外部依赖
 // monkey-around 根已具备。见 modules/sync-embeds/NOTICE.md。
@@ -1607,6 +1614,21 @@ export default class MyObsidianPlugin extends Plugin {
 				"双向 OneDrive 同步：冲突保护、移动端支持、可选的设置/插件同步；同步计划先预览再执行，中断可恢复。同步排除支持文件夹与黑名单/白名单/正则模式。上游 jiaoyingxing（MIT）。",
 			desktopOnly: false,
 			cls: EasySyncPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// Lan Vault Sync 0.5.4（senjanson，MIT）：上游实时局域网同步（Yjs CRDT、
+			// AES-GCM、版本历史、恢复中心、设备互连），并入本仓后再挂上早先的
+			// 手动三方任务同步（HTTP 服务端/客户端、共享根、计划勾选、冲突副本）。
+			// 两者同一个模块、同一个开关；手动任务用独立 sidecar 配置。
+			id: "lan-vault-sync",
+			name: "LAN Vault Sync",
+			manifest: { version: "0.5.4" },
+			migrateFrom: "lan-vault-sync",
+			skipWhenPluginEnabled: "lan-vault-sync",
+			summary:
+				"局域网同步：实时 Yjs CRDT 双向同步（加密传输、版本历史、恢复中心、设备发现/配对），外加手动三方任务同步（桌面 HTTP 服务端、手机客户端、共享根、计划预览与勾选执行、基线、冲突副本、删除保护）。",
+			desktopOnly: false,
+			cls: LanSyncPlugin as unknown as ModuleDescriptor["cls"],
 		},
 		{
 			// sync-embeds v2.0.3（uthvah，MIT）：把静态嵌入变成双向实时同步块，

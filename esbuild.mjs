@@ -20,6 +20,23 @@ import fs from "fs";
 import path from "node:path";
 
 const nodeRequire = createRequire(import.meta.url);
+
+// `ws` ships a browser.js that only throws and has no WebSocketServer. The
+// aggregated bundle is built with the browser platform, so a plain `ws`
+// specifier resolves to that stub and `new WebSocketServer()` dies with
+// "not a constructor". Desktop builds must resolve the real Node entry
+// (wrapper.mjs) instead. Mobile keeps the stub: it never loads ws and uses the
+// WebView's native WebSocket.
+const wsNodeEntry = path.join(
+  path.dirname(nodeRequire.resolve("ws/package.json")),
+  "wrapper.mjs",
+);
+const wsNodePlugin = {
+  name: "ws-node-entry",
+  setup(build) {
+    build.onResolve({ filter: /^ws$/ }, () => ({ path: wsNodeEntry }));
+  },
+};
 const prod = process.argv[2] === "production";
 // MOBILE_BUILD=full：整包移动端构建。保留所有模块，只把 Node/Electron
 // 内建模块解析到轻量替身（src/mobile-node-stub.ts），避免移动端加载时
@@ -698,6 +715,7 @@ const context = await esbuild.context({
     ...((isMobileBuild) ? [] : builtins.map((m) => `node:${m}`)),
   ],
   plugins: [
+    ...((isMobileBuild) ? [] : [wsNodePlugin]),
     ...(mobileEasy ? [mobileEasyPlugin()] : mobileVt ? [mobileVtPlugin()] : mobileCore ? [mobileCorePlugin()] : mobileGitSave ? [mobileGitSavePlugin()] : []),
     ...((isMobileBuild) ? [mobileFullNodePlugin()] : []),
     srSrcResolver, lib10Resolver, livesyncResolver, dataviewUtilResolver, dataviewWebWorkerPlugin, cmBundlePlugin, momentumSveltePlugin, terminalSveltePlugin, sveltePlugin, jiebaPatchPlugin, dexiePatchPlugin, unicornMagicPatchPlugin, importGlobPlugin, musicPlayerShimsPlugin, inlineImportPlugin, mxInlinePlugin, mxCaptionsPlugin, mxNodeEnvPlugin, terminalPyPlugin],
