@@ -67,12 +67,29 @@ export class YamlFrontmatterModal extends Modal {
 			const yaml = innerYaml(this.value);
 			const next = yaml ? `---\n${yaml}\n---\n${body}` : body;
 			await this.app.vault.modify(this.file, next);
+			await this.reloadOpenTineView();
 			new Notice("YAML frontmatter 已保存");
 			this.close();
 		} catch (error) {
 			new Notice(`保存 YAML frontmatter 失败：${error instanceof Error ? error.message : String(error)}`);
 		} finally {
 			this.saving = false;
+		}
+	}
+
+	/**
+	 * 这个 modal 直接写盘，绕过了内核的 PageHost；打开着的 Tine 页缓冲仍是
+	 * 旧头，下一次属性保存会把旧值盖回来。让当前 Tine 视图从磁盘重推一次。
+	 */
+	private async reloadOpenTineView(): Promise<void> {
+		for (const leaf of this.app.workspace.getLeavesOfType("tine-outline-editor-view")) {
+			const view = leaf.view as {
+				file?: TFile | null;
+				reloadFromDisk?: () => Promise<void>;
+			};
+			if (view.file?.path !== this.file.path) continue;
+			if (typeof view.reloadFromDisk !== "function") continue;
+			await view.reloadFromDisk();
 		}
 	}
 

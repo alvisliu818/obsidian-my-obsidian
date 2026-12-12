@@ -24,6 +24,8 @@ export class TineOutlineView extends FileView {
   private opened = false;
   private headerActionAdded = false;
   private message: HTMLElement | null = null;
+  /** 完整 YAML 保存后的受控重建，期间不显示「编辑器在另一个标签页」。 */
+  private reloading = false;
 
   constructor(leaf: WorkspaceLeaf, plugin: TineOutlinePlugin) {
     super(leaf);
@@ -139,6 +141,7 @@ export class TineOutlineView extends FileView {
   /** Another tab took the one editor; say so instead of leaving a blank page. */
   lostEditor(): void {
     if (!this.opened) return;
+    if (this.reloading) return;
     this.contentEl.empty();
     this.contentEl.addClass("tine-outline-root");
     const box = this.contentEl.createDiv({ cls: "tine-outline-message" });
@@ -146,6 +149,26 @@ export class TineOutlineView extends FileView {
     const button = box.createEl("button", { text: "在这个标签页打开" });
     button.addEventListener("click", () => void this.claimEditor());
     this.message = box;
+  }
+
+  /**
+   * 宿主侧改了磁盘上的 frontmatter（完整 YAML 编辑器）后，PageHost 里的
+   * 页面缓冲还是旧的；把当前页重新推一遍，避免下一次属性保存把旧头写回去。
+   */
+  async reloadFromDisk(): Promise<void> {
+    if (!this.opened || this.journalsMode || !this.filePath) return;
+    // 只刷新眼前这个 Tine 标签页；后台标签页等它自己激活时再走正常 open。
+    if (this.app.workspace.activeLeaf !== this.leaf) return;
+    // 先丢内核里的旧页面，再重建 iframe：前端 document 里可能还有 active
+    // edit，只推新文本会让下一次属性保存命中旧身份。
+    const file = this.file;
+    this.reloading = true;
+    await this.plugin.editor.discard(this.filePath);
+    this.plugin.editor.destroy();
+    // 同一个 leaf 上 setViewState 对相同 type/state 是 no-op，旧视图会没有
+    // iframe；关闭再开一个新标签页才能保证拿到全新 document。
+    this.leaf.detach();
+    if (file) await this.plugin.openFile(file, true);
   }
 
   /** Keep the path correct when Obsidian renames the open file. */

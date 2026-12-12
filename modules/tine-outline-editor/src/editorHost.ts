@@ -101,6 +101,11 @@ export class TineEditorHost {
     }
   }
 
+  /** Drop the open PageHost buffer for `path` after a host-side disk write. */
+  async discard(path: string): Promise<void> {
+    await this.bridge?.discardPage(path);
+  }
+
   /** Show Tine's Journals feed in a view that is not bound to a note. */
   async showJournals(container: HTMLElement, view: TineOutlineView): Promise<ShowResult> {
     const key = `${view.identityKey}\u0000@journals`;

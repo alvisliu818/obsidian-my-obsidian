@@ -218,6 +218,8 @@ export class TineBridge {
   private readonly mailSeen = new Map<string, number>();
   /** 最近一次 page-mail 的 key → PageHost 版本；用于诊断提交版本。 */
   private readonly mailVersions = new Map<string, number>();
+  /** 已打开页面的 path → PageHost 句柄；完整 YAML 编辑器写盘后要丢弃旧缓冲。 */
+  private readonly openedPages = new Map<string, { session: number; id: number; key: string }>();
 
   /** 打开耗时的落盘证据：CDP 抓不到插件包内的 console。 */
   private timing(line: string): void {
@@ -514,6 +516,33 @@ export class TineBridge {
   }
 
   /**
+   * 宿主侧改了磁盘内容（完整 YAML 编辑器）后，丢弃 PageHost 里这篇的旧缓冲。
+   * 只丢内存，不写盘；随后 openPage 会按磁盘原文重新打开。
+   */
+  async discardPage(path: string): Promise<void> {
+    const opened = this.openedPages.get(path);
+    // PageHost 的页面 key 在 Obsidian 库里就是 vault 相对路径；mail 还没到
+    // 时也按这个 key 试一次，失败就保持原缓冲，不会写坏文件。
+    const key = opened?.key ?? path;
+    const session = opened?.session ?? this.windowReloadedResult?.session ?? 0;
+    this.openedPages.delete(path);
+    this.mailVersions.delete(key);
+    this.frontmatter.delete(path);
+    try {
+      await kernelCall(
+        "host.discard",
+        { session, id: ++this.openSeq, key },
+        60_000,
+      );
+      this.timing(`page.discard external path=${path} key=${key}`);
+    } catch (error) {
+      this.timing(
+        `page.discard external failed path=${path} ${String((error as Error)?.message ?? error)}`,
+      );
+    }
+  }
+
+  /**
    * Show another note in the running editor instead of loading a fresh one.
    *
    * Rebuilding the iframe would make Tine parse the whole vault again — the
@@ -533,7 +562,6 @@ export class TineBridge {
     const parts = splitFrontmatter(text);
     this.frontmatter.set(file.path, parts.raw);
     this.times.set(file.path, Math.floor(file.stat.mtime / 1000));
-
     const id = ++this.openSeq;
     const answer = new Promise<boolean>((resolve) => {
       // The front end may still be refreshing the page's text and re-rendering,
@@ -706,12 +734,22 @@ export class TineBridge {
   private onKernelEvent(event: Record<string, unknown>): void {
     if (event.event !== "page-mail") return;
     const mail = event.mail as {
+      session?: number;
       key?: string;
       page?: { version?: number; text?: { kind?: string; dto?: { pre_block?: string | null } } } | null;
     } | null;
     if (!mail || typeof mail.key !== "string") return;
     this.mailSeen.set(mail.key, Date.now());
     if (typeof mail.page?.version === "number") this.mailVersions.set(mail.key, mail.page.version);
+    // page-mail 的 key 通常就是 vault 相对路径；完整 YAML 编辑器写盘后要靠它
+    // 找到 PageHost 里的旧页面并丢弃缓冲。
+    if (this.app.vault.getAbstractFileByPath(mail.key)) {
+      this.openedPages.set(mail.key, {
+        session: typeof mail.session === "number" ? mail.session : 0,
+        id: this.openSeq,
+        key: mail.key,
+      });
+    }
     const dto = mail.page?.text?.kind === "page" ? mail.page.text.dto : undefined;
     if (dto && typeof dto.pre_block === "string" && dto.pre_block.trimStart().startsWith("---")) {
       // PageHost 的 pre_block 是“第一个块之前的全部文本”：YAML 头以及紧跟
@@ -937,6 +975,9 @@ export class TineBridge {
           `page.open session=${String(p.session)} id=${String(p.id)} path=${path} key=${String((reply.json as { key?: string })?.key)} refusal=${String((reply.json as { refusal?: unknown })?.refusal ?? "none")}`,
         );
         const key = (reply.json as { key?: unknown } | null)?.key;
+        if (typeof key === "string" && path) {
+          this.openedPages.set(path, { session: p.session ?? 0, id: p.id ?? 0, key });
+        }
         const hasText = payload !== null && typeof payload === "object" && "text" in payload;
         if (typeof key === "string" && !hasText) {
           this.maybeSynthesizeOpenMail(p.session ?? 0, p.id ?? 0, key, path);
