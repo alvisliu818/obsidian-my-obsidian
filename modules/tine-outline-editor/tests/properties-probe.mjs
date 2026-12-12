@@ -467,15 +467,41 @@ if (yamlButton) {
 (() => {
   const textarea = document.querySelector(".page-properties .yaml-property-input");
   if (!textarea) return null;
-  const before = textarea.value;
-  const next = "cover:\\n  image: edited.png\\n  alt: 新图";
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
-  setter.call(textarea, next);
-  textarea.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: next }));
-  return { value: before };
+  return { value: textarea.value };
 })()
 `);
   check("raw YAML editor opens with the entry", editor?.value?.includes("image: photo.png") === true, JSON.stringify(editor));
+  const typeRaw = (text) => view.evaluate(`
+(() => {
+  const textarea = document.querySelector(".page-properties .yaml-property-input");
+  if (!textarea) return null;
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  setter.call(textarea, ${JSON.stringify(text)});
+  textarea.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: ${JSON.stringify(text)} }));
+  return { value: textarea.value };
+})()
+`);
+  await typeRaw("cover:\nimage: broken.png");
+  await sleep(200);
+  const saveInvalid = await view.evaluate(`
+(() => {
+  const button = document.querySelector(".page-properties .yaml-property-save");
+  if (!button) return null;
+  button.click();
+  return true;
+})()
+`);
+  await sleep(400);
+  const invalidState = await view.evaluate(`
+(() => ({
+  error: document.querySelector(".page-properties .yaml-property-error")?.textContent ?? null,
+  editor: Boolean(document.querySelector(".page-properties .yaml-property-input")),
+}))()
+`);
+  console.log("invalid raw YAML save:", JSON.stringify(invalidState));
+  check("invalid raw YAML is refused with a visible error", !!saveInvalid && invalidState?.editor === true && !!invalidState?.error, JSON.stringify(invalidState));
+
+  await typeRaw("cover:\n  image: edited.png\n  alt: 新图");
   await sleep(300);
   const typed = await view.evaluate(`
 (() => {

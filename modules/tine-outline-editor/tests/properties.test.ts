@@ -6,6 +6,7 @@ import {
 	pageTextForTine,
 	splitFrontmatter,
 	splitPreamble,
+	validateRawEntry,
 } from "../src/properties";
 
 const header = (body: string) => `---\n${body}\n---\n`;
@@ -253,5 +254,57 @@ describe("normalizePagePropertyFormat", () => {
 		expect(normalizePagePropertyFormat("obsidian")).toBe("obsidian");
 		expect(normalizePagePropertyFormat(undefined)).toBe("obsidian");
 		expect(normalizePagePropertyFormat("yaml")).toBe("obsidian");
+	});
+});
+
+describe("frontmatter edge cases", () => {
+	it("recognizes an empty header and still writes keys into it", () => {
+		const raw = "---\n---\n\nbody\n";
+		expect(splitFrontmatter(raw).yaml).toBe("");
+		const merged = mergeProperties(raw, "title:: T\n\nbody\n");
+		expect(merged.header).toBe("---\ntitle: T\n---\n");
+		expect(merged.body).toBe("body\n");
+	});
+
+	it("keeps an untouched empty header", () => {
+		const raw = "---\n---\n\nbody\n";
+		const merged = mergeProperties(raw, "\nbody\n");
+		expect(merged.header).toBe(raw.slice(0, "---\n---\n".length));
+	});
+
+	it("accepts a BOM and a CRLF header", () => {
+		expect(splitFrontmatter("\uFEFF---\ntitle: T\n---\nbody").yaml).toBe("title: T");
+		const raw = "---\r\ntitle: old\r\n---\r\nbody\r\n";
+		expect(splitFrontmatter(raw).newline).toBe("\r\n");
+		expect(mergeProperties(raw, "title:: new\n\nbody\n").header).toBe("---\r\ntitle: new\r\n---\r\n");
+	});
+});
+
+describe("list values with commas", () => {
+	it("quotes a comma item in Tine and parses it back", () => {
+		const raw = header('aliases: ["a,b", c]');
+		const shown = headerToPreamble(raw);
+		expect(shown).toBe('aliases:: "a,b", c');
+		expect(mergeProperties(raw, `${shown}\n\nbody`).header).toBe(raw);
+	});
+
+	it("accepts a newly typed comma item", () => {
+		const merged = mergeProperties(header("aliases: [a]"), 'aliases:: a, "b,c"\n\nbody');
+		expect(merged.header).toBe(header('aliases: [a, "b,c"]'));
+	});
+});
+
+describe("validateRawEntry", () => {
+	it("accepts a nested fragment and a block list", () => {
+		expect(validateRawEntry("cover", "cover:\n  image: photo.png")).toBeNull();
+		expect(validateRawEntry("cover", "cover:\n- photo.png")).toBeNull();
+		expect(validateRawEntry("cover", "cover: photo.png")).toBeNull();
+	});
+
+	it("rejects an empty draft, a changed key, tab indentation and lost indentation", () => {
+		expect(validateRawEntry("cover", "")).toContain("第一行");
+		expect(validateRawEntry("cover", "other: x")).toContain("cover");
+		expect(validateRawEntry("cover", "cover:\n\timage: x")).toContain("Tab");
+		expect(validateRawEntry("cover", "cover:\nimage: x")).toContain("缩进");
 	});
 });

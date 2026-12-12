@@ -725,7 +725,7 @@ export class TineBridge {
       return dto;
     }
     const merged = mergeProperties(original, preBlock, format);
-    const header = merged.header ? merged.header.replace(/\n$/, "") : "";
+    const header = merged.header ? merged.header.replace(/\r?\n$/, "") : "";
     if (header) this.frontmatter.set(key, header);
     else this.frontmatter.delete(key);
     dto.pre_block = header || null;

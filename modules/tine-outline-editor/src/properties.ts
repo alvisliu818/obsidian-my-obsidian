@@ -55,14 +55,39 @@ export interface FrontmatterParts {
 	yaml: string;
 	/** Everything after the header. */
 	body: string;
+	/** The line ending the header uses, so a CRLF note stays CRLF. */
+	newline: "\n" | "\r\n";
 }
 
-const FRONTMATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
-
+/**
+ * Split a leading `---` fence from the body. Unlike a regex, this accepts an
+ * empty header (`---\n---`), a closing fence at EOF, and a UTF-8 BOM. The BOM
+ * is dropped when the header is rewritten; Obsidian itself does not need it.
+ */
 export function splitFrontmatter(text: string): FrontmatterParts {
-	const match = FRONTMATTER.exec(text);
-	if (!match) return { raw: "", yaml: "", body: text };
-	return { raw: match[0], yaml: match[1], body: text.slice(match[0].length) };
+	const source = text.startsWith("\uFEFF") ? text.slice(1) : text;
+	const opening = /^---[ \t]*(\r?\n)/.exec(source);
+	if (!opening) return { raw: "", yaml: "", body: source, newline: "\n" };
+	const newline = opening[1] as "\n" | "\r\n";
+	const yamlStart = opening[0].length;
+	let cursor = yamlStart;
+	while (cursor <= source.length) {
+		const lineEnd = source.indexOf("\n", cursor);
+		const end = lineEnd === -1 ? source.length : lineEnd + 1;
+		const line = source.slice(cursor, end).replace(/\r?\n$/, "");
+		if (/^---[ \t]*$/.test(line)) {
+			const yaml = source.slice(yamlStart, cursor).replace(/\r?\n$/, "");
+			return {
+				raw: source.slice(0, end),
+				yaml,
+				body: source.slice(end),
+				newline,
+			};
+		}
+		if (lineEnd === -1) break;
+		cursor = end;
+	}
+	return { raw: "", yaml: "", body: source, newline: "\n" };
 }
 
 /** A Logseq page-property line: column zero, `key:: value`. */
@@ -170,6 +195,7 @@ function classifyValue(valueText: string): ValueType {
 }
 
 function parseHeader(yaml: string): HeaderBlock[] {
+	if (yaml === "") return [];
 	const lines = yaml.split(/\r?\n/);
 	const blocks: HeaderBlock[] = [];
 	let index = 0;
@@ -222,9 +248,15 @@ function parseHeader(yaml: string): HeaderBlock[] {
 	return blocks;
 }
 
+/** A list item as Tine's single property line shows it. Items that contain a
+ *  comma or a quote are quoted so the round trip cannot split them. */
+function listTextItem(item: string): string {
+	return item.includes(",") || item.includes('"') ? JSON.stringify(item) : item;
+}
+
 /** The value Tine shows for one entry. */
 function propertyValueOf(entry: HeaderEntry): string {
-	if (entry.type === "list") return entry.items.join(", ");
+	if (entry.type === "list") return entry.items.map(listTextItem).join(", ");
 	if (entry.type === "null") return "";
 	if (entry.type === "other") return JSON.stringify({ [RAW_VALUE_KEY]: entry.lines.join("\n") });
 	return unquote(entry.value);
@@ -236,7 +268,9 @@ function rawLines(value: string): string[] | null {
 		const parsed = JSON.parse(value.trim()) as Record<string, unknown> | null;
 		const text = parsed?.[RAW_VALUE_KEY];
 		if (typeof text !== "string") return null;
-		return text.split("\n").map((line) => line.replace(/\r$/, ""));
+		const lines = text.split("\n").map((line) => line.replace(/\r$/, ""));
+		while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+		return lines;
 	} catch {
 		return null;
 	}
@@ -320,9 +354,12 @@ function formatScalar(text: string, kind: ScalarKind): string {
 }
 
 function formatListEntry(key: string, value: string): string {
-	const items = value
-		.split(",")
-		.map((item) => item.trim())
+	// Tine edits a list as one comma-separated line. Parse it quote-aware so an
+	// item such as `"a,b"` survives instead of becoming two items.
+	const text = value.trim();
+	const body = text.startsWith("[") && text.endsWith("]") ? text.slice(1, -1) : text;
+	const items = (splitFlowItems(body) ?? body.split(","))
+		.map((item) => unquote(item))
 		.filter((item) => item !== "");
 	if (!items.length) return `${key}: []`;
 	return `${key}: [${items.map((item) => yamlText(item)).join(", ")}]`;
@@ -392,6 +429,34 @@ function yamlEntries(yaml: string): Array<[string, string]> {
  *     and commented values are dropped there, which is the whole point of the
  *     Obsidian format.
  */
+function escapeRegExp(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * A cheap pre-save check for the raw-YAML editor. It is deliberately not a
+ * YAML parser: it catches the mistakes the line editor can introduce (empty
+ * text, a changed key, a lost indent, a tab indent) before they reach disk.
+ * Returns a user-facing error, or null when the fragment looks writable.
+ */
+export function validateRawEntry(key: string, text: string): string | null {
+	const lines = text.replace(/\r\n/g, "\n").split("\n");
+	const first = lines[0];
+	if (!first?.trim()) return "第一行不能为空";
+	if (!new RegExp(`^${escapeRegExp(key)}[ \\t]*:`).test(first)) {
+		return `第一行必须以 “${key}:” 开头`;
+	}
+	for (let i = 1; i < lines.length; i++) {
+		const line = lines[i];
+		if (!line.trim()) continue;
+		if (/^[ ]*\t/.test(line)) return "YAML 缩进不能用 Tab";
+		if (!/^[ \t]/.test(line) && !/^-\s/.test(line) && !line.startsWith("#")) {
+			return "嵌套行必须缩进，或写成 “- 项”";
+		}
+	}
+	return null;
+}
+
 export function mergeProperties(
 	originalHeader: string,
 	savedText: string,
@@ -401,10 +466,11 @@ export function mergeProperties(
 	const preamble = splitPreamble(savedText);
 	const entries: Array<[string, string]> = wrapped.raw ? yamlEntries(wrapped.yaml) : preamble.entries;
 	const body = wrapped.raw ? trimLeadingBlankLines(wrapped.body) : preamble.body;
-	const hadHeader = FRONTMATTER.test(originalHeader);
+	const original = splitFrontmatter(originalHeader);
+	const hadHeader = original.raw !== "";
 	if (!hadHeader && !entries.length) return { header: "", body: savedText };
 
-	const blocks = hadHeader ? parseHeader(splitFrontmatter(originalHeader).yaml) : [];
+	const blocks = hadHeader ? parseHeader(original.yaml) : [];
 	const saved = new Map<string, string>();
 	for (const [key, value] of entries) saved.set(key, value);
 	const written = new Set<string>();
@@ -454,8 +520,14 @@ export function mergeProperties(
 
 	while (lines.length && lines[0].trim() === "") lines.shift();
 	while (lines.length && lines[lines.length - 1].trim() === "") lines.pop();
-	if (!lines.length) return { header: "", body };
-	return { header: `---\n${lines.join("\n")}\n---\n`, body };
+	if (!lines.length) {
+		// An empty `---/---` block that Tine never had a property to edit stays
+		// as it was; only a header whose keys were all deleted disappears.
+		if (hadHeader && blocks.length === 0 && !entries.length) return { header: original.raw, body };
+		return { header: "", body };
+	}
+	const nl = original.newline;
+	return { header: `---${nl}${lines.join(nl)}${nl}---${nl}`, body };
 }
 
 /**

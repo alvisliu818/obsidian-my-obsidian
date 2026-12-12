@@ -112,6 +112,12 @@ Abstract Folder 读的却是 YAML frontmatter。开启「页面属性与 YAML fr
 - **复杂值**：嵌套 map（`cover:` 下一层）、块标量（`|` / `>`）、列表 map、带行内注释的值、锚点
   不再被隐藏，而是在 Tine 属性行里显示成带 `YAML` 标记的原始片段；点片段后的「编辑」可直接改整段
   YAML，保存时替换这条键的原始行。不改就原字节写回。所有顶层键因此都能在 Tine 里看到和编辑。
+- **保存前校验**：原始片段编辑点「保存」时先检查第一行键名、嵌套缩进和 Tab；不合格就红字提示并
+  留在编辑状态，不会把坏 YAML 写进文件。它只是轻量检查，不是完整 YAML 解析器。
+- **列表项逗号**：列表项本身含逗号时（如 `aliases: ["a,b", c]`），Tine 里显示成 `"a,b", c`，
+  保存时按引号解析回一个项，不再被逗号拆成两项。
+- **空 header / BOM / CRLF**：`---` 与 `---` 之间为空、文件带 UTF-8 BOM、或 header 使用 CRLF 的
+  笔记都能识别；空 header 不会因为一次保存消失，CRLF 会保留（BOM 在重写 header 时丢弃）。
 - **`tine.*` 隐藏**：以 `tine.` 开头的键不下发到编辑器，属于本模块自己的元数据。
 - **没有 header 的笔记**在 Tine 里加属性会新建 frontmatter；属性全删光则整个 header 一并去掉。
 
@@ -146,9 +152,9 @@ Abstract Folder 的 `graph.parentToChildren` 里也真的出现了这条边。
 设置页的改动经 `editor.prefs.patch` 回到宿主落库，插件设置页的改动经 `editor.prefs` 推给
 正在运行的编辑器，两边不需要重开视图。切换在**下一次保存**时生效。
 
-`tine` 格式是纯 Logseq 前导，没有语法承载原始 YAML 片段，所以只保留属性块能表达的键；嵌套对象、
-块标量、带行内注释的值在这个格式下不落盘（这是选择 Obsidian 格式的理由）；切回 `obsidian` 时会
-重新生成 frontmatter。`tine.journal-sections` 标记在两种格式下都落盘（YAML 里是
+`tine` 格式是纯 Logseq 前导，没有语法承载原始 YAML 片段。嵌套对象、块标量、带行内注释的值
+不会还原成嵌套结构；它们会以 `{"yaml":"..."}` 的普通属性文本保留，切回 `obsidian` 后也只能
+当字符串读。要保留结构请使用默认的 `obsidian` 格式。`tine.journal-sections` 标记在两种格式下都落盘（YAML 里是
 `tine.journal-sections: true`），今天日记下方的区域仍然找得到它——宿主的
 `graph.journalSections` 扫描对 `:` 和 `::` 都认。
 
