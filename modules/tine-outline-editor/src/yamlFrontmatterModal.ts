@@ -62,6 +62,11 @@ export class YamlFrontmatterModal extends Modal {
 		if (this.saving) return;
 		this.saving = true;
 		try {
+			const flushed = await this.flushOpenTineView();
+			if (!flushed) {
+				new Notice("Tine 还有未保存的内容，等它保存完再试");
+				return;
+			}
 			const text = await this.app.vault.read(this.file);
 			const body = splitFrontmatter(text).body;
 			const yaml = innerYaml(this.value);
@@ -75,6 +80,23 @@ export class YamlFrontmatterModal extends Modal {
 		} finally {
 			this.saving = false;
 		}
+	}
+
+	/**
+	 * Tine 的正文可能还在 PageHost 的写队列里；先 flush，再读盘组新文件，
+	 * 否则 modal 会用旧正文覆盖掉刚写的内容。
+	 */
+	private async flushOpenTineView(): Promise<boolean> {
+		for (const leaf of this.app.workspace.getLeavesOfType("tine-outline-editor-view")) {
+			const view = leaf.view as {
+				file?: TFile | null;
+				flushToDisk?: () => Promise<boolean>;
+			};
+			if (view.file?.path !== this.file.path) continue;
+			if (typeof view.flushToDisk !== "function") continue;
+			return view.flushToDisk();
+		}
+		return true;
 	}
 
 	/**

@@ -106,6 +106,11 @@ export class TineEditorHost {
     await this.bridge?.discardPage(path);
   }
 
+  /** Flush pending PageHost edits for `path` before a host-side read/write. */
+  async flush(path: string): Promise<boolean> {
+    return this.bridge ? this.bridge.flushPage(path) : true;
+  }
+
   /** Show Tine's Journals feed in a view that is not bound to a note. */
   async showJournals(container: HTMLElement, view: TineOutlineView): Promise<ShowResult> {
     const key = `${view.identityKey}\u0000@journals`;

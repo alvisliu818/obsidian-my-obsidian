@@ -543,6 +543,38 @@ export class TineBridge {
   }
 
   /**
+   * 让 PageHost 把这篇的待写内容立刻落盘，并等 publication debt 清空。
+   * 完整 YAML 编辑器读盘前调用，避免它用旧正文覆盖 Tine 还没保存的编辑。
+   */
+  async flushPage(path: string): Promise<boolean> {
+    const opened = this.openedPages.get(path);
+    const key = opened?.key ?? path;
+    const session = opened?.session ?? this.windowReloadedResult?.session ?? 0;
+    try {
+      await kernelCall("host.saveNow", { session, keys: [key] }, 60_000);
+      for (let i = 0; i < 40; i++) {
+        const reply = (await kernelCall(
+          "host.owed",
+          { session, paths: [key] },
+          60_000,
+        )) as { json?: unknown };
+        if (Array.isArray(reply.json) && reply.json.length === 0) {
+          this.timing(`page.flush external path=${path} key=${key}`);
+          return true;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 50));
+      }
+      this.timing(`page.flush external timeout path=${path} key=${key}`);
+      return false;
+    } catch (error) {
+      this.timing(
+        `page.flush external failed path=${path} ${String((error as Error)?.message ?? error)}`,
+      );
+      return false;
+    }
+  }
+
+  /**
    * Show another note in the running editor instead of loading a fresh one.
    *
    * Rebuilding the iframe would make Tine parse the whole vault again — the

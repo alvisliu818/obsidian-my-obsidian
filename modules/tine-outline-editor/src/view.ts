@@ -171,6 +171,13 @@ export class TineOutlineView extends FileView {
     if (file) await this.plugin.openFile(file, true);
   }
 
+  /** 完整 YAML 编辑器读盘前，先把 Tine 还没落盘的正文写出去。 */
+  async flushToDisk(): Promise<boolean> {
+    if (!this.opened || this.journalsMode || !this.filePath) return true;
+    if (this.app.workspace.activeLeaf !== this.leaf) return true;
+    return this.plugin.editor.flush(this.filePath);
+  }
+
   /** Keep the path correct when Obsidian renames the open file. */
   handleRename(oldPath: string, newPath: string): void {
     if (this.journalsMode || this.filePath !== oldPath) return;
