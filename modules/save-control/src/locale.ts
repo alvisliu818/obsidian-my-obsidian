@@ -20,6 +20,15 @@ type TranslationKeys = {
   versionSaved: string;
   noSavedVersions: string;
 
+  // History scope
+  scopeFile: string;
+  scopeFolder: string;
+  scopeAll: string;
+  folderHistoryLabel: string;
+  allHistoryLabel: string;
+  historySummary: string;
+  vaultRoot: string;
+
   // Group by
   groupNone: string;
   groupDay: string;
@@ -194,6 +203,14 @@ const en: TranslationKeys = {
   versionSaved: "Version saved.",
   noSavedVersions: "No saved versions yet.",
 
+  scopeFile: "This file",
+  scopeFolder: "This folder",
+  scopeAll: "All files",
+  folderHistoryLabel: "Folder: {path}",
+  allHistoryLabel: "All files",
+  historySummary: "{files} files, {versions} versions",
+  vaultRoot: "Vault root",
+
   groupNone: "No grouping",
   groupDay: "By day",
   groupWeek: "By week",
@@ -352,6 +369,14 @@ const ru: TranslationKeys = {
   versionSaved: "Версия сохранена.",
   noSavedVersions: "Пока нет сохранённых версий.",
 
+  scopeFile: "Этот файл",
+  scopeFolder: "Эта папка",
+  scopeAll: "Все файлы",
+  folderHistoryLabel: "Папка: {path}",
+  allHistoryLabel: "Все файлы",
+  historySummary: "{files} файлов, {versions} версий",
+  vaultRoot: "Корень хранилища",
+
   groupNone: "Без группировки",
   groupDay: "По дням",
   groupWeek: "По неделям",
@@ -509,6 +534,14 @@ const es: TranslationKeys = {
   saveVersionNow: "Guardar versión ahora",
   versionSaved: "Versión guardada.",
   noSavedVersions: "Aún no hay versiones guardadas.",
+
+  scopeFile: "Este archivo",
+  scopeFolder: "Esta carpeta",
+  scopeAll: "Todos los archivos",
+  folderHistoryLabel: "Carpeta: {path}",
+  allHistoryLabel: "Todos los archivos",
+  historySummary: "{files} archivos, {versions} versiones",
+  vaultRoot: "Raíz del almacén",
 
   groupNone: "Sin agrupar",
   groupDay: "Por día",

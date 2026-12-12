@@ -509,6 +509,23 @@ export class SaveControlPlugin extends Plugin {
   }
 
   /**
+   * 历史面板用：给任意一条历史记录（库内相对路径 / 库外绝对路径）铸造
+   * 目标句柄，让恢复/预览/导出不必依赖「当前活动文件」。
+   *
+   * 库外目标先登记到 externalTargets，mintTargetHandle 的 path 才能被
+   * targetForSnapshotPath 反查回真实磁盘文件；库内文件已删除时返回 null。
+   */
+  historyHandleFor(targetPath: string, kind: "vault" | "external"): TFile | null {
+    if (kind === "vault") {
+      const file = this.app.vault.getAbstractFileByPath(targetPath);
+      return file instanceof TFile ? file : null;
+    }
+    const target = externalTarget(targetPath);
+    this.externalTargets.set(normalizeKey(this.snapshotPathFor(target)), target);
+    return this.mintTargetHandle(target);
+  }
+
+  /**
    * 跨模块只读 API(2026-11-22 life HOME「保存历史」区块用):
    * 列出所有有历史的文件(库内相对路径 / 库外绝对路径) / 读取一个快照内容。
    */

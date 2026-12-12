@@ -1,13 +1,31 @@
 import { Modal, TFile, ItemView, WorkspaceLeaf, MarkdownRenderer, Component, setIcon } from "obsidian";
 import { SaveControlPlugin, type GroupByMode } from "./main";
-import { listSnapshotsForFile, readSnapshotContent, deleteSnapshotFile, updateSnapshotLabel, toggleSnapshotFavorite, savePreRestoreBackup, ensureExportDir, getExportFolderPath, searchSnapshots, createSearchRegex } from "./storage";
-import type { SnapshotRecord, SearchMatch } from "./storage";
+import { listSnapshotsForFile, listAllSnapshotFiles, readSnapshotContent, deleteSnapshotFile, updateSnapshotLabel, toggleSnapshotFavorite, savePreRestoreBackup, ensureExportDir, getExportFolderPath, searchSnapshots, createSearchRegex } from "./storage";
+import type { SnapshotRecord, SnapshotFileEntry, SearchMatch } from "./storage";
 import { computeDiff, type DiffLine } from "./diff";
 import { translate, getLocale } from "./locale";
 import { mountCodePreview } from "./previewCode";
 import { setupVersioning } from "./versioning";
 
 type Versioning = ReturnType<typeof setupVersioning>;
+
+type HistoryScope = "file" | "folder" | "all";
+
+/** 一条历史记录对应的文件；库里文件已删除时 file 为 null。 */
+type HistoryFileTarget = {
+  targetPath: string;
+  kind: "vault" | "external";
+  /** 快照寻址/每文件设置用的路径：库内 = vault 路径，库外 = 快照目录。 */
+  path: string;
+  name: string;
+  extension: string;
+  file: TFile | null;
+};
+
+type HistoryEntry = {
+  target: HistoryFileTarget;
+  snapshots: (SnapshotRecord & { filePath: string })[];
+};
 
 function toBase64(str: string): string {
   const table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -246,6 +264,8 @@ export class SaveHistoryView extends ItemView {
   private diffSelection: (SnapshotRecord & { filePath: string })[] = [];
   private bulkDeleteMode: boolean = false;
   private bulkDeleteSelection: Set<string> = new Set();
+  /** 历史范围：当前文件 / 当前文件夹（含子目录）/ 全部文件。 */
+  private historyScope: HistoryScope | null = null;
   /** 上次渲染对应的活动目标键（kind:key），active-leaf-change 去重用。 */
   private lastTargetKey: string | null = null;
 
@@ -295,10 +315,34 @@ export class SaveHistoryView extends ItemView {
     headerRow.createEl("h3", { text: translate("viewTitle"), cls: "sh-header-title" });
 
     const activeFile = this.plugin.getActiveFile();
+    const activeTarget = this.plugin.getActiveTarget();
+    const scope = this.resolveScope(!!activeFile);
 
     const doc = activeDocument!;
 
     const gearBtn = headerRow.createEl("span", { text: "\u2699", cls: "sh-gear-btn" });
+    // 每文件设置只对「当前文件」有意义；文件夹/全部历史下隐藏齿轮，避免把
+    // 当前活动文件的设置误套到整段历史上。
+    if (scope !== "file") gearBtn.style.display = "none";
+
+    const scopeRow = wrapper.createDiv({ cls: "sh-scope-row" });
+    const addScopeBtn = (value: HistoryScope, label: string, disabled = false) => {
+      const btn = scopeRow.createEl("button", { text: label, cls: "sh-scope-btn" });
+      if (scope === value) btn.classList.add("is-active");
+      if (disabled) btn.disabled = true;
+      btn.onclick = () => {
+        if (this.historyScope === value) return;
+        this.historyScope = value;
+        this.diffMode = false;
+        this.diffSelection = [];
+        this.bulkDeleteMode = false;
+        this.bulkDeleteSelection.clear();
+        this.refresh();
+      };
+    };
+    addScopeBtn("file", translate("scopeFile"), !activeFile);
+    addScopeBtn("folder", translate("scopeFolder"), !activeFile);
+    addScopeBtn("all", translate("scopeAll"));
 
     const settingsDropdown = doc.createElement("div");
     settingsDropdown.dataset.saveHistoryDropdown = "";
@@ -345,7 +389,7 @@ export class SaveHistoryView extends ItemView {
           e.stopPropagation();
           void this.plugin.clearFileSetting(activeFile.path, "groupBy");
           buildSettingsDropdown();
-          void this.refreshList(wrapper, activeFile);
+          this.refresh();
         });
       }
 
@@ -363,7 +407,7 @@ export class SaveHistoryView extends ItemView {
             void this.plugin.saveSettings();
           }
           buildSettingsDropdown();
-          void this.refreshList(wrapper, activeFile);
+          this.refresh();
         });
       }
 
@@ -531,12 +575,26 @@ export class SaveHistoryView extends ItemView {
       }
     });
 
-    if (!activeFile) {
-      wrapper.createDiv({ text: translate("noActiveFile"), cls: "nav-header" });
-      return;
-    }
+    if (scope === "file") {
+      if (!activeFile) {
+        wrapper.createDiv({ text: translate("noActiveFile"), cls: "nav-header" });
+        return;
+      }
 
-    wrapper.createDiv({ text: translate("fileLabel", { name: activeFile.name }), cls: "sh-file-label", attr: { title: activeFile.name } });
+      wrapper.createDiv({ text: translate("fileLabel", { name: activeFile.name }), cls: "sh-file-label", attr: { title: activeFile.name } });
+
+      const fileTarget: HistoryFileTarget = {
+        targetPath: activeTarget?.kind === "external" ? (activeTarget.abs ?? activeFile.path) : activeFile.path,
+        kind: activeTarget?.kind ?? "vault",
+        path: activeFile.path,
+        name: activeFile.name,
+        extension: activeFile.extension,
+        file: activeFile,
+      };
+
+      const allSnapshots = await listSnapshotsForFile(this.plugin, activeFile.path);
+      const snapshots = allSnapshots.filter(s => s.name !== "pre-restore");
+      const preRestoreBackup = allSnapshots.find(s => s.name === "pre-restore");
 
     const saveBtn = wrapper.createEl("button", { text: translate("saveVersionNow"), cls: "sh-save-btn" });
     saveBtn.onclick = async () => {
@@ -626,63 +684,8 @@ export class SaveHistoryView extends ItemView {
 
     const listContainer = wrapper.createDiv({ cls: "sh-diff-list" });
 
-    const allSnapshots = await listSnapshotsForFile(this.plugin, activeFile.path);
-    const snapshots = allSnapshots.filter(s => s.name !== "pre-restore");
-    const preRestoreBackup = allSnapshots.find(s => s.name === "pre-restore");
-
-    if (snapshots.length === 0) {
-      listContainer.createDiv({ text: translate("noSavedVersions") });
-    } else {
-      const groupBy = activeFile
-        ? this.plugin.getEffectiveGroupBy(activeFile.path)
-        : this.plugin.settings.groupBy;
-
-      if (groupBy === "none") {
-        for (const snap of snapshots) {
-          this.renderSnapshotItem(listContainer, snap, activeFile);
-        }
-      } else {
-        const groups = this.groupSnapshots(snapshots, groupBy);
-        for (const group of groups) {
-          const groupKey = group.key;
-          const isCollapsed = !!this.plugin.settings.collapsedGroups[groupKey];
-
-          const groupEl = listContainer.createDiv({ cls: "sh-group" });
-
-          const groupHeader = groupEl.createDiv({ cls: "sh-group-header" });
-
-          const chevron = groupHeader.createEl("span", { text: isCollapsed ? "\u25B8 " : "\u25BE ", cls: "sh-group-chevron" });
-
-          const groupTitle = groupHeader.createEl("span", { cls: "sh-group-title" });
-          groupTitle.textContent = group.label;
-
-          groupHeader.createEl("span", { text: ` (${group.snapshots.length})`, cls: "sh-group-count" });
-
-          const itemsEl = groupEl.createDiv({ cls: "sh-group-items" });
-          if (isCollapsed) {
-            itemsEl.classList.add("is-collapsed");
-          }
-
-          groupHeader.onclick = async () => {
-            const collapsed = this.plugin.settings.collapsedGroups[groupKey];
-            if (collapsed) {
-              delete this.plugin.settings.collapsedGroups[groupKey];
-              itemsEl.classList.remove("is-collapsed");
-              chevron.textContent = "\u25BE ";
-            } else {
-              this.plugin.settings.collapsedGroups[groupKey] = true;
-              itemsEl.classList.add("is-collapsed");
-              chevron.textContent = "\u25B8 ";
-            }
-            await this.plugin.saveSettings();
-          };
-
-          for (const snap of group.snapshots) {
-            this.renderSnapshotItem(itemsEl, snap, activeFile);
-          }
-        }
-      }
-    }
+    const groupBy = this.plugin.getEffectiveGroupBy(activeFile.path);
+    this.renderSnapshotList(listContainer, snapshots, fileTarget, groupBy);
 
     if (preRestoreBackup) {
       wrapper.createEl("hr", { cls: "sh-backup-divider" });
@@ -743,9 +746,159 @@ export class SaveHistoryView extends ItemView {
         };
       };
     }
+    } else {
+      const scopeLabel = scope === "folder"
+        ? translate("folderHistoryLabel", { path: this.folderDisplayPath(activeTarget) })
+        : translate("allHistoryLabel");
+      wrapper.createDiv({ text: scopeLabel, cls: "sh-file-label", attr: { title: scopeLabel } });
+
+      const entries = await this.loadHistoryEntries(scope, activeTarget);
+      const totalVersions = entries.reduce((n, e) => n + e.snapshots.length, 0);
+      wrapper.createDiv({
+        text: translate("historySummary", { files: entries.length, versions: totalVersions }),
+        cls: "sh-history-summary",
+      });
+
+      const listContainer = wrapper.createDiv({ cls: "sh-diff-list" });
+      if (entries.length === 0) {
+        listContainer.createDiv({ text: translate("noSavedVersions") });
+      } else {
+        for (const entry of entries) {
+          const fileEl = listContainer.createDiv({ cls: "sh-history-file" });
+          const fileHeader = fileEl.createDiv({ cls: "sh-history-file-header" });
+          fileHeader.createSpan({ text: entry.target.name, cls: "sh-history-file-name" });
+          fileHeader.createSpan({ text: ` (${entry.snapshots.length})`, cls: "sh-history-file-count" });
+          fileEl.createDiv({
+            text: entry.target.targetPath,
+            cls: "sh-history-file-path",
+            attr: { title: entry.target.targetPath },
+          });
+
+          const groupBy = this.plugin.getEffectiveGroupBy(entry.target.path);
+          this.renderSnapshotList(fileEl, entry.snapshots, entry.target, groupBy, entry.target.path);
+        }
+      }
+    }
 
     if (savedScroll > 0) {
       wrapper.scrollTop = savedScroll;
+    }
+  }
+
+  private resolveScope(hasActiveFile: boolean): HistoryScope {
+    if (this.historyScope === null) this.historyScope = hasActiveFile ? "file" : "all";
+    // 没有活动文件时，文件/文件夹范围无从谈起，落到全部历史。
+    if (!hasActiveFile && this.historyScope !== "all") this.historyScope = "all";
+    return this.historyScope;
+  }
+
+  private historyScopeFolderOf(target: ReturnType<SaveControlPlugin["getActiveTarget"]>): { kind: "vault" | "external"; path: string } | null {
+    if (!target) return null;
+    if (target.kind === "vault") {
+      const key = target.key.replace(/\\/g, "/");
+      const idx = key.lastIndexOf("/");
+      return { kind: "vault", path: idx >= 0 ? key.slice(0, idx) : "" };
+    }
+    const abs = (target.abs ?? target.key).replace(/\\/g, "/");
+    const idx = abs.lastIndexOf("/");
+    return { kind: "external", path: idx > 0 ? abs.slice(0, idx) : "" };
+  }
+
+  private folderDisplayPath(target: ReturnType<SaveControlPlugin["getActiveTarget"]>): string {
+    const folder = this.historyScopeFolderOf(target);
+    if (!folder || folder.path === "") return translate("vaultRoot");
+    return folder.path;
+  }
+
+  private historyTargetFor(entry: SnapshotFileEntry): HistoryFileTarget {
+    const file = this.plugin.historyHandleFor(entry.targetPath, entry.kind);
+    const targetPath = entry.targetPath.replace(/\\/g, "/");
+    const name = file?.name ?? targetPath.split("/").pop() ?? targetPath;
+    const dot = name.lastIndexOf(".");
+    return {
+      targetPath: entry.targetPath,
+      kind: entry.kind,
+      path: file?.path ?? entry.targetPath,
+      name,
+      extension: file?.extension ?? (dot >= 0 ? name.slice(dot + 1) : ""),
+      file,
+    };
+  }
+
+  private async loadHistoryEntries(
+    scope: HistoryScope,
+    activeTarget: ReturnType<SaveControlPlugin["getActiveTarget"]>,
+  ): Promise<HistoryEntry[]> {
+    const all = await listAllSnapshotFiles(this.plugin);
+    const folder = scope === "folder" ? this.historyScopeFolderOf(activeTarget) : null;
+    if (scope === "folder" && !folder) return [];
+
+    return all
+      .filter((entry) => {
+        if (!folder) return true;
+        if (entry.kind !== folder.kind) return false;
+        const p = entry.targetPath.replace(/\\/g, "/");
+        if (folder.path === "") return true;
+        return p === folder.path || p.startsWith(folder.path + "/");
+      })
+      .map((entry) => ({
+        target: this.historyTargetFor(entry),
+        snapshots: entry.snapshots.filter((s) => s.name !== "pre-restore"),
+      }))
+      .filter((entry) => entry.snapshots.length > 0);
+  }
+
+  private renderSnapshotList(
+    container: HTMLElement,
+    snapshots: (SnapshotRecord & { filePath: string })[],
+    target: HistoryFileTarget,
+    groupBy: GroupByMode,
+    keyPrefix = "",
+  ): void {
+    if (snapshots.length === 0) {
+      container.createDiv({ text: translate("noSavedVersions") });
+      return;
+    }
+
+    if (groupBy === "none") {
+      for (const snap of snapshots) {
+        this.renderSnapshotItem(container, snap, target);
+      }
+      return;
+    }
+
+    const groups = this.groupSnapshots(snapshots, groupBy);
+    for (const group of groups) {
+      const groupKey = keyPrefix ? `${keyPrefix}::${group.key}` : group.key;
+      const isCollapsed = !!this.plugin.settings.collapsedGroups[groupKey];
+
+      const groupEl = container.createDiv({ cls: "sh-group" });
+      const groupHeader = groupEl.createDiv({ cls: "sh-group-header" });
+      const chevron = groupHeader.createEl("span", { text: isCollapsed ? "\u25B8 " : "\u25BE ", cls: "sh-group-chevron" });
+      const groupTitle = groupHeader.createEl("span", { cls: "sh-group-title" });
+      groupTitle.textContent = group.label;
+      groupHeader.createEl("span", { text: ` (${group.snapshots.length})`, cls: "sh-group-count" });
+
+      const itemsEl = groupEl.createDiv({ cls: "sh-group-items" });
+      if (isCollapsed) itemsEl.classList.add("is-collapsed");
+
+      groupHeader.onclick = async () => {
+        const collapsed = this.plugin.settings.collapsedGroups[groupKey];
+        if (collapsed) {
+          delete this.plugin.settings.collapsedGroups[groupKey];
+          itemsEl.classList.remove("is-collapsed");
+          chevron.textContent = "\u25BE ";
+        } else {
+          this.plugin.settings.collapsedGroups[groupKey] = true;
+          itemsEl.classList.add("is-collapsed");
+          chevron.textContent = "\u25B8 ";
+        }
+        await this.plugin.saveSettings();
+      };
+
+      for (const snap of group.snapshots) {
+        this.renderSnapshotItem(itemsEl, snap, target);
+      }
     }
   }
 
@@ -800,7 +953,7 @@ export class SaveHistoryView extends ItemView {
   private renderSnapshotItem(
     parent: HTMLElement,
     snap: SnapshotRecord & { filePath: string },
-    activeFile: TFile
+    target: HistoryFileTarget
   ) {
     const item = parent.createDiv({ cls: "sh-snapshot-item" });
 
@@ -909,8 +1062,11 @@ export class SaveHistoryView extends ItemView {
         addMenuItem(translate("renameVersion"), () => renderEditState());
 
         addMenuItem(translate("diffWithCurrent"), () => { void (async () => {
-          const curFile = this.plugin.getActiveFile(false);
-          if (!curFile) return;
+          const curFile = target.file;
+          if (!curFile) {
+            this.plugin.toast(translate("failedLoadSnapshot"));
+            return;
+          }
           const snapContent = await readSnapshotContent(this.plugin, snap.filePath);
           if (!snapContent) {
             this.plugin.toast(translate("failedLoadSnapshot"));
@@ -939,8 +1095,8 @@ export class SaveHistoryView extends ItemView {
             return;
           }
           try {
-            const ext = activeFile.extension;
-            const baseName = activeFile.name.replace(/\.[^.]+$/, "");
+            const ext = target.extension;
+            const baseName = target.name.replace(/\.[^.]+$/, "");
             const d = new Date(snap.timestamp);
             const ts = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(d.getHours()).padStart(2, "0")}-${String(d.getMinutes()).padStart(2, "0")}-${String(d.getSeconds()).padStart(2, "0")}`;
             const defaultName = `${baseName}_${ts}.${ext}`;
@@ -993,7 +1149,7 @@ export class SaveHistoryView extends ItemView {
       if (isSelected) {
         timeRow.classList.add("is-selected");
       }
-      const groupBy = this.plugin.getEffectiveGroupBy(activeFile.path);
+      const groupBy = this.plugin.getEffectiveGroupBy(target.path);
       if (groupBy === "day") {
         timeRow.textContent = date.toLocaleTimeString();
       } else {
@@ -1085,8 +1241,11 @@ export class SaveHistoryView extends ItemView {
 
     const restoreBtn = actions.createEl("button", { text: translate("restore"), cls: "sh-snapshot-restore-btn" });
     restoreBtn.onclick = async () => {
-      const curFile = this.plugin.getActiveFile();
-      if (!curFile) return;
+      const curFile = target.file;
+      if (!curFile) {
+        this.plugin.toast(translate("failedLoadSnapshotDot"));
+        return;
+      }
 
       // 库外句柄的 path 是快照目录，vault.read 必然抛错（恢复会静默失败）——
       // 走目标感知读取。
@@ -1109,11 +1268,14 @@ export class SaveHistoryView extends ItemView {
 
     const previewBtn = actions.createEl("button", { text: translate("preview"), cls: "sh-snapshot-preview-btn" });
     previewBtn.onclick = async () => {
-      const curFile = this.plugin.getActiveFile();
-      if (!curFile) return;
+      const curFile = target.file;
+      if (!curFile) {
+        this.plugin.toast(translate("failedLoadSnapshotDot"));
+        return;
+      }
 
       if (this.plugin.settings.previewMode === "tab") {
-        await this.openTempVersion(snap, curFile);
+        await this.openTempVersion(snap, target);
         return;
       }
 
@@ -1228,7 +1390,7 @@ export class SaveHistoryView extends ItemView {
 
   }
 
-  private async openTempVersion(snap: SnapshotRecord & { filePath: string }, activeFile: TFile) {
+  private async openTempVersion(snap: SnapshotRecord & { filePath: string }, target: HistoryFileTarget) {
     const restored = await readSnapshotContent(this.plugin, snap.filePath);
     if (!restored) return;
 
@@ -1256,11 +1418,11 @@ export class SaveHistoryView extends ItemView {
       this.plugin.tempVersionFiles.delete(snap.filePath);
     }
 
-    const baseName = activeFile.name.replace(/\.[^.]+$/, "");
+    const baseName = target.name.replace(/\.[^.]+$/, "");
     const safeTs = snap.timestamp.replace(/:/g, "-");
     const safeName = (snap.name || "unnamed").replace(/[\\/:*?"<>|]/g, "_");
-    const fileName = `${baseName}(${safeName} ${safeTs}).${activeFile.extension}`;
-    const parentPath = activeFile.parent?.path || "";
+    const fileName = `${baseName}(${safeName} ${safeTs}).${target.extension}`;
+    const parentPath = target.file?.parent?.path || "";
     const tempFolder = this.plugin.settings.tempVersionFolder;
     const relPath = parentPath && parentPath !== "/" ? parentPath : "";
     const tmpPath = tempFolder
@@ -1318,92 +1480,6 @@ export class SaveHistoryView extends ItemView {
     const target = this.plugin.getActiveTarget();
     this.lastTargetKey = target ? `${target.kind}:${target.key}` : "";
     void this.onOpen();
-  }
-
-  private async refreshList(wrapper: HTMLElement, activeFile: TFile | null) {
-    if (!activeFile) return;
-    wrapper.querySelectorAll('.sh-diff-list, .sh-backup-divider, .sh-backup-header, .sh-backup-item').forEach(el => el.remove());
-    const listContainer = wrapper.createDiv({ cls: "sh-diff-list" });
-    const allSnapshots = await listSnapshotsForFile(this.plugin, activeFile.path);
-    const snapshots = allSnapshots.filter(s => s.name !== "pre-restore");
-    const preRestoreBackup = allSnapshots.find(s => s.name === "pre-restore");
-    if (snapshots.length === 0) {
-      listContainer.createDiv({ text: translate("noSavedVersions") });
-    } else {
-      const groupBy = this.plugin.getEffectiveGroupBy(activeFile.path);
-      if (groupBy === "none") {
-        for (const snap of snapshots) {
-          this.renderSnapshotItem(listContainer, snap, activeFile);
-        }
-      } else {
-        const groups = this.groupSnapshots(snapshots, groupBy);
-        for (const group of groups) {
-          const groupKey = group.key;
-          const isCollapsed = !!this.plugin.settings.collapsedGroups[groupKey];
-          const groupEl = listContainer.createDiv({ cls: "sh-group" });
-          const groupHeader = groupEl.createDiv({ cls: "sh-group-header" });
-          const chevron = groupHeader.createEl("span", { text: isCollapsed ? "\u25B8 " : "\u25BE ", cls: "sh-group-chevron" });
-          const groupTitle = groupHeader.createEl("span", { cls: "sh-group-title" });
-          groupTitle.textContent = group.label;
-          groupHeader.createEl("span", { text: ` (${group.snapshots.length})`, cls: "sh-group-count" });
-          const itemsEl = groupEl.createDiv({ cls: "sh-group-items" });
-          if (isCollapsed) itemsEl.classList.add("is-collapsed");
-          groupHeader.onclick = async () => {
-            const collapsed = this.plugin.settings.collapsedGroups[groupKey];
-            if (collapsed) {
-              delete this.plugin.settings.collapsedGroups[groupKey];
-              itemsEl.classList.remove("is-collapsed");
-              chevron.textContent = "\u25BE ";
-            } else {
-              this.plugin.settings.collapsedGroups[groupKey] = true;
-              itemsEl.classList.add("is-collapsed");
-              chevron.textContent = "\u25B8 ";
-            }
-            await this.plugin.saveSettings();
-          };
-          for (const snap of group.snapshots) {
-            this.renderSnapshotItem(itemsEl, snap, activeFile);
-          }
-        }
-      }
-    }
-    if (preRestoreBackup) {
-      wrapper.createEl("hr", { cls: "sh-backup-divider" });
-      wrapper.createEl("h4", { text: translate("lastUnsavedVersion"), cls: "sh-backup-header" });
-      const backupItem = wrapper.createDiv({ cls: "sh-backup-item" });
-      const meta = backupItem.createDiv({ cls: "sh-backup-meta" });
-      const date = new Date(preRestoreBackup.timestamp);
-      meta.textContent = translate("autoSavedOnRestore", { date: date.toLocaleDateString(getLocale()), time: date.toLocaleTimeString() });
-      const actions = backupItem.createDiv({ cls: "sh-backup-actions" });
-      const restoreBtn = actions.createEl("button", { text: translate("restoreBackup"), cls: "sh-backup-restore-btn" });
-      restoreBtn.onclick = async () => {
-        const curFile = this.plugin.getActiveFile();
-        if (!curFile) return;
-        const restored = await readSnapshotContent(this.plugin, preRestoreBackup.filePath);
-        if (!restored) { this.plugin.toast(translate("failedLoadBackup")); return; }
-        await this.versioning.restoreFromSnapshot(curFile, restored);
-        await deleteSnapshotFile(this.plugin, preRestoreBackup.filePath);
-        this.plugin.toast(translate("backupRestored"));
-        this.refresh();
-      };
-      const deleteBtn = actions.createEl("button", { text: translate("delete"), cls: "sh-backup-delete-btn" });
-      deleteBtn.onclick = (e) => {
-        e.stopPropagation();
-        const curFile = this.plugin.getActiveFile();
-        if (!curFile) return;
-        actions.empty();
-        actions.createEl("span", { text: translate("deleteBackup"), cls: "sh-backup-confirm-text" });
-        const yesBtn = actions.createEl("button", { text: translate("yes"), cls: "sh-delete-yes-btn" });
-        yesBtn.onclick = async (ev) => {
-          ev.stopPropagation();
-          const success = await deleteSnapshotFile(this.plugin, preRestoreBackup.filePath);
-          if (success) { this.plugin.toast(translate("backupDeleted")); this.refresh(); }
-          else { this.plugin.toast(translate("failedDeleteBackup")); this.refresh(); }
-        };
-        const noBtn = actions.createEl("button", { text: translate("no"), cls: "sh-delete-no-btn" });
-        noBtn.onclick = (ev) => { ev.stopPropagation(); this.refresh(); };
-      };
-    }
   }
 
   async onClose(): Promise<void> {
