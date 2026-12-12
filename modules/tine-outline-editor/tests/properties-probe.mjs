@@ -118,13 +118,24 @@ const fixture = await host.evaluate(`
   // these files and flush it over ours.
   for (const leaf of app.workspace.getLeavesOfType("markdown")) leaf.detach();
   for (const leaf of app.workspace.getLeavesOfType("tine-outline-editor-view")) leaf.detach();
+  app.workspace.iterateAllLeaves((leaf) => {
+    if (leaf.view?.getViewType?.() === "tine-outline-editor-view") leaf.detach();
+  });
   for (const name of ["vault-props.md", "父页面.md"]) {
     const old = app.vault.getAbstractFileByPath(dir + "/" + name);
     if (old) await app.vault.delete(old, true);
   }
   await app.vault.create(${JSON.stringify(PARENT_PATH)}, "# 父页面\\n\\n- 容器\\n");
   await app.vault.create(${JSON.stringify(NOTE_PATH)}, ${JSON.stringify(NOTE)});
-  await new Promise((resolve) => setTimeout(resolve, 800));
+  // The Tine kernel indexes through its own watcher; opening the view before
+  // the page exists there falls back to the journal, so wait for the cache and
+  // then give the kernel a moment to catch up.
+  for (let i = 0; i < 40; i++) {
+    const file = app.vault.getAbstractFileByPath(${JSON.stringify(NOTE_PATH)});
+    if (file && app.metadataCache.getFileCache(file)?.frontmatter) break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 2500));
   return app.vault.getAbstractFileByPath(${JSON.stringify(NOTE_PATH)})?.path ?? null;
 })()
 `);
@@ -134,7 +145,17 @@ check("fixture note exists", !!fixture, String(fixture));
 // another module's property model over the note.
 const opened = await host.evaluate(`
 (async () => {
+  // A plugin reload during startup leaves orphaned ghost leaves behind; wait
+  // until the view creator is registered before asking Obsidian to mount it.
+  for (let i = 0; i < 120; i++) {
+    const creator = app.viewRegistry?.getViewCreatorByType?.("tine-outline-editor-view");
+    if (creator) break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
   for (const leaf of app.workspace.getLeavesOfType("tine-outline-editor-view")) leaf.detach();
+  app.workspace.iterateAllLeaves((leaf) => {
+    if (leaf.view?.getViewType?.() === "tine-outline-editor-view") leaf.detach();
+  });
   let leaf = app.workspace.getLeavesOfType("markdown")[0] ?? null;
   if (!leaf) {
     try { leaf = app.workspace.getLeaf("tab"); } catch { leaf = app.workspace.getLeaf(false); }
@@ -178,6 +199,8 @@ const shown = await view.evaluate(`
   rows: [...document.querySelectorAll(".page-properties .prop-row")].map((row) => ({
     key: (row.querySelector(".prop-key")?.textContent || "").trim(),
     value: (row.querySelector(".prop-value")?.textContent || "").trim(),
+    raw: Boolean(row.querySelector(".yaml-property-value")),
+    code: row.querySelector(".yaml-property-value code")?.textContent ?? null,
   })),
   title: document.querySelector(".page-title")?.textContent?.trim() ?? null,
   blocks: document.querySelectorAll(".ls-block").length,
@@ -190,8 +213,21 @@ check("status shows as a page property", rowOf("status")?.value === "draft", JSO
 check("number keeps its text", rowOf("rating")?.value === "5", JSON.stringify(rowOf("rating")));
 check("list shows as one line", rowOf("tags")?.value?.includes("alpha") === true, JSON.stringify(rowOf("tags")));
 check("link property shows as a link", rowOf("parent")?.value?.includes("父页面") === true, JSON.stringify(rowOf("parent")));
-check("nested map stays out of Tine", rowOf("cover") === undefined, JSON.stringify(shown?.rows));
-check("commented value stays out of Tine", rowOf("note") === undefined, JSON.stringify(shown?.rows));
+check(
+  "nested map shows as a raw YAML fragment",
+  rowOf("cover")?.raw === true &&
+    rowOf("cover")?.code?.includes("cover:") === true &&
+    rowOf("cover")?.code?.includes("image: photo.png") === true &&
+    rowOf("cover")?.value?.includes('{"yaml"') !== true,
+  JSON.stringify(rowOf("cover"))
+);
+check(
+  "commented value shows as a raw YAML fragment",
+  rowOf("note")?.raw === true &&
+    rowOf("note")?.code === "note: kept # 注释" &&
+    rowOf("note")?.value?.includes('{"yaml"') !== true,
+  JSON.stringify(rowOf("note"))
+);
 
 const shotIndex = process.argv.indexOf("--screenshot");
 const shotPath = shotIndex >= 0 ? process.argv[shotIndex + 1] || "tine-properties.png" : null;

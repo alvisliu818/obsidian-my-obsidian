@@ -35,7 +35,7 @@ describe("headerToPreamble", () => {
 		expect(headerToPreamble(header("status:"))).toBe("status::");
 	});
 
-	it("hides what a property line cannot express", () => {
+	it("shows complex values as raw YAML fragments", () => {
 		const raw = header(
 			[
 				"cover:",
@@ -48,7 +48,21 @@ describe("headerToPreamble", () => {
 				"title: visible",
 			].join("\n"),
 		);
-		expect(headerToPreamble(raw)).toBe("title:: visible");
+		const shown = headerToPreamble(raw);
+		expect(shown).toContain('cover:: {"yaml":');
+		expect(shown).toContain('body:: {"yaml":');
+		expect(shown).toContain('note:: {"yaml":');
+		expect(shown).not.toContain("tine.col-widths");
+		expect(shown).toContain("title:: visible");
+		expect(mergeProperties(raw, pageTextForTine(raw, "- 块\n")).header).toBe(raw);
+	});
+
+	it("treats a block list of maps as a raw fragment, not a scalar list", () => {
+		const raw = header(["authors:", "  - name: alvis", "    role: owner", "tags:", "  - alpha"].join("\n"));
+		const shown = headerToPreamble(raw);
+		expect(shown).toContain('authors:: {"yaml":');
+		expect(shown).toContain("tags:: alpha");
+		expect(mergeProperties(raw, pageTextForTine(raw, "- 块\n")).header).toBe(raw);
 	});
 
 	it("is empty for a note without frontmatter", () => {
@@ -62,9 +76,9 @@ describe("pageTextForTine", () => {
 		expect(pageTextForTine(raw, "- 第一块\n")).toBe("title:: 探针\nstatus:: draft\n\n- 第一块\n");
 	});
 
-	it("leaves a note without representable properties alone", () => {
+	it("still shows a complex header as a raw property row", () => {
 		const raw = header("cover:\n  image: photo.png");
-		expect(pageTextForTine(raw, "- 块\n")).toBe("- 块\n");
+		expect(pageTextForTine(raw, "- 块\n")).toContain('cover:: {"yaml":');
 		expect(pageTextForTine("", "- 块\n")).toBe("- 块\n");
 	});
 });
@@ -125,14 +139,19 @@ describe("mergeProperties", () => {
 		expect(merged.header).toContain("owner: alvis");
 	});
 
-	it("keeps every key Tine cannot show", () => {
-		const withHidden = header(
+	it("keeps complex keys visible, so deleting them in Tine deletes them on disk", () => {
+		const withComplex = header(
 			["cover:", "  image: photo.png", "note: kept # comment", "title: 探针"].join("\n"),
 		);
-		const merged = mergeProperties(withHidden, "title:: 改过\n\n- x\n");
-		expect(merged.header).toBe(
-			header(["cover:", "  image: photo.png", "note: kept # comment", "title: 改过"].join("\n")),
-		);
+		const merged = mergeProperties(withComplex, "title:: 改过\n\n- x\n");
+		expect(merged.header).toBe(header("title: 改过"));
+	});
+
+	it("writes an edited raw fragment back as YAML", () => {
+		const withComplex = header(["cover:", "  image: photo.png", "title: 探针"].join("\n"));
+		const shown = headerToPreamble(withComplex).replace("photo.png", "new.png");
+		const merged = mergeProperties(withComplex, `${shown}\n\n- x\n`);
+		expect(merged.header).toBe(header(["cover:", "  image: new.png", "title: 探针"].join("\n")));
 	});
 
 	it("persists the journal-sections marker despite the hidden tine. prefix", () => {

@@ -41,6 +41,7 @@ import {
 	type EditorChoice,
 } from "./routing";
 import { normalizePagePropertyFormat, type PagePropertyFormat } from "./properties";
+import { YamlFrontmatterModal } from "./yamlFrontmatterModal";
 
 const MARKDOWN = /\.(md|markdown)$/i;
 
@@ -223,6 +224,17 @@ export default class TineOutlinePlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: "edit-yaml-frontmatter",
+			name: "Tine：编辑当前页 YAML frontmatter（完整 YAML）",
+			checkCallback: (checking) => {
+				const file = this.activeMarkdownFile();
+				if (!file) return false;
+				if (!checking) new YamlFrontmatterModal(this.app, file).open();
+				return true;
+			},
+		});
+
+		this.addCommand({
 			id: "open-tine-journals",
 			name: "Tine：打开 Journals（日志流）",
 			callback: () => void this.openJournals(),
@@ -278,6 +290,13 @@ export default class TineOutlinePlugin extends Plugin {
 						.setIcon("list-tree")
 						.setSection("open")
 						.onClick(() => void this.openFile(file)),
+				);
+				menu.addItem((item) =>
+					item
+						.setTitle("编辑 YAML frontmatter")
+						.setIcon("file-code")
+						.setSection("open")
+						.onClick(() => new YamlFrontmatterModal(this.app, file).open()),
 				);
 			}),
 		);

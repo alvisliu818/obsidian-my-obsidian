@@ -106,14 +106,19 @@ Abstract Folder 读的却是 YAML frontmatter。开启「页面属性与 YAML fr
 - **进 Tine**：打开笔记时把 frontmatter 逐行翻成 `key:: value` 塞进 preamble。`title` 会变成页面
   标题，其余每个键渲染成一条 `.page-properties` 行；`parent: "[[父页面]]"` 仍是可点的链接。
 - **回 Obsidian**：Tine 保存时以**原 header 为骨架**逐行改写，不重新序列化整个 YAML。所以在 Tine
-  里改的值、删掉的键、新加的键都会落回 frontmatter，而 Tine 没展示的键（嵌套 map、块标量、
-  带 `#` 注释的值）、键序、注释一律原样保留。
+  里改的值、删掉的键、新加的键都会落回 frontmatter，而键序、注释和未改动的键一律原样保留。
 - **类型**：数字仍是数字，布尔仍是布尔，`[a, b]` / `- a` 两种列表都还是列表。新键若叫
   `tags` / `aliases` / `cssclasses` 且值含逗号，写成 `[a, b]`，Obsidian 才认成标签。
-- **看不到的键**：嵌套 map（`cover:` 下一层）、块标量（`|` / `>`）、带行内注释的值、锚点等不进
-  Tine——它们会被改写坏，所以只留在文件里。
+- **复杂值**：嵌套 map（`cover:` 下一层）、块标量（`|` / `>`）、列表 map、带行内注释的值、锚点
+  不再被隐藏，而是以 JSON 包装的原始 YAML 片段显示成一条属性行，例如
+  `cover:: {"yaml":"cover:\n  image: photo.png"}`。不改就原字节写回；改了片段就替换这条键的
+  原始 YAML 行。所有顶层键因此都能在 Tine 里看到和编辑。
 - **`tine.*` 隐藏**：以 `tine.` 开头的键不下发到编辑器，属于本模块自己的元数据。
 - **没有 header 的笔记**在 Tine 里加属性会新建 frontmatter；属性全删光则整个 header 一并去掉。
+
+需要直接改整块 YAML 时，用命令 **“Tine：编辑当前页 YAML frontmatter（完整 YAML）”**（文件右键菜单
+里也有“编辑 YAML frontmatter”）。它打开一个文本框，读写的正是文件顶部那段 YAML，缩进、块标量、
+锚点和注释都按原文保存。
 
 因为写回的就是 YAML，Obsidian 自己的属性面板、搜索、`tags`、以及 **Abstract Folder** 的
 `parent` / `children` 父子树都无需额外适配——它读的 `metadataCache.frontmatter` 与
@@ -142,10 +147,11 @@ Abstract Folder 的 `graph.parentToChildren` 里也真的出现了这条边。
 设置页的改动经 `editor.prefs.patch` 回到宿主落库，插件设置页的改动经 `editor.prefs` 推给
 正在运行的编辑器，两边不需要重开视图。切换在**下一次保存**时生效。
 
-`tine` 格式只保留属性块能表达的部分：嵌套对象、块标量、带行内注释的值转不过去（这是选择
-Obsidian 格式的理由）；切回 `obsidian` 时会重新生成 frontmatter。`tine.journal-sections`
-标记在两种格式下都落盘（YAML 里是 `tine.journal-sections: true`），今天日记下方的区域
-仍然找得到它——宿主的 `graph.journalSections` 扫描对 `:` 和 `::` 都认。
+`tine` 格式是纯 Logseq 前导，没有语法承载原始 YAML 片段，所以只保留属性块能表达的键；嵌套对象、
+块标量、带行内注释的值在这个格式下不落盘（这是选择 Obsidian 格式的理由）；切回 `obsidian` 时会
+重新生成 frontmatter。`tine.journal-sections` 标记在两种格式下都落盘（YAML 里是
+`tine.journal-sections: true`），今天日记下方的区域仍然找得到它——宿主的
+`graph.journalSections` 扫描对 `:` 和 `::` 都认。
 
 映射实现在 `src/properties.ts`（纯函数 + `tests/properties.test.ts`）；
 两套格式的实机验证见 `tests/properties-format-probe.mjs`（Tine 里改属性 → 默认写 YAML →
@@ -158,10 +164,13 @@ YAML frontmatter 在它眼里就是页首散文。现在按**文件自身语法*
 page_properties_yaml.rs` + `crates/tine-store/src/model/obsidian_properties.rs`）：
 
 - **读**：`.md` 开头是 `---` 围栏时，把这行头翻成 Tine 的 `key::` 前导交给编辑器与 DTO。
-  编辑器、属性面板、页级 tags、`tine.journal-sections` 标记因此都能用。
+  简单标量/列表照常；嵌套 map、块标量、列表 map、锚点和带注释的值用
+  `{"yaml":"..."}` 包装成一条属性行，不再被过滤。编辑器、属性面板、页级 tags、
+  `tine.journal-sections` 标记因此都能用。
 - **写**：编辑器保存的前导折回文件里**原来那个头**，逐行合并——未改动的键保留原字节（引号、
-  block list、注释、嵌套 map 都不动），改过的键就地改写，删掉的键去掉，新键追加。
-  没改属性的一次保存**字节级不变**（`model::obsidian_properties` 的集成用例对真 Store 断言过）。
+  block list、注释、嵌套 map 都不动），改过的复杂键用片段里的原始 YAML 行替换，删掉的键去掉，
+  新键追加。没改属性的一次保存**字节级不变**（`model::obsidian_properties` 的集成用例对真
+  Store 断言过）。
 - **查询与别名**：`page_header::page_property_lines` / `page_alias_spellings` 也走同一份转换，
   所以 `(property …)` 查询和 `alias:` 解析在 YAML 页面上一样能用。
 - **不改格式**：没有 `---` 头的 Logseq 页面完全照旧；Org 页面不参与。

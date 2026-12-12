@@ -14,11 +14,14 @@
  * Only what both sides can express takes part:
  *
  *   - scalars (`title: x`, `rating: 5`, `done: true`, dates), empty values and
- *     sequences of scalars (`tags`, flow or block style);
- *   - multi-line values (block scalars), nested maps, lists of maps, anchors
- *     and values carrying a YAML comment stay in the header untouched — Tine
- *     never sees them, so a save can never drop them;
- *   - `tine.*` keys are Tine's own page metadata and stay hidden too.
+ *     sequences of scalars (`tags`, flow or block style) become ordinary
+ *     `key:: value` lines;
+ *   - a nested map, a list of maps, a block scalar or a value carrying a YAML
+ *     comment is shown as a JSON-wrapped raw YAML fragment
+ *     (`key:: {"yaml":"key:\n  image: x"}`), so every top-level key stays
+ *     visible and editable; an untouched fragment is written back byte for
+ *     byte, an edited one replaces exactly those lines;
+ *   - `tine.*` keys are Tine's own page metadata and stay hidden.
  *
  * The header is edited line by line, not re-serialized, so comments, ordering,
  * quoting and every untouched key survive a save byte for byte. Keys added in
@@ -70,7 +73,16 @@ const YAML_KEY = /^(?![\s#-])([^:]+?)[ \t]*:(?:[ \t]*(.*))?$/;
 
 const BLOCK_ITEM = /^[ \t]*-[ \t]+(.+)$/;
 
+/** Whether a block-list item is one scalar, not a nested list or mapping. */
+function blockItemIsScalar(item: string): boolean {
+	const body = item.replace(/^-[ \t]*/, "").trim();
+	return body !== "" && !body.startsWith("-") && !body.includes(": ") && !body.endsWith(":");
+}
+
 type ValueType = "scalar" | "list" | "null" | "other";
+
+/** Key inside the JSON wrapper that carries a complex entry's YAML lines. */
+const RAW_VALUE_KEY = "yaml";
 
 interface HeaderEntry {
 	kind: "entry";
@@ -190,7 +202,8 @@ function parseHeader(yaml: string): HeaderBlock[] {
 		}
 		if (entry.lines.length > 1) {
 			const items = entry.lines.slice(1).map((next) => BLOCK_ITEM.exec(next));
-			const blockList = items.every((item) => item) && !entry.value.trim();
+			const blockList =
+				items.every((item) => item && blockItemIsScalar(item[1])) && !entry.value.trim();
 			if (blockList) {
 				entry.type = "list";
 				entry.items = items.map((item) => unquote(item?.[1] ?? ""));
@@ -209,15 +222,28 @@ function parseHeader(yaml: string): HeaderBlock[] {
 	return blocks;
 }
 
-/** The value Tine shows for one representable entry. */
+/** The value Tine shows for one entry. */
 function propertyValueOf(entry: HeaderEntry): string {
 	if (entry.type === "list") return entry.items.join(", ");
 	if (entry.type === "null") return "";
+	if (entry.type === "other") return JSON.stringify({ [RAW_VALUE_KEY]: entry.lines.join("\n") });
 	return unquote(entry.value);
 }
 
+/** Decode an edited raw fragment back into the lines that replace the entry. */
+function rawLines(value: string): string[] | null {
+	try {
+		const parsed = JSON.parse(value.trim()) as Record<string, unknown> | null;
+		const text = parsed?.[RAW_VALUE_KEY];
+		if (typeof text !== "string") return null;
+		return text.split("\n").map((line) => line.replace(/\r$/, ""));
+	} catch {
+		return null;
+	}
+}
+
 function representable(entry: HeaderEntry): boolean {
-	return entry.type !== "other" && !isHiddenKey(entry.key);
+	return !isHiddenKey(entry.key);
 }
 
 /** The preamble Tine should see for a header, in header order. */
@@ -310,6 +336,20 @@ function rewriteEntry(entry: HeaderEntry, value: string): string {
 	return `${entry.key}: ${formatScalar(value, scalarKind(entry))}`;
 }
 
+/** An edited raw entry: its YAML lines when they still describe the same key,
+ *  otherwise the typed text as that key's scalar value. */
+function rewriteRawEntry(entry: HeaderEntry, value: string): string[] {
+	const lines = rawLines(value);
+	if (!lines) {
+		return [value.trim() ? `${entry.key}: ${yamlText(value.trim())}` : `${entry.key}:`];
+	}
+	const keepsKey = lines.length > 0 && lines[0].trimStart().startsWith(`${entry.key}:`);
+	if (keepsKey) return lines;
+	return lines.every((line) => !line.trim())
+		? [`${entry.key}:`]
+		: [`${entry.key}: ${yamlText(lines.join("\n"))}`];
+}
+
 export interface MergedNote {
 	/** The new property block in the selected format, its own trailing newline
 	 *  included; empty when there are no properties. */
@@ -386,6 +426,7 @@ export function mergeProperties(
 		// 未改动的键保留磁盘上的原始排版：block list 仍是 block list，
 		// 注释、缩进和引号都不因为一次 round-trip 被重排。
 		if (value === propertyValueOf(block)) lines.push(...block.lines);
+		else if (block.type === "other") lines.push(...rewriteRawEntry(block, value));
 		else lines.push(rewriteEntry(block, value));
 	}
 	for (const [key, value] of entries) {
@@ -431,7 +472,9 @@ function preambleLines(
 ): string[] {
 	const lines: string[] = [];
 	for (const block of blocks) {
-		if (block.kind !== "entry" || !representable(block)) continue;
+		// A Logseq preamble has no syntax for a raw YAML fragment; that mode is
+		// the explicit "no Obsidian frontmatter" choice.
+		if (block.kind !== "entry" || block.type === "other" || !representable(block)) continue;
 		const value = saved.get(block.key);
 		if (value === undefined) continue;
 		written.add(block.key);
