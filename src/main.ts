@@ -115,6 +115,8 @@ import FindOrphanedFilesPlugin from "../modules/find-unlinked-files/src/main";
 // 2026-12-04 自建模块（源码在 modules/<id>，与宿主一起打成单个 main.js）
 import DiagnosticsPlugin from "../modules/diagnostics/src/main";
 import VaultLintPlugin from "../modules/vault-lint/src/main";
+import TagPagesPlugin from "../modules/tag-pages/src/main";
+import HeadingToolsPlugin from "../modules/heading-tools/src/main";
 import TimeMachinePlugin from "../modules/time-machine/src/main";
 import VaultLogPlugin from "../modules/vault-log/src/main";
 import TriagePlugin from "../modules/triage/src/main";
@@ -1686,6 +1688,29 @@ export default class MyObsidianPlugin extends Plugin {
 				"库巡检：按断链、重名笔记、空笔记、陈旧笔记、缺 frontmatter 字段、标签大小写不一致、孤立附件七条规则扫全库，按规则分组列出并一键导出 Markdown 报告；阈值与必需字段可配。",
 			desktopOnly: false,
 			cls: VaultLintPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// 标签页面与标签管理（2026-12-12 自建）：把 Tag to Page、Tag Wrangler、
+			// TagFolder、Tags Overview、Colored Tags、Tag Group Manager、Quick Tagger
+			// 的能力收进一个模块；标签页是普通 Markdown + aliases + tag-page 代码块。
+			id: "tag-pages",
+			name: "Tag Pages",
+			manifest: { version: "0.1.0" },
+			summary:
+				"标签页面与标签管理：点击 #标签 打开或创建同名 Markdown 页面（Logseq 式），标签页内用 tag-page 代码块列出引用与子标签；标签中心提供标签树、重命名/合并、颜色/分组、快速打标签。",
+			desktopOnly: false,
+			cls: TagPagesPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// 标题拆分与合并（2026-12-12 自建）：Advanced Note Composer、Split by
+			// Heading、Power Merge Notes、Note Refactor 的能力合成一个模块。
+			id: "heading-tools",
+			name: "Heading Tools",
+			manifest: { version: "0.1.0" },
+			summary:
+				"标题拆分与合并：按 H1-H6 拆分当前笔记并生成索引（子笔记继承 frontmatter）；多选笔记按顺序拼接或按同名标题合并；文件夹树合并；展开 [[笔记#标题]]。",
+			desktopOnly: false,
+			cls: HeadingToolsPlugin as unknown as ModuleDescriptor["cls"],
 		},
 		{
 			// 版本与冲突中心（2026-12-04 自建）：合并 save-control 快照、git 历史
