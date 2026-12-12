@@ -714,8 +714,13 @@ export class TineBridge {
     if (typeof mail.page?.version === "number") this.mailVersions.set(mail.key, mail.page.version);
     const dto = mail.page?.text?.kind === "page" ? mail.page.text.dto : undefined;
     if (dto && typeof dto.pre_block === "string" && dto.pre_block.trimStart().startsWith("---")) {
-      this.frontmatter.set(mail.key, dto.pre_block);
-      dto.pre_block = headerToPreamble(dto.pre_block) || null;
+      // PageHost 的 pre_block 是“第一个块之前的全部文本”：YAML 头以及紧跟
+      // 在头后、没有 bullet 的普通段落都在这里。只把 `---...---` 当 header，
+      // 后面的正文要保留在 pre_block 里，否则 mail 会把整段正文吞掉。
+      const parts = splitFrontmatter(dto.pre_block);
+      this.frontmatter.set(mail.key, parts.raw);
+      const preamble = headerToPreamble(parts.raw);
+      dto.pre_block = [preamble, parts.body].filter((text) => text.trim()).join("\n\n") || null;
     }
     this.notify("page.mail", mail);
   }
@@ -729,8 +734,9 @@ export class TineBridge {
     const preBlock = typeof dto.pre_block === "string" ? dto.pre_block : "";
     const format = normalizePagePropertyFormat(this.propertiesFormat());
     if (preBlock.trimStart().startsWith("---") && format === "obsidian") {
-      // 已经是磁盘头（直接来自旧 buffer 的 DTO），不要二次折。
-      this.frontmatter.set(key, preBlock);
+      // 已经是磁盘头（直接来自旧 buffer 的 DTO），不要二次折。pre_block 后面
+      // 可能还跟着第一个 bullet 之前的正文，frontmatter 只缓存真正的 header。
+      this.frontmatter.set(key, splitFrontmatter(preBlock).raw);
       return dto;
     }
     const original = await this.headerOf(key);
@@ -742,7 +748,10 @@ export class TineBridge {
     const header = merged.header ? merged.header.replace(/\r?\n$/, "") : "";
     if (header) this.frontmatter.set(key, header);
     else this.frontmatter.delete(key);
-    dto.pre_block = header || null;
+    // pre_block 里除属性行外还可能有“第一个 bullet 之前的普通段落”。它们
+    // 不是 block，不能丢；换回 YAML 头后要把正文重新接在 header 后面。
+    const body = merged.body.replace(/\s+$/, "");
+    dto.pre_block = [header, body].filter((text) => text.trim()).join("\n\n") || null;
     return dto;
   }
 
