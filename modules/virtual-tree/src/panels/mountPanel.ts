@@ -125,6 +125,7 @@ import { GitRepoMountModal } from './gitRepoModal';
 import { BaiduPanMountModal } from './baiduPanModal';
 import { OneDriveMountModal } from './onedriveModal';
 import { CloudHistoryModal } from './cloudHistoryModal';
+import { CloudHistoryBrowserModal } from './cloudHistoryBrowserModal';
 import { cloudProviderOf } from '../features/cloudVersions';
 import { OutlookMailMountModal } from './outlookMailModal';
 import { TrashManagerModal } from './trashModal';
@@ -3078,6 +3079,42 @@ export class MountPanelView extends ItemView {
     return `${text}。`;
   }
 
+  /**
+   * 文件/文件夹右键的「Save Control 历史…」：把保存历史面板固定到该路径，
+   * 不要求该路径当前是活动文件。库内与库外（真实磁盘）分别传 kind/path。
+   * 模块未启用时整项不出现。
+   */
+  private addSaveControlHistoryMenuItem(
+    menu: Menu,
+    request: { kind: 'vault' | 'external'; path: string; isDir: boolean; name: string },
+  ): void {
+    const saveControl = this.hostModule('save-control') as
+      | {
+          openHistoryForPath?: (req: {
+            kind: 'vault' | 'external';
+            path: string;
+            isDir: boolean;
+            name?: string;
+          }) => Promise<void>;
+        }
+      | undefined;
+    if (typeof saveControl?.openHistoryForPath !== 'function') return;
+    if (!request.path && !request.isDir) return;
+    menu.addItem((item) =>
+      item
+        .setTitle(request.isDir ? 'Save Control 文件夹历史…' : 'Save Control 文件历史…')
+        .setIcon('history' as never)
+        .onClick(async () => {
+          try {
+            await saveControl.openHistoryForPath!(request);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            new Notice(`打开 Save Control 历史失败：${message}`, 8000);
+          }
+        }),
+    );
+  }
+
   /** 文件/文件夹右键的「同步到 OneDrive」项：读写 EasySync 的设备本地
    *  同步范围配置（排除文件夹 / 黑名单 / 白名单 / 大文件例外），不依赖
    *  静态模块引用——兄弟模块缺席时整项不出现。 */
@@ -3146,6 +3183,13 @@ export class MountPanelView extends ItemView {
         node.name,
         node.isDir,
       );
+      // Save Control：右键直接看这个库内文件/文件夹的保存历史。
+      this.addSaveControlHistoryMenuItem(menu, {
+        kind: 'vault',
+        path: vaultJoinPath(mount, node.rel),
+        isDir: node.isDir,
+        name: node.name,
+      });
       menu.addSeparator();
       this.addVaultFileMenuItems(menu, mount, node);
       // EasySync：把该库内路径纳入 OneDrive 同步范围（已在范围内则显示只读态）。
@@ -3187,6 +3231,12 @@ export class MountPanelView extends ItemView {
     } else {
       // 挂载根：新建落在挂载根目录（重命名/删除归「编辑这个挂载…/卸载」管）。
       this.addVaultFileMenuItems(menu, mount, null);
+      this.addSaveControlHistoryMenuItem(menu, {
+        kind: 'vault',
+        path: mount.path,
+        isDir: true,
+        name: mountDisplayName(mount),
+      });
       this.addEasySyncMenuItems(menu, mount.path);
       this.addLanSyncMenuItems(menu, mount.path);
       // 挂载根 = 目录：打开方式里给文件管理器 + forDirs 自定义项。
@@ -3598,6 +3648,19 @@ export class MountPanelView extends ItemView {
       }
       menu.addSeparator();
     }
+    // OneDrive 文件夹/根：没有文件夹级版本接口，进入文件列表后再点单文件版本。
+    const cloudHistoryRoot = node?.abs ?? mount.path;
+    if ((!node || node.isDir) && cloudProviderOf(cloudHistoryRoot) === 'onedrive') {
+      // 只有挂载根恰好是驱动器根时才是「总历史」；挂在子目录上的
+      // OneDrive 挂载根仍然是文件夹历史，避免把局部范围说成全局。
+      const isDriveRoot = cloudHistoryRoot.replace(/\/+$/, '') === 'onedrive:';
+      menu.addItem((item) =>
+        item
+          .setTitle(isDriveRoot ? 'OneDrive 总历史…' : 'OneDrive 文件夹历史…')
+          .setIcon('history' as never)
+          .onClick(() => new CloudHistoryBrowserModal(this.app, cloudHistoryRoot, isDriveRoot).open()),
+      );
+    }
     // 新建文件/文件夹/笔记、重命名、删除:共用 external 的菜单构建,各 prompt
     // 内部按 isRemoteMount 分流到远端提交。邮箱挂载是只读源:写操作整组隐藏。
     if (isOutlookPath(mount.path)) {
@@ -3938,6 +4001,13 @@ export class MountPanelView extends ItemView {
         }
         // 库外真实磁盘条目同样支持按路径看只读版本历史。
         this.addGitHistoryMenuItem(menu, node.abs, node.name, node.isDir);
+        // Save Control：库外文件/文件夹的保存历史（真实磁盘路径）。
+        this.addSaveControlHistoryMenuItem(menu, {
+          kind: 'external',
+          path: node.abs,
+          isDir: node.isDir,
+          name: node.name,
+        });
         // 在此目录搜索(思源文件树「搜索」对齐):目录行直接搜,文件行搜其所在目录
         menu.addItem((item) =>
           item
@@ -4052,6 +4122,15 @@ export class MountPanelView extends ItemView {
           });
         }
         this.addTreeFileMenuItems(menu, mount, null);
+        // Save Control：挂载根目录的保存历史聚合。
+        if (!isMergedMount(mount)) {
+          this.addSaveControlHistoryMenuItem(menu, {
+            kind: 'external',
+            path: mount.path,
+            isDir: true,
+            name: mountDisplayName(mount),
+          });
+        }
         menu.addItem((item) =>
           item.setTitle('在此目录搜索').setIcon('search' as never).onClick(() => this.openSearchInDir(mount, '')),
         );

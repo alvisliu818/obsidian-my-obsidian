@@ -18,6 +18,7 @@ import { startTitleRenameObserver } from './titleRename';
 import { around } from 'monkey-around';
 import { VirtualTreeSettingTab } from './settings/tab';
 import { MountPanelView, VIEW_TYPE_MOUNT_PANEL } from './panels/mountPanel';
+import { CloudHistoryBrowserModal } from './panels/cloudHistoryBrowserModal';
 import { GitRepoBrowserView, VIEW_TYPE_GIT_REPO_BROWSER, openGitRepoBrowserFor } from './panels/gitRepoBrowser';
 import { RecentOpenPanelView, VIEW_TYPE_RECENT_OPEN_PANEL } from './panels/recentOpenPanel';
 import {
@@ -543,6 +544,11 @@ export default class VirtualTreePlugin extends Plugin {
       id: 'open-mount-panel',
       name: 'Open the mount panel (folders outside the vault)',
       callback: () => void this.activatePanel(VIEW_TYPE_MOUNT_PANEL),
+    });
+    this.addCommand({
+      id: 'open-onedrive-history',
+      name: '打开 OneDrive 总历史（浏览文件版本）',
+      callback: () => new CloudHistoryBrowserModal(this.app, 'onedrive:///', true).open(),
     });
     this.addCommand({
       id: 'open-git-repo-browser',

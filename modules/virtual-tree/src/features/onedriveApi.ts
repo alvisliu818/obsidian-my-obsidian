@@ -16,7 +16,7 @@
  */
 
 import { decodeRemoteText, remoteHttp } from './remoteHttp';
-import { OD_PREFIX, oneDrivePathBody } from './onedrivePath';
+import { OD_PREFIX, oneDrivePathBody, oneDriveChildVPath } from './onedrivePath';
 import type { OneDriveSettings } from '../types';
 import type { MountNode } from './mountFilter';
 
@@ -354,6 +354,89 @@ export async function odListDir(vPath: string): Promise<MountNode[]> {
   if (listCache.size > 300) listCache.clear();
   listCache.set(cloud, { ts: Date.now(), entries });
   return entries;
+}
+
+/**
+ * 历史浏览面板用：递归列出 OneDrive 文件（只列元数据，不逐个取版本）。
+ * 版本接口是逐文件的，真正点开某个文件时才请求 Graph versions。
+ *
+ * `maxFiles` / `maxDepth` 是硬闸：总历史根目录可能有几万个文件，面板不能
+ * 无界加载。触顶时 `truncated=true`，UI 会明确提示只展示了前 N 个。
+ */
+export interface OneDriveHistoryFile {
+  /** onedrive:/// 虚拟路径，可直接交给 CloudHistoryModal */
+  path: string;
+  /** 云端路径（/ 分隔，不含 onedrive:// 前缀） */
+  cloudPath: string;
+  name: string;
+  size: number;
+  /** ISO 时间；'' = 未知 */
+  modified: string;
+}
+
+export interface OneDriveHistoryFileList {
+  files: OneDriveHistoryFile[];
+  truncated: boolean;
+}
+
+export async function odListHistoryFiles(
+  rootPath: string,
+  options: { maxFiles?: number; maxDepth?: number } = {},
+): Promise<OneDriveHistoryFileList> {
+  const cloudRoot = cloudDirOf(rootPath);
+  const maxFiles = Math.max(1, options.maxFiles ?? 1200);
+  const maxDepth = Math.max(0, options.maxDepth ?? 12);
+  const files: OneDriveHistoryFile[] = [];
+  const queue: Array<{ cloud: string; depth: number }> = [{ cloud: cloudRoot, depth: 0 }];
+  let truncated = false;
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    let next: string | null =
+      graphItemPath(current.cloud) +
+      '/children?$select=name,id,size,folder,file,lastModifiedDateTime&$top=200';
+    let guard = 0;
+    while (next && guard++ < 100) {
+      const page = await odGraph('GET', next.startsWith(GRAPH) ? next.slice(GRAPH.length) : next);
+      const json = (page.json ?? {}) as {
+        value?: Array<Record<string, unknown>>;
+        '@odata.nextLink'?: string;
+      };
+      for (const it of json.value || []) {
+        const name = String(it.name || '');
+        if (!name) continue;
+        const childCloud = (current.cloud === '/' ? '' : current.cloud) + '/' + name;
+        if (it.id) idCache.set(childCloud, String(it.id));
+        if (it.folder) {
+          if (current.depth < maxDepth) {
+            queue.push({ cloud: childCloud, depth: current.depth + 1 });
+          } else {
+            truncated = true;
+          }
+          continue;
+        }
+        const base = OD_PREFIX + (current.cloud === '/' ? '' : current.cloud);
+        files.push({
+          path: oneDriveChildVPath(base, name),
+          cloudPath: childCloud,
+          name,
+          size: Number(it.size) || 0,
+          modified: String(it.lastModifiedDateTime || ''),
+        });
+        if (files.length >= maxFiles) {
+          truncated = true;
+          files.sort((a, b) =>
+            a.modified < b.modified ? 1 : a.modified > b.modified ? -1 : 0,
+          );
+          return { files, truncated };
+        }
+      }
+      next = json['@odata.nextLink'] || null;
+    }
+  }
+
+  files.sort((a, b) => (a.modified < b.modified ? 1 : a.modified > b.modified ? -1 : 0));
+  return { files, truncated };
 }
 
 // ==== 配额(验证凭据用)====

@@ -65800,6 +65800,88 @@ body.ots-tab-max-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .w
   word-break: break-word;
 }
 
+/* ==== OneDrive 文件夹/总历史浏览面板(2026-12-12) ==== */
+.lgp-cloud-browser-modal {
+  width: min(900px, 94vw);
+  max-width: min(900px, 94vw);
+}
+
+.lgp-cloud-browser {
+  min-width: 0;
+}
+
+.lgp-cloud-browser .lgp-cloud-browser-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+
+.lgp-cloud-browser .lgp-cloud-browser-search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lgp-cloud-browser .lgp-cloud-browser-status {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  margin: 4px 0 8px;
+}
+
+.lgp-cloud-browser .lgp-cloud-browser-list {
+  max-height: 55vh;
+  overflow-y: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+}
+
+.lgp-cloud-browser .lgp-cloud-browser-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.lgp-cloud-browser .lgp-cloud-browser-row:last-child {
+  border-bottom: 0;
+}
+
+.lgp-cloud-browser .lgp-cloud-browser-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lgp-cloud-browser .lgp-cloud-browser-name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lgp-cloud-browser .lgp-cloud-browser-path {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lgp-cloud-browser .lgp-cloud-browser-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  min-width: 118px;
+}
+
+.lgp-cloud-browser .lgp-cloud-browser-btn {
+  flex: 0 0 auto;
+}
+
 
 /* ==== 本地 Git 管理/版本历史弹窗(2026-12-12) ==== */
 .lgp-git-modal {

@@ -24,7 +24,7 @@
  * 模块总开关在宿主「My Obsidian」设置页。
  */
 
-import { FileView, MarkdownView, Notice, Plugin, TAbstractFile, TFile, TFolder, Menu, MenuItem, EventRef } from "obsidian";
+import { FileView, MarkdownView, Notice, Plugin, TAbstractFile, TFile, TFolder, Menu, MenuItem, EventRef, WorkspaceLeaf } from "obsidian";
 import {
   DEFAULT_SETTINGS,
   mergeLegacySettings,
@@ -506,6 +506,77 @@ export class SaveControlPlugin extends Plugin {
     if (!target) return null;
     if (target.kind === "vault") return target.file ?? null;
     return this.mintTargetHandle(target);
+  }
+
+  /**
+   * 虚拟文档树右键入口：把历史面板固定到某个文件/文件夹，或打开全部历史。
+   * 视图不存在时先在右栏创建；showHistory 会重置 diff/批量删除等临时态。
+   */
+  async openHistory(request: {
+    scope: "file" | "folder" | "all";
+    target?: SaveTarget | null;
+    folder?: { kind: "vault" | "external"; path: string } | null;
+  }): Promise<void> {
+    if (!this.settings.versionHistoryEnabled) {
+      new Notice("Save Control 版本历史已被关闭，请在设置里开启。");
+      return;
+    }
+    let leaf: WorkspaceLeaf | null = this.app.workspace.getLeavesOfType(VIEW_TYPE_SAVE_HISTORY)[0] ?? null;
+    if (!leaf) {
+      // 桌面优先右栏；移动端没有可用的右侧栏位时退回普通标签页，
+      // 保证虚拟树右键入口在手机端也能打开历史面板。
+      leaf = this.app.workspace.getRightLeaf(false) ?? this.app.workspace.getLeaf("tab");
+      if (!leaf) {
+        new Notice("无法创建历史面板：没有可用的栏位。");
+        return;
+      }
+      await leaf.setViewState({ type: VIEW_TYPE_SAVE_HISTORY, active: true });
+    }
+    const view = leaf.view;
+    if (view instanceof SaveHistoryView) {
+      view.showHistory(request.scope, request.target ?? null, request.folder ?? null);
+    }
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  /**
+   * 按路径打开历史：库内相对路径 / 库外绝对路径；文件夹走聚合范围。
+   * 供虚拟文档树右键与命令调用，不要求目标当前处于活动标签页。
+   */
+  async openHistoryForPath(request: {
+    kind: "vault" | "external";
+    path: string;
+    isDir: boolean;
+    name?: string;
+  }): Promise<void> {
+    if (request.isDir) {
+      const folderPath = request.kind === "vault"
+        ? request.path.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")
+        : request.path.replace(/\\/g, "/");
+      await this.openHistory({
+        scope: "folder",
+        folder: { kind: request.kind, path: folderPath },
+      });
+      return;
+    }
+    if (request.kind === "vault") {
+      const file = this.app.vault.getAbstractFileByPath(request.path);
+      if (!(file instanceof TFile)) {
+        new Notice("找不到这个库内文件，无法打开保存历史。");
+        return;
+      }
+      await this.openHistory({ scope: "file", target: vaultTarget(file) });
+      return;
+    }
+    await this.openHistory({
+      scope: "file",
+      target: externalTarget(request.path, request.name),
+    });
+  }
+
+  /** 打开全部文件的保存历史（总历史面板）。 */
+  async openAllHistory(): Promise<void> {
+    await this.openHistory({ scope: "all" });
   }
 
   /**

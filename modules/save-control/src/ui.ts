@@ -1,5 +1,6 @@
 import { Modal, TFile, ItemView, WorkspaceLeaf, MarkdownRenderer, Component, setIcon } from "obsidian";
 import { SaveControlPlugin, type GroupByMode } from "./main";
+import type { SaveTarget } from "./targets";
 import { listSnapshotsForFile, listAllSnapshotFiles, readSnapshotContent, deleteSnapshotFile, updateSnapshotLabel, toggleSnapshotFavorite, savePreRestoreBackup, ensureExportDir, getExportFolderPath, searchSnapshots, createSearchRegex } from "./storage";
 import type { SnapshotRecord, SnapshotFileEntry, SearchMatch } from "./storage";
 import { computeDiff, type DiffLine } from "./diff";
@@ -216,6 +217,12 @@ export function registerCommands(plugin: SaveControlPlugin, versioning: Versioni
   });
 
   plugin.addCommand?.({
+    id: "open-all-history",
+    name: "打开保存历史（全部文件）",
+    callback: () => { void plugin.openAllHistory(); },
+  });
+
+  plugin.addCommand?.({
     id: "restore-last-backup",
     name: translate("cmdRestoreLastBackup"),
     callback: () => { void (async () => {
@@ -266,6 +273,13 @@ export class SaveHistoryView extends ItemView {
   private bulkDeleteSelection: Set<string> = new Set();
   /** 历史范围：当前文件 / 当前文件夹（含子目录）/ 全部文件。 */
   private historyScope: HistoryScope | null = null;
+  /**
+   * 右键入口固定下来的历史目标。设置后本视图不再跟随活动文件，直到用户
+   * 点「跟随当前文件」。folder 与 target 二选一：文件夹历史没有单一文件。
+   */
+  private pinnedScope: HistoryScope | null = null;
+  private pinnedTarget: SaveTarget | null = null;
+  private pinnedFolder: { kind: "vault" | "external"; path: string } | null = null;
   /** 上次渲染对应的活动目标键（kind:key），active-leaf-change 去重用。 */
   private lastTargetKey: string | null = null;
 
@@ -275,13 +289,16 @@ export class SaveHistoryView extends ItemView {
     this.versioning = versioning;
 
     this.plugin.registerEvent(
-      this.plugin.app.workspace.on("file-open", () => void this.refresh())
+      this.plugin.app.workspace.on("file-open", () => {
+        if (this.pinnedScope === null) void this.refresh();
+      })
     );
     // 虚拟文档树打开的库外文件不触发 file-open（shell 是 setViewState，没有
     // vault 文件）——File History 面板会停留在上一个状态（如 "No active file."）。
     // 追 active-leaf-change，按目标键去重，避免侧边栏切换等高频事件反复重建。
     this.plugin.registerEvent(
       this.plugin.app.workspace.on("active-leaf-change", () => {
+        if (this.pinnedScope !== null) return;
         const target = this.plugin.getActiveTarget();
         const key = target ? `${target.kind}:${target.key}` : "";
         if (key === this.lastTargetKey) return;
@@ -314,8 +331,9 @@ export class SaveHistoryView extends ItemView {
 
     headerRow.createEl("h3", { text: translate("viewTitle"), cls: "sh-header-title" });
 
-    const activeFile = this.plugin.getActiveFile();
-    const activeTarget = this.plugin.getActiveTarget();
+    const pinned = this.pinnedScope !== null;
+    const activeTarget = pinned ? this.pinnedTarget : this.plugin.getActiveTarget();
+    const activeFile = pinned ? this.targetFile(activeTarget) : this.plugin.getActiveFile();
     const scope = this.resolveScope(!!activeFile);
 
     const doc = activeDocument!;
@@ -331,6 +349,11 @@ export class SaveHistoryView extends ItemView {
       if (scope === value) btn.classList.add("is-active");
       if (disabled) btn.disabled = true;
       btn.onclick = () => {
+        if (this.pinnedScope !== null) {
+          if (value === "file" && !activeFile) return;
+          if (value === "folder" && !activeFile && !this.pinnedFolder) return;
+          this.pinnedScope = value;
+        }
         if (this.historyScope === value) return;
         this.historyScope = value;
         this.diffMode = false;
@@ -341,8 +364,19 @@ export class SaveHistoryView extends ItemView {
       };
     };
     addScopeBtn("file", translate("scopeFile"), !activeFile);
-    addScopeBtn("folder", translate("scopeFolder"), !activeFile);
+    addScopeBtn("folder", translate("scopeFolder"), !activeFile && !this.pinnedFolder);
     addScopeBtn("all", translate("scopeAll"));
+    if (pinned) {
+      const followBtn = scopeRow.createEl("button", {
+        text: "跟随当前文件",
+        cls: "sh-scope-btn sh-pin-follow",
+        attr: { title: "取消右键固定的历史目标，改为跟随当前打开的文件" },
+      });
+      followBtn.onclick = () => {
+        this.clearPinnedTarget();
+        this.refresh();
+      };
+    }
 
     const settingsDropdown = doc.createElement("div");
     settingsDropdown.dataset.saveHistoryDropdown = "";
@@ -598,7 +632,7 @@ export class SaveHistoryView extends ItemView {
 
     const saveBtn = wrapper.createEl("button", { text: translate("saveVersionNow"), cls: "sh-save-btn" });
     saveBtn.onclick = async () => {
-      const curFile = this.plugin.getActiveFile();
+      const curFile = this.currentFile();
       if (!curFile) return;
       const result = await this.versioning.saveNowForFile(curFile, "manual");
       this.plugin.toast(result === "saved" ? translate("versionSaved") : translate("noChangesDetected"));
@@ -702,7 +736,7 @@ export class SaveHistoryView extends ItemView {
 
       const restoreBtn = actions.createEl("button", { text: translate("restoreBackup"), cls: "sh-backup-restore-btn" });
       restoreBtn.onclick = async () => {
-        const curFile = this.plugin.getActiveFile();
+        const curFile = this.currentFile();
         if (!curFile) return;
 
         const restored = await readSnapshotContent(this.plugin, preRestoreBackup.filePath);
@@ -720,7 +754,7 @@ export class SaveHistoryView extends ItemView {
       const deleteBtn = actions.createEl("button", { text: translate("delete"), cls: "sh-backup-delete-btn" });
       deleteBtn.onclick = (e) => {
         e.stopPropagation();
-        const curFile = this.plugin.getActiveFile();
+        const curFile = this.currentFile();
         if (!curFile) return;
         actions.empty();
 
@@ -789,7 +823,65 @@ export class SaveHistoryView extends ItemView {
     }
   }
 
+  /**
+   * 右键入口：把本视图固定到指定文件/文件夹（或全部历史）。调用方在
+   * setViewState 之后调用；之后活动文件变化不会把面板拽走，直到用户点
+   * 「跟随当前文件」。
+   */
+  showHistory(
+    scope: HistoryScope,
+    target: SaveTarget | null = null,
+    folder: { kind: "vault" | "external"; path: string } | null = null,
+  ): void {
+    this.pinnedScope = scope;
+    this.pinnedTarget = target;
+    this.pinnedFolder = folder
+      ? {
+          kind: folder.kind,
+          // 统一成无尾斜杠形式，避免 E:/ 这类根路径在 folder 前缀比较时
+          // 变成 E:// 而漏掉所有子文件。
+          path: folder.path.replace(/\\/g, "/").replace(/\/+$/, ""),
+        }
+      : null;
+    this.historyScope = scope;
+    this.diffMode = false;
+    this.diffSelection = [];
+    this.bulkDeleteMode = false;
+    this.bulkDeleteSelection.clear();
+    void this.refresh();
+  }
+
+  private clearPinnedTarget(): void {
+    this.pinnedScope = null;
+    this.pinnedTarget = null;
+    this.pinnedFolder = null;
+    this.historyScope = null;
+    this.diffMode = false;
+    this.diffSelection = [];
+    this.bulkDeleteMode = false;
+    this.bulkDeleteSelection.clear();
+  }
+
+  private targetFile(target: SaveTarget | null): TFile | null {
+    if (!target) return null;
+    if (target.kind === "vault") {
+      if (target.file) return target.file;
+      const file = this.plugin.app.vault.getAbstractFileByPath(target.key);
+      return file instanceof TFile ? file : null;
+    }
+    return this.plugin.historyHandleFor(target.abs ?? target.key, "external");
+  }
+
+  private currentFile(): TFile | null {
+    if (this.pinnedScope !== null) return this.targetFile(this.pinnedTarget);
+    return this.plugin.getActiveFile();
+  }
+
   private resolveScope(hasActiveFile: boolean): HistoryScope {
+    if (this.pinnedScope !== null) {
+      this.historyScope = this.pinnedScope;
+      return this.pinnedScope;
+    }
     if (this.historyScope === null) this.historyScope = hasActiveFile ? "file" : "all";
     // 没有活动文件时，文件/文件夹范围无从谈起，落到全部历史。
     if (!hasActiveFile && this.historyScope !== "all") this.historyScope = "all";
@@ -797,6 +889,7 @@ export class SaveHistoryView extends ItemView {
   }
 
   private historyScopeFolderOf(target: ReturnType<SaveControlPlugin["getActiveTarget"]>): { kind: "vault" | "external"; path: string } | null {
+    if (this.pinnedFolder) return this.pinnedFolder;
     if (!target) return null;
     if (target.kind === "vault") {
       const key = target.key.replace(/\\/g, "/");
@@ -809,7 +902,7 @@ export class SaveHistoryView extends ItemView {
   }
 
   private folderDisplayPath(target: ReturnType<SaveControlPlugin["getActiveTarget"]>): string {
-    const folder = this.historyScopeFolderOf(target);
+    const folder = this.pinnedFolder ?? this.historyScopeFolderOf(target);
     if (!folder || folder.path === "") return translate("vaultRoot");
     return folder.path;
   }
@@ -1536,8 +1629,10 @@ export class SaveHistoryView extends ItemView {
   }
 
   refresh(): void {
-    const target = this.plugin.getActiveTarget();
-    this.lastTargetKey = target ? `${target.kind}:${target.key}` : "";
+    if (this.pinnedScope === null) {
+      const target = this.plugin.getActiveTarget();
+      this.lastTargetKey = target ? `${target.kind}:${target.key}` : "";
+    }
     void this.onOpen();
   }
 
