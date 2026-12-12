@@ -14,12 +14,12 @@
  *  - cold: the frame is rebuilt with `?path=`, used when there is no frame yet
  *    or the running one cannot answer.
  */
-import { TFile, type App } from "obsidian";
+import { TFile, parseYaml, type App } from "obsidian";
 import * as path from "node:path";
 import { existsSync } from "node:fs";
 import type TineOutlinePlugin from "./main";
 import { TineBridge } from "./bridge";
-import { normalizePagePropertyFormat } from "./properties";
+import { normalizePagePropertyFormat, splitFrontmatter } from "./properties";
 import type { TineShortcutCatalogRow } from "./shortcutCatalog";
 import { kernelCall } from "./kernelRegistry";
 import { ensureStaticServer, serverToken } from "./server";
@@ -109,6 +109,35 @@ export class TineEditorHost {
   /** Flush pending PageHost edits for `path` before a host-side read/write. */
   async flush(path: string): Promise<boolean> {
     return this.bridge ? this.bridge.flushPage(path) : true;
+  }
+
+  /**
+   * 不重建 iframe 刷新当前页：先让前端切到 Journals 并 forget 旧页，
+   * 再让宿主重新 page.open 这篇。失败时调用方仍可走重建兜底。
+   */
+  async reloadPage(file: TFile): Promise<boolean> {
+    const bridge = this.bridge;
+    if (!bridge) return false;
+    const identity = await this.pageIdentity(file);
+    // 完整 YAML 改了 title 后，内核 DTO 可能还在旧名字上；按新标题开页，
+    // 否则 Page.tsx 会把这次打开当成「物理页改名」，被旧页的 active edit 挡住。
+    const displayName = (await this.displayNameFromDisk(file)) || identity.name;
+    if (!(await bridge.forgetPageForReload(identity.name))) return false;
+    return bridge.openPage(file, displayName, identity.kind);
+  }
+
+  /** Obsidian 页面属性里的 `title` 就是 Tine 的页面名；读盘拿最新值。 */
+  private async displayNameFromDisk(file: TFile): Promise<string> {
+    try {
+      const parts = splitFrontmatter(await this.app.vault.cachedRead(file));
+      if (!parts.yaml) return "";
+      const parsed = parseYaml(parts.yaml) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return "";
+      const title = (parsed as Record<string, unknown>).title;
+      return typeof title === "string" ? title.trim() : "";
+    } catch {
+      return "";
+    }
   }
 
   /** Show Tine's Journals feed in a view that is not bound to a note. */

@@ -8,6 +8,7 @@
  */
 import { firstLoadDone, graphMeta } from "@tine/graphSession";
 import { mainPaneRouter } from "@tine/router";
+import { forgetPage } from "@tine/document";
 import { graphSession } from "./graphRemote";
 import { onHostEvent, rpc } from "./rpc";
 
@@ -72,6 +73,30 @@ export function installPageSwitch(hostReady: Promise<void> = Promise.resolve()):
           console.error("Tine outline: could not switch to Journals", error);
         }
         await rpc("route.opened", { id: request.id, ok, reason }).catch(() => undefined);
+      })();
+      return;
+    }
+    if (name === "page.forget") {
+      // 完整 YAML 保存后宿主会重新 page.open；先把旧页从 working set 清掉，
+      // 否则旧 document 的 active edit 会让同一物理页拒绝重开。
+      const request = (payload ?? {}) as { id?: number; name?: string };
+      const pageName = typeof request.name === "string" ? request.name : "";
+      void (async () => {
+        let ok = false;
+        let reason = "";
+        try {
+          await waitForFirstLoad();
+          await hostReady;
+          mainPaneRouter.openJournals({ inPlace: true });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          if (!pageName) throw new Error("missing page name");
+          forgetPage(pageName);
+          ok = true;
+        } catch (error) {
+          reason = (error as Error)?.message ?? String(error);
+          console.error("Tine outline: could not forget page", pageName, error);
+        }
+        await rpc("page.forgotten", { id: request.id, ok, reason }).catch(() => undefined);
       })();
       return;
     }

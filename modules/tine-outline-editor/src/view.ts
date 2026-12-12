@@ -162,8 +162,9 @@ export class TineOutlineView extends FileView {
     // 先丢内核里的旧页面，再重建 iframe：前端 document 里可能还有 active
     // edit，只推新文本会让下一次属性保存命中旧身份。
     const file = this.file;
-    this.reloading = true;
     await this.plugin.editor.discard(this.filePath);
+    if (file && (await this.plugin.editor.reloadPage(file))) return;
+    this.reloading = true;
     this.plugin.editor.destroy();
     // 同一个 leaf 上 setViewState 对相同 type/state 是 no-op，旧视图会没有
     // iframe；关闭再开一个新标签页才能保证拿到全新 document。

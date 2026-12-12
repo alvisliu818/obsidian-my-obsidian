@@ -206,6 +206,8 @@ export class TineBridge {
   private openWaiter: { id: number; settle: (ok: boolean) => void } | null = null;
   private routeSeq = 0;
   private routeWaiter: { id: number; settle: (ok: boolean) => void } | null = null;
+  private forgetSeq = 0;
+  private forgetWaiter: { id: number; settle: (ok: boolean) => void } | null = null;
   private formatSeq = 0;
   private formatWaiter: { id: number; settle: (format: string | null) => void } | null = null;
   private shortcutSeq = 0;
@@ -493,6 +495,41 @@ export class TineBridge {
     waiter.settle(payload.ok === true);
   }
 
+  /**
+   * 让前端把这篇从 working set 里忘掉（清掉 active edit），同时切到
+   * Journals，为随后重新 page.open 同一物理页让路。
+   */
+  async forgetPageForReload(name: string): Promise<boolean> {
+    if (this.disposed) return false;
+    const id = ++this.forgetSeq;
+    const answer = new Promise<boolean>((resolve) => {
+      const timer = window.setTimeout(() => {
+        if (this.forgetWaiter?.id === id) this.forgetWaiter = null;
+        this.lastOpenFailure = "the front end did not forget the old page";
+        this.timing(`page.forget timeout name=${name}`);
+        resolve(false);
+      }, 5_000);
+      this.forgetWaiter = {
+        id,
+        settle: (ok) => {
+          window.clearTimeout(timer);
+          resolve(ok);
+        },
+      };
+    });
+    this.notify("page.forget", { id, name });
+    return answer;
+  }
+
+  private pageForgotten(payload: { id?: number; ok?: boolean; reason?: string }): void {
+    const waiter = this.forgetWaiter;
+    if (!waiter || waiter.id !== payload?.id) return;
+    this.forgetWaiter = null;
+    this.timing(`page.forget id=${String(payload.id)} ok=${String(payload.ok)} reason=${payload.reason ?? ""}`);
+    if (payload.ok !== true) this.lastOpenFailure = payload.reason || "the front end refused to forget the page";
+    waiter.settle(payload.ok === true);
+  }
+
   private pageReadySignal(): void {
     if (this.ready) return;
     this.ready = true;
@@ -505,6 +542,8 @@ export class TineBridge {
     this.openWaiter = null;
     this.routeWaiter?.settle(false);
     this.routeWaiter = null;
+    this.forgetWaiter?.settle(false);
+    this.forgetWaiter = null;
     this.formatWaiter?.settle(null);
     this.formatWaiter = null;
     this.shortcutWaiter = null;
@@ -1239,6 +1278,9 @@ export class TineBridge {
         return true;
       case "route.opened":
         this.routeOpened(payload as { id?: number; ok?: boolean; reason?: string });
+        return true;
+      case "page.forgotten":
+        this.pageForgotten(payload as { id?: number; ok?: boolean; reason?: string });
         return true;
       case "journal.format":
         this.formatReply(payload as { id?: number; format?: string });
