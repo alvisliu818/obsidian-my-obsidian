@@ -61,6 +61,12 @@ export function installPageHost(): void {
   // 轻量检查只能看缩进和键名，复杂语法错误要到宿主才能发现。
   b.validateYaml = (text: string) => rpc("yaml.validate", { text });
 
+  // 属性面板里的「YAML」按钮：嵌套 map、块标量这类一行放不下的值，直接
+  // 打开宿主已有的完整 frontmatter 编辑器，不再让用户去命令面板找。
+  (window as unknown as { __tineOpenYamlFrontmatter?: () => Promise<boolean> })
+    .__tineOpenYamlFrontmatter = () =>
+    rpc<boolean>("commands.run", { id: "obsidian-my-obsidian:edit-yaml-frontmatter" }, 60_000);
+
   // Bullet-history hover needs git attribution; the host answers from the
   // vault's git work tree, and an absent repository stays Unknown.
   b.getPageLastChanged = (path: string, currentText: string) =>

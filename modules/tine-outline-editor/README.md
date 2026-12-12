@@ -126,8 +126,8 @@ Abstract Folder 读的却是 YAML frontmatter。开启「页面属性与 YAML fr
 - **没有 header 的笔记**在 Tine 里加属性会新建 frontmatter；属性全删光则整个 header 一并去掉。
 
 需要直接改整块 YAML 时，用命令 **“Tine：编辑当前页 YAML frontmatter（完整 YAML）”**（文件右键菜单
-里也有“编辑 YAML frontmatter”）。它打开一个文本框，读写的正是文件顶部那段 YAML，缩进、块标量、
-锚点和注释都按原文保存。
+里也有“编辑 YAML frontmatter”）。属性面板右下角的 **“完整 YAML”** 按钮也打开同一个编辑器。
+它打开一个文本框，读写的正是文件顶部那段 YAML，缩进、块标量、锚点和注释都按原文保存。
 
 因为写回的就是 YAML，Obsidian 自己的属性面板、搜索、`tags`、以及 **Abstract Folder** 的
 `parent` / `children` 父子树都无需额外适配——它读的 `metadataCache.frontmatter` 与
