@@ -119,6 +119,10 @@ import TagPagesPlugin from "../modules/tag-pages/src/main";
 import NoteInsightsPlugin from "../modules/note-insights/src/main";
 import HeadingToolsPlugin from "../modules/heading-tools/src/main";
 import TaskCenterPlugin from "../modules/task-center/src/main";
+// PDF Studio（2026-12-13 自建）：把 PDF++ 链接、PDF 标注汇总、原生批注导出和
+// PDF 转 Markdown 收进一个模块；PDF 渲染仍由 office-suite 的 pdf-editor-view
+// 负责，本模块只做索引、桥接和转换。
+import PdfStudioPlugin from "../modules/pdf-studio/src/main";
 import TimeMachinePlugin from "../modules/time-machine/src/main";
 import VaultLogPlugin from "../modules/vault-log/src/main";
 import TriagePlugin from "../modules/triage/src/main";
@@ -1738,6 +1742,20 @@ export default class MyObsidianPlugin extends Plugin {
 			desktopOnly: false,
 			bootAfter: "tasks",
 			cls: TaskCenterPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// PDF Studio（2026-12-13 自建）：PDF++ 的链接/选区语法、PDF 标注
+			// 中心、原生批注导出、PDF 转 Markdown 合并为一个模块。PDF 渲染由
+			// office-suite 的 pdf-editor-view 负责，所以排在它后面启动，只做
+			// 索引与桥接，不重复实现 PDF 编辑器。
+			id: "pdf-studio",
+			name: "PDF Studio",
+			manifest: { version: "0.1.0" },
+			summary:
+				"PDF 标注中心：解析 PDF++ 风格的 [[paper.pdf#page=3&selection=…]] 链接，按 PDF 聚合全库标注并可回跳来源行；复制选区引用、恢复选区高亮、导出原生批注、把当前 PDF 逐页转成 Markdown、生成全库/单 PDF 标注报告。",
+			desktopOnly: false,
+			bootAfter: "office-suite",
+			cls: PdfStudioPlugin as unknown as ModuleDescriptor["cls"],
 		},
 		{
 			// 版本与冲突中心（2026-12-04 自建）：合并 save-control 快照、git 历史

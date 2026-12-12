@@ -370,7 +370,10 @@ export class PdfView
           try {
             const pdfjsPage = await this.pdfjsDoc.getPage(i + 1);
             if (this.currentRenderId !== renderId) return;
-            await pageView.render(pdfjsPage, this.zoomScale, this.pdfjsLib);
+            await Promise.race([
+              pageView.render(pdfjsPage, this.zoomScale, this.pdfjsLib),
+              new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+            ]);
           } catch (err) {
             console.error(`Error re-rendering page ${i + 1}:`, err);
           }
@@ -398,7 +401,10 @@ export class PdfView
       try {
         const pdfjsPage = await this.pdfjsDoc.getPage(i + 1);
         if (this.currentRenderId !== renderId) return;
-        await pageView.render(pdfjsPage, this.zoomScale, this.pdfjsLib);
+        await Promise.race([
+          pageView.render(pdfjsPage, this.zoomScale, this.pdfjsLib),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+        ]);
       } catch (err) {
         console.error(`Error rendering page ${i + 1}:`, err);
       }
