@@ -81,6 +81,46 @@ export function rememberCoreMeta(meta: GraphMeta): void {
 export function installGraphCore(): void {
   const core = backend() as unknown as Record<string, unknown>;
   (window as unknown as { __tineCoreBackend?: unknown }).__tineCoreBackend = core;
+  // The browser mock has no graph templates. Read a Tine template page through
+  // the host's page reader so `:default-templates {:pages …}` works in the embed.
+  core.listTemplates = async (name?: string) => {
+    if (!name) return [];
+    const dto = await rpc<{ name: string; blocks: unknown[] } | null>("graph.page", {
+      name,
+      kind: "page",
+    });
+    return dto
+      ? [{ name, page: dto.name, kind: "page" as const, blocks: dto.blocks }]
+      : [];
+  };
+  core.externalPageTemplate = (path: string) =>
+    rpc("external_page_template", { key: path });
+  // Page routes open through `backend().getPage`; the browser mock knows no
+  // vault files, so a page created after the graph snapshot read as absent and
+  // the route fell back to a blank prospective page. The host reader has the
+  // real file.
+  core.getPage = async (name: string, kind: "journal" | "page") => {
+    let dto = await rpc("graph.page", { name, kind });
+    // A page written through `file.write` can reach the index a beat after the
+    // route opens it; one short retry avoids showing a blank prospective page.
+    if (!dto) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      dto = await rpc("graph.page", { name, kind });
+    }
+    return dto;
+  };
+  // A path-pinned route reads by file; the browser mock has no vault files.
+  core.getPageByPath = async (path: string) => {
+    const fileName = path.replace(/\\/g, "/").split("/").pop() ?? "";
+    const name = fileName.replace(/\.md$/i, "");
+    const kind: "journal" | "page" = /\/journals\//i.test(path) ? "journal" : "page";
+    let dto = await rpc("graph.page", { name, kind });
+    if (!dto) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      dto = await rpc("graph.page", { name, kind });
+    }
+    return dto;
+  };
   // Same member names the frontend calls (`changeGraphSetting` → these).
   core.setLogicalOutdenting = (enabled: boolean) => writeFlag("logical_outdenting", enabled);
   core.setEnableTooltip = (enabled: boolean) => writeFlag("enable_tooltip", enabled);

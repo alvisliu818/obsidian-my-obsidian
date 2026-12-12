@@ -270,6 +270,10 @@ export async function renderNewNoteTemplateText(
   const candidates = [
     normalizePath(`${configDir}/plugins/obsidian-my-obsidian/tmp/new-note-${token}`),
     normalizePath(`.vt-new-note-${token}`),
+    // Obsidian's vault API hides dot folders, so both paths above can return
+    // null from `createFolder`/`create` on a fresh vault. A normal-name
+    // staging folder is the last resort; it is removed in `finally`.
+    normalizePath(`__tine_new_note_staging__`),
   ];
 
   for (const folderPath of candidates) {
@@ -279,7 +283,7 @@ export async function renderNewNoteTemplateText(
         await app.vault.createFolder(folderPath);
       }
       tempFile = await app.vault.create(
-        normalizePath(`${folderPath}/${safeName}.md`),
+        normalizePath(`${folderPath}/${token}-${safeName}.md`),
         "",
       );
       await applyNewNoteTemplate(app, tempFile, explicit, {

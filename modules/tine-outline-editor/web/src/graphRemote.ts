@@ -285,6 +285,22 @@ function openSession(session: number) {
             | { refused: PageRefusal };
           if ("written" in answer) {
             await persist(answer.written.path, answer.written.text);
+            // A page created after the snapshot is not in the WASM graph yet;
+            // insert the written text so the route that opens it right after
+            // the create does not fall back to an empty prospective page.
+            let known = false;
+            try {
+              known =
+                JSON.parse(graph.get_page_by_path_json(answer.written.path)).page != null;
+            } catch {
+              known = false;
+            }
+            if (!known) {
+              graph.replace_files(
+                [answer.written.path],
+                [encoder.encode(answer.written.text)]
+              );
+            }
             return { version: answer.written.version };
           }
           return answer;

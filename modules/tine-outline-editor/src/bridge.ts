@@ -20,6 +20,7 @@ import {
 } from "./properties";
 import { kernelCall, onKernelEvent } from "./kernelRegistry";
 import { normalizeShortcutCatalog, normalizeShortcutOverrides, type TineShortcutBinding, type TineShortcutCatalogRow } from "./shortcutCatalog";
+import { renderNewNoteTemplateText } from "../../shared/newNoteTemplate";
 
 export interface BridgeOptions {
   app: App;
@@ -844,6 +845,35 @@ export class TineBridge {
     }
   }
 
+  /** Render the shared new-note template for a page Tine is about to create.
+   *  The template is Templater's, so it has to run through the host's Templater
+   *  core; the staging note it uses lives under the plugin's own tmp folder and
+   *  is removed before this returns. */
+  private async externalTemplateText(path: string): Promise<string | null> {
+    if (!/\.md$/i.test(path)) return null;
+    const baseName = path.split("/").pop()?.replace(/\.md$/i, "") || "Untitled";
+    try {
+      return await renderNewNoteTemplateText(this.app, { baseName });
+    } catch (error) {
+      console.warn("[tine] external new-note template render failed", error);
+      return null;
+    }
+  }
+
+  /** A new Tine page has no on-disk header for `mergeProperties` to preserve.
+   *  Seed that key from the external template before the first submit so the
+   *  full YAML header (including nested values a `key::` preamble cannot hold)
+   *  is available to the merge. */
+  private async seedExternalFrontmatter(path: string): Promise<void> {
+    if (this.frontmatter.has(path)) return;
+    const text = await this.externalTemplateText(path);
+    if (!text) return;
+    const header = splitFrontmatter(text).raw;
+    if (!header) return;
+    this.frontmatter.set(path, header);
+    this.baselines.set(path, header);
+  }
+
   /**
    * PageHost 的 buffer 是磁盘原文：YAML 头在 `pre_block` 里。前端只认识
    * Tine 的 `key::` preamble，所以事件下行时把 YAML 换成 preamble，
@@ -1115,6 +1145,8 @@ export class TineBridge {
           resolve: unknown;
           kinds: unknown;
         };
+        const kinds = Array.isArray(p.kinds) ? p.kinds : [];
+        if (kinds.includes("create-page")) await this.seedExternalFrontmatter(p.key);
         const dto = await this.pageDtoForSubmit(p.key, p.dto);
         // Tine 的浏览器图从 page.open 的 text 注入页面，它自己的 version 可能
         // 还是 0；PageHost 的版本只在 page-mail 里。提交时以宿主 mail 的版本
@@ -1145,6 +1177,8 @@ export class TineBridge {
           receiver: [string, Record<string, unknown>, number];
           kinds: unknown;
         };
+        const moveKinds = Array.isArray(p.kinds) ? p.kinds : [];
+        if (moveKinds.includes("create-page")) await this.seedExternalFrontmatter(p.receiver[0]);
         const source = [
           p.source[0],
           await this.pageDtoForSubmit(p.source[0], p.source[1]),
@@ -1348,6 +1382,13 @@ export class TineBridge {
       case "page.ready":
         this.pageReadySignal();
         return true;
+      case "external_page_template": {
+        const key = String((payload as { key?: unknown })?.key ?? "");
+        const text = await this.externalTemplateText(key);
+        if (!text) return null;
+        const parts = splitFrontmatter(text);
+        return { preBlock: headerToPreamble(parts.raw), body: parts.body };
+      }
       case "yaml.validate": {
         const text = String((payload as { text?: unknown })?.text ?? "");
         try {
