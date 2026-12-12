@@ -116,7 +116,9 @@ import FindOrphanedFilesPlugin from "../modules/find-unlinked-files/src/main";
 import DiagnosticsPlugin from "../modules/diagnostics/src/main";
 import VaultLintPlugin from "../modules/vault-lint/src/main";
 import TagPagesPlugin from "../modules/tag-pages/src/main";
+import NoteInsightsPlugin from "../modules/note-insights/src/main";
 import HeadingToolsPlugin from "../modules/heading-tools/src/main";
+import TaskCenterPlugin from "../modules/task-center/src/main";
 import TimeMachinePlugin from "../modules/time-machine/src/main";
 import VaultLogPlugin from "../modules/vault-log/src/main";
 import TriagePlugin from "../modules/triage/src/main";
@@ -1702,6 +1704,18 @@ export default class MyObsidianPlugin extends Plugin {
 			cls: TagPagesPlugin as unknown as ModuleDescriptor["cls"],
 		},
 		{
+			// 笔记速览（2026-12-13 自建）：参考 Sidebar Highlights and Tasks、
+			// HiNote、Highlight-Extractor、Block View，把高亮/加粗/代码块/
+			// 引述/带标签行收进同一侧栏，分类切换并可回跳原文。
+			id: "note-insights",
+			name: "Note Insights",
+			manifest: { version: "0.1.0" },
+			summary:
+				"笔记速览侧栏：从当前笔记、当前文件夹或全库抽取高亮、加粗、代码块、引述块和带 #标签 的行；按分类切换、搜索筛选、复制，点击回到原文行。",
+			desktopOnly: false,
+			cls: NoteInsightsPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
 			// 标题拆分与合并（2026-12-12 自建）：Advanced Note Composer、Split by
 			// Heading、Power Merge Notes、Note Refactor 的能力合成一个模块。
 			id: "heading-tools",
@@ -1711,6 +1725,19 @@ export default class MyObsidianPlugin extends Plugin {
 				"标题拆分与合并：按 H1-H6 拆分当前笔记并生成索引（子笔记继承 frontmatter）；多选笔记按顺序拼接或按同名标题合并；文件夹树合并；展开 [[笔记#标题]]。",
 			desktopOnly: false,
 			cls: HeadingToolsPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// 任务中心（2026-12-13 自建）：在已有 Tasks 语法之上补 Task Board/
+			// TaskNotes/Day Planner/Task Marker/Reminder 的常用能力。bootAfter
+			// 确保 Tasks 先注册查询语言与命令，任务中心只读写普通 checkbox。
+			id: "task-center",
+			name: "Task Center",
+			manifest: { version: "0.1.0" },
+			summary:
+				"任务中心：兼容 Tasks 语法，提供收件箱/今天/即将/看板/日历/已完成视图；快速新建、勾选完成、看板拖拽改状态、右键改日期/优先级、到期提醒。",
+			desktopOnly: false,
+			bootAfter: "tasks",
+			cls: TaskCenterPlugin as unknown as ModuleDescriptor["cls"],
 		},
 		{
 			// 版本与冲突中心（2026-12-04 自建）：合并 save-control 快照、git 历史
