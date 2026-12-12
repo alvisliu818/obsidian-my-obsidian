@@ -21,7 +21,10 @@
  *     (`key:: {"yaml":"key:\n  image: x"}`), so every top-level key stays
  *     visible and editable; an untouched fragment is written back byte for
  *     byte, an edited one replaces exactly those lines;
- *   - `tine.*` keys are Tine's own page metadata and stay hidden.
+ *   - `tine.*` keys are Tine's own page metadata and stay hidden;
+ *   - a top-level key outside Tine's `key::` grammar (a colon, a space, a
+ *     quote) gets a reversible hex alias in the preamble and is shown under
+ *     its real name in the property panel; its value stays a raw YAML fragment.
  *
  * The header is edited line by line, not re-serialized, so comments, ordering,
  * quoting and every untouched key survive a save byte for byte. Keys added in
@@ -93,8 +96,41 @@ export function splitFrontmatter(text: string): FrontmatterParts {
 /** A Logseq page-property line: column zero, `key:: value`. */
 const PROPERTY_LINE = /^([^\s:#][^:]*?)[ \t]*::[ \t]?(.*)$/;
 
-/** A YAML top-level key. Column zero, no list dash, no comment. */
-const YAML_KEY = /^(?![\s#-])([^:]+?)[ \t]*:(?:[ \t]*(.*))?$/;
+/**
+ * Tine's property-line grammar only accepts letters, marks, digits, `_`, `.`,
+ * `/` and `-` in a key. A YAML key with a colon, space or quote therefore gets
+ * a reversible alias in the preamble, and the row's label is decoded again in
+ * the page-properties panel. The alias value is the entry's raw YAML, so the
+ * edit path is the same as any other complex property.
+ */
+const YAML_KEY_ALIAS = "__yaml_key__";
+const TINE_PROPERTY_KEY = /^[\p{L}\p{M}\p{N}_./-]+$/u;
+
+function needsKeyAlias(key: string): boolean {
+	return key !== key.trim() || !TINE_PROPERTY_KEY.test(key) || key.startsWith(YAML_KEY_ALIAS);
+}
+
+function tineKeyFor(key: string): string {
+	if (!needsKeyAlias(key)) return key;
+	const hex = Array.from(new TextEncoder().encode(key), (byte) =>
+		byte.toString(16).padStart(2, "0"),
+	).join("");
+	return `${YAML_KEY_ALIAS}${hex}`;
+}
+
+/** Decode a preamble key back to the YAML key it stands for, or null. */
+export function yamlKeyFromTine(key: string): string | null {
+	if (!key.startsWith(YAML_KEY_ALIAS)) return null;
+	const hex = key.slice(YAML_KEY_ALIAS.length);
+	if (!hex || hex.length % 2 !== 0 || /[^0-9a-f]/i.test(hex)) return null;
+	const bytes = new Uint8Array(hex.length / 2);
+	for (let i = 0; i < bytes.length; i++) bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+	try {
+		return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+	} catch {
+		return null;
+	}
+}
 
 const BLOCK_ITEM = /^[ \t]*-[ \t]+(.+)$/;
 
@@ -194,6 +230,51 @@ function classifyValue(valueText: string): ValueType {
 	return "scalar";
 }
 
+/**
+ * One top-level YAML mapping line → key and the text after its colon.
+ *
+ * A quoted key may contain `:` and spaces (`"a:b"`, `'my key'`); a plain key
+ * may contain a colon that is not followed by a space (`a:b: value`). Finding
+ * the separator instead of taking the first colon is what keeps such keys
+ * intact for the alias path above.
+ */
+function topLevelKeyLine(line: string): { key: string; value: string } | null {
+	if (!line.trim() || line.startsWith(" ") || line.startsWith("\t")) return null;
+	if (line.startsWith("#") || line.startsWith("-")) return null;
+	const quote = line[0] === '"' || line[0] === "'" ? line[0] : null;
+	if (quote) {
+		let end = 1;
+		while (end < line.length) {
+			if (quote === '"' && line[end] === "\\") {
+				end += 2;
+				continue;
+			}
+			if (line[end] === quote) {
+				if (quote === "'" && line[end + 1] === "'") {
+					end += 2;
+					continue;
+				}
+				break;
+			}
+			end++;
+		}
+		if (end >= line.length) return null;
+		let colon = end + 1;
+		while (line[colon] === " " || line[colon] === "\t") colon++;
+		if (line[colon] !== ":") return null;
+		const key = unquote(line.slice(0, end + 1));
+		return key ? { key, value: line.slice(colon + 1) } : null;
+	}
+	for (let i = 0; i < line.length; i++) {
+		if (line[i] !== ":") continue;
+		const next = line[i + 1];
+		if (next !== undefined && next !== " " && next !== "\t") continue;
+		const key = line.slice(0, i).trim();
+		return key ? { key, value: line.slice(i + 1) } : null;
+	}
+	return null;
+}
+
 function parseHeader(yaml: string): HeaderBlock[] {
 	if (yaml === "") return [];
 	const lines = yaml.split(/\r?\n/);
@@ -201,17 +282,17 @@ function parseHeader(yaml: string): HeaderBlock[] {
 	let index = 0;
 	while (index < lines.length) {
 		const line = lines[index];
-		const match = line.trim() && !line.startsWith(" ") && !line.startsWith("\t") ? YAML_KEY.exec(line) : null;
-		if (!match) {
+		const parsed = topLevelKeyLine(line);
+		if (!parsed) {
 			blocks.push({ kind: "raw", lines: [line] });
 			index++;
 			continue;
 		}
 		const entry: HeaderEntry = {
 			kind: "entry",
-			key: match[1].trim(),
+			key: parsed.key,
 			type: "scalar",
-			value: match[2] ?? "",
+			value: parsed.value,
 			items: [],
 			lines: [line],
 		};
@@ -256,6 +337,9 @@ function listTextItem(item: string): string {
 
 /** The value Tine shows for one entry. */
 function propertyValueOf(entry: HeaderEntry): string {
+	// A key Tine's grammar cannot name stays one opaque YAML fragment, whatever
+	// its value shape is: the row label is decoded, the value is edited as YAML.
+	if (needsKeyAlias(entry.key)) return JSON.stringify({ [RAW_VALUE_KEY]: entry.lines.join("\n") });
 	if (entry.type === "list") return entry.items.map(listTextItem).join(", ");
 	if (entry.type === "null") return "";
 	if (entry.type === "other") return JSON.stringify({ [RAW_VALUE_KEY]: entry.lines.join("\n") });
@@ -288,7 +372,8 @@ export function headerToPreamble(header: string): string {
 	for (const block of blocks) {
 		if (block.kind !== "entry" || !representable(block)) continue;
 		const value = propertyValueOf(block);
-		lines.push(value ? `${block.key}:: ${value}` : `${block.key}::`);
+		const key = tineKeyFor(block.key);
+		lines.push(value ? `${key}:: ${value}` : `${key}::`);
 	}
 	return lines.join("\n");
 }
@@ -404,7 +489,7 @@ function yamlEntries(yaml: string): Array<[string, string]> {
 	const entries: Array<[string, string]> = [];
 	for (const block of parseHeader(yaml)) {
 		if (block.kind !== "entry" || !representable(block)) continue;
-		entries.push([block.key, propertyValueOf(block)]);
+		entries.push([tineKeyFor(block.key), propertyValueOf(block)]);
 	}
 	return entries;
 }
@@ -486,12 +571,15 @@ export function mergeProperties(
 			lines.push(...block.lines);
 			continue;
 		}
-		const value = saved.get(block.key);
+		const savedKey = tineKeyFor(block.key);
+		const value = saved.get(savedKey);
 		if (value === undefined) continue; // deleted in Tine
-		written.add(block.key);
+		written.add(savedKey);
 		// 未改动的键保留磁盘上的原始排版：block list 仍是 block list，
 		// 注释、缩进和引号都不因为一次 round-trip 被重排。
 		if (value === propertyValueOf(block)) lines.push(...block.lines);
+		else if (needsKeyAlias(block.key))
+			lines.push(...(rawLines(value) ?? block.lines));
 		else if (block.type === "other") lines.push(...rewriteRawEntry(block, value));
 		else lines.push(rewriteEntry(block, value));
 	}
@@ -501,6 +589,12 @@ export function mergeProperties(
 		// 否则新建的页面在重启后无法被 locateSectionsPages 找到。
 		const persisted = key.trim().toLowerCase() === "tine.journal-sections";
 		if (written.has(key) || (isHiddenKey(key) && !persisted)) continue;
+		// 别名 key 的价值就是它携带的 YAML 原文；用户新加这种行时按原文落盘。
+		if (yamlKeyFromTine(key) !== null) {
+			const raw = rawLines(value);
+			if (raw) lines.push(...raw);
+			continue;
+		}
 		if (!value) {
 			lines.push(`${key}:`);
 			continue;
@@ -546,7 +640,7 @@ function preambleLines(
 	for (const block of blocks) {
 		// A Logseq preamble has no syntax for a raw YAML fragment; that mode is
 		// the explicit "no Obsidian frontmatter" choice.
-		if (block.kind !== "entry" || block.type === "other" || !representable(block)) continue;
+		if (block.kind !== "entry" || block.type === "other" || needsKeyAlias(block.key) || !representable(block)) continue;
 		const value = saved.get(block.key);
 		if (value === undefined) continue;
 		written.add(block.key);
@@ -555,6 +649,7 @@ function preambleLines(
 	for (const [key, value] of entries) {
 		const persisted = key.trim().toLowerCase() === "tine.journal-sections";
 		if (written.has(key) || (isHiddenKey(key) && !persisted)) continue;
+		if (yamlKeyFromTine(key) !== null) continue;
 		lines.push(value ? `${key}:: ${value}` : `${key}::`);
 	}
 	return lines;

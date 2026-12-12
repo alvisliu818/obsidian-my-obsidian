@@ -69,6 +69,37 @@ describe("headerToPreamble", () => {
 	it("is empty for a note without frontmatter", () => {
 		expect(headerToPreamble("")).toBe("");
 	});
+
+	it("gives colon and space keys a reversible alias", () => {
+		const raw = header(['"a:b": colon-key', '"my key": spaced'].join("\n"));
+		const shown = headerToPreamble(raw);
+		expect(shown).toContain('__yaml_key__613a62:: {"yaml":"\\"a:b\\": colon-key"}');
+		expect(shown).toContain('__yaml_key__6d79206b6579:: {"yaml":"\\"my key\\": spaced"}');
+		expect(mergeProperties(raw, pageTextForTine(raw, "- 块\n")).header).toBe(raw);
+	});
+
+	it("edits an aliased key through its raw YAML fragment", () => {
+		const raw = header(['"a:b": colon-key', '"my key": spaced'].join("\n"));
+		const preamble = headerToPreamble(raw).replace("colon-key", "colon2");
+		const merged = mergeProperties(raw, `${preamble}\n\n- 块\n`).header;
+		expect(merged).toContain('"a:b": colon2');
+		expect(merged).toContain('"my key": spaced');
+	});
+
+	it("aliases a real key that already looks like an alias", () => {
+		const raw = header(['__yaml_key__613a62: literal', '"a:b": colon-key'].join("\n"));
+		const shown = headerToPreamble(raw);
+		expect(shown).toContain('__yaml_key__5f5f79616d6c5f6b65795f5f363133613632::');
+		expect(mergeProperties(raw, pageTextForTine(raw, "- 块\n")).header).toBe(raw);
+	});
+
+	it("aliases plain colon and single-quoted keys without touching them", () => {
+		const raw = header(["a:b: plain-colon", "'single key': quoted"].join("\n"));
+		const shown = headerToPreamble(raw);
+		expect(shown).toContain("__yaml_key__613a62::");
+		expect(shown).toContain("__yaml_key__73696e676c65206b6579::");
+		expect(mergeProperties(raw, pageTextForTine(raw, "- 块\n")).header).toBe(raw);
+	});
 });
 
 describe("pageTextForTine", () => {
