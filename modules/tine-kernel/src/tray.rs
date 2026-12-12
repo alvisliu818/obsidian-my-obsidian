@@ -88,7 +88,7 @@ unsafe fn add_icon(hwnd: HWND) {
     data.uID = TRAY_ID;
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.uCallbackMessage = WM_APP + 1;
-    // 优先用编译进 exe 的 Tine 图标；加载失败才退回 Windows 通用图标。
+    // 优先用编译进 exe 的内核图标（CPU 芯片 + K）；加载失败才退回 Windows 通用图标。
     data.hIcon = match crate::tray_icon::load() {
         Some(icon) => {
             TRAY_CUSTOM_ICON.store(icon.0 as u64, Ordering::Relaxed);

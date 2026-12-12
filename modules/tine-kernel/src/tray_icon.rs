@@ -1,17 +1,20 @@
-//! 内核托盘图标：把 Tine 的 32×32 图标以 ICO(DIB) 资源嵌进 exe，运行时用
+//! 内核托盘图标：一枚自绘的 CPU 芯片（琥珀色核心 + K），把 16/20/24/32/40/
+//! 48/64/256 多尺寸 ICO(DIB) 资源嵌进 exe，运行时用
 //! `CreateIconFromResourceEx` 还原成 HICON。
 //!
 //! 不用 `LoadIconW(IDI_APPLICATION)`：那是 Windows 通用空白应用图标，托盘里
-//! 和别的后台程序长得一样。图标资源由 `assets/tray.ico` 提供（32bpp、单帧
-//! 32×32，无外部 DLL/rc.exe 依赖）。
+//! 和别的后台程序长得一样。图标资源由 `assets/tray.ico` 提供（32bpp、多帧，
+//! 无外部 DLL/rc.exe 依赖）。小尺寸帧会省略字母 K，只保留「芯片 + 发光核心」，
+//! 避免 16px 下糊成一团。
 
 #![cfg(windows)]
 
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateIconFromResourceEx, DestroyIcon, HICON, LR_DEFAULTCOLOR,
+    CreateIconFromResourceEx, DestroyIcon, GetSystemMetrics, HICON, LR_DEFAULTCOLOR, SM_CXSMICON,
+    SM_CYSMICON,
 };
 
-/// 生成的单帧 ICO：ICONDIR(6) + ICONDIRENTRY(16) + BITMAPINFOHEADER + XOR + AND。
+/// 生成的 ICO：ICONDIR(6) + N×ICONDIRENTRY(16) + 每帧 BITMAPINFOHEADER + XOR + AND。
 const TRAY_ICO: &[u8] = include_bytes!("../assets/tray.ico");
 
 fn u16_at(bytes: &[u8], offset: usize) -> Option<u16> {
@@ -24,11 +27,15 @@ fn u32_at(bytes: &[u8], offset: usize) -> Option<u32> {
     Some(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
 }
 
-/// 从内嵌 ICO 里挑最接近 32×32 的一帧，转成 HICON；失败返回 None 由调用方回退。
+/// 从内嵌 ICO 里挑最接近系统小图标尺寸的一帧，转成 HICON；失败返回 None 由调用方回退。
 pub fn load() -> Option<HICON> {
     if TRAY_ICO.len() < 6 || u16_at(TRAY_ICO, 2)? != 1 {
         return None;
     }
+    // 托盘实际用 SM_CXSMICON（100% 为 16，150% 为 24，200% 为 32）。
+    // 选最接近的帧，避免把 32 缩小到 16 时字母/引脚糊掉。
+    let target_width = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16);
+    let target_height = unsafe { GetSystemMetrics(SM_CYSMICON) }.max(16);
     let count = u16_at(TRAY_ICO, 4)? as usize;
     let mut best: Option<(i32, usize, usize, i32, i32)> = None;
     for index in 0..count {
@@ -42,8 +49,9 @@ pub fn load() -> Option<HICON> {
         if size == 0 || offset.checked_add(size)? > TRAY_ICO.len() {
             continue;
         }
-        // 32×32 是托盘最常用的基准尺寸；其余按面积接近程度排序。
-        let score = (width - 32).abs() * 1000 + (height - 32).abs() * 10 + width;
+        let score = (width - target_width).abs() * 1000
+            + (height - target_height).abs() * 10
+            + width;
         if best.map_or(true, |(best_score, ..)| score < best_score) {
             best = Some((score, offset, size, width, height));
         }
