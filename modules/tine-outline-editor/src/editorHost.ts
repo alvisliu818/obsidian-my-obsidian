@@ -485,6 +485,10 @@ export class TineEditorHost {
   private async pageIdentity(file: TFile): Promise<{ name: string; kind: "journal" | "page" }> {
     const normalized = file.path.replace(/\\/g, "/");
     const guessed: "journal" | "page" = /(^|\/)journals\//i.test(normalized) ? "journal" : "page";
+    // A page's `title` is the name Tine displays (and the name a later reload
+    // forgets). Use it for the route too, so one physical file keeps one page
+    // slot whether it was opened from the tree, a reload, or a cold mount.
+    const title = guessed === "page" ? await this.displayNameFromDisk(file) : "";
     // The numeric filename is the display name only when the graph's journal
     // title format is `yyyy_MM_dd`. Any other format makes the WASM graph call
     // the same file `Dec 9th, 2026`; guessing here would make Tine's cold route
@@ -496,13 +500,28 @@ export class TineEditorHost {
     ) {
       return { name: file.basename, kind: "journal" };
     }
+    // Obsidian lets two notes share a basename or a `title`; Tine's name owner
+    // would answer only one of them. Ask for this exact path first, so opening
+    // `a/Same.md` never returns the DTO of `b/Same.md`.
+    try {
+      const reply = await kernelCall("pageByPath", { path: normalized }, 8_000);
+      const dto = reply.json as { id?: string; name?: string; kind?: string } | null;
+      if (reply.found && dto && (!dto.id || dto.id === normalized)) {
+        return {
+          name: title || dto.name || file.basename,
+          kind: dto.kind === "journal" ? "journal" : "page",
+        };
+      }
+    } catch {
+      // An older kernel has no path read; fall back to the name query below.
+    }
     for (const kind of [guessed, guessed === "journal" ? "page" : "journal"] as const) {
       try {
         const reply = await kernelCall("page", { name: file.basename, kind }, 8_000);
         const dto = reply.json as { id?: string; name?: string; kind?: string } | null;
         if (reply.found && dto && (!dto.id || dto.id === normalized)) {
           return {
-            name: dto.name || file.basename,
+            name: title || dto.name || file.basename,
             kind: dto.kind === "journal" ? "journal" : "page",
           };
         }
@@ -510,7 +529,7 @@ export class TineEditorHost {
         // Fall through to the basename; a missing DTO must not block opening.
       }
     }
-    return { name: file.basename, kind: guessed };
+    return { name: title || file.basename, kind: guessed };
   }
 
   /**

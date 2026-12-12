@@ -98,6 +98,7 @@ Tine 客户端使用 `tine.` 前缀：
 
 - **mail 事件**：PageHost 的回包与主动推送以 SSE `page-mail` 广播，不再写 stdout；
 - **页面读取**：`host.open` 走 PageHost，页面 DTO 的 `pre_block` 保留磁盘上的 YAML 原文；
+  `tine.pageByPath` 按物理路径读 DTO，同名 basename / 同名 `title` 时不会落到另一个 owner；
 - **页面写入**：`host.submit` / `host.move` 直接写 vault 里的 Markdown，宿主不再参与页面写盘；
 - **删除**：`host.delete` / `host.deleteFile` 复用 `tine_graph_features::pages` 的期望版本检查；
 - **配置**：PageHost 运行时 `config.set` 只把新值补进 `meta_json` 缓存，不重开 `Store`

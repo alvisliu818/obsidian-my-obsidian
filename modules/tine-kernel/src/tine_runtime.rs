@@ -164,6 +164,7 @@ impl TineRuntime {
             }),
             "config.set" => self.config_set(body),
             "page" => self.page(body),
+            "pageByPath" => self.page_by_path(body),
             "resolve" => self.resolve(body),
             "backlinks" => self.backlinks(body),
             "unlinked" => self.unlinked(body),
@@ -268,6 +269,29 @@ impl TineRuntime {
                 "json": serde_json::to_value(&page).unwrap_or(Value::Null),
             }),
             Ok(None) => json!({"ok": true, "found": false}),
+            Err(error) => json!({"ok": false, "error": format!("{error:?}")}),
+        }
+    }
+
+    /// Read the exact physical file, ignoring name resolution. Obsidian lets
+    /// two notes share a basename or a `title`; Tine's name owner would answer
+    /// the other note for such a pair, so the host pins the path first.
+    fn page_by_path(&self, body: &Value) -> Value {
+        let path = body.get("path").and_then(Value::as_str).unwrap_or("");
+        if path.is_empty() {
+            return json!({"ok": false, "error": "page path missing"});
+        }
+        let Some(store) = self.store.as_deref() else {
+            return json!({"ok": false, "error": "store not open"});
+        };
+        use tine_graph_features::page_read_wire::{get_page_by_path, PageSource};
+        match get_page_by_path(PageSource::Live(store), PageId::from(path)) {
+            Ok(answer) => json!({
+                "ok": true,
+                "found": answer.page.is_some(),
+                "source": answer.source,
+                "json": serde_json::to_value(&answer.page).unwrap_or(Value::Null),
+            }),
             Err(error) => json!({"ok": false, "error": format!("{error:?}")}),
         }
     }
