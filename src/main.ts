@@ -41,6 +41,7 @@ import type {
 	ModuleDiagnosticRow,
 	SettingsSnapshotInfo,
 } from "./diagnosticsTypes";
+import { COMMUNITY_PREBUILT_MODULES } from "./communityPrebuilt";
 
 import VirtualTreePlugin from "../modules/virtual-tree/src/main";
 import CodeEditorPlugin from "../modules/code-editor/src/main";
@@ -576,6 +577,12 @@ const COMMAND_ID_REMAP: Record<string, Record<string, string>> = {
 	browser: { "find-in-page": "browser-find-in-page" },
 	// 插入链接:md-editor 保留,Excalidraw 的改名
 	excalidraw: { "insert-link": "excalidraw-insert-link" },
+	// 只读切换:md-editor 保留,Advanced Canvas 的改名
+	"advanced-canvas": { "toggle-readonly": "advanced-canvas-toggle-readonly" },
+	// 发布说明:audio-recorder 保留,Smart Connections 的改名
+	"smart-connections": { "show-release-notes": "smart-connections-show-release-notes" },
+	// 缩放:browser 的网页缩放保留,PDF++ 的 PDF 缩放改名
+	"pdf-plus": { "zoom-in": "pdf-plus-zoom-in", "zoom-out": "pdf-plus-zoom-out" },
 	// 开始同步:EasySync 面向用户、保留原名;sync-engine 的内核命令改名
 	"sync-engine": { "start-sync": "sync-engine-start-sync" },
 	// 删除空文件夹:ARDH 的保留,Find Unlinked Files 的改名
@@ -1747,6 +1754,11 @@ export default class MyObsidianPlugin extends Plugin {
 			desktopOnly: true,
 			cls: TineOutlinePlugin as unknown as ModuleDescriptor["cls"],
 		},
+		// 社区预构建模块（2026-12-12）：QuickAdd、Meta Bind、PDF++、Tasks、
+		// Linter、Smart Connections、Advanced Tables、Hover Editor、Kanban、
+		// Advanced Canvas。Release main.js 落在各模块 main.cjs，载入失败的
+		// 模块整段消失，其余模块照常。
+		...COMMUNITY_PREBUILT_MODULES,
 	];
 
 	/**
@@ -2929,6 +2941,21 @@ export default class MyObsidianPlugin extends Plugin {
 				delete pluginsMap["obsidian-excalidraw-plugin"];
 			}
 		}
+		// 通用兼容别名：只摘仍指向本模块实例的键，独立版实例不误删。
+		{
+			const pluginsMap = (this.app as App).plugins?.plugins as
+				| Record<string, unknown>
+				| undefined;
+			if (pluginsMap) {
+				for (const d of this.descriptors) {
+					const inst = this.live.get(d.id);
+					if (!inst) continue;
+					for (const alias of d.compatIds ?? []) {
+						if (pluginsMap[alias] === inst) delete pluginsMap[alias];
+					}
+				}
+			}
+		}
 		for (const [id, inst] of this.live) {
 			// 同步部分（children/_events/onunload 的前半段）必须在 enablePlugin
 			// 之前跑完：BRAT 更新就是 disable → enable，视图类型晚一步释放就会
@@ -3556,7 +3583,52 @@ export default class MyObsidianPlugin extends Plugin {
 				// 旧版 bundle 卸载时不会回收视图类型；升级后的第一次启动由这里
 				// 清掉遗留项，否则 BRAT 更新后仍然只能重启 Obsidian。
 				if (firstInThisBoot) host.dropStaleViewType(type);
-				registerViewOfModule.call(inst, type, creator);
+				// Smart Connections 3.0.80 的 ConnectionsView 在 workspace 恢复
+				// 标签页时会先于 SmartEnv.load() 完成触发 render_view()，此时
+				// env.smart_sources 还不存在，上游会直接 `this.env.smart_sources.get`
+				// 抛 TypeError。这里只给该视图加一个「等 env 就绪再首次渲染」的
+				// 门闩；后续 normal render 原样透传，不改变上游语义。
+				let finalCreator = creator;
+				if (
+					d.id === "smart-connections" &&
+					type === "smart-connections-view" &&
+					typeof creator === "function"
+				) {
+					const createView = creator as (leaf: unknown) => unknown;
+					finalCreator = (leaf: unknown) => {
+						const view = createView(leaf) as {
+							plugin?: { env?: { smart_sources?: unknown } };
+							render_view?: (...args: unknown[]) => unknown;
+							__scEnvGate?: boolean;
+						};
+						if (view && !view.__scEnvGate && typeof view.render_view === "function") {
+							view.__scEnvGate = true;
+							const originalRender = view.render_view;
+							let pendingArgs: unknown[] | null = null;
+							let retryTimer: number | null = null;
+							view.render_view = (...args: unknown[]) => {
+								if (view.plugin?.env?.smart_sources) {
+									return originalRender.apply(view, args);
+								}
+								pendingArgs = args;
+								const tryRender = (): void => {
+									if (!view.plugin?.env?.smart_sources) {
+										retryTimer = window.setTimeout(tryRender, 500);
+										return;
+									}
+									retryTimer = null;
+									const nextArgs = pendingArgs ?? [];
+									pendingArgs = null;
+									void originalRender.apply(view, nextArgs);
+								};
+								if (retryTimer === null) retryTimer = window.setTimeout(tryRender, 500);
+								return undefined;
+							};
+						}
+						return view;
+					};
+				}
+				registerViewOfModule.call(inst, type, finalCreator);
 			};
 		}
 		// 命令注册同理：所有模块共用一个插件 id，`addCommand` 的 id 撞车会被
@@ -3599,6 +3671,15 @@ export default class MyObsidianPlugin extends Plugin {
 		// 只为本模块置位，避免改变其它模块的 Component.addChild 语义。
 		if (d.id === "excalidraw") {
 			(inst as unknown as { _loaded?: boolean })._loaded = true;
+		}
+		// Smart Connections 3.0.80：SmartEnv.load() 直接读
+		// `app.workspace.protocolHandlers.has(...)`，但 Obsidian 1.15 的
+		// workspace 没有暴露这个内部 Map（独立版同样会在这里抛
+		// "reading 'has'" 并让 env 停在 init）。补一个空 Map 只影响这次
+		// 重复注册判断；真正的协议处理器仍走 registerObsidianProtocolHandler。
+		if (d.id === "smart-connections") {
+			const ws = this.app.workspace as unknown as { protocolHandlers?: Map<string, unknown> };
+			if (!ws.protocolHandlers) ws.protocolHandlers = new Map();
 		}
 		// 启动性能观测（2026-11-06）：逐模块 onload 耗时——「界面出现慢」的
 		// 分段定位。全量在 host.moduleInitMs（探针可读），≥150ms 打 console.info
@@ -3648,6 +3729,22 @@ export default class MyObsidianPlugin extends Plugin {
 			}
 		}
 		this.live.set(d.id, inst);
+		// 通用兼容别名：社区模块收编后仍保留上游插件 id。外部插件/用户脚本
+		// 经常直接查 `app.plugins.plugins["obsidian-tasks-plugin"]`；独立版仍
+		// 启用时键已存在（模块也被 skip），这里不覆盖。
+		const compatPluginsMap = (this.app as App).plugins?.plugins as
+			| Record<string, unknown>
+			| undefined;
+		if (compatPluginsMap) {
+			for (const alias of d.compatIds ?? []) {
+				if (alias in compatPluginsMap) continue;
+				Object.defineProperty(compatPluginsMap, alias, {
+					get: () => this.live.get(d.id),
+					configurable: true,
+					enumerable: false,
+				});
+			}
+		}
 		// Excalidraw 2.29.4：上游内部与脚本生态按旧插件 id 查实例；宿主单 id
 		// 下保留只读兼容别名，指向本模块实例。独立版仍启用时模块被 skip，
 		// 不会覆盖 app.plugins.plugins 里独立版自己的键。

@@ -102,6 +102,13 @@ export interface ModuleDescriptor {
 	 */
 	migrateFrom?: string;
 	/**
+	 * 兼容别名：上游插件 id（可多个）。模块启动后由宿主在
+	 * `app.plugins.plugins` 上挂只读 getter，指向本模块实例；外部插件和用户
+	 * 脚本继续按 `app.plugins.plugins["obsidian-tasks-plugin"]` 等旧路径查找。
+	 * 独立版仍启用时键已存在，不覆盖。
+	 */
+	compatIds?: string[];
+	/**
 	 * 若该 id 的独立插件仍在库的启用列表里，本模块本次不启动。
 	 *
 	 * 少数插件（Templater、Dataview 的完整版等）在独立版与合并版同时 onload

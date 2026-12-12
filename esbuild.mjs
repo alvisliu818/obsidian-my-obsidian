@@ -801,6 +801,11 @@ const context = await esbuild.context({
           : mobileGitSave
             ? (process.env.MOBILE_OUT || "dist-release/mobile-git-save/main.js")
             : "main.js",
+  // 社区预构建产物里有按 `constructor.name` 推导 collection/item 类型的
+  // 代码（Smart Connections 的 SmartSources）。production 再压缩会把
+  // SmartSources 改名为 aFm，导致 item_type 查不到；keepNames 只保留
+  // 函数/类 .name，不阻止变量名压缩，体量增加很小。
+  keepNames: prod,
   minify: prod,
 });
 
