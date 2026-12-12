@@ -7,7 +7,7 @@
  * references, backlinks, queries and search exactly as upstream Tine computes
  * them, while the bytes on disk stay Obsidian's files.
  */
-import type { App, TFile } from "obsidian";
+import type { App, EventRef, TFile } from "obsidian";
 import { normalizePath, TFile as TFileClass } from "obsidian";
 import { vaultPathFromFileUrl } from "./filePath";
 import {
@@ -212,6 +212,8 @@ export class TineBridge {
   private shortcutWaiter: { id: number; settle: (rows: TineShortcutCatalogRow[]) => void } | null = null;
   private pingSeq = 0;
   private readonly kernelEventOff: () => void;
+  /** `.obsidian/types.json` 变化时把新类型推给 Tine 的页面属性行。 */
+  private readonly typesWatcher: EventRef;
   /** 最近一次 page-mail 的 key → 时间；用于判断 Open 是否真的没有回执。 */
   private readonly mailSeen = new Map<string, number>();
 
@@ -319,6 +321,14 @@ export class TineBridge {
     this.hostWindow.addEventListener("message", this.onMessage);
     // PageHost 在内核里写盘后发 page-mail；转换 pre_block 后推给 iframe。
     this.kernelEventOff = onKernelEvent((event) => this.onKernelEvent(event));
+    this.typesWatcher = this.app.vault.on("modify", (file) => {
+      if (file.path !== `${this.app.vault.configDir}/types.json`) return;
+      void this.readCoreMeta()
+        .then((meta) => {
+          if (meta) this.notify("graph.meta", meta);
+        })
+        .catch(() => undefined);
+    });
   }
 
   /**
@@ -498,6 +508,7 @@ export class TineBridge {
     this.readyWaiters.clear();
     this.hostWindow.removeEventListener("message", this.onMessage);
     this.kernelEventOff();
+    this.app.vault.offref(this.typesWatcher);
   }
 
   /**
@@ -852,8 +863,10 @@ export class TineBridge {
         this.timing(`graph.config key=${flags.key} enabled=${String(flags.enabled)}`);
         const meta = reply.json ?? null;
         if (meta) {
-          this.onCoreMeta?.(meta);
-          this.notify("graph.meta", meta);
+          const enriched = await this.enrichCoreMeta(meta);
+          reply.json = enriched;
+          this.onCoreMeta?.(enriched);
+          this.notify("graph.meta", enriched);
         }
         return reply;
       }
@@ -1404,8 +1417,36 @@ export class TineBridge {
   /** 内核里那份 GraphMeta：插件设置页用它显示「逻辑取消缩进 / 引用悬浮预览」。 */
   async readCoreMeta(): Promise<unknown> {
     const meta = (await kernelCall("meta", {})).json ?? null;
-    if (meta) this.onCoreMeta?.(meta);
-    return meta;
+    if (!meta) return meta;
+    const enriched = await this.enrichCoreMeta(meta);
+    this.onCoreMeta?.(enriched);
+    return enriched;
+  }
+
+  /** 给内核 meta 补上 `.obsidian/types.json` 里的属性类型；Tine 只读展示。 */
+  private async enrichCoreMeta(meta: unknown): Promise<unknown> {
+    if (!meta || typeof meta !== "object") return meta;
+    return {
+      ...(meta as Record<string, unknown>),
+      obsidian_property_types: await this.readObsidianPropertyTypes(),
+    };
+  }
+
+  /** `.obsidian/types.json` 的 `types` 表；没有或读坏时返回空表。 */
+  private async readObsidianPropertyTypes(): Promise<Record<string, string>> {
+    const path = `${this.app.vault.configDir}/types.json`;
+    try {
+      const raw = await this.app.vault.adapter.read(path);
+      const parsed = JSON.parse(raw) as { types?: unknown };
+      if (!parsed || typeof parsed.types !== "object" || parsed.types === null) return {};
+      const types: Record<string, string> = {};
+      for (const [key, value] of Object.entries(parsed.types as Record<string, unknown>)) {
+        if (typeof value === "string" && value) types[key.trim().toLowerCase()] = value;
+      }
+      return types;
+    } catch {
+      return {};
+    }
   }
 
   /** 写 config.edn（内核重开库后回传新 meta），并把新 meta 推给正在跑的 iframe。 */
@@ -1417,8 +1458,10 @@ export class TineBridge {
     this.timing(`graph.config key=${key} enabled=${enabled}`);
     const meta = reply.json ?? null;
     if (meta) {
-      this.onCoreMeta?.(meta);
-      this.notify("graph.meta", meta);
+      const enriched = await this.enrichCoreMeta(meta);
+      this.onCoreMeta?.(enriched);
+      this.notify("graph.meta", enriched);
+      return enriched;
     }
     return meta;
   }

@@ -12,7 +12,18 @@ import type { GraphRead } from "@tine/publishedGraphRpc";
 import type { BrowserGraph } from "@tine/render/wasm-core/lsdoc_wasm";
 import type { PageDto, PageRead, PageReadSource, ResolvedPage } from "@tine/types";
 import type { PageRefusal } from "@tine/document";
-import { rpc } from "./rpc";
+import { graphMeta, setGraphMeta } from "@tine/graphSession";
+import { onHostEvent, rpc } from "./rpc";
+
+// `.obsidian/types.json` 改过之后宿主会推一份新 meta；只更新类型表，
+// 不碰 Tine 自己维护的其它图配置。
+onHostEvent((name, payload) => {
+  if (name !== "graph.meta") return;
+  const types = (payload as { obsidian_property_types?: unknown } | null)?.obsidian_property_types;
+  if (!types || typeof types !== "object") return;
+  const current = graphMeta();
+  if (current) setGraphMeta({ ...current, obsidian_property_types: types as Record<string, string> });
+});
 
 /** A call on a session a window reload retired: refused before the core runs. */
 export class RetiredGraph extends Error {}
@@ -120,6 +131,21 @@ function openSession(session: number) {
     read: ((call) =>
       use(async (graph) => {
         const method = String(call[0]);
+        // Tine 的 GraphMeta 来自 WASM 图，不知道 Obsidian 的 `.obsidian/types.json`。
+        // 在宿主适配层补一次只读类型表，页面属性行才能显示 text/number 徽标。
+        if (method === "graph_meta_json") {
+          const local = JSON.parse(graph.graph_meta_json()) as Record<string, unknown>;
+          const host = await rpc<{ obsidian_property_types?: Record<string, string> }>(
+            "graph.meta",
+            {},
+          ).catch(() => null);
+          const types = host?.obsidian_property_types;
+          return JSON.stringify(
+            types && Object.keys(types).length
+              ? { ...local, obsidian_property_types: types }
+              : local,
+          );
+        }
         // 路线二：图只有当前页，全库读由常驻内核回答。形状与 wasm 一致
         // （反链是裸 RefGroup[]，清单是 {rev,entries,unreadable}），已取样核对。
         if (kernelMode) {

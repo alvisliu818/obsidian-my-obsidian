@@ -119,6 +119,9 @@ Abstract Folder 读的却是 YAML frontmatter。开启「页面属性与 YAML fr
 - **空 header / BOM / CRLF**：`---` 与 `---` 之间为空、文件带 UTF-8 BOM、或 header 使用 CRLF 的
   笔记都能识别；空 header 不会因为一次保存消失，CRLF 会保留（BOM 在重写 header 时丢弃）。
 - **`tine.*` 隐藏**：以 `tine.` 开头的键不下发到编辑器，属于本模块自己的元数据。
+- **属性类型徽标**：打开 Tine 时读 `.obsidian/types.json`，在页面属性行末尾显示 `text` / `number` /
+  `checkbox` / `date` / `list` / `tags` / `aliases` / `multitext` 的只读徽标；没声明类型的键不显示。
+  Tine 不修改 `types.json`，类型仍由 Obsidian 属性面板管理。
 - **没有 header 的笔记**在 Tine 里加属性会新建 frontmatter；属性全删光则整个 header 一并去掉。
 
 需要直接改整块 YAML 时，用命令 **“Tine：编辑当前页 YAML frontmatter（完整 YAML）”**（文件右键菜单
