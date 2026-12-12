@@ -91,6 +91,7 @@ for (let i = 0; i < 240; i++) {
 // A fresh folder per run: a restored tab or a pending autosave from an earlier
 // run would otherwise flush its own copy over this run's fixture.
 const DIR = `_tine-props-${Date.now()}`;
+console.log("fixture dir:", DIR);
 const NOTE_PATH = `${DIR}/vault-props.md`;
 const PARENT_PATH = `${DIR}/父页面.md`;
 const NOTE = [
@@ -446,9 +447,79 @@ check(
   JSON.stringify(tree)
 );
 
+// ------------------------------------- edit: raw YAML fragment in place
+
+const yamlButton = await view.evaluate(`
+(() => {
+  const row = [...document.querySelectorAll(".page-properties .prop-row")].find((el) =>
+    (el.querySelector(".prop-key")?.textContent || "").trim() === "cover");
+  const button = row?.querySelector(".yaml-property-edit");
+  if (!button) return null;
+  button.scrollIntoView({ block: "center" });
+  button.click();
+  return { clicked: true };
+})()
+`);
+check("raw YAML row offers an edit button", !!yamlButton, JSON.stringify(yamlButton));
+if (yamlButton) {
+  await sleep(400);
+  const editor = await view.evaluate(`
+(() => {
+  const textarea = document.querySelector(".page-properties .yaml-property-input");
+  if (!textarea) return null;
+  const before = textarea.value;
+  const next = "cover:\\n  image: edited.png\\n  alt: 新图";
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  setter.call(textarea, next);
+  textarea.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: next }));
+  return { value: before };
+})()
+`);
+  check("raw YAML editor opens with the entry", editor?.value?.includes("image: photo.png") === true, JSON.stringify(editor));
+  await sleep(300);
+  const typed = await view.evaluate(`
+(() => {
+  const textarea = document.querySelector(".page-properties .yaml-property-input");
+  return textarea ? { value: textarea.value, draft: textarea.dataset.draft ?? null, alive: true } : { alive: false };
+})()
+`);
+  console.log("raw YAML after typing:", JSON.stringify(typed));
+  check("raw YAML editor keeps the typed draft", typed?.draft?.includes("edited.png") === true, JSON.stringify(typed));
+  const saveButton = await view.evaluate(`
+(() => {
+  const button = document.querySelector(".page-properties .yaml-property-save");
+  if (!button) return null;
+  button.click();
+  return { clicked: true };
+})()
+`);
+  check("raw YAML editor has a save button", !!saveButton, JSON.stringify(saveButton));
+  await sleep(600);
+  const afterSave = await view.evaluate(`
+(() => {
+  const row = [...document.querySelectorAll(".page-properties .prop-row")].find((el) =>
+    (el.querySelector(".prop-key")?.textContent || "").trim() === "cover");
+  return {
+    code: row?.querySelector(".yaml-property-value code")?.textContent ?? null,
+    editor: Boolean(document.querySelector(".page-properties .yaml-property-input")),
+  };
+})()
+`);
+  console.log("row after raw save:", JSON.stringify(afterSave));
+  let yamlSaved = "";
+  for (let i = 0; i < 60; i++) {
+    await sleep(500);
+    yamlSaved = await host.evaluate(`(async () => await app.vault.adapter.read(${JSON.stringify(NOTE_PATH)}))()`);
+    if (/^  image: edited\.png$/m.test(yamlSaved)) break;
+  }
+  check("edited raw YAML lands on disk", /^cover:\n  image: edited\.png\n  alt: 新图$/m.test(yamlSaved), yamlSaved.slice(0, 260));
+  if (!/^  image: edited\.png$/m.test(yamlSaved)) console.log("saved after raw edit:\n" + yamlSaved);
+}
+
 // --------------------------------------------------------------- clean up
 
-await host.evaluate(`
+if (!failures.length) {
+  await host.evaluate(`
 (async () => {
   for (const leaf of app.workspace.getLeavesOfType("tine-outline-editor-view")) leaf.detach();
   for (const name of ["vault-props.md", "父页面.md"]) {
@@ -457,6 +528,9 @@ await host.evaluate(`
   }
 })()
 `);
+} else {
+  console.log("kept failing fixture:", DIR);
+}
 
 if (failures.length) {
   console.error("\nproperties probe failed: " + failures.join(", "));

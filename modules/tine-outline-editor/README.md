@@ -110,9 +110,8 @@ Abstract Folder 读的却是 YAML frontmatter。开启「页面属性与 YAML fr
 - **类型**：数字仍是数字，布尔仍是布尔，`[a, b]` / `- a` 两种列表都还是列表。新键若叫
   `tags` / `aliases` / `cssclasses` 且值含逗号，写成 `[a, b]`，Obsidian 才认成标签。
 - **复杂值**：嵌套 map（`cover:` 下一层）、块标量（`|` / `>`）、列表 map、带行内注释的值、锚点
-  不再被隐藏，而是以 JSON 包装的原始 YAML 片段显示成一条属性行，例如
-  `cover:: {"yaml":"cover:\n  image: photo.png"}`。不改就原字节写回；改了片段就替换这条键的
-  原始 YAML 行。所有顶层键因此都能在 Tine 里看到和编辑。
+  不再被隐藏，而是在 Tine 属性行里显示成带 `YAML` 标记的原始片段；点片段后的「编辑」可直接改整段
+  YAML，保存时替换这条键的原始行。不改就原字节写回。所有顶层键因此都能在 Tine 里看到和编辑。
 - **`tine.*` 隐藏**：以 `tine.` 开头的键不下发到编辑器，属于本模块自己的元数据。
 - **没有 header 的笔记**在 Tine 里加属性会新建 frontmatter；属性全删光则整个 header 一并去掉。
 

@@ -154,6 +154,17 @@ describe("mergeProperties", () => {
 		expect(merged.header).toBe(header(["cover:", "  image: new.png", "title: 探针"].join("\n")));
 	});
 
+	it("does not duplicate raw fragments on repeated saves", () => {
+		const withComplex = header(
+			["title: 探针", "cover:", "  image: photo.png", "note: kept # comment"].join("\n"),
+		);
+		const shown = pageTextForTine(withComplex, body);
+		const once = mergeProperties(withComplex, shown);
+		const twice = mergeProperties(once.header + once.body, shown);
+		expect(twice.header).toBe(withComplex);
+		expect(twice.header.match(/^cover:/gm)?.length).toBe(1);
+	});
+
 	it("persists the journal-sections marker despite the hidden tine. prefix", () => {
 		const merged = mergeProperties("", "tine.journal-sections:: true\n\n- 块\n");
 		expect(merged.header).toBe(header("tine.journal-sections: true"));
