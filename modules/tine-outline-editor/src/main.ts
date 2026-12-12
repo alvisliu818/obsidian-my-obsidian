@@ -1376,6 +1376,12 @@ export default class TineOutlinePlugin extends Plugin {
 		return inFolders(file.path, this.settings.folders);
 	}
 
+	/** Whether a Markdown file opts into Tine (page property or folder rule).
+	 * Other modules route through this instead of bypassing Tine's open patch. */
+	async routesFileToTine(file: TFile): Promise<boolean> {
+		return this.routesToTine(file);
+	}
+
 	/** Logseq-style `editor::` property block at the top of the file (mtime-cached). */
 	private async pageEditorChoice(file: TFile): Promise<EditorChoice> {
 		const cached = this.pageChoice.get(file.path);

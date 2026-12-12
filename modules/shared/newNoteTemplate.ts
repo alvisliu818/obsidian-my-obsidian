@@ -1,4 +1,4 @@
-import { App, normalizePath, TFile, TFolder, type PaneType } from 'obsidian';
+import { App, normalizePath, TFile, TFolder, type PaneType, type WorkspaceLeaf } from 'obsidian';
 
 /**
  * The small surface of Templater's core that a creator needs.  Both the
@@ -151,6 +151,48 @@ export function resolveNewFileFolder(app: App): TFolder {
 }
 
 /**
+ * Open `file` in Tine when its `editor` page property or the Tine folder rule
+ * claims it. New-note callers use this instead of a plain `openFile` so the
+ * first open after writing `editor: tine` cannot fall back to the native
+ * editor while the metadata cache is still catching up.
+ */
+export async function openInTineIfRouted(
+  app: App,
+  leaf: WorkspaceLeaf,
+  file: TFile,
+): Promise<boolean> {
+  const host = (
+    app as unknown as {
+      plugins?: {
+        plugins?: Record<
+          string,
+          {
+            moduleInstance?: (id: string) => {
+              routesFileToTine?: (file: TFile) => Promise<boolean>;
+              openFileIn?: (leaf: WorkspaceLeaf, file: TFile) => Promise<void>;
+            } | null;
+          }
+        >;
+      };
+    }
+  ).plugins?.plugins?.["obsidian-my-obsidian"];
+  const tine = host?.moduleInstance?.("tine-outline-editor");
+  if (
+    typeof tine?.routesFileToTine !== "function" ||
+    typeof tine.openFileIn !== "function"
+  ) {
+    return false;
+  }
+  try {
+    if (!(await tine.routesFileToTine(file))) return false;
+    await tine.openFileIn(leaf, file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Create one vault note, apply the same explicit-or-folder template used by
  * the other new-note entry points, then open it. `createNewMarkdownFile`
  * creates without opening, which keeps the blank note from reaching the Tine
@@ -177,7 +219,9 @@ export async function createVaultNoteWithTemplate(
   await applyNewNoteTemplate(app, file, options.templatePath);
   if (options.open !== false) {
     const leaf = app.workspace.getLeaf(options.newLeaf ?? "tab");
-    await leaf.openFile(file);
+    if (!(await openInTineIfRouted(app, leaf, file))) {
+      await leaf.openFile(file);
+    }
     if (options.activate) {
       app.workspace.setActiveLeaf(leaf, { focus: true });
     }

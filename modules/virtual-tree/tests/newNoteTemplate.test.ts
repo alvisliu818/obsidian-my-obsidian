@@ -19,7 +19,10 @@ function fileAt(path: string, contents = ''): TFile {
   return file;
 }
 
-function fakeApp(opts: { sharedTemplate?: string; rendered?: string } = {}) {
+function fakeApp(
+  opts: { sharedTemplate?: string; rendered?: string; tineRoutes?: boolean } = {},
+) {
+  const tineOpen = vi.fn(async () => undefined);
   const root = Object.assign(new TFolder(), { path: '', name: '', children: [] });
   const files = new Map<string, TFile>();
   const contents = new Map<string, string>();
@@ -58,6 +61,7 @@ function fakeApp(opts: { sharedTemplate?: string; rendered?: string } = {}) {
     },
   };
 
+  const leaf = { openFile: vi.fn(async () => undefined) };
   const app = {
     vault,
     metadataCache: {
@@ -76,7 +80,7 @@ function fakeApp(opts: { sharedTemplate?: string; rendered?: string } = {}) {
     },
     workspace: {
       getActiveFile: () => null,
-      getLeaf: () => ({ openFile: vi.fn(async () => undefined) }),
+      getLeaf: () => leaf,
       setActiveLeaf: vi.fn(),
     },
     plugins: {
@@ -87,12 +91,16 @@ function fakeApp(opts: { sharedTemplate?: string; rendered?: string } = {}) {
               'virtual-tree': { data: { mountNewNoteTemplate: opts.sharedTemplate ?? '' } },
             },
           },
+          moduleInstance: (id: string) =>
+            id === 'tine-outline-editor' && opts.tineRoutes
+              ? { routesFileToTine: async () => true, openFileIn: tineOpen }
+              : null,
         },
         'templater-obsidian': { templater },
       },
     },
   };
-  return { app, root, files, contents, templater };
+  return { app, root, files, contents, templater, tineOpen, leaf };
 }
 
 describe('new note template', () => {
@@ -142,5 +150,18 @@ describe('new note template', () => {
     await app.fileManager.createAndOpenMarkdownFile('', 'tab');
     const note = [...contents.entries()].find(([path]) => path.endsWith('Untitled.md'));
     expect(note?.[1]).toContain('editor: tine');
+  });
+
+  it('opens a created note in Tine when its page property routes there', async () => {
+    const { app, tineOpen, leaf } = fakeApp({
+      sharedTemplate: 'templates/tp-Tine新建笔记.md',
+      tineRoutes: true,
+    });
+    const file = await createVaultNoteWithTemplate(app as never, {
+      folder: app.vault.getRoot(),
+      baseName: 'Tine 路由笔记',
+    });
+    expect(tineOpen).toHaveBeenCalledWith(leaf, file);
+    expect(leaf.openFile).not.toHaveBeenCalled();
   });
 });

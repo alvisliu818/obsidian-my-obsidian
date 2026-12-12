@@ -77,7 +77,7 @@ import {
 // 文件属性（file-props 模块）：右键「文件属性…」与工具栏「文件属性」共用。
 import { filePropsOf } from '../../../file-props/src/main';
 import { AutoHideChrome } from '../../../shared/autoHideChrome';
-import { applyNewNoteTemplate, renderNewNoteTemplateText } from '../../../shared/newNoteTemplate';
+import { applyNewNoteTemplate, openInTineIfRouted, renderNewNoteTemplateText } from '../../../shared/newNoteTemplate';
 import {
   compileFilter,
   compileHideRules,
@@ -2746,6 +2746,16 @@ export class MountPanelView extends ItemView {
     return (ev.ctrlKey || ev.metaKey || (ev.type === 'auxclick' && ev.button === 1)) && 'tab';
   }
 
+  /**
+   * Open a Markdown file in Tine when its page property or the Tine folder
+   * rule claims it. The virtual tree's own "native" default bypasses
+   * `setViewState`, so routing has to be honoured here first — otherwise a
+   * note just created with `editor: tine` opens in the native editor.
+   */
+  private async openVaultMarkdownInTine(leaf: WorkspaceLeaf, file: TFile): Promise<boolean> {
+    return openInTineIfRouted(this.app, leaf, file);
+  }
+
   private async openVaultNode(
     mount: ExternalMount,
     node: MountNode,
@@ -2796,6 +2806,10 @@ export class MountPanelView extends ItemView {
           }
         | undefined;
       const leaf = this.app.workspace.getLeaf(paneMode as PaneType);
+      if (isMarkdownFile(af.name) && (await this.openVaultMarkdownInTine(leaf, af))) {
+        if (focus) this.app.workspace.setActiveLeaf(leaf, { focus: true });
+        return;
+      }
       if (isMarkdownFile(af.name) && typeof logseq?.openVaultMarkdownDefault === 'function') {
         await logseq.openVaultMarkdownDefault(
           leaf,
@@ -2815,6 +2829,10 @@ export class MountPanelView extends ItemView {
     // 同文件已开 → 聚焦既有标签（2026-11-07 用户报:重复点击堆叠新标签）
     if (this.plugin.focusIfOpen(af)) return;
     const targetLeaf = this.app.workspace.getLeaf(false);
+    if (isMarkdownFile(af.name) && (await this.openVaultMarkdownInTine(targetLeaf, af))) {
+      this.app.workspace.setActiveLeaf(targetLeaf, { focus: true });
+      return;
+    }
     const logseq = this.hostModule('md-editor') as
       | {
           openVaultMarkdownDefault?: (
