@@ -20,6 +20,8 @@ mod tine_runtime;
 
 #[cfg(windows)]
 mod tray;
+#[cfg(windows)]
+mod tray_icon;
 use std::time::Instant;
 
 use tine_store::Store;

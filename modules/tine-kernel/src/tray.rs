@@ -19,6 +19,7 @@ const CMD_INDEX_EXIT_ALL: usize = 24;
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NOTIFYICONDATAW,
@@ -27,12 +28,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
     GetCursorPos, GetMessageW, LoadIconW, RegisterClassW, SetForegroundWindow, TrackPopupMenu,
     TranslateMessage, IDI_APPLICATION, MF_SEPARATOR, MF_STRING, MSG, TPM_RETURNCMD,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WNDCLASSW, WM_APP, WM_COMMAND, WM_LBUTTONUP, WM_RBUTTONUP,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WNDCLASSW, WM_APP, WM_COMMAND, WM_LBUTTONUP, WM_RBUTTONUP, HICON,
 };
 
 const TRAY_ID: u32 = 1;
 
 static TRAY_HWND: AtomicU64 = AtomicU64::new(0);
+/// 自建 HICON 句柄；0 表示当前用的是系统 IDI_APPLICATION（无需 DestroyIcon）。
+static TRAY_CUSTOM_ICON: AtomicU64 = AtomicU64::new(0);
 static INDEX_WRITER: OnceLock<Mutex<Arc<Mutex<IndexWriter>>>> = OnceLock::new();
 static INDEX_CLIENTS: OnceLock<Arc<Mutex<Vec<std::net::TcpStream>>>> = OnceLock::new();
 static VAULT: OnceLock<Mutex<String>> = OnceLock::new();
@@ -85,7 +88,14 @@ unsafe fn add_icon(hwnd: HWND) {
     data.uID = TRAY_ID;
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.uCallbackMessage = WM_APP + 1;
-    data.hIcon = LoadIconW(None, IDI_APPLICATION).unwrap_or_default();
+    // 优先用编译进 exe 的 Tine 图标；加载失败才退回 Windows 通用图标。
+    data.hIcon = match crate::tray_icon::load() {
+        Some(icon) => {
+            TRAY_CUSTOM_ICON.store(icon.0 as u64, Ordering::Relaxed);
+            icon
+        }
+        None => LoadIconW(None, IDI_APPLICATION).unwrap_or_default(),
+    };
     let tip_text = match VAULT.get().and_then(|slot| slot.lock().ok().map(|guard| guard.clone())) {
         Some(dir) if !dir.is_empty() => format!("索引内核 · {}", vault_label(&dir)),
         _ => "索引内核".to_string(),
@@ -102,6 +112,10 @@ unsafe fn remove_icon(hwnd: HWND) {
     data.hWnd = hwnd;
     data.uID = TRAY_ID;
     let _ = Shell_NotifyIconW(NIM_DELETE, &data);
+    let custom = TRAY_CUSTOM_ICON.swap(0, Ordering::Relaxed);
+    if custom != 0 {
+        crate::tray_icon::destroy(HICON(custom as *mut std::ffi::c_void));
+    }
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -206,13 +220,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 
 fn spawn() {
     std::thread::spawn(move || unsafe {
-        let instance = HINSTANCE::default();
+        // WNDCLASS.hInstance 必须是当前模块句柄；传 null 时 RegisterClassW 会
+        // 失败，托盘窗口根本建不出来（之前用 HINSTANCE::default 正是这个问题）。
+        let instance = match GetModuleHandleW(None) {
+            Ok(module) => HINSTANCE(module.0),
+            Err(_) => return,
+        };
         let class_name = wide("TineIndexKernelTrayWindow");
         let mut class: WNDCLASSW = std::mem::zeroed();
         class.lpfnWndProc = Some(wndproc);
         class.hInstance = instance;
         class.lpszClassName = PCWSTR(class_name.as_ptr());
         if RegisterClassW(&class) == 0 {
+            eprintln!("[tine-kernel] tray RegisterClassW failed");
             return;
         }
         let title = wide("索引内核");
@@ -231,7 +251,10 @@ fn spawn() {
             None,
         ) {
             Ok(hwnd) => hwnd,
-            Err(_) => return,
+            Err(_) => {
+                eprintln!("[tine-kernel] tray CreateWindowExW failed");
+                return;
+            }
         };
         TRAY_HWND.store(hwnd.0 as u64, Ordering::Relaxed);
         add_icon(hwnd);
@@ -240,6 +263,7 @@ fn spawn() {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }
+        remove_icon(hwnd);
         std::process::exit(0);
     });
 }
