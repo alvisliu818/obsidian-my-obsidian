@@ -5,11 +5,14 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { createDiscoveryIO, KERNEL_PROTO, makeToken, type DiscoveryIO, type KernelEvent } from '../daemon/kernelApi';
+import { createDiscoveryIO, discoveryPath, KERNEL_PROTO, makeToken, type DiscoveryIO, type KernelEvent } from '../daemon/kernelApi';
 import { startKernelHttpServer, type KernelHttpServer } from '../daemon/httpServer';
 import { HttpTransport } from '../daemon/httpTransport';
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+const spawnLockPath = (dbPath: string): string =>
+  discoveryPath(dbPath).replace(/\.json$/, '.spawn.lock');
 
 interface MockKernel {
   server: KernelHttpServer;
@@ -220,6 +223,105 @@ describe('http transport', () => {
       await expect(t.start()).rejects.toThrow(/did not come up/);
       expect(fetches).toBe(1); // 修复前 ≈6 次（每 150ms ping 一次死端口）
       await t.stop();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('陈旧 spawn lock（进程已死）→ 回收后继续 spawn，而不是空等超时', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel-t6-'));
+    try {
+      const dbPath = path.join(dir, 'db.sqlite');
+      const lockPath = spawnLockPath(dbPath);
+      fs.writeFileSync(lockPath, '0:0');
+      const old = new Date(Date.now() - 60_000);
+      fs.utimesSync(lockPath, old, old);
+
+      const token = makeToken((n) => crypto.randomBytes(n));
+      let server: KernelHttpServer | null = null;
+      let spawned = false;
+      const io = createDiscoveryIO(fs);
+      const t = new HttpTransport({
+        dbPath,
+        scriptPath: 'unused',
+        vault: 'V',
+        findNode: async () => 'fake-node',
+        spawnImpl: () => {
+          spawned = true;
+          void (async () => {
+            server = await startKernelHttpServer({
+              token,
+              info: () => ({ proto: KERNEL_PROTO, pid: 777, vault: 'V', dbPath, startedAt: Date.now() }),
+              handle: async () => ({ ok: true }),
+              onShutdown: () => undefined,
+            });
+            io.write(dbPath, { proto: KERNEL_PROTO, pid: 777, port: server.port, token, vault: 'V', dbPath, startedAt: Date.now() });
+          })();
+          return { pid: 222, kill: () => undefined, on: () => undefined };
+        },
+        onEvent: () => undefined,
+        onExit: () => undefined,
+        io,
+        spawnLockFs: fs,
+        probeTimeoutMs: 3000,
+      });
+      await t.start();
+      expect(spawned).toBe(true);
+      expect(fs.existsSync(lockPath)).toBe(false);
+      await t.stop();
+      await (server as KernelHttpServer | null)?.close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('持锁 starter 失败释放锁后，等待方会重新抢锁接手', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel-t7-'));
+    try {
+      const dbPath = path.join(dir, 'db.sqlite');
+      const lockPath = spawnLockPath(dbPath);
+      fs.writeFileSync(lockPath, `0:${Date.now()}`);
+
+      const token = makeToken((n) => crypto.randomBytes(n));
+      let server: KernelHttpServer | null = null;
+      let spawned = false;
+      const io = createDiscoveryIO(fs);
+      const t = new HttpTransport({
+        dbPath,
+        scriptPath: 'unused',
+        vault: 'V',
+        findNode: async () => 'fake-node',
+        spawnImpl: () => {
+          spawned = true;
+          void (async () => {
+            server = await startKernelHttpServer({
+              token,
+              info: () => ({ proto: KERNEL_PROTO, pid: 888, vault: 'V', dbPath, startedAt: Date.now() }),
+              handle: async () => ({ ok: true }),
+              onShutdown: () => undefined,
+            });
+            io.write(dbPath, { proto: KERNEL_PROTO, pid: 888, port: server.port, token, vault: 'V', dbPath, startedAt: Date.now() });
+          })();
+          return { pid: 333, kill: () => undefined, on: () => undefined };
+        },
+        onEvent: () => undefined,
+        onExit: () => undefined,
+        io,
+        spawnLockFs: fs,
+        probeTimeoutMs: 4000,
+      });
+      const running = t.start();
+      setTimeout(() => {
+        try {
+          fs.unlinkSync(lockPath);
+        } catch {
+          /* 已释放 */
+        }
+      }, 300);
+      await running;
+      expect(spawned).toBe(true);
+      await t.stop();
+      await (server as KernelHttpServer | null)?.close();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -51,6 +51,8 @@ export interface HttpTransportOptions {
   fetchImpl?: typeof fetch;
   /** discovery IO 注入（测试用；生产 eval-require fs）。 */
   io?: DiscoveryIO;
+  /** spawn 锁 IO 注入（测试用；生产 eval-require fs）。 */
+  spawnLockFs?: SpawnLockFsLike;
   /** spawn 后等内核就绪的上限（测试注入短值）。 */
   probeTimeoutMs?: number;
   /**
@@ -58,6 +60,16 @@ export interface HttpTransportOptions {
    * 内核脱离 Obsidian 生命周期，孤儿由空闲自退（--idle-exit-ms）兜底。
    */
   resident?: boolean;
+}
+
+/** spawn 锁最小 fs 面（测试可注入；生产从 eval('require')('fs') 取）。 */
+export interface SpawnLockFsLike {
+  openSync(path: string, flags: string): number;
+  closeSync(fd: number): void;
+  statSync(path: string): { mtimeMs: number };
+  readFileSync(path: string, encoding: 'utf8'): string;
+  unlinkSync(path: string): void;
+  writeFileSync(path: string, data: string): void;
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -88,6 +100,7 @@ export class HttpTransport {
    * 这就是启动期「ping throw (AbortError) ×2」刷日志的根因修复。
    */
   private failedDiscKey: string | null = null;
+  private readonly lockFs: SpawnLockFsLike | null;
 
   constructor(private readonly opts: HttpTransportOptions) {
     // fetch 必须 bind——存字段后 this.f(...) 的 this 是 transport 实例,
@@ -101,6 +114,16 @@ export class HttpTransport {
         // eslint-disable-next-line @typescript-eslint/no-var-requires
         eval('require')('fs') as Parameters<typeof createDiscoveryIO>[0],
       );
+    this.lockFs =
+      opts.spawnLockFs ??
+      (() => {
+        try {
+          // eslint-disable-next-line @typescript-eslint/no-var-requires
+          return eval('require')('fs') as SpawnLockFsLike;
+        } catch {
+          return null;
+        }
+      })();
     this.spawnImpl =
       opts.spawnImpl ??
       ((): HttpSpawnFn => {
@@ -175,7 +198,10 @@ export class HttpTransport {
    *  另一个模块拿陈旧端口探活超时，直接 spawn 了第二份）。 */
   private existingKernelAlive(): boolean {
     const d = this.io.read(this.opts.dbPath);
-    if (!d?.pid || d.stopping) return false;
+    // stopping=true 的内核仍然活着：它还要走完 SQLite 收尾并写最后一次
+    // discovery。此时抢跑新内核会被旧进程的 stopping 写入覆盖，客户端
+    // 随后一直看到「stopping」而反复重启。这里必须等旧进程真正退出。
+    if (!d?.pid) return false;
     const proc = (globalThis as { process?: { kill?: (pid: number, sig?: number | string) => boolean } }).process;
     if (!proc?.kill) return true; // 没有 process.kill 时宁可等待，也不冒险起第二份
     try {
@@ -201,16 +227,23 @@ export class HttpTransport {
     // 进程内 Map 只对同一份 bundle 有效：各模块是各自打出的 bundle，共享不了
     // 那个 Map，于是两边仍会同时 spawn。用 discovery 同目录的锁文件做跨 bundle
     // （也是跨进程）的互斥：抢到锁的那一方起内核，抢不到的就等它起来再复用。
-    const lockPath = discoveryPath(this.opts.dbPath).replace(/\.json$/, ".spawn.lock");
-    const lock = this.acquireSpawnLock(lockPath);
+    const lockPath = discoveryPath(this.opts.dbPath).replace(/\.json$/, '.spawn.lock');
+    const deadline = Date.now() + (this.opts.probeTimeoutMs ?? 30_000);
+    let lock = this.acquireSpawnLock(lockPath);
+    // 等锁期间不能只 ping 内核：持锁方可能 spawn 失败并释放锁，此时必须
+    // 重新抢锁接手，否则会一直空等到超时并误报「another starter holds」。
+    while (!lock && Date.now() < deadline) {
+      if (await this.probeOnce()) {
+        this.openEvents();
+        return;
+      }
+      await sleep(200);
+      lock = this.acquireSpawnLock(lockPath);
+    }
     if (!lock) {
-      const deadline = Date.now() + (this.opts.probeTimeoutMs ?? 30_000);
-      while (Date.now() < deadline) {
-        if (await this.probeOnce()) {
-          this.openEvents();
-          return;
-        }
-        await sleep(200);
+      if (await this.probeOnce()) {
+        this.openEvents();
+        return;
       }
       throw new KernelAlreadyRunningError('another starter holds the kernel spawn lock');
     }
@@ -221,19 +254,22 @@ export class HttpTransport {
       return;
     }
     if (this.existingKernelAlive()) {
-      // 内核进程还在（可能刚启动还没开 HTTP，或端口刚被别的内核覆盖）：等它
-      // 就绪，绝不再 spawn 一份。等不到就放弃，交给上层回落 stdio。
-      const deadline = Date.now() + 10_000;
-      while (Date.now() < deadline) {
+      // 内核进程还在（可能刚启动还没开 HTTP，或正在 graceful shutdown）：
+      // 等它就绪或退出，绝不抢跑第二份。
+      const waitDeadline = Date.now() + 30_000;
+      while (Date.now() < waitDeadline) {
         if (await this.probeOnce()) {
           this.releaseSpawnLock(lockPath, lock);
           this.openEvents();
           return;
         }
+        if (!this.existingKernelAlive()) break;
         await sleep(200);
       }
-      this.releaseSpawnLock(lockPath, lock);
-      throw new KernelAlreadyRunningError('existing kernel alive but not responding');
+      if (this.existingKernelAlive()) {
+        this.releaseSpawnLock(lockPath, lock);
+        throw new KernelAlreadyRunningError('existing kernel alive but not responding');
+      }
     }
     this.removeDiscovery();
     try {
@@ -243,45 +279,91 @@ export class HttpTransport {
     }
   }
 
-  /** 排他锁：新建成功即持有（EEXIST = 别人在起）。vc=none 的老宿主缺 options
-   *  参数时回落纯新建语义。锁超过 45s 视为遗留，删掉重抢。 */
+  /** 排他锁：新建成功即持有（EEXIST = 别人在起）。锁文件写 `<pid>:<ts>`：
+   *  持锁进程已经死了就立刻回收；旧格式（纯时间戳）或读不到 pid 时按
+   *  mtime 超过 45s 视为遗留。清理陈旧锁后必须重新尝试创建——只删不抢
+   *  会让当前启动空等 30s 后误报「another starter holds the lock」。 */
   private acquireSpawnLock(path: string): boolean {
     try {
-      const req = (globalThis as { require?: (m: string) => unknown }).require;
-      const fs = req?.('fs') as {
-        openSync?: (p: string, f: string) => number;
-        closeSync?: (fd: number) => void;
-        statSync?: (p: string) => { mtimeMs: number };
-        unlinkSync?: (p: string) => void;
-        writeFileSync?: (p: string, d: string) => void;
-      } | undefined;
+      const fs = this.lockFs;
       if (!fs?.openSync) return true; // 拿不到 fs：维持原行为
+
+      if (this.tryCreateSpawnLock(path, fs)) return true;
+
+      let age = Number.POSITIVE_INFINITY;
       try {
-        const fd = fs.openSync(path, 'wx');
-        fs.writeFileSync?.(path, String(Date.now()));
-        fs.closeSync?.(fd);
-        return true;
+        age = Date.now() - (fs.statSync(path).mtimeMs ?? 0);
       } catch {
-        try {
-          const age = Date.now() - (fs.statSync?.(path).mtimeMs ?? 0);
-          if (age < 45_000) return false;
-          fs.unlinkSync?.(path);
-        } catch {
-          /* 锁刚被别人删：按未持有处理 */
-        }
-        return false;
+        // 锁刚被别人删掉：直接重抢。
+        return this.tryCreateSpawnLock(path, fs);
       }
+
+      const ownerAlive = this.spawnLockOwnerAlive(path, fs);
+      if (ownerAlive === true) return false;
+      if (ownerAlive !== false && age < 45_000) return false;
+
+      try {
+        fs.unlinkSync(path);
+      } catch {
+        /* 已被另一个 starter 回收 */
+      }
+      return this.tryCreateSpawnLock(path, fs);
     } catch {
       return true;
+    }
+  }
+
+  private tryCreateSpawnLock(path: string, fs: SpawnLockFsLike): boolean {
+    let fd: number | null = null;
+    try {
+      fd = fs.openSync(path, 'wx');
+      const pid = (globalThis as { process?: { pid?: number } }).process?.pid ?? 0;
+      fs.writeFileSync(path, `${pid}:${Date.now()}`);
+      return true;
+    } catch {
+      // 只有本进程刚创建成功（fd 非空）才清理半成品；openSync EEXIST
+      // 说明锁属于别人，绝不能删。
+      if (fd !== null) {
+        try {
+          fs.unlinkSync(path);
+        } catch {
+          /* 已被回收 */
+        }
+      }
+      return false;
+    } finally {
+      if (fd !== null) {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          /* 已关 */
+        }
+      }
+    }
+  }
+
+  /** true=持锁进程还活着；false=确定已死；null=无法判断（旧格式/无 process）。 */
+  private spawnLockOwnerAlive(
+    path: string,
+    fs: Pick<SpawnLockFsLike, 'readFileSync'>,
+  ): boolean | null {
+    try {
+      const text = fs.readFileSync(path, 'utf8') ?? '';
+      const pid = Number.parseInt(String(text).trim().split(/[:\s]/, 1)[0] ?? '', 10);
+      if (!Number.isFinite(pid) || pid <= 0) return null;
+      const proc = (globalThis as { process?: { kill?: (pid: number, sig?: number | string) => boolean } }).process;
+      if (!proc?.kill) return null;
+      proc.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
     }
   }
 
   private releaseSpawnLock(path: string, held: boolean): void {
     if (!held) return;
     try {
-      const req = (globalThis as { require?: (m: string) => unknown }).require;
-      const fs = req?.('fs') as { unlinkSync?: (p: string) => void } | undefined;
-      fs?.unlinkSync?.(path);
+      this.lockFs?.unlinkSync(path);
     } catch {
       /* 已删 */
     }
