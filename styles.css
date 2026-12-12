@@ -65439,19 +65439,23 @@ body.life-titlebar-mouse-mode, body.life-titlebar-mouse-mode * { cursor: move !i
 
 
 
-/* 标签页最小宽度+溢出横滚(open-tab-settings,2026-11-22 用户):
-   body.ots-tab-min-width-on 由插件按设置开合;**只限主区顶部标签条**
-   (.workspace-split.mod-root > .workspace-tabs.mod-top)——侧栏图标 tab
-   不是主区标签,加 min-width 会把侧栏头部撑坏(用户实报 bug)。 */
-body.ots-tab-min-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .workspace-tab-header-container-inner {
+/* 标签页最大宽度+内容自适应(open-tab-settings,2026-12-12 用户):
+   宽度由插件按标题实际内容测量后写成内联 width,超过设置值才封顶;
+   没有最小宽度。body.ots-tab-max-width-on 只作用于主区顶部标签条——
+   侧栏图标 tab 不是主区标签,改了会把侧栏头部撑坏。 */
+body.ots-tab-max-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .workspace-tab-header-container-inner {
 	overflow-x: auto;
 	scrollbar-width: none;
 	min-width: 0;
 }
-body.ots-tab-min-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .workspace-tab-header-container-inner::-webkit-scrollbar { display: none; }
-body.ots-tab-min-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .workspace-tab-header {
-	min-width: var(--ots-tab-min-width, 140px);
+body.ots-tab-max-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .workspace-tab-header-container-inner::-webkit-scrollbar { display: none; }
+body.ots-tab-max-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .workspace-tab-header {
+	container-type: normal;
 	flex: 0 0 auto;
+	min-width: 0;
+	/* Obsidian 默认给 tab header 加了 transition: all;宽度是按内容逐次测量的,
+	   走过渡会在后台窗口/批量测量时卡在旧宽度。 */
+	transition: none;
 }
 
 

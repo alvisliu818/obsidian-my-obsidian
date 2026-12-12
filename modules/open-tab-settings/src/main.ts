@@ -11,6 +11,11 @@ import { TabGroup } from './types';
 import { initializeI18n } from './i18n';
 import { t } from 'i18next';
 
+const MAIN_TAB_HEADER_SELECTOR =
+    '.workspace-split.mod-root > .workspace-tabs.mod-top .workspace-tab-header';
+const MAIN_TAB_CONTAINER_SELECTOR =
+    '.workspace-split.mod-root > .workspace-tabs.mod-top .workspace-tab-header-container-inner';
+
 /**
  * 布局树首叶查找(2026-11-19):1.15.1 移除了 Workspace.getLeaves()(原型
  * 86 方法实测无此键)——任何 workspace.getLeaves() 调用运行时都是 undefined。
@@ -93,6 +98,9 @@ const OVERRIDES = {
 
 export default class OpenTabSettingsPlugin extends Plugin {
     settings: OpenTabSettingsPluginSettings = {...DEFAULT_SETTINGS};
+    private tabWidthObserver: MutationObserver | null = null;
+    private tabWidthFrame = 0;
+    private readonly watchedTabContainers = new WeakSet<Element>();
 
     async onload() {
         await initializeI18n();
@@ -109,7 +117,22 @@ export default class OpenTabSettingsPlugin extends Plugin {
         this.registerCommands();
         this.registerFileMenuOptions();
         this.registerPreviewTabsEvents();
+        this.tabWidthObserver = new MutationObserver(() => this.scheduleTabWidthFit());
+        this.registerEvent(this.app.workspace.on('layout-change', () => this.scheduleTabWidthFit()));
         this.applyTabWidth();
+        this.register(() => {
+            this.tabWidthObserver?.disconnect();
+            this.tabWidthObserver = null;
+            if (this.tabWidthFrame) clearTimeout(this.tabWidthFrame);
+            document.body.classList.remove('ots-tab-max-width-on');
+            document.body.style.removeProperty('--ots-tab-max-width');
+            for (const header of document.querySelectorAll<HTMLElement>(MAIN_TAB_HEADER_SELECTOR)) {
+                header.style.removeProperty('width');
+                header.style.removeProperty('min-width');
+                header.style.removeProperty('max-width');
+                header.style.removeProperty('flex');
+            }
+        });
         // 标签溢出滚轮横滚(2026-11-22 用户)。Obsidian 1.15.1 已在
         // .workspace-tab-header-container-inner 上自带 wheel→scrollLeft(bundle 内
         // _0e:主轴分量滚动+preventDefault,passive:false),但只挂在 inner 上——
@@ -487,6 +510,8 @@ export default class OpenTabSettingsPlugin extends Plugin {
         for (const k of ['newTabPlacement', 'modClickBehavior']) { // backwards compatibility for before camelCase values
             if (k in data) data[k] = camelCase(data[k] as string);
         }
+        // 2026-12-12:旧的「最小宽度」已换成「最大宽度」,不再保留最小值语义。
+        delete data.tabMinWidth;
         this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
 
         if (Object.keys(data).length == 0) {
@@ -500,12 +525,72 @@ export default class OpenTabSettingsPlugin extends Plugin {
         }
     }
 
-    /** 标签页最小宽度应用:body class + CSS 变量(styles.css 按变量渲染)。 */
+    /** 标签页最大宽度应用:宽度按标题内容自适应,没有最小宽度(2026-12-12 用户)。 */
     applyTabWidth(): void {
-        const w = this.settings.tabMinWidth ?? 0;
-        document.body.classList.toggle('ots-tab-min-width-on', w > 0);
-        if (w > 0) document.body.style.setProperty('--ots-tab-min-width', `${w}px`);
-        else document.body.style.removeProperty('--ots-tab-min-width');
+        const max = Math.max(0, Math.round(Number(this.settings.tabMaxWidth ?? 0) || 0));
+        document.body.classList.add('ots-tab-max-width-on');
+        if (max > 0) document.body.style.setProperty('--ots-tab-max-width', `${max}px`);
+        else document.body.style.removeProperty('--ots-tab-max-width');
+        this.watchTabContainers();
+        this.fitTabWidths();
+    }
+
+    /** 新建标签组/标签页时补挂 MutationObserver;同一个容器只挂一次。 */
+    private watchTabContainers(): void {
+        if (!this.tabWidthObserver) return;
+        for (const container of document.querySelectorAll(MAIN_TAB_CONTAINER_SELECTOR)) {
+            if (this.watchedTabContainers.has(container)) continue;
+            this.watchedTabContainers.add(container);
+            this.tabWidthObserver.observe(container, {
+                childList: true,
+                subtree: true,
+                characterData: true,
+                attributes: true,
+                attributeFilter: ['class'],
+            });
+        }
+    }
+
+    /** 标题/标签增删后合并到下一个任务再量,避免布局期间反复回流。 */
+    private scheduleTabWidthFit(): void {
+        if (this.tabWidthFrame) return;
+        // 用 setTimeout 而不是 requestAnimationFrame:Obsidian 窗口在后台
+        // 虚拟桌面/最小化时 rAF 会被暂停,新标签会一直没有宽度。
+        this.tabWidthFrame = window.setTimeout(() => {
+            this.tabWidthFrame = 0;
+            this.watchTabContainers();
+            this.fitTabWidths();
+        }, 16);
+    }
+
+    /**
+     * 先让每条标签按内容自然展开,量出真实内容宽度,再按设置的最大值封顶。
+     * Obsidian 的 tab header 自带 `container-type: inline-size`(内容不参与
+     * 内在宽度),所以不能用纯 CSS 的 max-content;这里用一次同步测量。
+     */
+    private fitTabWidths(): void {
+        const max = Math.max(0, Math.round(Number(this.settings.tabMaxWidth ?? 0) || 0));
+        for (const header of document.querySelectorAll<HTMLElement>(MAIN_TAB_HEADER_SELECTOR)) {
+            const title = header.querySelector<HTMLElement>('.workspace-tab-header-inner-title');
+            if (!title) continue;
+            // Obsidian 打开/关闭标签时会用 Web Animations 播放 width 动画。
+            // 窗口在后台虚拟桌面时动画停在 currentTime=0,会压过内联 width,
+            // 让标签一直保持 8px。尺寸类动画先取消,再按内容量。
+            for (const animation of header.getAnimations()) {
+                const effect = animation.effect as KeyframeEffect | null;
+                const keyframes = effect?.getKeyframes?.() ?? [];
+                if (keyframes.some((k: Keyframe) => 'width' in k || 'height' in k)) animation.cancel();
+            }
+            header.style.width = 'max-content';
+            header.style.minWidth = 'max-content';
+            header.style.maxWidth = 'none';
+            const natural = Math.ceil(header.scrollWidth);
+            const width = max > 0 ? Math.min(natural, max) : natural;
+            header.style.width = `${width}px`;
+            header.style.minWidth = '0';
+            header.style.maxWidth = max > 0 ? `${max}px` : 'none';
+            header.style.flex = '0 0 auto';
+        }
     }
 
     async updateSettings(newSettings: Partial<OpenTabSettingsPluginSettings>) {

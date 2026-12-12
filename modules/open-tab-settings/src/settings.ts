@@ -36,8 +36,8 @@ export interface OpenTabSettingsPluginSettings {
     newTabPlacement: keyof typeof NEW_TAB_PLACEMENTS,
     newTabTabGroupPlacement: "same"|"opposite"|"first"|"last",
     modClickBehavior: keyof typeof MOD_CLICK_BEHAVIOR,
-    /** 标签页最小宽度(px,2026-11-22 用户):0 = 跟随 Obsidian 默认(收缩)。 */
-    tabMinWidth?: number,
+    /** 标签页最大宽度(px,2026-12-12 用户):按标题内容自适应,0 = 不限制。 */
+    tabMaxWidth?: number,
     /** 标签溢出时滚轮横滚(2026-11-22 用户):默认开。 */
     tabWheelScroll?: boolean,
 }
@@ -51,10 +51,9 @@ export const DEFAULT_SETTINGS: OpenTabSettingsPluginSettings = {
     newTabPlacement: "afterActive",
     newTabTabGroupPlacement: "same",
     modClickBehavior: "tab",
-    // 默认 140(2026-11-22):默认 0 时标签收缩永不溢出,滚轮横滚整个功能
-    // 表现为「没效果」,用户实测误以为没部署。140 与 styles.css fallback 一致;
-    // 显式设 0 仍是关闭。
-    tabMinWidth: 140,
+    // 默认 320(2026-12-12):标签宽度由标题内容决定,超过 320px 才截断;
+    // 没有最小宽度。0 = 不限制最大宽度。
+    tabMaxWidth: 320,
     tabWheelScroll: true,
 }
 
@@ -183,16 +182,16 @@ export class OpenTabSettingsPluginSettingTab extends PluginSettingTab {
                     )
                 }
             }, {
-                name: '标签页最小宽度(px)',
-                desc: '标签页不再无限收缩,超出可视宽度时滚轮/拖动横滚标签栏。' +
-                    '0 = 关闭(跟随 Obsidian 默认收缩)。改动即时生效。',
+                name: '标签页最大宽度(px)',
+                desc: '标签宽度按标题内容自适应，没有最小宽度；标题过长时才在最大值处截断。' +
+                    '0 = 不限制最大宽度。改动即时生效。',
                 render: setting => {
                     setting.addText(text =>
                         text
-                            .setValue(String(this.plugin.settings.tabMinWidth ?? 0))
+                            .setValue(String(this.plugin.settings.tabMaxWidth ?? 0))
                             .onChange(async (value) => {
                                 const n = Math.max(0, Math.round(Number(value) || 0));
-                                await this.setControlValue('tabMinWidth', n);
+                                await this.setControlValue('tabMaxWidth', n);
                             })
                     )
                 }
