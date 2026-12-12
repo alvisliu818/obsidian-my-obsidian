@@ -69,6 +69,10 @@ export default class VaultLogPlugin extends Plugin {
 
 	private recordTimer: number | null = null;
 	private saveTimer: number | null = null;
+	/** 退出打点只做一次：菜单「关闭 Obsidian 和内核」先调 recordBeforeQuit,
+	 *  随后 workspace quit 事件不能再补一条重复记录。 */
+	private quitRecordPromise: Promise<void> | null = null;
+	private quitRecorded = false;
 	/** The baseline snapshot is ~5 MB per file on the main vault. Loading it
 	 *  inline blocked the tail of the module boot queue (including Tine) for
 	 *  seconds; read it after the UI is up and refresh the consumers. */
@@ -90,13 +94,14 @@ export default class VaultLogPlugin extends Plugin {
 		this.registerView(VIEW_LIFE_DIFF, (leaf) => new VaultLogDiffView(leaf, this));
 
 		// 关闭 Obsidian 时自动打点：quit 事件带 Tasks，异步会被等待。
+		// 菜单「关闭 Obsidian 和内核」走 remote.app.quit(),实测不触发这个事件
+		//(2026-12-12 实报:关闭后库记录没有打点),所以宿主退出前还会直接调
+		// recordBeforeQuit();这里保留为系统窗口关闭/原生退出的兜底。
 		this.registerEvent(
 			this.app.workspace.on('quit', (tasks: Tasks) => {
-				const s = this.data.settings;
-				if (!s.enabled || s.quitRecord === false) return;
 				tasks.add(async () => {
 					try {
-						await this.record('quit');
+						await this.recordBeforeQuit();
 					} catch (e) {
 						console.warn('[vault-log] 退出时记录失败', e);
 					}
@@ -216,7 +221,8 @@ export default class VaultLogPlugin extends Plugin {
 	 *
 	 * - 首次记录只建基线（否则全库报「新增」）；
 	 * - 签名一致的 删除↔新增 配对成重命名/移动；
-	 * - 自动触发零变化不落记录（防空记录刷屏）。
+	 * - 自动触发零变化不落记录（防空记录刷屏），但 quit 例外：
+	 *   用户要看到「这个时点关闭过」的打点（2026-12-12 实报）。
 	 */
 	async record(trigger: VaultLogTrigger = 'manual'): Promise<VaultLogRecord> {
 		const s = this.data.settings;
@@ -266,7 +272,7 @@ export default class VaultLogPlugin extends Plugin {
 		const empty =
 			diff.added.length + diff.modified.length + diff.deleted.length + diff.renames.length === 0;
 		if (this.baselineKind() === 'record') await this.advanceVaultShadow(diff);
-		if (empty && trigger !== 'manual') {
+		if (empty && trigger !== 'manual' && trigger !== 'quit') {
 			await this.persist();
 			return {
 				id: '',
@@ -300,6 +306,32 @@ export default class VaultLogPlugin extends Plugin {
 			new Notice('📋 库记录(' + label + '):' + changeSummary(diff, diff.renames.length));
 		}
 		return rec;
+	}
+
+	/**
+	 * 退出前打点（宿主「关闭 Obsidian 和内核」直接 await 本方法）。
+	 *
+	 * 不能只依赖 workspace 'quit'：该菜单最终走 remote.app.quit()/window.close(),
+	 * 实测 quit 事件不触发,库记录会缺这次退出打点。这里只跑一次；失败时把
+	 * promise 清空,让随后可能到达的 quit 事件再兜底重试。
+	 */
+	async recordBeforeQuit(): Promise<void> {
+		if (this.quitRecorded) return;
+		if (this.quitRecordPromise) return this.quitRecordPromise;
+		const s = this.data.settings;
+		if (!s.enabled || s.quitRecord === false) return;
+		this.quitRecordPromise = this.record('quit')
+			.then(() => {
+				this.quitRecorded = true;
+			})
+			.catch((e) => {
+				console.warn('[vault-log] 退出前打点失败', e);
+				throw e;
+			})
+			.finally(() => {
+				this.quitRecordPromise = null;
+			});
+		return this.quitRecordPromise;
 	}
 
 	// ------------------------------------------------------------------

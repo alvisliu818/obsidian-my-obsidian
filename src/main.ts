@@ -2801,8 +2801,65 @@ export default class MyObsidianPlugin extends Plugin {
 	}
 
 	/** 关闭 Obsidian 和内核（顶栏菜单项 + 命令面板共用）。 */
+	private shutdownStarted = false;
+
 	private closeHostAndKernel(): void {
-		// 先把 Tine 的常驻内核停掉：宿主 quit 时插件 onunload 不保证执行，
+		if (this.shutdownStarted) return;
+		this.shutdownStarted = true;
+		void this.shutdownHostAndKernel().catch((error) => {
+			console.error("[my-obsidian] shutdown failed", error);
+			this.quitHostFallback();
+		});
+	}
+
+	/**
+	 * 退出前确保某个模块已加载：后台启动队列可能还没轮到 vault-log,
+	 * 直接 moduleInstance() 会是 undefined,库记录就漏了。这里优先单独启动
+	 * 该模块并最多等几秒;安全模式/已停用/启动失败则返回 undefined。
+	 */
+	private async moduleForShutdown(id: string, timeoutMs = 6000): Promise<SubPluginLike | undefined> {
+		const live = this.moduleInstance(id);
+		if (live) return live;
+		const d = this.descriptors.find((x) => x.id === id);
+		if (!d || !this.settings.modules[id]?.enabled) return undefined;
+		if (this.safeMode && !SAFE_MODE_MODULES.has(id)) return undefined;
+		const queued = this.bootRemaining.findIndex((x) => x.id === id);
+		if (queued >= 0) this.bootRemaining.splice(queued, 1);
+		void this.bootModule(d);
+		const until = Date.now() + timeoutMs;
+		while (Date.now() < until) {
+			const inst = this.moduleInstance(id);
+			if (inst) return inst;
+			if (this.moduleBootErrors.has(id)) return undefined;
+			await new Promise<void>((resolve) => window.setTimeout(resolve, 100));
+		}
+		return this.moduleInstance(id);
+	}
+
+	private async shutdownHostAndKernel(): Promise<void> {
+		// 这是正常退出路径,先落 clean 标记;否则下次启动熔断会误判
+		// 「上次启动未完成」进安全模式,库记录等模块全被跳过(2026-12-12 实报)。
+		this.markCleanExit();
+		// 先把库记录落盘再退。菜单最终走 remote.app.quit()/window.close(),
+		// 实测不会触发 workspace 'quit',异步打点会在退出时被丢掉
+		// (2026-12-12 实报:关闭 Obsidian 和内核后库记录没有打点)。
+		const noticeTimer = window.setTimeout(
+			() => new Notice("正在记录库变化并退出…"),
+			800,
+		);
+		try {
+			const vaultLog = (await this.moduleForShutdown("vault-log")) as
+				| { recordBeforeQuit?: () => Promise<void> }
+				| undefined;
+			try {
+				await vaultLog?.recordBeforeQuit?.();
+			} catch (error) {
+				console.warn("[my-obsidian] failed to record vault log before quit", error);
+			}
+		} finally {
+			window.clearTimeout(noticeTimer);
+		}
+		// 再停 Tine 的常驻内核：宿主 quit 时插件 onunload 不保证执行，
 		// 只退窗口会留下内核进程和托盘图标。
 		const tine = this.moduleInstance("tine-outline-editor") as
 			| { stopKernelNow?: () => void }
@@ -2815,7 +2872,7 @@ export default class MyObsidianPlugin extends Plugin {
 		const md = this.moduleInstance("md-editor") as
 			| (SubPluginLike & { closeHostAndKernel?: () => Promise<void> })
 			| undefined;
-		if (md?.closeHostAndKernel) void md.closeHostAndKernel();
+		if (md?.closeHostAndKernel) await md.closeHostAndKernel();
 		else this.quitHostFallback();
 	}
 
