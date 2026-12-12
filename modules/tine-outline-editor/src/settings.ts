@@ -76,7 +76,8 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 			.setDesc(
 				"打开后，笔记的 YAML 属性会显示成 Tine 的页面属性（页面顶部那一行 key: value），"
 					+ "在 Tine 里改属性、加属性、删属性都会写回 frontmatter，Obsidian 的属性面板、搜索和标签都能读到。"
-					+ "嵌套对象、多行文本和带注释的属性只留在 frontmatter 里，Tine 不显示也不会改。关闭则 frontmatter 原样保留、Tine 里看不到。",
+					+ "嵌套对象和数组由内置的 Nested Properties 模块显示成可展开的树，可逐项查看；关闭下面的只读开关后可逐项编辑。"
+					+ "树形保存会重写该键的 YAML（注释不保留），要保留注释请用“原文”编辑。关闭本开关则 frontmatter 原样保留、Tine 里看不到。",
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.tine.settings.syncProperties !== false).onChange(async (value) => {
@@ -104,6 +105,18 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 							pagePropertiesFormat: value === "tine" ? "tine" : "obsidian",
 						});
 					}),
+			);
+
+		new Setting(containerEl)
+			.setName("页面属性只读")
+			.setDesc(
+				"默认开启。开启后 Tine 里的页面属性只能查看：属性行、完整 YAML 按钮和 Tine 属性面板都不能改；" +
+					"Obsidian 原生的「笔记属性」面板仍可编辑。关闭后 Tine 也能直接改页面属性。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.editorPrefs().pagePropertiesReadOnly !== false).onChange(async (value) => {
+					await this.tine.updateEditorPrefs({ pagePropertiesReadOnly: value });
+				}),
 			);
 
 		new Setting(containerEl)

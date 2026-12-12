@@ -70,6 +70,8 @@ export interface TineEditorPrefs {
 	/** 页面属性写进 .md 的语法：`obsidian` = YAML frontmatter（默认），
 	 *  `tine` = 文件顶部的 `key:: value` 属性块（Logseq/Tine 格式）。 */
 	pagePropertiesFormat: PagePropertyFormat;
+	/** Tine 里的页面属性只读（默认开）。Obsidian 原生属性面板不受影响。 */
+	pagePropertiesReadOnly: boolean;
 	/** Tine 命令的键位覆盖，id → Tine 的绑定语法（字符串或备选数组）。 */
 	shortcuts: Record<string, TineShortcutBinding>;
 }
@@ -85,6 +87,7 @@ export const DEFAULT_TINE_EDITOR: TineEditorPrefs = {
 	wideMode: false,
 	showHelpButton: false,
 	pagePropertiesFormat: "obsidian",
+	pagePropertiesReadOnly: true,
 	shortcuts: {},
 };
 
@@ -243,7 +246,13 @@ export default class TineOutlinePlugin extends Plugin {
 			checkCallback: (checking) => {
 				const file = this.activeMarkdownFile();
 				if (!file) return false;
-				if (!checking) new YamlFrontmatterModal(this.app, file).open();
+				if (!checking) {
+					if (this.editorPrefs().pagePropertiesReadOnly) {
+						new Notice("页面属性只读已开启：请在 Obsidian 原生的「笔记属性」面板里编辑。");
+					} else {
+						new YamlFrontmatterModal(this.app, file).open();
+					}
+				}
 				return true;
 			},
 		});
@@ -472,6 +481,7 @@ export default class TineOutlinePlugin extends Plugin {
 				wideMode: editor.wideMode === true,
 				showHelpButton: editor.showHelpButton === true,
 				pagePropertiesFormat: normalizePagePropertyFormat(editor.pagePropertiesFormat),
+				pagePropertiesReadOnly: editor.pagePropertiesReadOnly !== false,
 				shortcuts: normalizeShortcutOverrides(editor.shortcuts),
 			},
 		};

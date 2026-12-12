@@ -13,6 +13,7 @@
  */
 import { createEffect, createRoot } from "solid-js";
 import { firstLoadDone, graphMeta } from "@tine/graphSession";
+import { setPagePropertiesReadOnly } from "@tine/pagePropertiesReadOnly";
 import { setSpellcheckEnabled, setSpellcheckLanguages } from "@tine/spellcheckSettings";
 import { setAutoEmbedVideoLinks } from "@tine/pasteSettings";
 import { setHoverPreviewDelaySeconds } from "@tine/hoverPreviewSettings";
@@ -46,6 +47,8 @@ export interface EditorPrefs {
   showHelpButton: boolean;
   /** 页面属性写进 .md 的语法：Obsidian 的 YAML frontmatter 或 Tine 的 `key::` 属性块。 */
   pagePropertiesFormat: PagePropertyFormat;
+  /** Tine 里的页面属性只读；Obsidian 原生属性面板不受影响。 */
+  pagePropertiesReadOnly: boolean;
   shortcuts: Record<string, TineShortcutBinding>;
 }
 
@@ -102,6 +105,9 @@ export function applyEditorPrefs(raw: unknown): void {
   if (prefs.pagePropertiesFormat !== undefined) {
     hostPropertyFormat = normalizePagePropertyFormat(prefs.pagePropertiesFormat);
     setPagePropertyFormat(hostPropertyFormat);
+  }
+  if (typeof prefs.pagePropertiesReadOnly === "boolean") {
+    setPagePropertiesReadOnly(prefs.pagePropertiesReadOnly);
   }
   if (prefs.shortcuts !== undefined) {
     const shortcuts = normalizeShortcutOverrides(prefs.shortcuts);
