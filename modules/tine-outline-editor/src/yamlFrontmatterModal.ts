@@ -68,7 +68,9 @@ export class YamlFrontmatterModal extends Modal {
 				return;
 			}
 			const text = await this.app.vault.read(this.file);
-			const body = splitFrontmatter(text).body;
+			const parts = splitFrontmatter(text);
+			const body = parts.body;
+			const newline = parts.newline;
 			const yaml = innerYaml(this.value);
 			if (yaml) {
 				try {
@@ -81,8 +83,11 @@ export class YamlFrontmatterModal extends Modal {
 					return;
 				}
 			}
-			const next = yaml ? `---\n${yaml}\n---\n${body}` : body;
-			if (next === text) {
+			// 保留原文件的 CRLF：header 内部统一成 LF 处理，写回时再换行。
+			const header = yaml ? yaml.split("\n").join(newline) : "";
+			const next = header ? `---${newline}${header}${newline}---${newline}${body}` : body;
+			const source = text.startsWith("\uFEFF") ? text.slice(1) : text;
+			if (next === source) {
 				new Notice("YAML frontmatter 没有变化");
 				this.close();
 				return;
