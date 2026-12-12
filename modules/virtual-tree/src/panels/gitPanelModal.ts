@@ -42,6 +42,8 @@ export class GitPanelModal extends Modal {
     app: App,
     private targetAbs: string,
     private title: string,
+    /** history = 只读版本历史（虚拟文档树右键入口），不显示暂存/提交区。 */
+    private readonly mode: 'manage' | 'history' = 'manage',
   ) {
     super(app);
   }
@@ -49,7 +51,9 @@ export class GitPanelModal extends Modal {
   async onOpen(): Promise<void> {
     const { contentEl } = this;
     contentEl.addClass('lgp-git-modal');
-    contentEl.createEl('h3', { text: `Git 管理:${this.title}` });
+    contentEl.createEl('h3', {
+      text: `${this.mode === 'history' ? 'Git 版本历史' : 'Git 管理'}:${this.title}`,
+    });
     if (!(await isGitLocalAvailable())) {
       contentEl.createEl('p', { text: 'git 不可用:请确认本机安装了 Git 并在 PATH 中(Obsidian 桌面端)。' });
       return;
@@ -59,7 +63,17 @@ export class GitPanelModal extends Modal {
       contentEl.createEl('p', { text: '该目录不在 Git 仓库里。' });
       return;
     }
-    await this.refresh();
+    if (this.mode === 'history') await this.showLog(this.repoRelativePath());
+    else await this.refresh();
+  }
+
+  /** 目标相对仓库根的路径（文件/目录都在仓库根时为空，表示整个仓库）。 */
+  private repoRelativePath(): string {
+    if (!this.repoRoot) return '';
+    const abs = this.targetAbs.replace(/\\/g, '/').replace(/\/+$/, '');
+    const root = this.repoRoot.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (abs === root) return '';
+    return abs.startsWith(root + '/') ? abs.slice(root.length + 1) : '';
   }
 
   private async refresh(): Promise<void> {
@@ -78,7 +92,8 @@ export class GitPanelModal extends Modal {
     if (this.busy) return;
     this.busy = true;
     const info = this.contentEl.querySelector('.lgp-git-modal__info') as HTMLElement | null;
-    if (info) info.textContent = '执行中…';
+    // history 模式的 info 是「版本历史(N) · path」标题,不能被执行态覆盖。
+    if (this.mode === 'manage' && info) info.textContent = '执行中…';
     try {
       const out = await fn();
       if (typeof out === 'string' && out.trim()) new Notice(out.trim().slice(0, 400));
@@ -186,10 +201,13 @@ export class GitPanelModal extends Modal {
     }
   }
 
-  private async showLog(): Promise<void> {
+  private async showLog(filterPath = ''): Promise<void> {
     if (!this.repoRoot) return;
     try {
-      this.logEntries = await gitLocalLog(this.repoRoot, { limit: 100 });
+      this.logEntries = await gitLocalLog(this.repoRoot, {
+        limit: 100,
+        path: filterPath || undefined,
+      });
     } catch (e) {
       new Notice(`git log 失败:${(e as Error)?.message ?? '未知错误'}`);
       return;
@@ -197,13 +215,23 @@ export class GitPanelModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     const head = contentEl.createDiv({ cls: 'lgp-git-modal__info' });
-    head.textContent = `提交历史(${this.logEntries.length})`;
+    head.textContent = filterPath
+      ? `版本历史(${this.logEntries.length}) · ${filterPath}`
+      : `提交历史(${this.logEntries.length})`;
     const bar = contentEl.createDiv({ cls: 'lgp-git-modal__bar' });
-    const backBtn = bar.createEl('button', { text: '← 返回状态' });
-    backBtn.addEventListener('click', () => this.renderStatus());
+    if (this.mode === 'manage') {
+      const backBtn = bar.createEl('button', { text: '← 返回状态' });
+      backBtn.addEventListener('click', () => this.renderStatus());
+    } else {
+      const refreshBtn = bar.createEl('button', { text: '刷新' });
+      refreshBtn.addEventListener('click', () => void this.showLog(filterPath));
+    }
     const list = contentEl.createDiv({ cls: 'lgp-git-modal__list' });
     if (!this.logEntries.length) {
-      list.createDiv({ cls: 'lgp-git-modal__empty', text: '空仓库,还没有提交。' });
+      list.createDiv({
+        cls: 'lgp-git-modal__empty',
+        text: filterPath ? '该路径没有 Git 提交记录。' : '空仓库,还没有提交。',
+      });
       return;
     }
     for (const c of this.logEntries) {
@@ -212,13 +240,17 @@ export class GitPanelModal extends Modal {
       const main = row.createDiv({ cls: 'lgp-git-modal__logmain' });
       main.createDiv({ cls: 'lgp-git-modal__logsubject', text: c.subject });
       main.createDiv({ cls: 'lgp-git-modal__logmeta', text: `${c.author} · ${c.date}` });
-      // 点击 = 展开该提交的 patch(git show)
+      // 点击 = 展开该提交的 patch(git show);history 模式只保留该路径的改动。
       row.addEventListener('click', () => {
         const existed = row.nextElementSibling?.classList.contains('lgp-git-modal__patch');
         list.querySelectorAll('.lgp-git-modal__patch').forEach((el) => el.remove());
         if (existed) return;
         void this.run(async () => {
-          const text = await gitLocalShow(this.repoRoot!, c.sha);
+          const text = await gitLocalShow(
+            this.repoRoot!,
+            c.sha,
+            filterPath || undefined,
+          );
           const pre = document.createElement('pre');
           pre.className = 'lgp-git-modal__patch';
           pre.textContent = text || '(空提交)';

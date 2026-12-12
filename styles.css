@@ -65801,6 +65801,129 @@ body.ots-tab-max-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .w
 }
 
 
+/* ==== 本地 Git 管理/版本历史弹窗(2026-12-12) ==== */
+.lgp-git-modal {
+  width: min(920px, 94vw);
+  max-width: min(920px, 94vw);
+}
+
+.lgp-git-modal .lgp-git-modal__info {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  margin: 2px 0 10px;
+  word-break: break-all;
+}
+
+.lgp-git-modal .lgp-git-modal__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.lgp-git-modal .lgp-git-modal__commit {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  margin-bottom: 10px;
+}
+
+.lgp-git-modal .lgp-git-modal__msg {
+  flex: 1 1 auto;
+  min-height: 44px;
+  resize: vertical;
+}
+
+.lgp-git-modal .lgp-git-modal__list {
+  max-height: 56vh;
+  overflow-y: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+}
+
+.lgp-git-modal .lgp-git-modal__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  cursor: pointer;
+}
+
+.lgp-git-modal .lgp-git-modal__row:last-child {
+  border-bottom: none;
+}
+
+.lgp-git-modal .lgp-git-modal__row:hover {
+  background: var(--background-modifier-hover);
+}
+
+.lgp-git-modal .lgp-git-modal__badge {
+  flex: none;
+  color: var(--text-muted);
+  background: var(--background-secondary);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+}
+
+.lgp-git-modal .lgp-git__badge--untracked { color: var(--text-muted); }
+.lgp-git-modal .lgp-git__badge--conflict { color: var(--text-error); }
+
+.lgp-git-modal .lgp-git-modal__logmain {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lgp-git-modal .lgp-git-modal__logsubject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lgp-git-modal .lgp-git-modal__logmeta {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  margin-top: 2px;
+}
+
+.lgp-git-modal .lgp-git-modal__path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lgp-git-modal .lgp-git-modal__path--staged {
+  color: var(--text-success, var(--interactive-accent));
+}
+
+.lgp-git-modal .lgp-git-modal__diffbtn {
+  flex: none;
+}
+
+.lgp-git-modal .lgp-git-modal__empty {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  padding: 12px;
+}
+
+.lgp-git-modal .lgp-git-modal__patch {
+  margin: 0;
+  padding: 10px;
+  max-height: 360px;
+  overflow: auto;
+  border-top: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+
 /* ==================== Sync Embeds (modules/sync-embeds) ==================== */
 /* 上游 uthvah/sync-embeds v2.0.3 (MIT) styles.css 原样并入；前缀 .sync-* / .metadata-container */
 /* === SYNC CONTAINER === */

@@ -14,7 +14,7 @@
  * that implies — backlinks, block references, search.
  */
 
-import { FileSystemAdapter, ItemView, Menu, Notice, setIcon, TFile, TFolder, type PaneType, type TAbstractFile, type WorkspaceLeaf } from 'obsidian';
+import { FileSystemAdapter, ItemView, Menu, Notice, Platform, setIcon, TFile, TFolder, type PaneType, type TAbstractFile, type WorkspaceLeaf } from 'obsidian';
 import type VirtualTreePlugin from '../main';
 import { compareNames } from '../nameCompare';
 import type { ExternalMount } from '../types';
@@ -131,6 +131,7 @@ import { TrashManagerModal } from './trashModal';
 import { deleteToTrash, deleteVaultEntryToCustomTrash, isObsidianTrashRoot, resolveTrashRoot } from '../features/trashStore';
 import { DirSearchModal } from './searchModal';
 import { GitPanelModal } from './gitPanelModal';
+import { findRepoRoot } from '../features/gitLocal';
 import { isFavorited, removeFavorite, toggleFavorite } from '../features/favorites';
 import { iconForEntry } from '../features/iconTheme';
 import { isImageFile } from '../views/ImageView';
@@ -2989,6 +2990,9 @@ export class MountPanelView extends ItemView {
         mount,
         node,
       });
+      // Git 版本历史(2026-12-12 用户):库内文件/文件夹右键看该路径的提交与
+      // patch。git 探测放在点击后,菜单构建不等 git;不在仓库里则 Notice。
+      this.addGitHistoryMenuItem(menu, this.vaultAbsPath(vaultJoinPath(mount, node.rel)), node.name);
       menu.addSeparator();
       this.addVaultFileMenuItems(menu, mount, node);
       // EasySync：把该库内路径纳入 OneDrive 同步范围（已在范围内则显示只读态）。
@@ -3288,6 +3292,31 @@ export class MountPanelView extends ItemView {
     if (!base) return '';
     const sep = base.includes('\\') ? '\\' : '/';
     return `${base.replace(/[\\/]+$/, '')}${sep}${vaultPath.split('/').join(sep)}`;
+  }
+
+  /** 任意真实磁盘路径 → 只读 Git 版本历史；非桌面端不出现入口。 */
+  private addGitHistoryMenuItem(menu: Menu, abs: string, title: string): void {
+    if (!Platform.isDesktopApp || !abs) return;
+    menu.addItem((item) =>
+      item
+        .setTitle('Git 版本历史…')
+        .setIcon('history' as never)
+        .onClick(() => void this.openGitHistory(abs, title)),
+    );
+  }
+
+  /** 目标路径 → 只读 Git 版本历史；仓库探测失败给明确提示，不弹空窗。 */
+  private async openGitHistory(abs: string, title: string): Promise<void> {
+    try {
+      const root = await findRepoRoot(abs);
+      if (!root) {
+        new Notice('该路径不在 Git 仓库里');
+        return;
+      }
+      new GitPanelModal(this.app, abs, title, 'history').open();
+    } catch (e) {
+      new Notice(`打开 Git 版本历史失败:${(e as Error)?.message ?? '未知错误'}`, 8000);
+    }
   }
 
   private addVaultFileMenuItems(menu: Menu, mount: ExternalMount, node: MountNode | null): void {
@@ -3747,6 +3776,8 @@ export class MountPanelView extends ItemView {
               .onClick(() => new GitPanelModal(this.app, node.abs, node.name).open()),
           );
         }
+        // 库外真实磁盘条目同样支持按路径看只读版本历史。
+        this.addGitHistoryMenuItem(menu, node.abs, node.name);
         // 在此目录搜索(思源文件树「搜索」对齐):目录行直接搜,文件行搜其所在目录
         menu.addItem((item) =>
           item
