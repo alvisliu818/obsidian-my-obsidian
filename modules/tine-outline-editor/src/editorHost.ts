@@ -121,7 +121,10 @@ export class TineEditorHost {
     const identity = await this.pageIdentity(file);
     // 完整 YAML 改了 title 后，内核 DTO 可能还在旧名字上；按新标题开页，
     // 否则 Page.tsx 会把这次打开当成「物理页改名」，被旧页的 active edit 挡住。
-    const displayName = (await this.displayNameFromDisk(file)) || identity.name;
+    // title 被删掉时页面名回到文件名，内核同样可能还记着旧标题。
+    const displayName =
+      (await this.displayNameFromDisk(file)) ||
+      (identity.kind === "page" ? file.basename : identity.name);
     if (!(await bridge.forgetPageForReload(identity.name))) return false;
     return bridge.openPage(file, displayName, identity.kind);
   }
@@ -524,6 +527,8 @@ export class TineEditorHost {
     const src = new URL(`${this.origin}/index.html`);
     src.searchParams.set("session", this.session);
     src.searchParams.set("token", serverToken());
+    // 前端用它区分 Obsidian 嵌入模式：没有 config.edn，桌面端的改名提示不适用。
+    src.searchParams.set("host", "obsidian");
     // Tine 的编辑器偏好由插件保存：iframe 自带的那份存储活不过重启。
     src.searchParams.set("prefs", JSON.stringify(this.plugin.editorPrefs()));
     if (file) {
