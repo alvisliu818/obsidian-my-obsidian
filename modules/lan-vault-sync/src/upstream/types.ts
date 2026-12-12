@@ -83,6 +83,43 @@ export interface DeviceInfo {
   syncFolder?: string;
 }
 
+/** Why a connected device cannot receive a selected path right now. */
+export type LanSendTargetReason =
+  | "internal"
+  | "outside-scope"
+  | "local-limit"
+  | "peer-limit"
+  | "nothing-to-send";
+
+export interface LanSendTarget {
+  deviceId: string;
+  deviceName: string;
+  available: boolean;
+  reason?: LanSendTargetReason;
+  /** The scope both sides share; "" for the whole vault, undefined for none. */
+  scope?: string;
+}
+
+export interface LanSendState {
+  /** False while the realtime coordinator is not running. */
+  running: boolean;
+  targets: LanSendTarget[];
+}
+
+export interface LanSendResult {
+  sentFiles: number;
+  sentFolders: number;
+  skipped: number;
+  /** Of `skipped`, those over a local or peer size limit. */
+  skippedTooLarge: number;
+  error?:
+    | "not-running"
+    | "not-connected"
+    | "missing"
+    | "internal"
+    | "outside-scope";
+}
+
 // ─── File events ─────────────────────────────────────────
 export interface FolderChangeEvent {
   type: "create" | "delete" | "rename";

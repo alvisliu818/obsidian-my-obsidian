@@ -47,6 +47,9 @@ import {
   FileMetaSyncPayload,
   FolderChangeEvent,
   LANSyncSettings,
+  LanSendResult,
+  LanSendTarget,
+  LanSendTargetReason,
   MessageType,
   SyncState,
 } from "../types";
@@ -60,6 +63,11 @@ import { readJsonWithBackup, writeAtomic } from "../utils/atomic-write";
 import { AgreedVersions, isTime } from "./agreed-versions";
 import { decideConflict, localIsWinner } from "./conflict-rules";
 import { inScope, isLimited, normalizeSyncFolder, type SyncScope } from "./sync-scope";
+import {
+  buildLanSendPlan,
+  lanSendPlanHasPayload,
+  type LanSendNode,
+} from "./send-plan";
 
 /** Hash recorded in deletion records of folders. */
 const FOLDER_HASH = "folder";
@@ -344,6 +352,165 @@ export class SyncCoordinator {
 
   getConnectedPeers(): DeviceInfo[] {
     return this.connectionManager.getConnectedPeers();
+  }
+
+  /**
+   * Connected devices that can receive a right-clicked vault file or folder.
+   *
+   * The same pure plan drives both this menu state and the actual send, so a
+   * target disabled here cannot become a silent no-op after a click.
+   */
+  getSendTargets(path: string): LanSendTarget[] {
+    const peers = this.getConnectedPeers();
+    if (peers.length === 0) return [];
+    const root = this.vault.getAbstractFileByPath(path);
+    if (!root) return [];
+    const node = this.sendNodeFor(root);
+    if (!node) return [];
+    const localMaxBytes = this.localSendMaxBytes();
+
+    return peers.map((peer) => {
+      const scope = this.connectionManager.connectionScope(peer.deviceId);
+      const plan = buildLanSendPlan(node, {
+        scope,
+        localMaxBytes,
+        peerMaxBytes: peer.maxReceiveBytes ?? 0,
+        isInternal: (candidate) => this.isInternalSendPath(candidate),
+      });
+      let reason: LanSendTargetReason | undefined;
+      if (plan.blocked) {
+        reason = plan.blocked;
+      } else if (!lanSendPlanHasPayload(plan)) {
+        reason = this.sendPlanReason(plan);
+      } else if (
+        node.kind === "folder"
+        && plan.files.length === 0
+        && plan.folders.length <= 1
+        && plan.skipped.some(
+          (item) => item.reason === "local-limit" || item.reason === "peer-limit",
+        )
+      ) {
+        // Nothing but the selected folder itself would go: all its files were
+        // refused by a size limit. Creating an empty folder would be a
+        // misleading success.
+        reason = this.sendPlanReason(plan);
+      }
+
+      return {
+        deviceId: peer.deviceId,
+        deviceName: peer.deviceName || peer.deviceId,
+        available: reason === undefined,
+        ...(reason === undefined ? {} : { reason }),
+        ...(scope === null ? {} : { scope }),
+      };
+    });
+  }
+
+  /**
+   * One-shot push of a vault file or folder to one connected device. Folders
+   * go as a FOLDER_CREATE per directory followed by every accepted file, so
+   * empty folders survive the trip; the realtime engine's own scope and size
+   * rules are applied by the shared plan.
+   */
+  async sendPathToPeer(deviceId: string, path: string): Promise<LanSendResult> {
+    const peer = this.getConnectedPeers().find((item) => item.deviceId === deviceId);
+    if (!peer) return this.emptySendResult("not-connected");
+
+    const root = this.vault.getAbstractFileByPath(path);
+    if (!root) return this.emptySendResult("missing");
+    const node = this.sendNodeFor(root);
+    if (!node) return this.emptySendResult("missing");
+
+    const plan = buildLanSendPlan(node, {
+      scope: this.connectionManager.connectionScope(deviceId),
+      localMaxBytes: this.localSendMaxBytes(),
+      peerMaxBytes: peer.maxReceiveBytes ?? 0,
+      isInternal: (candidate) => this.isInternalSendPath(candidate),
+    });
+    if (plan.blocked) return this.emptySendResult(plan.blocked);
+
+    for (const folder of plan.folders) {
+      this.connectionManager.sendTo(
+        deviceId,
+        encodeFolderOp(MessageType.FOLDER_CREATE, folder),
+      );
+    }
+
+    let sentFiles = 0;
+    let failedFiles = 0;
+    for (const file of plan.files) {
+      // It may have been deleted or renamed while the menu was open.
+      if (!(this.vault.getAbstractFileByPath(file) instanceof TFile)) {
+        failedFiles++;
+        continue;
+      }
+      try {
+        await this.binarySync.sendFileToPeer(deviceId, file);
+        sentFiles++;
+      } catch (error) {
+        failedFiles++;
+        logger.error(`Could not send ${file} to ${deviceId}:`, error);
+      }
+    }
+
+    return {
+      sentFiles,
+      sentFolders: plan.folders.length,
+      skipped: plan.skipped.length + failedFiles,
+      skippedTooLarge: plan.skipped.filter(
+        (item) => item.reason === "local-limit" || item.reason === "peer-limit",
+      ).length,
+    };
+  }
+
+  private emptySendResult(error: NonNullable<LanSendResult["error"]>): LanSendResult {
+    return {
+      sentFiles: 0,
+      sentFolders: 0,
+      skipped: 0,
+      skippedTooLarge: 0,
+      error,
+    };
+  }
+
+  private sendPlanReason(
+    plan: ReturnType<typeof buildLanSendPlan>,
+  ): LanSendTargetReason {
+    if (plan.skipped.some((item) => item.reason === "local-limit")) {
+      return "local-limit";
+    }
+    if (plan.skipped.some((item) => item.reason === "peer-limit")) {
+      return "peer-limit";
+    }
+    return "nothing-to-send";
+  }
+
+  private localSendMaxBytes(): number {
+    const mb = this.settings.maxFileSizeMB ?? 0;
+    return mb > 0 ? Math.round(mb * 1024 * 1024) : 0;
+  }
+
+  /** The plugin's own config and runtime state never go out by right click. */
+  private isInternalSendPath(path: string): boolean {
+    const candidate = path.replace(/^\/+|\/+$/g, "");
+    const configDir = this.vault.configDir.replace(/^\/+|\/+$/g, "");
+    if (configDir && (candidate === configDir || candidate.startsWith(`${configDir}/`))) {
+      return true;
+    }
+    return candidate === ".lan-vault-sync" || candidate.startsWith(".lan-vault-sync/");
+  }
+
+  private sendNodeFor(file: TAbstractFile): LanSendNode | null {
+    if (file instanceof TFile) {
+      return { kind: "file", path: file.path, size: file.stat.size };
+    }
+    if (!(file instanceof TFolder)) return null;
+    const children: LanSendNode[] = [];
+    for (const child of file.children) {
+      const node = this.sendNodeFor(child);
+      if (node) children.push(node);
+    }
+    return { kind: "folder", path: file.path, children };
   }
 
   /** Addresses added by hand that keep failing to connect; still retried. */

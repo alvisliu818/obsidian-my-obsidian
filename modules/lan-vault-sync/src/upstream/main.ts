@@ -1,5 +1,6 @@
 import { Notice, Platform, Plugin, TAbstractFile, WorkspaceLeaf } from "obsidian";
 import { LANSyncSettings, DEFAULT_SETTINGS } from "./types";
+import type { LanSendResult, LanSendState } from "./types";
 import {
   PLUGIN_ID,
   SYNC_VIEW_TYPE,
@@ -581,6 +582,31 @@ export default class LANSyncPlugin extends Plugin {
         ? coordinator.health.summary(coordinator.getConnectedPeers().map((d) => d.deviceId))
         : undefined,
     };
+  }
+
+  /**
+   * Right-click send state for a vault path: whether realtime sync is running
+   * and which connected devices can take this exact file or folder.
+   */
+  getLanSendState(path: string): LanSendState {
+    return {
+      running: this.coordinator !== null,
+      targets: this.coordinator?.getSendTargets(path) ?? [],
+    };
+  }
+
+  /** One-shot push of a file or folder to a connected device. */
+  async sendPathToDevice(deviceId: string, path: string): Promise<LanSendResult> {
+    if (!this.coordinator) {
+      return {
+        sentFiles: 0,
+        sentFolders: 0,
+        skipped: 0,
+        skippedTooLarge: 0,
+        error: "not-running",
+      };
+    }
+    return this.coordinator.sendPathToPeer(deviceId, path);
   }
 
   /**

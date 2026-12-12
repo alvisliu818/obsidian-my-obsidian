@@ -2930,6 +2930,154 @@ export class MountPanelView extends ItemView {
     }
   }
 
+  /**
+   * 文件/文件夹右键的「同步到局域网设备」项：只列当前已连接的 LAN 设备，
+   * 发送时复用 LAN Vault Sync 的实时连接、同步范围和大小上限，不另建一套
+   * 传输。模块未启用、同步未启动或没有设备时都保留一个禁用入口，避免用户
+   * 以为功能不存在。
+   */
+  private addLanSyncMenuItems(menu: Menu, vaultPath: string): void {
+    if (!vaultPath) return;
+    const lanSync = this.hostModule('lan-vault-sync') as
+      | {
+          getLanSendState?: (path: string) => {
+            running: boolean;
+            targets: Array<{
+              deviceId: string;
+              deviceName: string;
+              available: boolean;
+              reason?: 'internal' | 'outside-scope' | 'local-limit' | 'peer-limit' | 'nothing-to-send';
+              scope?: string;
+            }>;
+          };
+          sendPathToDevice?: (
+            deviceId: string,
+            path: string,
+          ) => Promise<{
+            sentFiles: number;
+            sentFolders: number;
+            skipped: number;
+            skippedTooLarge: number;
+            error?: 'not-running' | 'not-connected' | 'missing' | 'internal' | 'outside-scope';
+          }>;
+        }
+      | undefined;
+    if (
+      typeof lanSync?.getLanSendState !== 'function'
+      || typeof lanSync?.sendPathToDevice !== 'function'
+    ) return;
+
+    let state: ReturnType<NonNullable<typeof lanSync.getLanSendState>>;
+    try {
+      state = lanSync.getLanSendState(vaultPath);
+    } catch {
+      return;
+    }
+
+    menu.addItem((item) => {
+      if (!state.running) {
+        item
+          .setTitle('同步到局域网设备（实时同步未启动）')
+          .setIcon('wifi-off' as never)
+          .setDisabled(true);
+        return;
+      }
+      if (state.targets.length === 0) {
+        item
+          .setTitle('同步到局域网设备（无已连接设备）')
+          .setIcon('wifi' as never)
+          .setDisabled(true);
+        return;
+      }
+
+      item.setTitle('同步到局域网设备').setIcon('wifi' as never);
+      const sub = item.setSubmenu();
+      for (const target of state.targets) {
+        const reason = target.available
+          ? ''
+          : this.lanSendReasonText(target.reason, target.scope);
+        sub.addItem((child) => {
+          child
+            .setTitle(reason ? `${target.deviceName}（${reason}）` : target.deviceName)
+            .setIcon((target.available ? 'send' : 'ban') as never)
+            .setDisabled(!target.available)
+            .onClick(async () => {
+              if (!target.available) return;
+              const pending = new Notice(
+                `正在发送「${vaultPath}」到「${target.deviceName}」…`,
+                0,
+              );
+              try {
+                const result = await lanSync.sendPathToDevice!(target.deviceId, vaultPath);
+                pending.hide();
+                new Notice(this.formatLanSendResult(target.deviceName, result));
+              } catch (error) {
+                pending.hide();
+                const message = error instanceof Error ? error.message : String(error);
+                new Notice(`发送到「${target.deviceName}」失败：${message}`);
+              }
+            });
+        });
+      }
+    });
+  }
+
+  private lanSendReasonText(
+    reason: 'internal' | 'outside-scope' | 'local-limit' | 'peer-limit' | 'nothing-to-send' | undefined,
+    scope?: string,
+  ): string {
+    switch (reason) {
+      case 'internal':
+        return '内部路径不参与同步';
+      case 'outside-scope':
+        return scope ? `只同步 ${scope}` : '同步范围不重叠';
+      case 'local-limit':
+        return '超出本机发送上限';
+      case 'peer-limit':
+        return '超出对方接收上限';
+      case 'nothing-to-send':
+        return '没有可发送的文件';
+      default:
+        return '当前不可发送';
+    }
+  }
+
+  private formatLanSendResult(
+    deviceName: string,
+    result: {
+      sentFiles: number;
+      sentFolders: number;
+      skipped: number;
+      skippedTooLarge: number;
+      error?: 'not-running' | 'not-connected' | 'missing' | 'internal' | 'outside-scope';
+    },
+  ): string {
+    if (result.error) {
+      const reason = result.error === 'not-running'
+        ? '局域网实时同步未启动'
+        : result.error === 'not-connected'
+          ? '设备已断开'
+          : result.error === 'missing'
+            ? '文件或文件夹已不存在'
+            : result.error === 'internal'
+              ? '内部路径不参与同步'
+              : '不在该设备的同步范围内';
+      return `未发送到「${deviceName}」：${reason}。`;
+    }
+    const parts: string[] = [];
+    if (result.sentFiles > 0) parts.push(`${result.sentFiles} 个文件`);
+    if (result.sentFolders > 0) parts.push(`${result.sentFolders} 个文件夹`);
+    let text = parts.length > 0
+      ? `已发送${parts.join('、')}到「${deviceName}」`
+      : `没有可发送的内容到「${deviceName}」`;
+    if (result.skippedTooLarge > 0) {
+      text += `；跳过 ${result.skippedTooLarge} 个超限文件`;
+    } else if (result.skipped > 0) {
+      text += `；跳过 ${result.skipped} 项`;
+    }
+    return `${text}。`;
+  }
+
   /** 文件/文件夹右键的「同步到 OneDrive」项：读写 EasySync 的设备本地
    *  同步范围配置（排除文件夹 / 黑名单 / 白名单 / 大文件例外），不依赖
    *  静态模块引用——兄弟模块缺席时整项不出现。 */
@@ -3002,6 +3150,8 @@ export class MountPanelView extends ItemView {
       this.addVaultFileMenuItems(menu, mount, node);
       // EasySync：把该库内路径纳入 OneDrive 同步范围（已在范围内则显示只读态）。
       this.addEasySyncMenuItems(menu, vaultJoinPath(mount, node.rel));
+      // 局域网：把该库内文件/文件夹一次性发给当前已连接的设备。
+      this.addLanSyncMenuItems(menu, vaultJoinPath(mount, node.rel));
       // 收藏(思源 favorites 对齐)
       this.addFavoriteMenuItems(menu, mount, node);
       if (node.isDir) {
@@ -3038,6 +3188,7 @@ export class MountPanelView extends ItemView {
       // 挂载根：新建落在挂载根目录（重命名/删除归「编辑这个挂载…/卸载」管）。
       this.addVaultFileMenuItems(menu, mount, null);
       this.addEasySyncMenuItems(menu, mount.path);
+      this.addLanSyncMenuItems(menu, mount.path);
       // 挂载根 = 目录：打开方式里给文件管理器 + forDirs 自定义项。
       this.addOpenWithSubmenu(menu, {
         abs: this.vaultAbsPath(mount.path),
@@ -3763,9 +3914,13 @@ export class MountPanelView extends ItemView {
         // 已经链接进库内的库外条目同样可以纳入 OneDrive 同步：优先用「同步到库」
         // 记录的库内相对路径，旧「链接到库」则固定落在 Mounts/<name>。
         const syncRel = this.plugin.settings.syncLinks?.[syncKey(node.abs)];
-        if (syncRel) this.addEasySyncMenuItems(menu, syncRel);
-        else if (this.isLinked(node)) {
-          this.addEasySyncMenuItems(menu, `${MOUNT_FOLDER}/${safeSegment(node.name)}`);
+        if (syncRel) {
+          this.addEasySyncMenuItems(menu, syncRel);
+          this.addLanSyncMenuItems(menu, syncRel);
+        } else if (this.isLinked(node)) {
+          const linkedRel = `${MOUNT_FOLDER}/${safeSegment(node.name)}`;
+          this.addEasySyncMenuItems(menu, linkedRel);
+          this.addLanSyncMenuItems(menu, linkedRel);
         }
         menu.addSeparator();
         // ---- file management on the external tree (思源文件树对齐) ----
