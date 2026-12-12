@@ -8,7 +8,7 @@
  * them, while the bytes on disk stay Obsidian's files.
  */
 import type { App, EventRef, TFile } from "obsidian";
-import { normalizePath, TFile as TFileClass } from "obsidian";
+import { normalizePath, parseYaml, TFile as TFileClass } from "obsidian";
 import { vaultPathFromFileUrl } from "./filePath";
 import {
   headerToPreamble,
@@ -216,6 +216,8 @@ export class TineBridge {
   private readonly typesWatcher: EventRef;
   /** 最近一次 page-mail 的 key → 时间；用于判断 Open 是否真的没有回执。 */
   private readonly mailSeen = new Map<string, number>();
+  /** 最近一次 page-mail 的 key → PageHost 版本；用于诊断提交版本。 */
+  private readonly mailVersions = new Map<string, number>();
 
   /** 打开耗时的落盘证据：CDP 抓不到插件包内的 console。 */
   private timing(line: string): void {
@@ -705,10 +707,11 @@ export class TineBridge {
     if (event.event !== "page-mail") return;
     const mail = event.mail as {
       key?: string;
-      page?: { text?: { kind?: string; dto?: { pre_block?: string | null } } } | null;
+      page?: { version?: number; text?: { kind?: string; dto?: { pre_block?: string | null } } } | null;
     } | null;
     if (!mail || typeof mail.key !== "string") return;
     this.mailSeen.set(mail.key, Date.now());
+    if (typeof mail.page?.version === "number") this.mailVersions.set(mail.key, mail.page.version);
     const dto = mail.page?.text?.kind === "page" ? mail.page.text.dto : undefined;
     if (dto && typeof dto.pre_block === "string" && dto.pre_block.trimStart().startsWith("---")) {
       this.frontmatter.set(mail.key, dto.pre_block);
@@ -942,6 +945,10 @@ export class TineBridge {
           kinds: unknown;
         };
         const dto = await this.pageDtoForSubmit(p.key, p.dto);
+        // Tine 的浏览器图从 page.open 的 text 注入页面，它自己的 version 可能
+        // 还是 0；PageHost 的版本只在 page-mail 里。提交时以宿主 mail 的版本
+        // 为准，否则 source() 找不到基线，会把普通保存当成“磁盘已改”。
+        const submitVersion = p.version || this.mailVersions.get(p.key) || 0;
         const reply = await kernelCall(
           "host.submit",
           {
@@ -949,7 +956,7 @@ export class TineBridge {
             id: p.id,
             key: p.key,
             dto,
-            version: p.version,
+            version: submitVersion,
             resolve: p.resolve ?? null,
             kinds: p.kinds ?? [],
           },
@@ -1167,6 +1174,18 @@ export class TineBridge {
       case "page.ready":
         this.pageReadySignal();
         return true;
+      case "yaml.validate": {
+        const text = String((payload as { text?: unknown })?.text ?? "");
+        try {
+          const parsed = parseYaml(text) as unknown;
+          if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+            return { ok: false, error: "顶层必须是 YAML 键值对" };
+          }
+          return { ok: true };
+        } catch (error) {
+          return { ok: false, error: String((error as Error)?.message ?? error) };
+        }
+      }
       case "ping":
         return "pong";
       default:

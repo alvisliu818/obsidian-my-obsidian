@@ -57,6 +57,10 @@ export function installPageHost(): void {
 
   b.pageWindowReloaded = () => windowReloadedWithRetry();
 
+  // 原始 YAML 片段在保存前交给 Obsidian 自己的 parseYaml 校验；Tine 内置的
+  // 轻量检查只能看缩进和键名，复杂语法错误要到宿主才能发现。
+  b.validateYaml = (text: string) => rpc("yaml.validate", { text });
+
   // Bullet-history hover needs git attribution; the host answers from the
   // vault's git work tree, and an absent repository stays Unknown.
   b.getPageLastChanged = (path: string, currentText: string) =>
