@@ -65819,6 +65819,13 @@ body.ots-tab-max-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .w
   flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 8px;
+  align-items: center;
+}
+
+.lgp-git-modal .lgp-git-modal__filefilter {
+  max-width: 420px;
+  min-width: 180px;
+  height: 28px;
 }
 
 .lgp-git-modal .lgp-git-modal__commit {

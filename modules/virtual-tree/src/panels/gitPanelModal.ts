@@ -11,10 +11,12 @@ import {
   findRepoRoot,
   gitLocalCommit,
   gitLocalDiff,
+  gitLocalHistoryFiles,
   gitLocalLog,
   gitLocalPull,
   gitLocalPushCurrent,
   gitLocalShow,
+  gitLocalShowStat,
   gitLocalStage,
   gitLocalStatus,
   gitLocalUnstage,
@@ -37,6 +39,10 @@ export class GitPanelModal extends Modal {
   private status: GitStatus | null = null;
   private logEntries: GitLogEntry[] = [];
   private busy = false;
+  /** 目录历史：目录相对仓库根的路径 + 历史里出现过的文件（懒加载一次）。 */
+  private historyBase = '';
+  private historyFiles: string[] | null = null;
+  private historyFilter = '';
 
   constructor(
     app: App,
@@ -44,6 +50,8 @@ export class GitPanelModal extends Modal {
     private title: string,
     /** history = 只读版本历史（虚拟文档树右键入口），不显示暂存/提交区。 */
     private readonly mode: 'manage' | 'history' = 'manage',
+    /** 目标是文件夹：历史包含子文件，并提供按文件筛选。 */
+    private readonly targetIsDir = false,
   ) {
     super(app);
   }
@@ -63,8 +71,10 @@ export class GitPanelModal extends Modal {
       contentEl.createEl('p', { text: '该目录不在 Git 仓库里。' });
       return;
     }
-    if (this.mode === 'history') await this.showLog(this.repoRelativePath());
-    else await this.refresh();
+    if (this.mode === 'history') {
+      this.historyBase = this.repoRelativePath();
+      await this.showLog(this.historyBase);
+    } else await this.refresh();
   }
 
   /** 目标相对仓库根的路径（文件/目录都在仓库根时为空，表示整个仓库）。 */
@@ -201,8 +211,9 @@ export class GitPanelModal extends Modal {
     }
   }
 
-  private async showLog(filterPath = ''): Promise<void> {
+  private async showLog(filterPath = this.historyBase): Promise<void> {
     if (!this.repoRoot) return;
+    this.historyFilter = filterPath;
     try {
       this.logEntries = await gitLocalLog(this.repoRoot, {
         limit: 100,
@@ -212,25 +223,87 @@ export class GitPanelModal extends Modal {
       new Notice(`git log 失败:${(e as Error)?.message ?? '未知错误'}`);
       return;
     }
+    // 目录历史：懒加载「历史里出现过的文件」，供下拉按文件筛选。只扫一次。
+    const folderHistory = this.mode === 'history' && this.targetIsDir;
+    if (folderHistory && this.historyFiles === null) {
+      try {
+        this.historyFiles = await gitLocalHistoryFiles(this.repoRoot, this.historyBase, 300);
+      } catch {
+        this.historyFiles = [];
+      }
+    }
+    const folderAll = folderHistory && filterPath === this.historyBase;
+
     const { contentEl } = this;
     contentEl.empty();
     const head = contentEl.createDiv({ cls: 'lgp-git-modal__info' });
-    head.textContent = filterPath
-      ? `版本历史(${this.logEntries.length}) · ${filterPath}`
-      : `提交历史(${this.logEntries.length})`;
+    if (this.mode === 'history') {
+      const label = folderAll
+        ? `${filterPath || '仓库根'}(含子文件)`
+        : filterPath || '仓库根';
+      head.textContent = `版本历史(${this.logEntries.length}) · ${label}`;
+    } else {
+      head.textContent = filterPath
+        ? `提交历史(${this.logEntries.length}) · ${filterPath}`
+        : `提交历史(${this.logEntries.length})`;
+    }
     const bar = contentEl.createDiv({ cls: 'lgp-git-modal__bar' });
     if (this.mode === 'manage') {
       const backBtn = bar.createEl('button', { text: '← 返回状态' });
       backBtn.addEventListener('click', () => this.renderStatus());
     } else {
       const refreshBtn = bar.createEl('button', { text: '刷新' });
-      refreshBtn.addEventListener('click', () => void this.showLog(filterPath));
+      refreshBtn.addEventListener('click', () => {
+        // 目录可能新增/删除了文件，刷新时一并重扫文件清单。
+        if (folderHistory) this.historyFiles = null;
+        void this.showLog(this.historyFilter);
+      });
+      if (folderHistory) {
+        // 目录历史默认聚合子文件；选中某个文件后只看该文件的提交与 patch。
+        const files = this.historyFiles ?? [];
+        const select = bar.createEl('select', {
+          cls: 'dropdown lgp-git-modal__filefilter',
+          attr: { title: '按文件筛选；最多列出最近 400 个有提交的文件' },
+        });
+        const allOpt = document.createElement('option');
+        allOpt.value = '';
+        allOpt.textContent = '全部文件（含子目录）';
+        select.appendChild(allOpt);
+        for (const f of files) {
+          if (f === this.historyBase) continue;
+          const rel = this.historyBase && f.startsWith(this.historyBase + '/')
+            ? f.slice(this.historyBase.length + 1)
+            : f;
+          const opt = document.createElement('option');
+          opt.value = f;
+          opt.textContent = rel;
+          opt.title = f;
+          select.appendChild(opt);
+        }
+        select.value = filterPath === this.historyBase ? '' : filterPath;
+        if (select.value !== (filterPath === this.historyBase ? '' : filterPath)) {
+          // 目标文件不在最近 300 条历史的文件清单里：补一个选项，别让筛选静默失效。
+          const opt = document.createElement('option');
+          opt.value = filterPath;
+          opt.textContent = filterPath;
+          opt.title = filterPath;
+          select.appendChild(opt);
+          select.value = filterPath;
+        }
+        select.addEventListener('change', () => {
+          void this.showLog(select.value || this.historyBase);
+        });
+      }
     }
     const list = contentEl.createDiv({ cls: 'lgp-git-modal__list' });
     if (!this.logEntries.length) {
       list.createDiv({
         cls: 'lgp-git-modal__empty',
-        text: filterPath ? '该路径没有 Git 提交记录。' : '空仓库,还没有提交。',
+        text: folderAll
+          ? '该目录没有 Git 提交记录(含子文件)。'
+          : filterPath
+            ? '该路径没有 Git 提交记录。'
+            : '空仓库,还没有提交。',
       });
       return;
     }
@@ -240,17 +313,17 @@ export class GitPanelModal extends Modal {
       const main = row.createDiv({ cls: 'lgp-git-modal__logmain' });
       main.createDiv({ cls: 'lgp-git-modal__logsubject', text: c.subject });
       main.createDiv({ cls: 'lgp-git-modal__logmeta', text: `${c.author} · ${c.date}` });
-      // 点击 = 展开该提交的 patch(git show);history 模式只保留该路径的改动。
+      // 点击 = 展开 patch(git show)。目录聚合视图用 --stat 概览，避免把整棵
+      // 子树的几十 MB patch 拉进 DOM；选定单文件后仍是完整 patch。
       row.addEventListener('click', () => {
         const existed = row.nextElementSibling?.classList.contains('lgp-git-modal__patch');
         list.querySelectorAll('.lgp-git-modal__patch').forEach((el) => el.remove());
         if (existed) return;
         void this.run(async () => {
-          const text = await gitLocalShow(
-            this.repoRoot!,
-            c.sha,
-            filterPath || undefined,
-          );
+          const path = filterPath || undefined;
+          const text = folderAll
+            ? await gitLocalShowStat(this.repoRoot!, c.sha, path)
+            : await gitLocalShow(this.repoRoot!, c.sha, path);
           const pre = document.createElement('pre');
           pre.className = 'lgp-git-modal__patch';
           pre.textContent = text || '(空提交)';

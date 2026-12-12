@@ -88,6 +88,8 @@ interface RunOpts {
   /** 读命令不该抢 index 锁:并发查状态时避免 "Unable to create index.lock" */
   readOnly?: boolean;
   allowExit?: number[];
+  /** 大 patch/目录历史输出可能远超默认 32MB;调用方按需放宽。 */
+  maxBuffer?: number;
 }
 
 function runGit(cwd: string, args: string[], opts: RunOpts = {}): Promise<string> {
@@ -100,7 +102,7 @@ function runGit(cwd: string, args: string[], opts: RunOpts = {}): Promise<string
           cwd,
           encoding: 'utf8',
           timeout: opts.timeout ?? 30000,
-          maxBuffer: 32 * 1024 * 1024,
+          maxBuffer: opts.maxBuffer ?? 32 * 1024 * 1024,
           windowsHide: true,
           env: {
             ...((globalThis as { process?: { env?: Record<string, string> } }).process?.env ?? {}),
@@ -399,7 +401,42 @@ export async function gitLocalLog(root: string, opts: { limit?: number; path?: s
 export async function gitLocalShow(root: string, sha: string, path?: string): Promise<string> {
   const args = ['show', '--no-color', '--no-ext-diff', '--format=commit %H%nAuthor: %an%nDate:   %ad%n%n    %s%n', sha];
   if (path) args.push('--', path);
-  return await runGit(root, args, { readOnly: true });
+  // 目录过滤会把整棵子树所有文件的 patch 拼在一起(实测几十 MB 很常见),
+  // 所以放宽 maxBuffer 后再裁到可渲染的长度;目录历史列表本身走
+  // gitLocalShowStat,不拉全量 patch。
+  const out = await runGit(root, args, { readOnly: true, maxBuffer: 192 * 1024 * 1024 });
+  const MAX_PATCH = 2 * 1024 * 1024;
+  return out.length > MAX_PATCH ? `${out.slice(0, MAX_PATCH)}\n\n…(patch 过长,已截断)` : out;
+}
+
+/** 提交的文件变更概览(--stat),目录历史里避免把整棵子树的 patch 拉进 UI */
+export async function gitLocalShowStat(root: string, sha: string, path?: string): Promise<string> {
+  const args = ['show', '--no-color', '--no-ext-diff', '--stat', '--format=commit %H%nAuthor: %an%nDate:   %ad%n%n    %s%n', sha];
+  if (path) args.push('--', path);
+  return await runGit(root, args, { readOnly: true, maxBuffer: 32 * 1024 * 1024, timeout: 60000 });
+}
+
+/**
+ * 某个目录下「历史里出现过」的文件(含已删除),供版本历史按文件筛选。
+ * 只取最近 commitLimit 条提交,并按最近变更顺序最多保留 maxFiles 个；
+ * 超大目录(一次提交带入上万文件)不能把整份清单塞进下拉框。
+ */
+export async function gitLocalHistoryFiles(
+  root: string,
+  dirPath: string,
+  commitLimit = 300,
+  maxFiles = 400,
+): Promise<string[]> {
+  const args = ['log', `-n${Math.max(1, Math.min(commitLimit, 1000))}`, '--pretty=format:', '--name-only'];
+  if (dirPath) args.push('--', dirPath);
+  const out = await runGit(root, args, { readOnly: true, timeout: 60000 });
+  const set = new Set<string>();
+  for (const line of out.split('\n')) {
+    const p = line.trim();
+    if (p) set.add(p);
+  }
+  // 不排序：git log 新→旧，Set 保留首次出现顺序，下拉顶部就是最近改过的文件。
+  return [...set].slice(0, Math.max(1, maxFiles));
 }
 
 export async function gitLocalRemotes(root: string): Promise<Array<{ name: string; url: string }>> {

@@ -2992,7 +2992,12 @@ export class MountPanelView extends ItemView {
       });
       // Git 版本历史(2026-12-12 用户):库内文件/文件夹右键看该路径的提交与
       // patch。git 探测放在点击后,菜单构建不等 git;不在仓库里则 Notice。
-      this.addGitHistoryMenuItem(menu, this.vaultAbsPath(vaultJoinPath(mount, node.rel)), node.name);
+      this.addGitHistoryMenuItem(
+        menu,
+        this.vaultAbsPath(vaultJoinPath(mount, node.rel)),
+        node.name,
+        node.isDir,
+      );
       menu.addSeparator();
       this.addVaultFileMenuItems(menu, mount, node);
       // EasySync：把该库内路径纳入 OneDrive 同步范围（已在范围内则显示只读态）。
@@ -3295,25 +3300,25 @@ export class MountPanelView extends ItemView {
   }
 
   /** 任意真实磁盘路径 → 只读 Git 版本历史；非桌面端不出现入口。 */
-  private addGitHistoryMenuItem(menu: Menu, abs: string, title: string): void {
+  private addGitHistoryMenuItem(menu: Menu, abs: string, title: string, isDir: boolean): void {
     if (!Platform.isDesktopApp || !abs) return;
     menu.addItem((item) =>
       item
         .setTitle('Git 版本历史…')
         .setIcon('history' as never)
-        .onClick(() => void this.openGitHistory(abs, title)),
+        .onClick(() => void this.openGitHistory(abs, title, isDir)),
     );
   }
 
   /** 目标路径 → 只读 Git 版本历史；仓库探测失败给明确提示，不弹空窗。 */
-  private async openGitHistory(abs: string, title: string): Promise<void> {
+  private async openGitHistory(abs: string, title: string, isDir: boolean): Promise<void> {
     try {
       const root = await findRepoRoot(abs);
       if (!root) {
         new Notice('该路径不在 Git 仓库里');
         return;
       }
-      new GitPanelModal(this.app, abs, title, 'history').open();
+      new GitPanelModal(this.app, abs, title, 'history', isDir).open();
     } catch (e) {
       new Notice(`打开 Git 版本历史失败:${(e as Error)?.message ?? '未知错误'}`, 8000);
     }
@@ -3777,7 +3782,7 @@ export class MountPanelView extends ItemView {
           );
         }
         // 库外真实磁盘条目同样支持按路径看只读版本历史。
-        this.addGitHistoryMenuItem(menu, node.abs, node.name);
+        this.addGitHistoryMenuItem(menu, node.abs, node.name, node.isDir);
         // 在此目录搜索(思源文件树「搜索」对齐):目录行直接搜,文件行搜其所在目录
         menu.addItem((item) =>
           item
