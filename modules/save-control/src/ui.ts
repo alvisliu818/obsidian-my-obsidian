@@ -759,6 +759,10 @@ export class SaveHistoryView extends ItemView {
         cls: "sh-history-summary",
       });
 
+      if (this.bulkDeleteMode) {
+        this.renderBulkDeleteBar(wrapper, entries.flatMap((e) => e.snapshots));
+      }
+
       const listContainer = wrapper.createDiv({ cls: "sh-diff-list" });
       if (entries.length === 0) {
         listContainer.createDiv({ text: translate("noSavedVersions") });
@@ -948,6 +952,61 @@ export class SaveHistoryView extends ItemView {
     const diff = d.getDate() - day + (day === 0 ? -6 : 1);
     d.setDate(diff);
     return d;
+  }
+
+  private renderBulkDeleteBar(
+    wrapper: HTMLElement,
+    snapshots: (SnapshotRecord & { filePath: string })[],
+  ): void {
+    const bulkBar = wrapper.createDiv({ cls: "sh-bulk-bar" });
+
+    const selectAllBtn = bulkBar.createEl("button", { text: translate("selectAll"), cls: "sh-bulk-select-btn" });
+    selectAllBtn.onclick = () => {
+      for (const snap of snapshots) {
+        this.bulkDeleteSelection.add(snap.filePath);
+      }
+      this.refresh();
+    };
+
+    const deselectAllBtn = bulkBar.createEl("button", { text: translate("deselectAll"), cls: "sh-bulk-select-btn" });
+    deselectAllBtn.onclick = () => {
+      this.bulkDeleteSelection.clear();
+      this.refresh();
+    };
+
+    const deleteSelectedBtn = bulkBar.createEl("button", { cls: "sh-bulk-delete-btn" });
+    const delCount = this.bulkDeleteSelection.size;
+    deleteSelectedBtn.textContent = delCount > 0
+      ? `${translate("bulkDeleteSelected")} (${delCount})`
+      : translate("bulkDeleteSelected");
+    deleteSelectedBtn.onclick = async () => {
+      if (this.bulkDeleteSelection.size === 0) {
+        this.plugin.toast(translate("noSavedVersions"));
+        return;
+      }
+      const count = this.bulkDeleteSelection.size;
+      let deleted = 0;
+      for (const filePath of this.bulkDeleteSelection) {
+        const success = await deleteSnapshotFile(this.plugin, filePath);
+        if (success) deleted++;
+      }
+      if (deleted > 0) {
+        this.plugin.toast(translate("bulkDeleteSuccess", { n: deleted }));
+      }
+      if (deleted < count) {
+        this.plugin.toast(translate("bulkDeleteFailed"));
+      }
+      this.bulkDeleteMode = false;
+      this.bulkDeleteSelection.clear();
+      this.refresh();
+    };
+
+    const cancelBulkBtn = bulkBar.createEl("button", { text: translate("cancel"), cls: "sh-bulk-cancel-btn" });
+    cancelBulkBtn.onclick = () => {
+      this.bulkDeleteMode = false;
+      this.bulkDeleteSelection.clear();
+      this.refresh();
+    };
   }
 
   private renderSnapshotItem(
