@@ -228,7 +228,9 @@ export class HttpTransport {
     // 那个 Map，于是两边仍会同时 spawn。用 discovery 同目录的锁文件做跨 bundle
     // （也是跨进程）的互斥：抢到锁的那一方起内核，抢不到的就等它起来再复用。
     const lockPath = discoveryPath(this.opts.dbPath).replace(/\.json$/, '.spawn.lock');
-    const deadline = Date.now() + (this.opts.probeTimeoutMs ?? 30_000);
+    // 持锁方最坏要等旧内核 graceful shutdown（30s）再 spawn（30s），等待方
+    // 的预算必须覆盖这条完整链路，否则会在第一个 starter 即将成功时误报。
+    const deadline = Date.now() + (this.opts.probeTimeoutMs ?? 30_000) + 30_000;
     let lock = this.acquireSpawnLock(lockPath);
     // 等锁期间不能只 ping 内核：持锁方可能 spawn 失败并释放锁，此时必须
     // 重新抢锁接手，否则会一直空等到超时并误报「another starter holds」。
