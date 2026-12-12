@@ -9,6 +9,7 @@
  * page property); nothing here claims `.md` globally.
  */
 import {
+	FileView,
 	Menu,
 	Notice,
 	Plugin,
@@ -163,6 +164,8 @@ export default class TineOutlinePlugin extends Plugin {
 	readonly gitAuto = new GitAutoCommitter(this);
 
 	private readonly views = new Set<TineOutlineView>();
+	/** 由 Tine 打开的原生「笔记属性」侧栏叶子；随当前 Tine 页面切换。 */
+	private propertiesLeaf: WorkspaceLeaf | null = null;
 	/** 常驻 Rust 内核：图活在它进程里，跨换页/重开复用。 */
 	private kernelHost: TineKernel | null = null;
 	private kernelOpening: Promise<TineKernel> | null = null;
@@ -219,6 +222,17 @@ export default class TineOutlinePlugin extends Plugin {
 				const file = this.activeMarkdownFile();
 				if (!file) return false;
 				if (!checking) void this.openFile(file, true);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "open-properties-sidebar",
+			name: "在侧栏打开当前笔记属性",
+			checkCallback: (checking) => {
+				const path = this.activeMarkdownPath();
+				if (!path) return false;
+				if (!checking) void this.openPropertiesPanel(path);
 				return true;
 			},
 		});
@@ -318,6 +332,13 @@ export default class TineOutlinePlugin extends Plugin {
 					file.path,
 					file instanceof TFile ? this.isPagePropTineFile(file) : false,
 				);
+				// 原生属性面板/外部编辑器写盘后，让同路径的 Tine 页稍后核一次
+				// 磁盘版本。Tine 自己的写盘会被 isOwnWrite 过滤掉，不会回声重载。
+				if (file instanceof TFile) {
+					for (const view of this.views) {
+						if (view.path === file.path) view.scheduleReloadIfChanged();
+					}
+				}
 			}),
 		);
 		this.registerEvent(
@@ -347,7 +368,12 @@ export default class TineOutlinePlugin extends Plugin {
 		this.registerEvent(
 			this.app.workspace.on("active-leaf-change", (leaf) => {
 				const view = leaf?.view;
-				if (view instanceof TineOutlineView) this.editor.focus(view);
+				if (view instanceof TineOutlineView) {
+					this.editor.focus(view);
+					// 属性侧栏等宿主侧写入文件后，回到 Tine 时先核一次磁盘版本：
+					// 变了就软重载，避免下一次属性保存拿旧 frontmatter 覆盖。
+					void view.reloadIfChanged();
+				}
 			}),
 		);
 		// Tabs restored from the previous session are already `markdown`; give
@@ -1136,6 +1162,67 @@ export default class TineOutlinePlugin extends Plugin {
 			this.kernelLog(`FAILED ${(error as Error)?.message ?? String(error)}`);
 			new Notice(`Rust 内核自检失败：${(error as Error)?.message ?? String(error)}`, 8000);
 		}
+	}
+
+	/**
+	 * 在右侧栏打开 Obsidian 自己的「笔记属性」视图（核心 `file-properties`）。
+	 * 它和 Tine 读写同一份 YAML frontmatter，是真正的原生属性面板，不是另做一套 UI。
+	 */
+	async openPropertiesPanel(path: string): Promise<void> {
+		if (!path) return;
+		let leaf = this.propertiesLeaf;
+		if (!leaf || leaf.view?.getViewType() !== "file-properties") {
+			leaf = this.app.workspace.getLeavesOfType("file-properties")[0] ?? null;
+		}
+		leaf ??= this.app.workspace.getRightLeaf(true);
+		if (!leaf) {
+			new Notice("无法打开笔记属性：右侧栏没有可用的标签页。");
+			return;
+		}
+		this.propertiesLeaf = leaf;
+		try {
+			await this.showPropertiesIn(leaf, path);
+		} catch (error) {
+			console.warn("Tine outline: could not open the properties panel", error);
+			new Notice("无法打开笔记属性面板：请确认 Obsidian 的「属性」核心插件已启用。");
+			return;
+		}
+		await this.app.workspace.revealLeaf(leaf);
+		// 右侧栏折叠时 setViewState 只把视图挂进叶子、不展开侧栏，和 file-props
+		// 模块的处理一致：兜底显式 toggle 一次。
+		const root = leaf.getRoot() as unknown as { collapsed?: boolean; toggle?: () => void };
+		if (root?.collapsed && typeof root.toggle === "function") root.toggle();
+	}
+
+	/**
+	 * 让一个已经打开的原生属性视图改看 `path`，且不改变当前活动笔记。
+	 *
+	 * `file-properties` 继承 `FileView`，但 `FileView` 子类会把 `state.file`
+	 * 覆盖成 `workspace.getActiveFile()`；直接调用 `FileView` 基类才能让侧栏
+	 * 跟随 Tine 当前页，而不是跟随用户点开的那个侧栏标签。
+	 */
+	async showPropertiesIn(leaf: WorkspaceLeaf, path: string): Promise<void> {
+		if (!leaf.view || leaf.view.getViewType() !== "file-properties") {
+			await leaf.setViewState({ type: "file-properties", state: { file: path } });
+			return;
+		}
+		const base = FileView.prototype.setState as unknown as (
+			this: FileView,
+			state: { file: string },
+			result: Record<string, unknown>,
+		) => Promise<void>;
+		await base.call(leaf.view as FileView, { file: path }, {});
+	}
+
+	/** Tine 当前页切换后，让由它打开的属性侧栏跟着换文件。 */
+	followPropertiesPanel(path: string): void {
+		const leaf = this.propertiesLeaf;
+		if (!leaf || !leaf.view || leaf.view.getViewType() !== "file-properties") return;
+		const current = (leaf.getViewState().state as { file?: string } | undefined)?.file;
+		if (current === path) return;
+		void this.showPropertiesIn(leaf, path).catch((error) => {
+			console.warn("Tine outline: properties panel did not follow the page", error);
+		});
 	}
 
 	/** Leave Tine for the note's normal editor, without the routing bouncing it back. */

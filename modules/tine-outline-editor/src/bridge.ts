@@ -199,7 +199,13 @@ export class TineBridge {
   private readonly kernelGraph?: () => boolean;
   private readonly times = new Map<string, number>();
   private readonly frontmatter = new Map<string, string>();
+  /** Tine 打开这篇时看到的头；用于属性和外部修改的三方合并。 */
+  private readonly baselines = new Map<string, string>();
   private readonly lastOwnWrite = new Map<string, number>();
+  /** path → 最近一次由 Tine 读取/写出的磁盘版本；毫秒 mtime + 字节数。 */
+  private readonly stamps = new Map<string, { mtime: number; size: number }>();
+  /** 正在由 Tine 写盘的路径；modify 监听据此过滤自己的回声。 */
+  private readonly ownWrites = new Set<string>();
   private disposed = false;
   private snapshotPromise: Promise<SnapshotEntry[]> | null = null;
   private openSeq = 0;
@@ -567,6 +573,7 @@ export class TineBridge {
     this.openedPages.delete(path);
     this.mailVersions.delete(key);
     this.frontmatter.delete(path);
+    this.baselines.delete(path);
     try {
       await kernelCall(
         "host.discard",
@@ -578,6 +585,42 @@ export class TineBridge {
       this.timing(
         `page.discard external failed path=${path} ${String((error as Error)?.message ?? error)}`,
       );
+    }
+  }
+
+  /**
+   * 磁盘上的这篇是否已经比 Tine 打开的版本新（原生属性面板、外部编辑器、
+   * 同步工具都可能改它）。比较毫秒 mtime + 字节数：同一秒内的等长改动也能
+   * 被大小变化或 mtime 捕获；Tine 自己的写入会刷新 stamp，不会误判。
+   */
+  async isStale(path: string): Promise<boolean> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFileClass)) return false;
+    const known = this.stamps.get(path);
+    if (!known) return false;
+    return Math.floor(file.stat.mtime) !== known.mtime || file.stat.size !== known.size;
+  }
+
+  /** 最近一次落盘是否就是 Tine 自己写的；用于避免 modify 监听触发回声重载。 */
+  isOwnWrite(path: string): boolean {
+    return this.ownWrites.has(path);
+  }
+
+  /**
+   * 外部（原生属性面板/编辑器）刚改了 frontmatter：把磁盘上的新头接管为
+   * “原始头”，这样接下来 flush PageHost 的正文时，mergeProperties 会保留
+   * 外部改动，而不是拿 Tine 内存里的旧头覆盖回去。
+   */
+  async adoptDiskFrontmatter(path: string): Promise<boolean> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFileClass)) return false;
+    try {
+      const parts = splitFrontmatter(await this.app.vault.cachedRead(file));
+      this.frontmatter.set(path, parts.raw);
+      this.stamps.set(path, { mtime: Math.floor(file.stat.mtime), size: file.stat.size });
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -634,7 +677,9 @@ export class TineBridge {
     }
     const parts = splitFrontmatter(text);
     this.frontmatter.set(file.path, parts.raw);
+    this.baselines.set(file.path, parts.raw);
     this.times.set(file.path, Math.floor(file.stat.mtime / 1000));
+    this.stamps.set(file.path, { mtime: Math.floor(file.stat.mtime), size: file.stat.size });
     const id = ++this.openSeq;
     const answer = new Promise<boolean>((resolve) => {
       // The front end may still be refreshing the page's text and re-rendering,
@@ -847,7 +892,9 @@ export class TineBridge {
     if (preBlock.trimStart().startsWith("---") && format === "obsidian") {
       // 已经是磁盘头（直接来自旧 buffer 的 DTO），不要二次折。pre_block 后面
       // 可能还跟着第一个 bullet 之前的正文，frontmatter 只缓存真正的 header。
-      this.frontmatter.set(key, splitFrontmatter(preBlock).raw);
+      const raw = splitFrontmatter(preBlock).raw;
+      this.frontmatter.set(key, raw);
+      this.baselines.set(key, raw);
       return dto;
     }
     const original = await this.headerOf(key);
@@ -855,10 +902,11 @@ export class TineBridge {
       if (original) dto.pre_block = original.replace(/\n$/, "");
       return dto;
     }
-    const merged = mergeProperties(original, preBlock, format);
+    const merged = mergeProperties(original, preBlock, format, this.baselines.get(key));
     const header = merged.header ? merged.header.replace(/\r?\n$/, "") : "";
     if (header) this.frontmatter.set(key, header);
     else this.frontmatter.delete(key);
+    this.baselines.set(key, header);
     // pre_block 里除属性行外还可能有“第一个 bullet 之前的普通段落”。它们
     // 不是 block，不能丢；换回 YAML 头后要把正文重新接在 header 后面。
     const body = merged.body.replace(/\s+$/, "");
@@ -1406,6 +1454,15 @@ export class TineBridge {
     }
   }
 
+  private async currentStamp(path: string): Promise<{ mtime: number; size: number } | null> {
+    try {
+      const stat = await this.app.vault.adapter.stat(path);
+      return stat ? { mtime: Math.floor(stat.mtime), size: stat.size } : null;
+    } catch {
+      return null;
+    }
+  }
+
   private fileWritten(path: string): void {
     if (!path) return;
     try {
@@ -1433,9 +1490,15 @@ export class TineBridge {
     }
     let text: string;
     if (this.syncProperties()) {
-      const merged = mergeProperties(original, payload.text, normalizePagePropertyFormat(this.propertiesFormat()));
+      const merged = mergeProperties(
+        original,
+        payload.text,
+        normalizePagePropertyFormat(this.propertiesFormat()),
+        this.baselines.get(path),
+      );
       text = merged.header ? `${merged.header}\n${merged.body}` : merged.body;
       this.frontmatter.set(path, merged.header);
+      this.baselines.set(path, merged.header);
     } else {
       text = original ? original + payload.text : payload.text;
     }
@@ -1451,29 +1514,39 @@ export class TineBridge {
       throw Object.assign(new Error(`${path} changed outside Tine`), { code: "conflict" });
     }
 
-    if (existing) {
-      await this.app.vault.modify(existing as TFile, text);
-    } else {
-      const folder = path.split("/").slice(0, -1).join("/");
-      if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
-        await this.app.vault.createFolder(folder).catch(() => undefined);
-      }
-      await this.app.vault.create(path, text);
-    }
+    // 在 vault.modify 之前打标：modify 事件同步派发时，监听方能把这次写盘
+    // 认成 Tine 自己的，不会反过来触发一次软重载。
     this.lastOwnWrite.set(path, Date.now());
-    const time = (await this.currentTime(path)) ?? Math.floor(Date.now() / 1000);
-    this.times.set(path, time);
-    if (!existing) this.invalidateLinks();
-    // 图在常驻内核里：写完后让内核重读，否则反链/清单还是旧内容。
-    if (this.kernelGraph?.()) {
-      void kernelCall("reload", { path }).then(
-        () => this.timing(`kernel reload path=${path}`),
-        (error) =>
-          this.timing(`kernel reload failed path=${path} ${String((error as Error)?.message ?? error)}`),
-      );
+    this.ownWrites.add(path);
+    try {
+      if (existing) {
+        await this.app.vault.modify(existing as TFile, text);
+      } else {
+        const folder = path.split("/").slice(0, -1).join("/");
+        if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
+          await this.app.vault.createFolder(folder).catch(() => undefined);
+        }
+        await this.app.vault.create(path, text);
+      }
+      const time = (await this.currentTime(path)) ?? Math.floor(Date.now() / 1000);
+      this.times.set(path, time);
+      const stamp = await this.currentStamp(path);
+      if (stamp) this.stamps.set(path, stamp);
+      else this.stamps.delete(path);
+      if (!existing) this.invalidateLinks();
+      // 图在常驻内核里：写完后让内核重读，否则反链/清单还是旧内容。
+      if (this.kernelGraph?.()) {
+        void kernelCall("reload", { path }).then(
+          () => this.timing(`kernel reload path=${path}`),
+          (error) =>
+            this.timing(`kernel reload failed path=${path} ${String((error as Error)?.message ?? error)}`),
+        );
+      }
+      this.fileWritten(path);
+      return { path, time };
+    } finally {
+      this.ownWrites.delete(path);
     }
-    this.fileWritten(path);
-    return { path, time };
   }
 
   private async deleteFile(payload: { path: string }): Promise<{ path: string; time: number }> {
@@ -1482,7 +1555,9 @@ export class TineBridge {
     const existing = this.app.vault.getAbstractFileByPath(path);
     if (existing instanceof TFileClass) await this.app.vault.delete(existing, true);
     this.times.delete(path);
+    this.stamps.delete(path);
     this.frontmatter.delete(path);
+    this.baselines.delete(path);
     this.lastOwnWrite.set(path, Date.now());
     this.invalidateLinks();
     this.fileWritten(path);

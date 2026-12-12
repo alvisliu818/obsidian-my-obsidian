@@ -111,6 +111,21 @@ export class TineEditorHost {
     return this.bridge ? this.bridge.flushPage(path) : true;
   }
 
+  /** 磁盘版本是否已超过当前桥接的页面缓冲（外部改了 frontmatter）。 */
+  async isStale(path: string): Promise<boolean> {
+    return this.bridge ? this.bridge.isStale(path) : false;
+  }
+
+  /** 这次文件变化是否来自 Tine 自己的写盘。 */
+  isOwnWrite(path: string): boolean {
+    return this.bridge ? this.bridge.isOwnWrite(path) : false;
+  }
+
+  /** 外部改了 frontmatter：先接管新头，再 flush 正文才不会被旧头覆盖。 */
+  async adoptDiskFrontmatter(path: string): Promise<boolean> {
+    return this.bridge ? this.bridge.adoptDiskFrontmatter(path) : false;
+  }
+
   /**
    * 不重建 iframe 刷新当前页：先让前端切到 Journals 并 forget 旧页，
    * 再让宿主重新 page.open 这篇。失败时调用方仍可走重建兜底。

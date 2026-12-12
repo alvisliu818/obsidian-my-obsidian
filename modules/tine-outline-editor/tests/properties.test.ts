@@ -150,6 +150,49 @@ describe("mergeProperties", () => {
 		expect(merged.body).toBe(body);
 	});
 
+	describe("with an open-page baseline", () => {
+		const disk = header("title: 外部改过\nstatus: draft\nrating: 5\ntags: [alpha, beta]");
+		const untouched = pageTextForTine(raw, body);
+
+		it("keeps an external frontmatter change when Tine only edited the body", () => {
+			const merged = mergeProperties(disk, `${untouched.split("\n\n")[0]}\n\n- 第一块 EDIT\n`, "obsidian", raw);
+			expect(merged.header).toBe(disk);
+			expect(merged.body).toBe("- 第一块 EDIT\n");
+		});
+
+		it("lets Tine win when both sides changed the same key", () => {
+			const saved = pageTextForTine(raw, body).replace("title:: 探针", "title:: Tine 改");
+			const merged = mergeProperties(disk, saved, "obsidian", raw);
+			expect(merged.header).toContain("title: Tine 改");
+		});
+
+		it("keeps a property added externally after Tine opened the page", () => {
+			const added = header("title: 探针\nstatus: draft\nrating: 5\ntags: [alpha, beta]\nowner: alvis");
+			const merged = mergeProperties(added, untouched, "obsidian", raw);
+			expect(merged.header).toContain("owner: alvis");
+		});
+
+		it("does not revive a property deleted externally", () => {
+			const removed = header("title: 探针\nrating: 5\ntags: [alpha, beta]");
+			const merged = mergeProperties(removed, untouched, "obsidian", raw);
+			expect(merged.header).not.toContain("status:");
+		});
+
+		it("still applies a property deleted in Tine", () => {
+			const saved = pageTextForTine(raw, body).replace("status:: draft\n", "");
+			const merged = mergeProperties(disk, saved, "obsidian", raw);
+			expect(merged.header).toContain("title: 外部改过");
+			expect(merged.header).not.toContain("status:");
+		});
+
+		it("appends a property added in Tine while keeping external edits", () => {
+			const saved = `${pageTextForTine(raw, body).split("\n\n")[0]}\nowner:: tine\n\n- 块\n`;
+			const merged = mergeProperties(disk, saved, "obsidian", raw);
+			expect(merged.header).toContain("title: 外部改过");
+			expect(merged.header).toContain("owner: tine");
+		});
+	});
+
 	it("keeps block-list formatting when the value did not change", () => {
 		const block = header("tags:\n  - alpha\n  - beta\ntitle: 探针");
 		const merged = mergeProperties(block, pageTextForTine(block, body));

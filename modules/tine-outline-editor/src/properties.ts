@@ -546,6 +546,7 @@ export function mergeProperties(
 	originalHeader: string,
 	savedText: string,
 	format: PagePropertyFormat = "obsidian",
+	baselineHeader?: string,
 ): MergedNote {
 	const wrapped = splitFrontmatter(savedText);
 	const preamble = splitPreamble(savedText);
@@ -559,6 +560,17 @@ export function mergeProperties(
 	const saved = new Map<string, string>();
 	for (const [key, value] of entries) saved.set(key, value);
 	const written = new Set<string>();
+	// 可选的基线：Tine 打开这篇时看到的头。有基线时做三方合并，外部（原生
+	// 属性面板/同步工具）在 Tine 打开后改过的键，不会被 Tine 缓冲里的旧值
+	// 覆盖；Tine 自己改过的键仍然以 Tine 为准。
+	const baseline = baselineHeader === undefined ? null : splitFrontmatter(baselineHeader);
+	const baselineValues = new Map<string, string>();
+	if (baseline?.raw) {
+		for (const block of parseHeader(baseline.yaml)) {
+			if (block.kind !== "entry" || !representable(block)) continue;
+			baselineValues.set(tineKeyFor(block.key), propertyValueOf(block));
+		}
+	}
 	if (format === "tine") {
 		const lines = preambleLines(blocks, entries, saved, written);
 		if (!lines.length) return { header: "", body };
@@ -573,8 +585,24 @@ export function mergeProperties(
 		}
 		const savedKey = tineKeyFor(block.key);
 		const value = saved.get(savedKey);
-		if (value === undefined) continue; // deleted in Tine
+		if (value === undefined) {
+			// Tine 的文本里没有这个键：基线也没有它，说明它是 Tine 打开后外部
+			// 新加的，保留；基线里有，才是 Tine 自己删掉的。
+			if (baselineHeader !== undefined && !baselineValues.has(savedKey)) {
+				lines.push(...block.lines);
+			}
+			continue;
+		}
 		written.add(savedKey);
+		// 外部改了、Tine 没改（或 Tine 从没见过这个键）：保留磁盘上的新值。
+		if (
+			baselineHeader !== undefined &&
+			propertyValueOf(block) !== value &&
+			(!baselineValues.has(savedKey) || baselineValues.get(savedKey) === value)
+		) {
+			lines.push(...block.lines);
+			continue;
+		}
 		// 未改动的键保留磁盘上的原始排版：block list 仍是 block list，
 		// 注释、缩进和引号都不因为一次 round-trip 被重排。
 		if (value === propertyValueOf(block)) lines.push(...block.lines);
@@ -589,6 +617,9 @@ export function mergeProperties(
 		// 否则新建的页面在重启后无法被 locateSectionsPages 找到。
 		const persisted = key.trim().toLowerCase() === "tine.journal-sections";
 		if (written.has(key) || (isHiddenKey(key) && !persisted)) continue;
+		// 磁盘上已经没有、基线里 Tine 也没改：外部删除的键不要被 Tine
+		// 缓冲里的旧值复活。
+		if (baselineHeader !== undefined && baselineValues.get(key) === value) continue;
 		// 别名 key 的价值就是它携带的 YAML 原文；用户新加这种行时按原文落盘。
 		if (yamlKeyFromTine(key) !== null) {
 			const raw = rawLines(value);

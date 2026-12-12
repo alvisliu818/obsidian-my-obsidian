@@ -26,6 +26,10 @@ export class TineOutlineView extends FileView {
   private message: HTMLElement | null = null;
   /** 完整 YAML 保存后的受控重建，期间不显示「编辑器在另一个标签页」。 */
   private reloading = false;
+  /** 防止 active-leaf-change 与属性侧栏点击叠加触发两次磁盘版本检查。 */
+  private checkingStale = false;
+  /** 文件 modify 事件的短防抖：原生属性面板可能连续写多次。 */
+  private staleTimer: number | null = null;
 
   constructor(leaf: WorkspaceLeaf, plugin: TineOutlinePlugin) {
     super(leaf);
@@ -93,6 +97,8 @@ export class TineOutlineView extends FileView {
     const changed = this.opened && (wasJournals !== this.journalsMode || previous !== this.filePath);
     if (changed && !this.journalsMode && this.filePath) {
       this.plugin.rememberLastTinePath(this.filePath);
+      // 由 Tine 打开的「笔记属性」侧栏跟随当前页，不留在上一篇。
+      this.plugin.followPropertiesPanel(this.filePath);
     }
     // Never block Obsidian's state/layout pass on the iframe boot: the tab
     // title and history entry must settle before the editor finishes loading.
@@ -117,6 +123,10 @@ export class TineOutlineView extends FileView {
 
   async onClose(): Promise<void> {
     this.opened = false;
+    if (this.staleTimer !== null) {
+      window.clearTimeout(this.staleTimer);
+      this.staleTimer = null;
+    }
     this.plugin.forget(this);
     this.plugin.editor.release(this);
   }
@@ -159,9 +169,18 @@ export class TineOutlineView extends FileView {
     if (!this.opened || this.journalsMode || !this.filePath) return;
     // 只刷新眼前这个 Tine 标签页；后台标签页等它自己激活时再走正常 open。
     if (this.app.workspace.activeLeaf !== this.leaf) return;
+    const file = this.file;
+    if (file) {
+      // 外部可能刚改过 frontmatter。先把磁盘新头接管为合并基线，再 flush
+      // Tine 的正文；否则 PageHost 会拿内存里的旧头把外部改动盖回去。
+      await this.plugin.editor.adoptDiskFrontmatter(this.filePath);
+      if (!(await this.plugin.editor.flush(this.filePath))) {
+        console.warn(`Tine outline: refusing to reload ${this.filePath}; pending edits did not flush`);
+        return;
+      }
+    }
     // 先丢内核里的旧页面，再重建 iframe：前端 document 里可能还有 active
     // edit，只推新文本会让下一次属性保存命中旧身份。
-    const file = this.file;
     await this.plugin.editor.discard(this.filePath);
     if (file && (await this.plugin.editor.reloadPage(file))) return;
     this.reloading = true;
@@ -177,6 +196,37 @@ export class TineOutlineView extends FileView {
     if (!this.opened || this.journalsMode || !this.filePath) return true;
     if (this.app.workspace.activeLeaf !== this.leaf) return true;
     return this.plugin.editor.flush(this.filePath);
+  }
+
+  /**
+   * 回到 Tine 时核一次磁盘版本：Obsidian 原生属性面板、其他程序或同步工具
+   * 可能刚改过 frontmatter。磁盘版本比 PageHost 新就软重载当前页；没变则
+   * 什么都不做，避免每次切标签页都重置滚动位置/编辑状态。
+   */
+  async reloadIfChanged(): Promise<void> {
+    if (this.checkingStale || this.reloading) return;
+    if (!this.opened || this.journalsMode || !this.filePath) return;
+    if (this.app.workspace.activeLeaf !== this.leaf) return;
+    // Tine 自己的保存也会触发 vault.modify；那不是“外部改动”。
+    if (this.plugin.editor.isOwnWrite(this.filePath)) return;
+    this.checkingStale = true;
+    try {
+      if (!(await this.plugin.editor.isStale(this.filePath))) return;
+      await this.reloadFromDisk();
+    } catch (error) {
+      console.warn("Tine outline: stale page check failed", error);
+    } finally {
+      this.checkingStale = false;
+    }
+  }
+
+  /** modify 事件后稍等再核版本：属性面板可能在 blur 后异步写完。 */
+  scheduleReloadIfChanged(delay = 250): void {
+    if (this.staleTimer !== null) window.clearTimeout(this.staleTimer);
+    this.staleTimer = window.setTimeout(() => {
+      this.staleTimer = null;
+      void this.reloadIfChanged();
+    }, delay);
   }
 
   /** Keep the path correct when Obsidian renames the open file. */
@@ -245,6 +295,12 @@ export class TineOutlineView extends FileView {
     if (this.headerActionAdded) return;
     this.headerActionAdded = true;
     this.addAction("file-text", "用 Obsidian 编辑器打开", () => void this.openAsMarkdown());
+    this.addAction("info", "在侧栏打开笔记属性", () => void this.openPropertiesPanel());
+  }
+
+  private async openPropertiesPanel(): Promise<void> {
+    if (!this.filePath) return;
+    await this.plugin.openPropertiesPanel(this.filePath);
   }
 
   private async openAsMarkdown(): Promise<void> {
