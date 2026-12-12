@@ -71,6 +71,11 @@ export class YamlFrontmatterModal extends Modal {
 			const body = splitFrontmatter(text).body;
 			const yaml = innerYaml(this.value);
 			const next = yaml ? `---\n${yaml}\n---\n${body}` : body;
+			if (next === text) {
+				new Notice("YAML frontmatter 没有变化");
+				this.close();
+				return;
+			}
 			await this.app.vault.modify(this.file, next);
 			await this.reloadOpenTineView();
 			new Notice("YAML frontmatter 已保存");

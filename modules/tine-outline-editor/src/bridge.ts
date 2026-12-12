@@ -562,6 +562,8 @@ export class TineBridge {
           this.timing(`page.flush external path=${path} key=${key}`);
           return true;
         }
+        // session 不匹配说明这个页面不属于当前窗口，没有可丢的缓冲。
+        if (reply.json === null) return true;
         await new Promise((resolve) => window.setTimeout(resolve, 50));
       }
       this.timing(`page.flush external timeout path=${path} key=${key}`);
