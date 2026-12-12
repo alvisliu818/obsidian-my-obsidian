@@ -6,7 +6,7 @@
  * block scalars, lists of maps, anchors and comments. It reads and writes the
  * header verbatim, so the user is editing the same YAML Obsidian sees.
  */
-import { App, Modal, Notice, Setting, TextAreaComponent, type TFile } from "obsidian";
+import { App, Modal, Notice, Setting, TextAreaComponent, parseYaml, type TFile } from "obsidian";
 import { splitFrontmatter } from "./properties";
 
 /** Strip the fences if the user pasted a complete header into the editor. */
@@ -70,6 +70,17 @@ export class YamlFrontmatterModal extends Modal {
 			const text = await this.app.vault.read(this.file);
 			const body = splitFrontmatter(text).body;
 			const yaml = innerYaml(this.value);
+			if (yaml) {
+				try {
+					const parsed: unknown = parseYaml(yaml);
+					if (parsed !== null && (typeof parsed !== "object" || Array.isArray(parsed))) {
+						throw new Error("顶层必须是键值映射");
+					}
+				} catch (error) {
+					new Notice(`YAML 语法错误：${error instanceof Error ? error.message : String(error)}`);
+					return;
+				}
+			}
 			const next = yaml ? `---\n${yaml}\n---\n${body}` : body;
 			if (next === text) {
 				new Notice("YAML frontmatter 没有变化");
