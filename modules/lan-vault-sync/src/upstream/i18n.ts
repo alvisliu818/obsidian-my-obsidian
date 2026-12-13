@@ -223,6 +223,8 @@ const en = {
   "history.filterAdded": "Added",
   "history.filterModified": "Modified",
   "history.filterDeleted": "Deleted",
+  "history.filterConflict": "Conflicts only",
+  "history.conflict": "Conflict",
   "history.search": "Search file paths...",
   "history.archive": "Archive: {path}",
 };
@@ -439,6 +441,8 @@ const zh: Record<I18nKey, string> = {
   "history.filterAdded": "新增",
   "history.filterModified": "修改",
   "history.filterDeleted": "删除",
+  "history.filterConflict": "仅冲突",
+  "history.conflict": "冲突",
   "history.search": "搜索文件路径…",
   "history.archive": "归档：{path}",
 };

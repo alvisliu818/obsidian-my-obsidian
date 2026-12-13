@@ -120,6 +120,8 @@ export class BinaryFileSyncService {
   private notePreconditionCb:
     | ((path: string, del: FileDeletePayload, diskHash: string) => Promise<boolean | undefined>)
     | null = null;
+  /** Called when a peer's deletion met a file changed here (delete/edit). */
+  private deleteConflictCb: ((path: string, peer?: string) => void) | null = null;
   private peerLabelCb: (deviceId: string) => string | undefined = (id) => id;
 
   constructor(
@@ -164,6 +166,11 @@ export class BinaryFileSyncService {
     cb: (path: string, del: FileDeletePayload, diskHash: string) => Promise<boolean | undefined>,
   ): void {
     this.notePreconditionCb = cb;
+  }
+
+  /** Told when a deletion is refused because the file changed here. */
+  setDeleteConflict(cb: (path: string, peer?: string) => void): void {
+    this.deleteConflictCb = cb;
   }
 
   /** Called with the content hash once a peer's file has been written. */
@@ -1020,6 +1027,10 @@ export class BinaryFileSyncService {
       ok = !!del.hash && (del.hash === snap.hash || older || !!this.isOlderCopyCb?.(deviceId, del.path, snap.hash));
     }
     if (!ok) {
+      // The peer deleted a version that is not the one here: this device
+      // changed the file since. The deletion is refused and the file kept;
+      // the two sides of the conflict are recorded as such.
+      this.deleteConflictCb?.(del.path, ctx.peer);
       this.gate.preconditionFailed(
         "delete",
         del.path,

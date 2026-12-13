@@ -125,6 +125,9 @@ export class SyncHistoryService {
       isText: entry.details?.isText ?? this._guessText(entry.path),
       sizeBefore: undefined,
       sizeAfter: undefined,
+      // Git-like behavior: only a real conflict keeps both versions in the
+      // conflict folder. A fast-forward change is listed, but not archived.
+      conflict: entry.details?.conflict === true,
     };
     session.items.push(item);
     this.sessions.sort((a, b) => b.startedAt - a.startedAt);
@@ -155,7 +158,11 @@ export class SyncHistoryService {
   }
 
   private _opOf(entry: SyncLogEntry): SyncHistoryOp | null {
-    if (entry.type === "conflict-backup") return null;
+    if (entry.type === "conflict-backup") {
+      // The visible conflict copy is itself the record of a text conflict;
+      // ordinary backups (no conflict flag) are not history entries.
+      return entry.details?.conflict === true ? "modified" : null;
+    }
     if (entry.type === "remote-delete") return "deleted";
     if (entry.type === "remote-overwrite") return "modified";
     if (entry.type === "initial-sync-receive") return "added";
@@ -180,6 +187,14 @@ export class SyncHistoryService {
     item: SyncHistoryItem,
     entry: SyncLogEntry,
   ): Promise<void> {
+    if (!item.conflict) {
+      // Fast-forward: one side changed only, so there is nothing to weigh.
+      // The history still lists it, but no file enters the conflict folder.
+      if (item.op === "deleted") item.deleted = true;
+      this.scheduleSave();
+      this.onChangeCb?.();
+      return;
+    }
     if (item.op === "deleted" || item.op === "modified") {
       const before = await this._readBefore(entry, item.path);
       if (before) {
@@ -194,12 +209,19 @@ export class SyncHistoryService {
         item.sizeAfter = after.byteLength;
       }
     }
-    if (item.op === "deleted") item.deleted = true;
+    // A delete/edit conflict keeps the local file, so only a settled
+    // deletion marks the path as gone.
+    if (item.op === "deleted" && !item.conflict) item.deleted = true;
     this.scheduleSave();
     this.onChangeCb?.();
   }
 
   private async _readBefore(entry: SyncLogEntry, path: string): Promise<Uint8Array | null> {
+    const copy = entry.details?.conflictCopy;
+    if (copy) {
+      const bytes = await this._readCurrent(copy);
+      if (bytes) return bytes;
+    }
     const store = this.deps.versionStore();
     if (entry.snapshotId && store) {
       const bytes = await store.read(entry.snapshotId).catch(() => null);

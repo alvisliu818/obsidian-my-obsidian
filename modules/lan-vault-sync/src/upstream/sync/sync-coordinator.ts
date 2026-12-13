@@ -121,6 +121,16 @@ export class SyncCoordinator {
   private movedOnCopies = new Map<string, Map<string, number>>();
   private conflictLoserPaths = new Map<string, Set<string>>();
   /**
+   * Paths whose next log entry is a real conflict, by path and time. Set by
+   * the conflict decision (three-way: neither side is still at the agreed
+   * version) and consumed by the log entry that records the write. Ordinary
+   * fast-forward changes never enter it, so their versions stay out of the
+   * conflict archive.
+   */
+  private historyConflictMarks = new Map<string, number>();
+  /** When a delete/edit conflict was logged, so retries do not repeat it. */
+  private deleteConflictLoggedAt = new Map<string, number>();
+  /**
    * Notes whose copies here and on a peer differ, by peer and path: which
    * copy is kept if the two turn out to have separate histories, and whether
    * the other one is kept as a conflict copy. Both devices settle this from
@@ -965,6 +975,11 @@ export class SyncCoordinator {
       return diskHash === docHash || (written !== undefined && diskHash === (await this._hashText(written)));
     });
     this.binarySync.setDeleteAdmission((deviceId, del) => this._admitDelete(deviceId, del.path, { del }));
+    // A peer's deletion met an edit made here: a real conflict. Keep the
+    // local version in the conflict archive and list it as such.
+    this.binarySync.setDeleteConflict((path, peer) => {
+      void this._recordDeleteConflict(path, peer);
+    });
     // An attachment version no peer is known to have (none listed it or
     // sent it): made or changed here. A peer's version sent with no base
     // does not replace it (see BinaryFileSyncService._receiveFileNow).
@@ -1042,13 +1057,13 @@ export class SyncCoordinator {
         this.syncLogService.addEntry("remote-delete", path, {
           snapshotId: backupId,
           hasSnapshot: true,
-          details: { isText: false },
+          details: { isText: false, conflict: this._takeHistoryConflict(path) },
         });
       } else {
         this.syncLogService.addEntry("remote-overwrite", path, {
           snapshotId: backupId,
           hasSnapshot: true,
-          details: { isText: false },
+          details: { isText: false, conflict: this._takeHistoryConflict(path) },
         });
       }
     });
@@ -1595,6 +1610,7 @@ export class SyncCoordinator {
 
       let backupId: string | undefined;
       let contentChanged = !isExistingFile; // new file counts as changed
+      let conflict = false;
 
       // Always back up disk content when it will be overwritten with
       // different data, regardless of whether previousContent is known.
@@ -1627,6 +1643,10 @@ export class SyncCoordinator {
               return;
             }
             backupId = backup.hash ?? backup.id;
+            // The peer's text was written over text this device changed on
+            // its own: neither side is still at the agreed version. This is
+            // the git-like conflict case; an ordinary merge write is not.
+            conflict = true;
             logger.warn(`Kept the divergent text of ${filePath} before a remote write`);
             this._emitEvent("event.conflict-backup", { path: filePath });
           } else {
@@ -1673,7 +1693,7 @@ export class SyncCoordinator {
           {
             snapshotId: backupId,
             hasSnapshot: !!backupId,
-            details: { isText: true },
+            details: { isText: true, conflict },
           },
         );
       }
@@ -1745,6 +1765,11 @@ export class SyncCoordinator {
         }
         editor.transaction({ changes });
         this.gate.applied("overwrite", filePath, cause, { hash: await this._hashText(current), size: current.length }, { hash: await this._hashText(latest), size: latest.length }, kept, "open editor");
+        this.syncLogService?.addEntry("remote-overwrite", filePath, {
+          snapshotId: kept,
+          hasSnapshot: !!kept,
+          details: { isText: true, conflict: this._takeHistoryConflict(filePath) },
+        });
       }
       await this._markWritten(filePath, latest, false);
       return true;
@@ -2088,6 +2113,7 @@ export class SyncCoordinator {
             after: { hash: remote.hash },
             msg: decision.keepCopy ? "no shared history: the later version wins, the other is kept" : "no shared history: changed on one side only",
           });
+          if (decision.keepCopy && !decision.localWins) this._markHistoryConflict(local.path);
           // No shared history — fall back to deterministic winner selection
           // with a full backup so zero data is lost.
           const localFile = this.vault.getAbstractFileByPath(local.path);
@@ -2103,7 +2129,7 @@ export class SyncCoordinator {
             this.syncLogService?.addEntry("conflict-backup", local.path, {
               snapshotId: conflictBackup?.backupId,
               hasSnapshot: !!conflictBackup,
-              details: { isText: true },
+              details: { isText: true, conflict: true },
             });
           }
 
@@ -3969,6 +3995,12 @@ export class SyncCoordinator {
    */
   private async _settleBinaryConflict(deviceId: string, local: FileMeta, remote: FileMeta): Promise<void> {
     const decision = this._decideConflict(deviceId, local, remote);
+    if (decision.keepCopy && !decision.localWins) {
+      // Both sides changed the same file and the peer's version is written
+      // here: the write's log entry archives the two sides. If ours wins we
+      // send it, and the peer's side does the archiving.
+      this._markHistoryConflict(local.path);
+    }
     const rule = decision.keepCopy ? "binary-made-at" : "binary-agreed";
     if (decision.localWins) {
       if (decision.keepCopy) {
@@ -4006,6 +4038,7 @@ export class SyncCoordinator {
       await this.vault.createBinary(copyPath, toArrayBuffer(bytes));
       this.eventLog.record({ op: "conflict-copy", path: filePath, after: { hash, size: bytes.byteLength }, msg: `kept as ${copyPath}` });
       this._emitEvent("event.kept-copy", { path: copyPath });
+      this._markHistoryConflict(filePath);
       return true;
     } catch (err) {
       logger.warn(`Could not create conflict copy for ${filePath}:`, err);
@@ -4025,6 +4058,9 @@ export class SyncCoordinator {
       await this.vault.create(copyPath, content);
       this.eventLog.record({ op: "conflict-copy", path: filePath, after: { hash, size: content.length }, msg: `kept as ${copyPath}` });
       this._emitEvent("event.kept-copy", { path: copyPath });
+      this.syncLogService.addEntry("conflict-backup", filePath, {
+        details: { isText: true, conflict: true, conflictCopy: copyPath },
+      });
       return true;
     } catch (err) {
       logger.warn(`Could not create conflict copy for ${filePath}:`, err);
@@ -4097,6 +4133,55 @@ export class SyncCoordinator {
    */
   private _isVaultText(path: string): boolean {
     return !this.external.isExternal(path) && this.filter.isTextFile(path);
+  }
+
+  /** Remember that the next change of this path is a real conflict. */
+  private _markHistoryConflict(path: string): void {
+    this.historyConflictMarks.set(path, Date.now());
+  }
+
+  /** Whether the change being logged settled a real conflict. */
+  private _takeHistoryConflict(path: string): boolean {
+    const at = this.historyConflictMarks.get(path);
+    if (at === undefined) return false;
+    this.historyConflictMarks.delete(path);
+    // A mark older than the time a conflict settlement can take is stale
+    // (the settlement was settled by a later fast-forward instead).
+    return Date.now() - at < 5 * 60 * 1000;
+  }
+
+  /**
+   * A peer deleted a file this device changed since: keep the local version
+   * as the conflict's other side and list the deletion as a conflict.
+   */
+  private async _recordDeleteConflict(path: string, peer?: string): Promise<void> {
+    if (!this._isAllowedPath(path)) return;
+    const at = this.deleteConflictLoggedAt.get(path);
+    if (at !== undefined && Date.now() - at < 30_000) return;
+    let bytes: Uint8Array | null = null;
+    try {
+      if (this.external.isExternal(path)) {
+        bytes = (await this.external.read(path))?.bytes ?? null;
+      } else {
+        const file = this.vault.getAbstractFileByPath(path);
+        if (file instanceof TFile) {
+          bytes = new Uint8Array(await this.vault.readBinary(file));
+        }
+      }
+    } catch (err) {
+      logger.debug(`Could not read ${path} for a delete conflict:`, err);
+    }
+    if (!bytes) return;
+    const kept = await this.gate.keepOld(path, bytes, "delete-conflict", {
+      peer,
+      rule: "delete-conflict",
+    });
+    this.syncLogService.addEntry("remote-delete", path, {
+      snapshotId: kept?.hash ?? kept?.id,
+      hasSnapshot: !!kept,
+      details: { isText: this._isVaultText(path), conflict: true },
+    });
+    this.deleteConflictLoggedAt.set(path, Date.now());
   }
 
   private _isAllowedPath(filePath: string, report = false): boolean {

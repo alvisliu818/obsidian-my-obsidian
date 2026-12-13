@@ -7,7 +7,7 @@ import { confirmDialog } from "./confirm-modal";
 import { formatDate, formatTime, t } from "../i18n";
 
 export class SyncHistoryView extends ItemView {
-  private filter: SyncHistoryOp | "all" = "all";
+  private filter: SyncHistoryOp | "all" | "conflict" = "all";
   private search = "";
   private renderTimer: number | null = null;
 
@@ -82,13 +82,14 @@ export class SyncHistoryView extends ItemView {
       ["added", t("history.filterAdded")],
       ["modified", t("history.filterModified")],
       ["deleted", t("history.filterDeleted")],
-    ] as Array<[SyncHistoryOp | "all", string]>) {
+      ["conflict", t("history.filterConflict")],
+    ] as Array<[SyncHistoryOp | "all" | "conflict", string]>) {
       const opt = select.createEl("option", { text: label });
       opt.value = value;
       if (value === this.filter) opt.selected = true;
     }
     select.addEventListener("change", () => {
-      this.filter = select.value as SyncHistoryOp | "all";
+      this.filter = select.value as SyncHistoryOp | "all" | "conflict";
       this.render();
     });
 
@@ -119,7 +120,11 @@ export class SyncHistoryView extends ItemView {
     const sessions: SyncHistorySession[] = [];
     for (const session of this.history.getSessions()) {
       const items = session.items.filter((item) => {
-        if (this.filter !== "all" && item.op !== this.filter) return false;
+        if (this.filter === "conflict") {
+          if (!item.conflict) return false;
+        } else if (this.filter !== "all" && item.op !== this.filter) {
+          return false;
+        }
         if (query && !item.path.toLowerCase().includes(query)) return false;
         return true;
       });
@@ -142,6 +147,12 @@ export class SyncHistoryView extends ItemView {
       cls: `sync-history-op-label sync-history-label-${item.op}`,
     });
     meta.createSpan({ text: ` · ${formatTime(item.timestamp)}` });
+    if (item.conflict) {
+      meta.createSpan({
+        text: t("history.conflict"),
+        cls: "sync-history-conflict-badge",
+      });
+    }
     if (item.sizeBefore !== undefined || item.sizeAfter !== undefined) {
       meta.createSpan({
         text: ` · ${item.sizeBefore ?? 0} → ${item.sizeAfter ?? 0} B`,
@@ -149,15 +160,19 @@ export class SyncHistoryView extends ItemView {
     }
 
     const actions = row.createDiv({ cls: "sync-history-actions" });
-    const compare = actions.createEl("button", {
-      cls: "sync-log-action-btn",
-      title: t("history.diff"),
-    });
-    setIcon(compare, "git-compare");
-    compare.addEventListener("click", (event) => {
-      event.stopPropagation();
-      new SyncHistoryModal(this.app, item, this.history).open();
-    });
+    // Only a real conflict (or an older entry that already has archived
+    // versions) can be compared.
+    if (item.conflict || item.beforePath || item.afterPath) {
+      const compare = actions.createEl("button", {
+        cls: "sync-log-action-btn",
+        title: t("history.diff"),
+      });
+      setIcon(compare, "git-compare");
+      compare.addEventListener("click", (event) => {
+        event.stopPropagation();
+        new SyncHistoryModal(this.app, item, this.history).open();
+      });
+    }
 
     const copy = actions.createEl("button", {
       cls: "sync-log-action-btn",

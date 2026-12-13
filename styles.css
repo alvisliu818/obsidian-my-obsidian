@@ -97744,6 +97744,15 @@ body .popover.hover-editor .view-content {
   font-weight: 600;
 }
 
+.sync-history-conflict-badge {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-error) 16%, transparent);
+  color: var(--text-error);
+  font-weight: 600;
+}
+
 .sync-history-label-added {
   color: var(--text-success);
 }

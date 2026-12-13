@@ -421,6 +421,14 @@ export interface SyncLogEntry {
     reason?: string;
     /** Added locally in this round of change reporting. */
     op?: "added" | "modified" | "deleted" | "renamed";
+    /**
+     * True only when the change settled a real conflict (both sides changed
+     * the same file, or a delete met an edit). Ordinary fast-forward changes
+     * stay out of the conflict archive.
+     */
+    conflict?: boolean;
+    /** The visible `(conflict ...)` copy for a text conflict, if any. */
+    conflictCopy?: string;
   };
   /** A sync session groups the changes that arrived together. */
   historySessionId?: string;
@@ -444,6 +452,11 @@ export interface SyncHistoryItem {
   sizeAfter?: number;
   /** The path no longer exists after a delete. */
   deleted?: boolean;
+  /**
+   * Git-like conflict result: both sides changed the file, or a delete met
+   * an edit. Only these items copy versions into the conflict archive.
+   */
+  conflict?: boolean;
 }
 
 export interface SyncHistorySession {
