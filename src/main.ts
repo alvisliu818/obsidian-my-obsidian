@@ -43,6 +43,10 @@ import type {
 	SettingsSnapshotInfo,
 } from "./diagnosticsTypes";
 import { emptyIndexSnapshot, type IndexJobResult, type IndexRuntimeSnapshot } from "../modules/shared/indexRuntime";
+import type {
+	ConfigProfileModuleInfo,
+	ConfigProfileSnapshot,
+} from "../modules/shared/configProfiles";
 import { COMMUNITY_PREBUILT_MODULES } from "./communityPrebuilt";
 import {
 	formatRuntimeBytes,
@@ -122,6 +126,8 @@ import CodeLinkPlugin from "../modules/code-link/src/main";
 import FindOrphanedFilesPlugin from "../modules/find-unlinked-files/src/main";
 // 2026-12-04 自建模块（源码在 modules/<id>，与宿主一起打成单个 main.js）
 import DiagnosticsPlugin from "../modules/diagnostics/src/main";
+import BetterManagerPlugin from "../modules/better-manager/src/main";
+import ConfigProfilesPlugin from "../modules/config-profiles/src/main";
 import VaultLintPlugin from "../modules/vault-lint/src/main";
 import TagPagesPlugin from "../modules/tag-pages/src/main";
 import NoteInsightsPlugin from "../modules/note-insights/src/main";
@@ -1688,6 +1694,29 @@ export default class MyObsidianPlugin extends Plugin {
 			cls: FindOrphanedFilesPlugin as unknown as ModuleDescriptor["cls"],
 		},
 		{
+			// Better Manager（2026-12-13 自建，参考 Better Plugins Manager）：
+			// 外部社区插件的分组、标签、备注、别名、批量启停。上游 1.2.x 的
+			// data.json/延迟启动与单插件 id 冲突，这里按相同使用目标重写。
+			id: "better-manager",
+			name: "Better Manager",
+			manifest: { version: "1.0.0" },
+			summary:
+				"插件管理器：外部社区插件的分组、标签、备注、自定义显示名、搜索筛选、批量启用/停用；ribbon 图标或命令「打开插件管理器」进入。",
+			desktopOnly: false,
+			cls: BetterManagerPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// 配置方案（2026-12-13 自建）：方案文件在插件目录 config-profiles/，
+			// 不写进 data.json；切换时由宿主 configApply 整套替换。
+			id: "config-profiles",
+			name: "配置方案",
+			manifest: { version: "1.0.0" },
+			summary:
+				"多套插件配置切换：把「启动哪些模块 + 每个模块的具体设置」保存成命名方案，面板里一键切换、覆盖、复制、重命名、删除、导入导出；应用后可直接重载 Obsidian。",
+			desktopOnly: false,
+			cls: ConfigProfilesPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
 			// 模块体检与数据中心（2026-12-04 自建，2026-12-13 加运行情况）：
 			// 把宿主的模块表、启动错误、视图/命令注册冲突、数据片和实时内存/CPU
 			// 暴露成一个面板；状态栏常驻显示运行模块数与 RSS，点击回到面板。
@@ -2648,6 +2677,162 @@ export default class MyObsidianPlugin extends Plugin {
 		const module = this.indexModule();
 		if (!module?.indexAllMarkdownNow) throw new Error("索引模块未运行");
 		return module.indexAllMarkdownNow();
+	}
+
+	// ------------------------------------------------------------ 配置方案
+	// 方案文件与面板在 config-profiles 模块；宿主只负责「整份配置快照」和
+	// 「整份配置落盘」两个原子动作，避免模块直接摸 settings 私有字段。
+
+	/** 当前整份插件配置（不含 config-profiles 自己的数据）。 */
+	configSnapshot(): ConfigProfileSnapshot {
+		const host = { ...(this.settings as unknown as Record<string, unknown>) };
+		delete host.modules;
+		const modules: ConfigProfileSnapshot["modules"] = {};
+		for (const descriptor of this.descriptors) {
+			if (descriptor.id === "config-profiles") continue;
+			const state = this.settings.modules[descriptor.id];
+			modules[descriptor.id] = {
+				enabled: state?.enabled === true,
+				data: MyObsidianPlugin.cloneJson(state?.data ?? {}),
+			};
+		}
+		return { host, modules };
+	}
+
+	/** 模块目录 + 当前状态，配置面板的「启动哪些模块」列表用。 */
+	configModules(): ConfigProfileModuleInfo[] {
+		return this.descriptors.map((descriptor) => {
+			const state = this.settings.modules[descriptor.id];
+			return {
+				id: descriptor.id,
+				name: descriptor.name,
+				summary: descriptor.summary,
+				desktopOnly: descriptor.desktopOnly,
+				enabled: state?.enabled === true,
+				state: this.moduleRuntimeState(descriptor, state?.enabled === true),
+				dataBytes: MyObsidianPlugin.dataBytesOf(state?.data),
+				running: this.live.has(descriptor.id),
+			};
+		});
+	}
+
+	/**
+	 * 用方案替换整份插件配置。
+	 *
+	 * `config-profiles` 自己的数据片始终保留当前值：否则切换到旧方案时，
+	 * 「当前方案」指针、面板偏好会被旧快照一起覆盖。写入后不主动重载模块，
+	 * 调用方决定是立即 `reloadApp()` 还是下次启动生效。
+	 */
+	async configApply(snapshot: ConfigProfileSnapshot): Promise<{
+		ok: boolean;
+		changed: string[];
+		enabled: number;
+		total: number;
+		error?: string;
+	}> {
+		if (!snapshot || typeof snapshot !== "object" || !snapshot.modules) {
+			return { ok: false, changed: [], enabled: 0, total: 0, error: "方案缺少 modules" };
+		}
+		await this.createSettingsSnapshot("before-config-profile").catch(() => {});
+		const keepProfiles = this.settings.modules["config-profiles"];
+		const previous = this.settings.modules;
+		const host = { ...(snapshot.host ?? {}) };
+		delete (host as { modules?: unknown }).modules;
+		const next = Object.assign({}, DEFAULT_SETTINGS, host, { modules: {} }) as MyObsidianSettings;
+		const changed: string[] = [];
+		let enabled = 0;
+		for (const descriptor of this.descriptors) {
+			const incoming = snapshot.modules[descriptor.id];
+			const current = previous[descriptor.id];
+			const fallback = defaultModuleState(descriptor.desktopOnly);
+			const state = incoming
+				? {
+						enabled: incoming.enabled === true,
+						data: MyObsidianPlugin.cloneJson(incoming.data ?? {}),
+					}
+				: current ?? fallback;
+			if (descriptor.id === "config-profiles" && keepProfiles) {
+				next.modules[descriptor.id] = keepProfiles;
+			} else {
+				next.modules[descriptor.id] = state;
+			}
+			if (state.enabled) enabled++;
+			if (
+				descriptor.id !== "config-profiles" &&
+				(!current ||
+					current.enabled !== state.enabled ||
+					MyObsidianPlugin.stableJson(current.data) !== MyObsidianPlugin.stableJson(state.data))
+			) {
+				changed.push(descriptor.id);
+			}
+		}
+		this.settings = next;
+		await this.saveSettings();
+		this.scheduleSettingTabRefresh?.();
+		return {
+			ok: true,
+			changed,
+			enabled,
+			total: this.descriptors.length,
+		};
+	}
+
+	/** 修改单个模块的启停并立即落盘；停用会卸载，启用会走正常 boot。 */
+	async configSetModuleEnabled(id: string, enabled: boolean): Promise<boolean> {
+		const descriptor = this.descriptors.find((item) => item.id === id);
+		const state = this.settings.modules[id];
+		if (!descriptor || !state) return false;
+		if (state.enabled === enabled) return true;
+		state.enabled = enabled;
+		await this.saveSettings();
+		if (!enabled) {
+			await this.disableModule(id);
+		} else {
+			await this.bootModule(descriptor);
+		}
+		return true;
+	}
+
+	/** 应用方案后的整应用重载；命令面板里没有 app:reload 时退回 location。 */
+	configReloadApp(): void {
+		const commands = (this.app as unknown as {
+			commands?: { executeCommandById?: (id: string) => unknown };
+		}).commands;
+		try {
+			if (commands?.executeCommandById?.("app:reload")) return;
+		} catch {
+			/* 命令不存在，走 location */
+		}
+		window.setTimeout(() => window.location.reload(), 50);
+	}
+
+	private static cloneJson<T>(value: T): T {
+		if (value === undefined) return value;
+		try {
+			return JSON.parse(JSON.stringify(value)) as T;
+		} catch {
+			return value;
+		}
+	}
+
+	/** 键顺序无关的 JSON 指纹，比较方案前后是否真的变了。 */
+	private static stableJson(value: unknown): string {
+		const walk = (input: unknown): unknown => {
+			if (Array.isArray(input)) return input.map(walk);
+			if (input && typeof input === "object") {
+				const out: Record<string, unknown> = {};
+				for (const key of Object.keys(input as Record<string, unknown>).sort()) {
+					out[key] = walk((input as Record<string, unknown>)[key]);
+				}
+				return out;
+			}
+			return input;
+		};
+		try {
+			return JSON.stringify(walk(value)) ?? "";
+		} catch {
+			return "";
+		}
 	}
 
 	// ---------------------------------------------------------------- 模块体检
