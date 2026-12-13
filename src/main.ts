@@ -2576,8 +2576,9 @@ export default class MyObsidianPlugin extends Plugin {
 		try {
 			const lan = this.moduleInstance("lan-vault-sync") as unknown as {
 				isActivelySyncing?: () => boolean;
+				isRunning?: () => boolean;
 			};
-			if (lan?.isActivelySyncing?.() === true) active = true;
+			if (lan?.isActivelySyncing?.() === true || lan?.isRunning?.() === true) active = true;
 			const easy = this.moduleInstance("easy-sync") as unknown as {
 				syncExecutor?: { isRunning?: boolean; hasSideActionsInFlight?: boolean };
 			};
