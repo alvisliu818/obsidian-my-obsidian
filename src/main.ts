@@ -38,7 +38,10 @@ import {
 	captureRibbonOrder,
 	installRibbonDedupe,
 	normalizeRibbon,
+	refreshRibbonIcons,
 	scheduleRibbonDedupe,
+	startRibbonIconWatch,
+	stopRibbonIconWatch,
 	sweepRibbonDuplicates,
 } from "./ribbonDedupe";
 import type {
@@ -2487,6 +2490,8 @@ export default class MyObsidianPlugin extends Plugin {
 		// Ribbon 鬼图标清扫：启动收尾先扫一次，布局变化后再延迟扫一次（合并同轮
 		// 多次触发）；模块晚注册的图标也能被后续几轮兜住。
 		sweepRibbonDuplicates(this.app);
+		// 空白图标（按钮先注册、自定义图标后注册）在启动后 60 秒内每秒补画一次。
+		startRibbonIconWatch(this.app);
 		this.registerEvent(
 			this.app.workspace.on("layout-change", () => scheduleRibbonDedupe(this.app)),
 		);
@@ -2499,6 +2504,10 @@ export default class MyObsidianPlugin extends Plugin {
 			window.setTimeout(() => {
 				if (!this.unloading) normalizeRibbon(this.app);
 			}, 2600);
+			// 自定义图标（addIcon）可能比 Ribbon 按钮晚注册，最后再补画一次空白图标。
+			window.setTimeout(() => {
+				if (!this.unloading) refreshRibbonIcons(this.app);
+			}, 6000);
 		});
 		setSidebarClickKeepScroll(this.settings.sidebarClickKeepScroll !== false);
 		this.register(stopSidebarClickGuard);
@@ -3513,6 +3522,7 @@ export default class MyObsidianPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		stopRibbonIconWatch();
 		// 退出/重载前把当前 Ribbon 顺序写进本地存档，下次启动据此恢复。
 		try {
 			captureRibbonOrder(this.app);

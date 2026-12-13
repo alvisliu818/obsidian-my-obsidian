@@ -19,7 +19,7 @@
  *
  * 只按「icon + title」完全相同判重，不动不同图标/不同标题的条目。
  */
-import type { App, Workspace } from "obsidian";
+import { addIcon, getIconIds, setIcon, type App, type Workspace } from "obsidian";
 
 type RibbonItem = {
 	id: string;
@@ -97,7 +97,18 @@ export function installRibbonDedupe(app: App): void {
 			} catch {
 				/* 结构意外变化时退回原生行为 */
 			}
-			return original.call(this, id, icon, title, callback);
+			const button = original.call(this, id, icon, title, callback);
+			// 图标名解析不出来时 Obsidian 会留一个空按钮（用户看到的「鬼图标」）。
+			// 注册完立刻补画一次；仍失败就交给启动后的 refreshRibbonIcons 兜底。
+			try {
+				if (!button.querySelector("svg")) {
+					const resolved = resolveRibbonIconId(icon);
+					if (resolved) setIcon(button, resolved);
+				}
+			} catch {
+				/* ignore */
+			}
+			return button;
 		};
 	}
 	// 调试/探针入口：CDP 或开发者控制台可直接调用。
@@ -105,6 +116,11 @@ export function installRibbonDedupe(app: App): void {
 		sweep: () => sweepRibbonDuplicates(app),
 		applyOrder: () => applyRibbonOrder(app),
 		captureOrder: () => captureRibbonOrder(app),
+		refreshIcons: () => refreshRibbonIcons(app),
+		resolveIcon: (icon: string) => resolveRibbonIconId(icon),
+		iconIds: () => Array.from(availableIconIds()),
+		startWatch: (ms?: number) => startRibbonIconWatch(app, ms),
+		addIcon: (id: string, svg: string) => addIcon(id, svg),
 		normalize: () => normalizeRibbon(app),
 	};
 }
@@ -159,12 +175,37 @@ export function scheduleRibbonDedupe(app: App, delayMs = 300): void {
 	holder[key] = window.setTimeout(() => {
 		holder[key] = undefined;
 		sweepRibbonDuplicates(app);
+		refreshRibbonIcons(app);
 		captureRibbonOrder(app);
 	}, delayMs);
 }
 
-const ORDER_STORAGE_KEY = "my-obsidian:ribbon-order:v1";
+/**
+ * 启动后 60 秒内每秒扫一遍空白按钮。自定义图标（addIcon）可能比 Ribbon 按钮
+ * 晚几秒注册，这期间按钮是空白方块；一旦图标就绪就立刻补画，无需用户点击。
+ */
+let iconWatchTimer: number | null = null;
 
+export function startRibbonIconWatch(app: App, durationMs = 60000): void {
+	if (iconWatchTimer !== null) return;
+	const started = Date.now();
+	iconWatchTimer = window.setInterval(() => {
+		refreshRibbonIcons(app);
+		if (Date.now() - started >= durationMs && iconWatchTimer !== null) {
+			window.clearInterval(iconWatchTimer);
+			iconWatchTimer = null;
+		}
+	}, 1000);
+}
+
+export function stopRibbonIconWatch(): void {
+	if (iconWatchTimer !== null) {
+		window.clearInterval(iconWatchTimer);
+		iconWatchTimer = null;
+	}
+}
+
+const ORDER_STORAGE_KEY = "my-obsidian:ribbon-order:v1";
 type RibbonSide = "left" | "right";
 
 function sideRibbons(app: App): Array<[RibbonSide, RibbonLike]> {
@@ -241,5 +282,97 @@ export function applyRibbonOrder(app: App): number {
 export function normalizeRibbon(app: App): void {
 	sweepRibbonDuplicates(app);
 	applyRibbonOrder(app);
+	refreshRibbonIcons(app);
 	captureRibbonOrder(app);
+}
+
+/**
+ * 图标名兜底：模块注册 Ribbon 时用的名字可能不在图标库里（拼错 / 上游品牌图标
+ * 被 lucide 移除 / 自定义图标晚于注册才 addIcon），Obsidian 会静默插一个空按钮，
+ * 就是用户看到的「鬼图标」。这里把已存在但没画出 SVG 的按钮补画出来。
+ */
+const ICON_ALIASES: Record<string, string> = {
+	"calendar-day": "lucide-calendar-days",
+	"lucide-trello": "lucide-kanban",
+};
+const FALLBACK_ICON = "lucide-file-question";
+
+let iconIdCache: { at: number; ids: Set<string> } | null = null;
+
+function availableIconIds(): Set<string> {
+	const now = Date.now();
+	if (iconIdCache && now - iconIdCache.at < 5000) return iconIdCache.ids;
+	const ids = new Set<string>();
+	try {
+		for (const id of getIconIds()) ids.add(id);
+	} catch {
+		/* 图标库异常时退回空集合 */
+	}
+	iconIdCache = { at: now, ids };
+	return ids;
+}
+
+export function resolveRibbonIconId(icon: string): string | null {
+	const ids = availableIconIds();
+	const variants = new Set<string>([icon]);
+	if (icon.startsWith("lucide-")) variants.add(icon.slice("lucide-".length));
+	else variants.add(`lucide-${icon}`);
+	const alias = ICON_ALIASES[icon];
+	if (alias) {
+		variants.add(alias);
+		if (alias.startsWith("lucide-")) variants.add(alias.slice("lucide-".length));
+		else variants.add(`lucide-${alias}`);
+	}
+	for (const id of variants) {
+		if (ids.has(id)) return id;
+	}
+	return null;
+}
+
+/**
+ * 已经用别名/兜底图标画过、但原名还没就绪的条目。自定义图标可能晚几秒才
+ * addIcon，等原名可解析后要换回真图标，否则会一直显示兜底图。
+ */
+const PENDING_ICON = new WeakMap<RibbonItem, { painted: string }>();
+
+/** 给没画出 SVG 的 Ribbon 按钮补图标；返回修复条数。 */
+export function refreshRibbonIcons(app: App): number {
+	let fixed = 0;
+	for (const [, ribbon] of sideRibbons(app)) {
+		for (const item of ribbon.items ?? []) {
+			const el = item.buttonEl;
+			if (!el) continue;
+			const pending = PENDING_ICON.get(item);
+			if (pending) {
+				const now = resolveRibbonIconId(item.icon);
+				if (now && now !== pending.painted) {
+					setIcon(el, now);
+					pending.painted = now;
+					fixed += 1;
+				}
+				if (now === item.icon) PENDING_ICON.delete(item);
+				continue;
+			}
+			if (!el.isConnected || el.querySelector("svg")) continue;
+			const originalIcon = item.icon;
+			const resolved = resolveRibbonIconId(originalIcon);
+			if (!resolved) {
+				if (!availableIconIds().has(FALLBACK_ICON)) continue;
+				setIcon(el, FALLBACK_ICON);
+				if (el.querySelector("svg")) {
+					PENDING_ICON.set(item, { painted: FALLBACK_ICON });
+					fixed += 1;
+					console.info(`[my-obsidian] ribbon icon "${originalIcon}" not found, used fallback`);
+				}
+				continue;
+			}
+			if (resolved !== originalIcon) {
+				console.info(`[my-obsidian] ribbon icon "${originalIcon}" -> "${resolved}"`);
+				PENDING_ICON.set(item, { painted: resolved });
+			}
+			setIcon(el, resolved);
+			if (el.querySelector("svg")) fixed += 1;
+		}
+	}
+	return fixed;
 }
