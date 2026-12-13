@@ -2475,7 +2475,8 @@ export default class MyObsidianPlugin extends Plugin {
 
 	/**
 	 * 屏幕常亮（2026-12-13 用户需求）：命令 / 启动设置 / 同步期间自动常亮。
-	 * 桌面端用 Electron powerSaveBlocker，移动端退化为 Screen Wake Lock；
+	 * 桌面端用 Electron powerSaveBlocker；移动端依次尝试 Capacitor KeepAwake、
+	 * Screen Wake Lock，最后用 1x1 静音视频兜底（部分 WebView 没有 Wake Lock）。
 	 * 按理由持有，手动、启动、同步三者互不覆盖。
 	 */
 	private initScreenWake(): void {

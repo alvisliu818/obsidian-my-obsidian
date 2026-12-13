@@ -932,7 +932,7 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 		new SettingCtor(listEl)
 			.setName("打开 Obsidian 后屏幕常亮")
 			.setDesc(
-				"开启后，每次打开 Obsidian 都默认保持屏幕常亮（桌面端阻止显示器休眠，移动端使用屏幕唤醒锁）；" +
+				"开启后，每次打开 Obsidian 都默认保持屏幕常亮（桌面端阻止显示器休眠，移动端优先用系统唤醒锁，必要时用静音视频兜底）；" +
 					"也可以随时用命令面板的「屏幕常亮」命令开关。",
 			)
 			.addToggle((toggle) =>
