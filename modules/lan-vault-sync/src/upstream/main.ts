@@ -34,7 +34,8 @@ import type { KeepBothOutcome } from "./sync/sync-coordinator";
 import { openDiffInVSCode, openTextDiffInVSCode } from "./ui/vscode-diff";
 import { BinaryCompareModal } from "./ui/binary-compare-modal";
 import { UnsyncedView } from "./ui/unsynced-view";
-import type { UnsyncedBatchAction, UnsyncedPeerGroup, UnsyncedViewItem } from "./ui/unsynced-view";
+import type { UnsyncedBatchAction, UnsyncedPeerGroup, UnsyncedStrategy, UnsyncedViewItem } from "./ui/unsynced-view";
+import { chooseStrategySide } from "./sync/unsynced-strategy";
 import { SyncLogView } from "./ui/sync-log-view";
 import { SyncHistoryView } from "./ui/sync-history-view";
 import { SyncScopeView } from "./ui/sync-scope-view";
@@ -209,6 +210,8 @@ export default class LANSyncPlugin extends Plugin {
             open: (item) => this._openUnsyncedLocal(item.path),
             batch: (peerId, folder, action, items) =>
               this.batchUnsynced(peerId, folder, action, items),
+            applyStrategy: (strategy, items, onProgress) =>
+              this.applyUnsyncedStrategy(strategy, items, onProgress),
           },
         ),
     );
@@ -1085,6 +1088,89 @@ export default class LANSyncPlugin extends Plugin {
       requested,
       kept,
       skipped,
+      failed,
+    });
+  }
+
+  /**
+   * Apply one overwrite rule to every file that still differs. Text notes
+   * keep the normal merge path: a peer copy is not pulled over a local note.
+   */
+  private async applyUnsyncedStrategy(
+    strategy: UnsyncedStrategy,
+    items: UnsyncedViewItem[],
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<string> {
+    const coordinator = this.coordinator;
+    if (!coordinator) return t("unsynced.noCoordinator");
+    if (items.length === 0) return t("unsyncedView.nothingToDo");
+    const label = t(`unsyncedView.strategy.${strategy}`);
+    const ok = await confirmDialog(
+      this.app,
+      t("unsyncedView.strategyTitle"),
+      [
+        t("unsyncedView.strategyConfirm", { strategy: label, count: items.length }),
+        t("unsyncedView.strategyTextNote"),
+      ],
+      t("unsyncedView.strategyApply"),
+    );
+    if (!ok) return t("unsyncedView.cancelled");
+
+    let localWins = 0;
+    let peerWins = 0;
+    let skipped = 0;
+    let unknown = 0;
+    let failed = 0;
+    let done = 0;
+    const run = async (item: UnsyncedViewItem): Promise<"local" | "peer" | "skip" | "unknown" | "failed"> => {
+      try {
+        const local = await this._localFileState(item.path);
+        const remote = coordinator.peerFileRecord(item.peerId, item.path);
+        if ((strategy === "newer" || strategy === "larger") && !remote.known) {
+          return "unknown";
+        }
+        const peerState = {
+          exists: remote.known ? !!remote.meta : true,
+          size: remote.meta?.size,
+          mtime: remote.meta?.mtime,
+        };
+        if (strategy === "peer" && remote.known && !remote.meta) return "skip";
+        const side = chooseStrategySide(strategy, local, peerState);
+        if (side === "skip" || side === "unknown") return side;
+        // Pulling a note is a CRDT merge, not a replacement; leave it for the
+        // normal merge path instead of claiming an overwrite.
+        if (side === "peer" && coordinator.isTextSyncPath(item.path)) return "skip";
+        const result =
+          side === "local"
+            ? await coordinator.pushUnsyncedPath(item.peerId, item.path)
+            : await coordinator.pullUnsyncedPath(item.peerId, item.path);
+        if (result === "sent") return "local";
+        if (result === "requested") return "peer";
+        if (result === "text-existing" || result === "not-in-scope") return "skip";
+        return "failed";
+      } catch {
+        return "failed";
+      }
+    };
+
+    for (let start = 0; start < items.length; start += 4) {
+      const chunk = items.slice(start, start + 4);
+      const results = await Promise.all(chunk.map(run));
+      for (const result of results) {
+        if (result === "local") localWins += 1;
+        else if (result === "peer") peerWins += 1;
+        else if (result === "unknown") unknown += 1;
+        else if (result === "skip") skipped += 1;
+        else failed += 1;
+      }
+      done += chunk.length;
+      onProgress?.(done, items.length);
+    }
+    return t("unsyncedView.strategyDone", {
+      local: localWins,
+      peer: peerWins,
+      skipped,
+      unknown,
       failed,
     });
   }

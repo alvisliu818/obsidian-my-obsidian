@@ -92310,6 +92310,15 @@ body.auto-hide-header .workspace-tab-header-container + .workspace-tab-container
   padding: 3px 9px;
 }
 
+.lan-unsynced-view-strategy {
+  flex-wrap: wrap;
+}
+
+.lan-unsynced-view-strategy > span {
+  flex: 1;
+  min-width: 12em;
+}
+
 .lan-unsynced-view-search {
   width: 100%;
   margin-bottom: 6px;

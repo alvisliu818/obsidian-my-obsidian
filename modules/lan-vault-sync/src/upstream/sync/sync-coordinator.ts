@@ -179,6 +179,12 @@ export class SyncCoordinator {
   /** 上一次文件列表核对的摘要，按 peer；完全相同的无差异结果不重复刷事件。 */
   private lastTreeSummary = new Map<string, string>();
   /**
+   * The peer's files from its last file list, by peer and path. Kept so bulk
+   * resolution can compare sizes and modification times without downloading
+   * every file first.
+   */
+  private lastRemoteFiles = new Map<string, Map<string, FileMeta>>();
+  /**
    * Notes whose doc this device replaced a moment ago with a peer's
    * separate history and another text (see _applyFullState), by path: when,
    * and the hash of the text it had before. Such a doc carries a decision
@@ -527,6 +533,19 @@ export class SyncCoordinator {
         (item) => item.reason === "local-limit" || item.reason === "peer-limit",
       ).length,
     };
+  }
+
+  /**
+   * The peer's metadata for one path from its last file list. `known` is false
+   * until that peer has sent a list; `meta` is missing when it does not have
+   * the file.
+   */
+  peerFileRecord(
+    deviceId: string,
+    path: string,
+  ): { known: boolean; meta?: FileMeta } {
+    const files = this.lastRemoteFiles.get(deviceId);
+    return files ? { known: true, meta: files.get(path) } : { known: false };
   }
 
   /**
@@ -2030,6 +2049,7 @@ export class SyncCoordinator {
       if (!this._isAllowedPath(f.path, true)) continue;
       remoteFiles.set(f.path, f);
     }
+    this.lastRemoteFiles.set(deviceId, remoteFiles);
 
     // Files the peer put back after a deletion (see TombstoneStore.revive):
     // our record of that deletion no longer holds. Kept, for peers that

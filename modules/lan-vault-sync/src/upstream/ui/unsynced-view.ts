@@ -1,6 +1,9 @@
 import { ItemView, Notice, WorkspaceLeaf, setIcon } from "obsidian";
 import { SYNC_UNSYNCED_VIEW_TYPE } from "../constants";
 import { addStrings, t } from "../i18n";
+import type { UnsyncedStrategy } from "../sync/unsynced-strategy";
+
+export type { UnsyncedStrategy };
 
 export interface UnsyncedViewItem {
   path: string;
@@ -29,6 +32,11 @@ export interface UnsyncedViewActions {
     items: UnsyncedViewItem[],
     onProgress?: (done: number, total: number) => void,
   ): Promise<string>;
+  applyStrategy(
+    strategy: UnsyncedStrategy,
+    items: UnsyncedViewItem[],
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<string>;
 }
 
 interface FolderNode {
@@ -52,6 +60,7 @@ export class UnsyncedView extends ItemView {
   private expanded = new Set<string>();
   private search = "";
   private searchTimer: number | null = null;
+  private strategy: UnsyncedStrategy = "local";
   private running = false;
   private status = "";
   private statusEl: HTMLElement | null = null;
@@ -140,6 +149,36 @@ export class UnsyncedView extends ItemView {
       container.createEl("p", { text: t("unsyncedView.empty"), cls: "lan-sync-muted" });
       return;
     }
+
+    const allItems = groups.flatMap((group) => group.items);
+    const strategyRow = container.createDiv({
+      cls: "lan-unsynced-view-head lan-unsynced-view-strategy",
+    });
+    strategyRow.createSpan({
+      text: t("unsyncedView.strategyLabel", { count: total }),
+      cls: "lan-sync-muted",
+    });
+    const strategy = strategyRow.createEl("select", { cls: "dropdown" });
+    for (const value of ["local", "peer", "newer", "larger"] as UnsyncedStrategy[]) {
+      const option = strategy.createEl("option", {
+        text: t(`unsyncedView.strategy.${value}`),
+        value,
+      });
+      option.title = t(`unsyncedView.strategyHint.${value}`);
+    }
+    strategy.value = this.strategy;
+    strategy.disabled = this.running;
+    strategy.onchange = () => {
+      this.strategy = strategy.value as UnsyncedStrategy;
+      apply.title = t(`unsyncedView.strategyHint.${this.strategy}`);
+    };
+    const apply = strategyRow.createEl("button", {
+      text: t("unsyncedView.strategyApply"),
+      cls: "mod-cta",
+    });
+    apply.title = t(`unsyncedView.strategyHint.${this.strategy}`);
+    apply.disabled = this.running;
+    apply.onclick = () => void this._runStrategy(allItems, apply);
 
     const query = this.search.trim().toLowerCase();
     for (const group of groups) {
@@ -369,6 +408,34 @@ export class UnsyncedView extends ItemView {
     }
   }
 
+  private async _runStrategy(items: UnsyncedViewItem[], button: HTMLButtonElement): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    button.disabled = true;
+    this.status = t("unsyncedView.working");
+    this.render();
+    try {
+      const message = await this.actions.applyStrategy(this.strategy, items, (done, total) => {
+        if (this.statusEl) {
+          this.statusEl.setText(t("unsyncedView.progress", { done, total }));
+        } else {
+          this.status = t("unsyncedView.progress", { done, total });
+        }
+      });
+      this.status = message;
+      new Notice(message);
+    } catch (err) {
+      const message = t("unsyncedView.batchFailed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      this.status = message;
+      new Notice(message);
+    } finally {
+      this.running = false;
+      this.render();
+    }
+  }
+
   private _itemsUnder(node: FolderNode): UnsyncedViewItem[] {
     const out = [...node.files];
     for (const child of node.folders.values()) out.push(...this._itemsUnder(child));
@@ -416,6 +483,20 @@ addStrings("en", {
   "unsyncedView.bothConfirm": "Keep both versions of up to {count} file(s) under {folder}: each copy gets its device name before the extension, on {peer} and on this device.",
   "unsyncedView.bothAction": "Keep both",
   "unsyncedView.cancelled": "Cancelled.",
+  "unsyncedView.strategyLabel": "Apply to all {count} differing file(s):",
+  "unsyncedView.strategy.local": "This device's copy replaces the peer's",
+  "unsyncedView.strategy.peer": "The peer's copy replaces this device's",
+  "unsyncedView.strategy.newer": "The newer copy replaces the older one",
+  "unsyncedView.strategy.larger": "The larger copy replaces the smaller one",
+  "unsyncedView.strategyHint.local": "Use this device's version for every differing file; files this device lacks are left alone.",
+  "unsyncedView.strategyHint.peer": "Use the peer's version for every differing file. Text notes are merged, so they are skipped here.",
+  "unsyncedView.strategyHint.newer": "Keep the later modified version and replace the earlier one; equal times are skipped.",
+  "unsyncedView.strategyHint.larger": "Keep the larger version and replace the smaller one; equal sizes are skipped.",
+  "unsyncedView.strategyApply": "Apply to all",
+  "unsyncedView.strategyTitle": "Apply one rule to every differing file",
+  "unsyncedView.strategyConfirm": "Apply “{strategy}” to all {count} differing file(s). Files on the losing side are replaced; this cannot be undone.",
+  "unsyncedView.strategyTextNote": "Text notes keep their merge path: the peer's note is not force-overwritten, so such notes may be skipped.",
+  "unsyncedView.strategyDone": "Done: {local} file(s) kept from this device, {peer} kept from the peer, {skipped} skipped, {unknown} without file-list data, {failed} failed.",
 });
 
 addStrings("zh", {
@@ -454,4 +535,18 @@ addStrings("zh", {
   "unsyncedView.bothConfirm": "将保留 {folder} 下最多 {count} 个文件的两份内容：{peer} 和本机各一份，文件名后缀点前会加上对应设备名。",
   "unsyncedView.bothAction": "两个都保留",
   "unsyncedView.cancelled": "已取消。",
+  "unsyncedView.strategyLabel": "对全部 {count} 个不一致文件应用：",
+  "unsyncedView.strategy.local": "本机版本覆盖对端",
+  "unsyncedView.strategy.peer": "对端版本覆盖本机",
+  "unsyncedView.strategy.newer": "新版本覆盖旧版本",
+  "unsyncedView.strategy.larger": "大文件覆盖小文件",
+  "unsyncedView.strategyHint.local": "所有不一致文件都用本机版本替换对端版本；本机没有的文件不处理。",
+  "unsyncedView.strategyHint.peer": "所有不一致文件都用对端版本替换本机版本；文本笔记按合并处理，会跳过。",
+  "unsyncedView.strategyHint.newer": "比较修改时间，保留较新的版本、替换较旧的一侧；时间相同则跳过。",
+  "unsyncedView.strategyHint.larger": "比较文件大小，保留较大的版本、替换较小的一侧；大小相同则跳过。",
+  "unsyncedView.strategyApply": "应用到全部",
+  "unsyncedView.strategyTitle": "对全部不一致文件应用统一策略",
+  "unsyncedView.strategyConfirm": "将对全部 {count} 个不一致文件应用「{strategy}」。被覆盖一侧的文件会被替换，此操作无法撤销。",
+  "unsyncedView.strategyTextNote": "文本笔记仍走合并流程，不会强制用对端整文件覆盖；这类文件可能被跳过。",
+  "unsyncedView.strategyDone": "完成：本机覆盖 {local}，对端覆盖 {peer}，跳过 {skipped}，缺少文件列表无法判断 {unknown}，失败 {failed}。",
 });
