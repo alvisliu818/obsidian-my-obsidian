@@ -5,7 +5,7 @@
  * 备注、别名、搜索、批量启停」收进本插件的一个模块。它不是上游源码移植：
  * 上游 1.2.x 把插件配置、延迟启动和配置文件保护耦合在自己的 data.json 上，
  * 直接嵌进单插件 id 会改写宿主 data.json，所以这里按同一交互目标重写，
- * 只操作 Obsidian 公开的插件管理入口，不改 community-plugins.json。
+ * 只操作 Obsidian 的插件管理入口，启停持久化交给 Obsidian 自己处理。
  */
 import {
 	Menu,
@@ -835,7 +835,7 @@ class BetterManagerSettingTab extends PluginSettingTab {
 		containerEl.createEl("p", {
 			cls: "setting-item-description",
 			text:
-				"分组、标签、备注和自定义显示名只保存在本插件的数据里；启用/停用直接调用 Obsidian 的插件管理入口，不改 community-plugins.json。",
+				"分组、标签、备注和自定义显示名只保存在本插件的数据里；启用/停用直接调用 Obsidian 的插件管理入口，启停结果由 Obsidian 自己持久化。",
 		});
 		new Setting(containerEl)
 			.setName("批量启停前确认")
