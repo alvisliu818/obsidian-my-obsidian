@@ -178,6 +178,8 @@ export default class TineOutlinePlugin extends Plugin {
 	private readonly skipNext = new WeakSet<WorkspaceLeaf>();
 	/** Page-property lookups keyed by path, valid for the mtime they were read at. */
 	private readonly pageChoice = new Map<string, { mtime: number; choice: EditorChoice }>();
+	/** 同一路径的打开请求串行化：并发点击只允许生成一个 Tine 标签页。 */
+	private readonly opening = new Map<string, Promise<void>>();
 	private originalSetViewState: WorkspaceLeaf["setViewState"] | null = null;
 	private originalOpenLinkText: Workspace["openLinkText"] | null = null;
 	private routing = false;
@@ -911,6 +913,10 @@ export default class TineOutlinePlugin extends Plugin {
 		} catch (error) {
 			this.kernelLog(`startup convert failed ${String(error)}`);
 		}
+		// Restored workspaces can carry two identical Tine leaves in the same tab
+		// group (concurrent opens, or a reload that re-created a tab before the
+		// old one detached). Closing the front one then looks like "关不掉".
+		this.dedupeTineLeaves();
 
 		let hasTineView = this.hasTineLeaf();
 		// Restored tabs are user intent; remember them before deciding whether
@@ -962,16 +968,30 @@ export default class TineOutlinePlugin extends Plugin {
 			new Notice("Tine 大纲编辑器只支持 Markdown 文件");
 			return;
 		}
-		this.rememberLastTinePath(file.path);
 		if (!forceNew) {
-			for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)) {
-				const state = leaf.view.getState() as { file?: string };
-				if (state.file === file.path) {
-					await this.app.workspace.revealLeaf(leaf);
-					return;
-				}
+			const pending = this.opening.get(file.path);
+			if (pending) {
+				await pending;
+				await this.revealTineFile(file.path);
+				return;
 			}
 		}
+		const run = this.openFileNow(file, forceNew);
+		if (forceNew) {
+			await run;
+			return;
+		}
+		this.opening.set(file.path, run);
+		try {
+			await run;
+		} finally {
+			if (this.opening.get(file.path) === run) this.opening.delete(file.path);
+		}
+	}
+
+	private async openFileNow(file: TFile, forceNew: boolean): Promise<void> {
+		this.rememberLastTinePath(file.path);
+		if (!forceNew && (await this.revealTineFile(file.path))) return;
 		let leaf: WorkspaceLeaf;
 		try {
 			leaf = this.app.workspace.getLeaf(forceNew ? "tab" : false);
@@ -986,6 +1006,56 @@ export default class TineOutlinePlugin extends Plugin {
 			active: true,
 		});
 		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	/** 已有同路径 Tine 标签页时直接切过去，返回是否命中。 */
+	private async revealTineFile(path: string): Promise<boolean> {
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)) {
+			const state = leaf.view.getState() as { file?: string };
+			if (state.file === path) {
+				await this.app.workspace.revealLeaf(leaf);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * 同一个标签组里出现两个同路径的 Tine 标签页时，只保留当前/最前面那个。
+	 * 不同分栏里的同篇笔记是用户有意的并排查看，不能动。
+	 */
+	private dedupeTineLeaves(): void {
+		const groups = new Map<string, WorkspaceLeaf[]>();
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)) {
+			const state = leaf.view.getState() as { file?: string; journals?: boolean };
+			const key = state.journals === true
+				? "@journals"
+				: state.file
+					? this.normalizeInputPath(state.file)
+					: "";
+			if (!key) continue;
+			const group = leaf.parent;
+			if (!group) continue;
+			const bucket = `${group.id}\u0000${key}`;
+			const list = groups.get(bucket);
+			if (list) list.push(leaf);
+			else groups.set(bucket, [leaf]);
+		}
+		for (const leaves of groups.values()) {
+			if (leaves.length < 2) continue;
+			const active = this.app.workspace.activeLeaf;
+			const keep = leaves.find((leaf) => leaf === active) ?? leaves[0];
+			let closed = 0;
+			for (const leaf of leaves) {
+				if (leaf !== keep) {
+					leaf.detach();
+					closed++;
+				}
+			}
+			if (closed > 0) {
+				this.kernelLog(`dedupe tine tabs path=${(keep.view.getState() as { file?: string }).file ?? "@journals"} closed=${closed}`);
+			}
+		}
 	}
 
 	/** 命令面板入口：打开 Tine 自己的 Journals 日志流（不是某一篇日记）。 */

@@ -26,6 +26,8 @@ export class TineOutlineView extends FileView {
   private message: HTMLElement | null = null;
   /** 完整 YAML 保存后的受控重建，期间不显示「编辑器在另一个标签页」。 */
   private reloading = false;
+  /** 用户已经把标签页关掉；异步重载不能再把它拉回来。 */
+  private closing = false;
   /** 防止 active-leaf-change 与属性侧栏点击叠加触发两次磁盘版本检查。 */
   private checkingStale = false;
   /** 文件 modify 事件的短防抖：原生属性面板可能连续写多次。 */
@@ -113,6 +115,7 @@ export class TineOutlineView extends FileView {
 
   async onOpen(): Promise<void> {
     this.opened = true;
+    this.closing = false;
     this.contentEl.empty();
     this.contentEl.addClass("tine-outline-root");
     this.ensureHeaderAction();
@@ -122,7 +125,9 @@ export class TineOutlineView extends FileView {
   }
 
   async onClose(): Promise<void> {
+    this.closing = true;
     this.opened = false;
+    this.reloading = false;
     if (this.staleTimer !== null) {
       window.clearTimeout(this.staleTimer);
       this.staleTimer = null;
@@ -166,7 +171,7 @@ export class TineOutlineView extends FileView {
    * 页面缓冲还是旧的；把当前页重新推一遍，避免下一次属性保存把旧头写回去。
    */
   async reloadFromDisk(): Promise<void> {
-    if (!this.opened || this.journalsMode || !this.filePath) return;
+    if (!this.opened || this.closing || this.journalsMode || !this.filePath) return;
     // 只刷新眼前这个 Tine 标签页；后台标签页等它自己激活时再走正常 open。
     if (this.app.workspace.activeLeaf !== this.leaf) return;
     const file = this.file;
@@ -174,21 +179,30 @@ export class TineOutlineView extends FileView {
       // 外部可能刚改过 frontmatter。先把磁盘新头接管为合并基线，再 flush
       // Tine 的正文；否则 PageHost 会拿内存里的旧头把外部改动盖回去。
       await this.plugin.editor.adoptDiskFrontmatter(this.filePath);
+      if (!this.opened || this.closing) return;
       if (!(await this.plugin.editor.flush(this.filePath))) {
         console.warn(`Tine outline: refusing to reload ${this.filePath}; pending edits did not flush`);
         return;
       }
+      if (!this.opened || this.closing) return;
     }
     // 先丢内核里的旧页面，再重建 iframe：前端 document 里可能还有 active
     // edit，只推新文本会让下一次属性保存命中旧身份。
     await this.plugin.editor.discard(this.filePath);
+    if (!this.opened || this.closing) return;
     if (file && (await this.plugin.editor.reloadPage(file))) return;
+    if (!this.opened || this.closing) return;
+    // 不要 detach 再开新标签页：那样用户点关闭时，重载还会把标签页重新
+    // 拉回来（看起来「关不掉」），并发重载也会留下重复标签页。直接在原
+    // 标签页里丢掉旧 iframe 再挂一个新的。
     this.reloading = true;
-    this.plugin.editor.destroy();
-    // 同一个 leaf 上 setViewState 对相同 type/state 是 no-op，旧视图会没有
-    // iframe；关闭再开一个新标签页才能保证拿到全新 document。
-    this.leaf.detach();
-    if (file) await this.plugin.openFile(file, true);
+    try {
+      this.plugin.editor.destroy();
+      this.contentEl.empty();
+      await this.showCurrent();
+    } finally {
+      this.reloading = false;
+    }
   }
 
   /** 完整 YAML 编辑器读盘前，先把 Tine 还没落盘的正文写出去。 */
@@ -204,7 +218,7 @@ export class TineOutlineView extends FileView {
    * 什么都不做，避免每次切标签页都重置滚动位置/编辑状态。
    */
   async reloadIfChanged(): Promise<void> {
-    if (this.checkingStale || this.reloading) return;
+    if (this.closing || this.checkingStale || this.reloading) return;
     if (!this.opened || this.journalsMode || !this.filePath) return;
     if (this.app.workspace.activeLeaf !== this.leaf) return;
     // Tine 自己的保存也会触发 vault.modify；那不是“外部改动”。
@@ -222,6 +236,7 @@ export class TineOutlineView extends FileView {
 
   /** modify 事件后稍等再核版本：属性面板可能在 blur 后异步写完。 */
   scheduleReloadIfChanged(delay = 250): void {
+    if (this.closing) return;
     if (this.staleTimer !== null) window.clearTimeout(this.staleTimer);
     this.staleTimer = window.setTimeout(() => {
       this.staleTimer = null;
@@ -276,7 +291,6 @@ export class TineOutlineView extends FileView {
       this.showMessage(shown.message);
       return;
     }
-    this.app.workspace.requestSaveLayout();
   }
 
   /** Journals 日志流：Tine 自己的连续日记 feed，不绑定某一篇笔记。 */
@@ -287,7 +301,6 @@ export class TineOutlineView extends FileView {
       this.showMessage(shown.message);
       return;
     }
-    this.app.workspace.requestSaveLayout();
   }
 
   /** Header button: hand the note back to its normal editor. */

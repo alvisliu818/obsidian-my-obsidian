@@ -22,7 +22,18 @@ $DesktopName = "obsidian-tine-test"
 $ObsidianExe = "D:\programs\Obsidian\Obsidian.exe"
 $CdpPort = 9261
 
-Import-Module VirtualDesktop -ErrorAction Stop
+try {
+    Import-Module VirtualDesktop -ErrorAction Stop
+} catch {
+    $candidates = @(
+        (Join-Path $env:USERPROFILE "Documents\PowerShell\Modules\VirtualDesktop\*\VirtualDesktop.psd1"),
+        (Join-Path $env:USERPROFILE "Documents\WindowsPowerShell\Modules\VirtualDesktop\*\VirtualDesktop.psd1")
+    )
+    $manifest = Get-ChildItem -Path $candidates -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending | Select-Object -First 1
+    if (-not $manifest) { throw }
+    Import-Module $manifest.FullName -ErrorAction Stop
+}
 
 function Get-CurrentIndex {
     return [VirtualDesktop.Desktop]::FromDesktop([VirtualDesktop.Desktop]::Current)
