@@ -1,5 +1,6 @@
 .abstract-folder-tree {
-	padding-bottom: 8px; /* Reduced from 20px for consistency */
+	/* 非虚拟树同样预留横向滚动条高度。 */
+	padding-bottom: var(--abstract-folder-hscroll-size, 12px);
 }
 
 /* Children Container */

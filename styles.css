@@ -14943,6 +14943,9 @@ body.is-tablet.scrolling-overlay-buttons-top .scrolling-overlay-button-container
 /* ---- view.css ---- */
 /* Abstract Folder View Container */
 .abstract-folder-view {
+	/* 虚拟树底部要预留横向滚动条的高度，否则滚到最底时最后一行会被
+	   滚动条压住（用户 2026-12-13：左下 Abstract Folder 底部内容被遮）。 */
+	--abstract-folder-hscroll-size: 12px;
 	padding: 0;
 	margin: 0;
 	height: 100%;
@@ -14966,8 +14969,33 @@ body.is-tablet.scrolling-overlay-buttons-top .scrolling-overlay-button-container
 	width: 100%;
 	flex-grow: 1;
 	overflow-y: auto;
-	/* 横向滚动（用户 2026-11-20）：内容超宽时底部出现滚动条 */
-	overflow-x: auto;
+	/* 用户 2026-12-13：横向滚动条常驻显示，不再只在内容超宽时出现。
+	   scroll 而不是 auto，同时给底部留出滚动条自身的高度，保证最后一行
+	   能完整露出、不被滚动条覆盖。 */
+	overflow-x: scroll;
+	box-sizing: border-box;
+	padding-bottom: var(--abstract-folder-hscroll-size, 12px);
+	scrollbar-gutter: stable;
+}
+
+/* 固定横向滚动条外观：不跟随“滚动时隐藏滚动条”的全局设置变透明。 */
+.abstract-folder-virtual-wrapper::-webkit-scrollbar {
+	width: var(--abstract-folder-hscroll-size, 12px) !important;
+	height: var(--abstract-folder-hscroll-size, 12px) !important;
+	display: block !important;
+}
+
+.abstract-folder-virtual-wrapper::-webkit-scrollbar-track {
+	background: transparent !important;
+}
+
+.abstract-folder-virtual-wrapper::-webkit-scrollbar-thumb {
+	background: var(--scrollbar-thumb-bg, var(--background-modifier-border)) !important;
+	border-radius: 8px;
+}
+
+.abstract-folder-virtual-wrapper::-webkit-scrollbar-thumb:hover {
+	background: var(--scrollbar-thumb-bg-hover, var(--text-muted)) !important;
 }
 
 .abstract-folder-virtual-container {
@@ -15477,7 +15505,8 @@ body.is-tablet.scrolling-overlay-buttons-top .scrolling-overlay-button-container
 
 /* ---- tree-structure.css ---- */
 .abstract-folder-tree {
-	padding-bottom: 8px; /* Reduced from 20px for consistency */
+	/* 非虚拟树同样预留横向滚动条高度，避免最后一行贴底被压住。 */
+	padding-bottom: var(--abstract-folder-hscroll-size, 12px);
 }
 
 /* Children Container */
