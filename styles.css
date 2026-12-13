@@ -4369,6 +4369,29 @@ body.lgp-table-editor-cw-cursor * {
   color: var(--text-normal);
 }
 
+/* 虚拟文档树：参与同步的右对齐小圆点。局域网为绿色，OneDrive 为蓝色；
+   title 里是用户要求的中文悬浮提示。 */
+.vault-sync-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  align-self: center;
+  display: inline-block;
+  opacity: 0.9;
+}
+.vault-sync-dot.is-lan {
+  background: #3fb950;
+  box-shadow: 0 0 0 1px rgba(63, 185, 80, 0.28);
+}
+.vault-sync-dot.is-onedrive {
+  background: #2f81f7;
+  box-shadow: 0 0 0 1px rgba(47, 129, 247, 0.28);
+}
+.tree-item-self .vault-sync-dot {
+  margin-left: auto;
+}
+
 /* ==== 横向滚动条（2026-11-17 用户需求）====
    长名不再只出省略号：行随内容变宽，面板经 view-content 横向滚动。
    三件事配套：①view-content 放行横向溢出（核心样式只给 overflow-y）；

@@ -31,6 +31,7 @@ import { SyncHistoryView } from "./ui/sync-history-view";
 import { SyncScopeView } from "./ui/sync-scope-view";
 import { SyncHistoryService } from "./history/sync-history-service";
 import { buildSyncScopeTree } from "./sync/scope-tree";
+import { FileFilter, normalizeAllowedExtensions } from "./watcher/file-filter";
 import { ExternalSyncService } from "./external/external-sync-service";
 import { canUseNodeRuntime } from "./utils/runtime";
 import { t } from "./i18n";
@@ -83,6 +84,8 @@ export default class LANSyncPlugin extends Plugin {
   private unloaded = false;
   /** 最近一次同步事件/状态变化，用于判断「此刻是否真的在同步」。 */
   private lastSyncActivityAt = 0;
+  /** 虚拟树状态点用的轻量范围过滤器；设置变化后失效重建。 */
+  private scopeFilterCache: FileFilter | null = null;
 
   async onload(): Promise<void> {
     // Sync state lives in the plugin's folder of the vault's config folder.
@@ -314,6 +317,10 @@ export default class LANSyncPlugin extends Plugin {
   async loadSettings(): Promise<void> {
     const saved = (await this.loadData()) as Partial<LANSyncSettings> | null;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+    this.settings.allowedExtensions = normalizeAllowedExtensions(
+      this.settings.allowedExtensions,
+    );
+    this.scopeFilterCache = null;
     // A new install leaves out the config folder too, whatever it is named.
     if (!saved?.ignoredPaths) this.settings.ignoredPaths = [`${this.app.vault.configDir}/`, ...DEFAULT_SETTINGS.ignoredPaths];
     // Unused since 0.5: every conflict keeps both versions.
@@ -321,6 +328,7 @@ export default class LANSyncPlugin extends Plugin {
   }
 
   async saveSettings(): Promise<void> {
+    this.scopeFilterCache = null;
     await this.saveData(this.settings);
     setDebugEnabled(this.settings.enableDebugLog);
   }
@@ -509,6 +517,32 @@ export default class LANSyncPlugin extends Plugin {
   /** Push an edited send size limit to the running sync service. */
   applyMaxFileSize(): void {
     this.coordinator?.updateMaxFileSizeMB(this.settings.maxFileSizeMB ?? 0);
+  }
+
+  /** Push an edited file-type allow-list to the running sync service. */
+  applyAllowedExtensions(): void {
+    this.coordinator?.updateAllowedExtensions(this.settings.allowedExtensions);
+  }
+
+  /**
+   * Whether a vault path belongs to this device's LAN sync scope. Used by the
+   * virtual tree's status dots; it never reads file contents or hashes.
+   */
+  isPathInSyncScope(path: string, isFolder = false, size = 0): boolean {
+    const normalized = path.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    if (!normalized) return false;
+    if (!this.scopeFilterCache) {
+      this.scopeFilterCache = new FileFilter(
+        this.settings.ignoredPaths,
+        this.settings.syncFolder ?? "",
+        this.settings.maxFileSizeMB ?? 0,
+        [this.external?.getMobileMountPrefix() ?? ""].filter(Boolean),
+        this.settings.allowedExtensions ?? [],
+      );
+    }
+    return isFolder
+      ? !this.scopeFilterCache.shouldIgnore(normalized)
+      : !this.scopeFilterCache.shouldIgnoreFile(normalized, Math.max(0, size));
   }
 
   async startSync(): Promise<void> {

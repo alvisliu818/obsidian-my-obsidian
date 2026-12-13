@@ -9,6 +9,7 @@ import { confirmDialog } from "./confirm-modal";
 import { addStrings, t } from "../i18n";
 import { FolderSuggestModal } from "./folder-suggest-modal";
 import { normalizeSyncFolder } from "../sync/sync-scope";
+import { normalizeAllowedExtensions } from "../watcher/file-filter";
 import {
   defaultRemoteSubpath,
   isAbsoluteLocalPath,
@@ -331,6 +332,7 @@ export class LANSyncSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName(t("set.scopeHeading")).setHeading();
 
     this._renderSyncFolder(containerEl);
+    this._renderFileTypes(containerEl);
     this._renderExternalSettings(containerEl);
 
     new Setting(containerEl)
@@ -743,6 +745,26 @@ export class LANSyncSettingTab extends PluginSettingTab {
     await this.plugin.saveSettings();
     this.plugin.restartSyncSoon();
     this.display();
+  }
+
+  /** Extensions are separated by commas or whitespace; empty = all types. */
+  private _renderFileTypes(containerEl: HTMLElement): void {
+    new Setting(containerEl)
+      .setName(t("set.fileTypes"))
+      .setDesc(t("set.fileTypesDesc"))
+      .addTextArea((text) =>
+        text
+          .setPlaceholder("md, png, jpg, docx, pptx, py, ts")
+          .setValue((this.plugin.settings.allowedExtensions ?? []).join(", "))
+          .onChange(async (value) => {
+            const extensions = normalizeAllowedExtensions(
+              value.split(/[,，\s]+/u),
+            );
+            this.plugin.settings.allowedExtensions = extensions;
+            await this.plugin.saveSettings();
+            this.plugin.applyAllowedExtensions();
+          }),
+      );
   }
 
   private _renderPeerList(container: HTMLElement): void {

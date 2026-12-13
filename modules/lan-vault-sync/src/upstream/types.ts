@@ -38,6 +38,11 @@ export interface LANSyncSettings {
    */
   syncFolder: string;
   /**
+   * File extensions allowed to sync (without dots, lower case). Empty means
+   * every file type; folders are never filtered by this list.
+   */
+  allowedExtensions: string[];
+  /**
    * Folders outside the vault, mapped into the sync path space as
    * `_external/<label>/...`. Empty on installs that do not use them.
    */
@@ -80,6 +85,7 @@ export const DEFAULT_SETTINGS: LANSyncSettings = {
   // The config folder is added as the plugin loads; see loadSettings.
   ignoredPaths: [".trash/"],
   syncFolder: "",
+  allowedExtensions: [],
   externalRoots: [],
   mobileExternalFolder: "external",
   manualPeers: [],

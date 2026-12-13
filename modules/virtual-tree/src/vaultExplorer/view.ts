@@ -25,6 +25,7 @@
 import { ItemView, Menu, Notice, TFile, TFolder, setIcon, type TAbstractFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type VirtualTreePlugin from "../main";
 import { isOfficeLockFileName } from "../../../shared/officeLock";
+import { appendTreeSyncDots } from "../features/treeSyncStatus";
 import { createVaultNoteWithTemplate } from "../../../shared/newNoteTemplate";
 import {
 	vxExpandedForReveal,
@@ -367,6 +368,7 @@ export class VaultExplorerView extends ItemView {
 		}
 		const inner = self.createDiv({ cls: "tree-item-inner" });
 		inner.createDiv({ cls: "tree-item-inner-text nav-file-title-content", text: row.name });
+		appendTreeSyncDots(self, this.app, row.path, row.isDir);
 
 		if (row.isDir) {
 			self.addEventListener("click", () => this.toggleFolder(row.path));

@@ -38,6 +38,7 @@ import {
   bmarksListDir,
 } from '../features/linkMount';
 import { DestPickerModal } from '../features/moveCopy';
+import { appendTreeSyncDots } from '../features/treeSyncStatus';
 import { allTags, tagById, fileTagIds, pathMatchesTagFilter, colorForTagName, clearLegacyTags } from '../features/tagStore';
 import { normPropKey, propPathKey } from '../features/propTags';
 import { formatTagValue, TAGS_PROP_KEY } from '../../../file-props/src/tags';
@@ -368,6 +369,30 @@ export class MountPanelView extends ItemView {
       this.reloadOpenLayers(m, st);
     }
     this.render();
+  }
+
+  /** Add missing sync dots to rows already on screen. Unlike render(), this
+   *  never rebuilds the mount tree, so it cannot collapse open folders or
+   *  discard a not-yet-restored root open state. */
+  async repaintSyncBadges(): Promise<void> {
+    const rows = this.contentEl.querySelectorAll<HTMLElement>(
+      '.logseq-mount-row[data-mount="__vault_root__"]',
+    );
+    for (const row of Array.from(rows)) {
+      const rel = (row.getAttribute('data-rel') ?? '').trim();
+      if (!rel) continue;
+      const isDir = row.classList.contains('is-dir');
+      let size = 0;
+      if (!isDir) {
+        try {
+          const stat = await this.plugin.app.vault.adapter.stat(rel);
+          size = stat?.size ?? 0;
+        } catch {
+          /* missing row file must not break painting */
+        }
+      }
+      appendTreeSyncDots(row, this.plugin.app, rel, isDir, size);
+    }
   }
 
   // ------------------------------------------------------------------
@@ -1610,9 +1635,26 @@ export class MountPanelView extends ItemView {
     this.pinToolbarHorizontally();
     for (const paint of this.rowPainters) paint();
     this.toolbarAutoHide?.refresh();
+    // 同步圆点依赖局域网/OneDrive 模块的就绪状态；它们可能在首屏之后才
+    // 完成配置加载。每次重绘后启动一个短轮询，模块就绪后自动补点，
+    // 不要求用户手动点一下树。
+    this.startSyncBadgePoll();
     // 展开态持久化(去抖):每次渲染(含所有展开/收起切换)后序列化当前
     // states,重启后由 scan() 恢复。
     this.persistOpenStates();
+  }
+
+  private syncBadgePollToken = 0;
+  private startSyncBadgePoll(): void {
+    const token = ++this.syncBadgePollToken;
+    let ticks = 0;
+    const tick = (): void => {
+      if (token !== this.syncBadgePollToken) return;
+      void this.repaintSyncBadges();
+      ticks += 1;
+      if (ticks < 45) window.setTimeout(tick, 2000);
+    };
+    window.setTimeout(tick, 500);
   }
 
   /** 展开态去抖回写 settings(800ms);render() 每次都会调,幂等。 */
@@ -2594,6 +2636,9 @@ export class MountPanelView extends ItemView {
       }
       if (node.empty) row.createSpan({ cls: 'logseq-mount-flag', text: '空' });
       this.renderTagBadges(row, mount, node);
+      if (isVaultMount(mount)) {
+        appendTreeSyncDots(row, this.plugin.app, node.rel, true);
+      }
       row.addEventListener('click', () => {
         this.markSelected(row);
         if (isOpen) {
@@ -2696,6 +2741,9 @@ export class MountPanelView extends ItemView {
       const stamp = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
       const t = row.createSpan({ cls: 'logseq-mount-mtime', text: stamp });
       t.style.cssText = 'margin-left:auto;flex:none;font-size:10px;color:var(--text-faint);font-variant-numeric:tabular-nums';
+    }
+    if (isVaultMount(mount)) {
+      appendTreeSyncDots(row, this.plugin.app, node.rel, false, node.size ?? 0);
     }
     row.addEventListener('click', (ev) => {
       this.markSelected(row);

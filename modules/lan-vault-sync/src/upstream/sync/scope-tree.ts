@@ -32,6 +32,7 @@ export async function buildSyncScopeTree(deps: SyncScopeDeps): Promise<SyncScope
     settings.syncFolder ?? "",
     settings.maxFileSizeMB ?? 0,
     [external?.getMobileMountPrefix() ?? ""].filter(Boolean),
+    settings.allowedExtensions ?? [],
   );
 
   let roots: SyncScopeNode[] = [];

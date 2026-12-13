@@ -283,6 +283,7 @@ export class SyncCoordinator {
       settings.syncFolder ?? "",
       settings.maxFileSizeMB ?? 0,
       [this.external.getMobileMountPrefix() ?? ""].filter(Boolean),
+      settings.allowedExtensions ?? [],
     );
     this.stateMachine = new SyncStateMachine();
     this.connectionManager = new ConnectionManager(settings, this.vaultId);
@@ -327,6 +328,7 @@ export class SyncCoordinator {
       settings.syncFolder ?? "",
       settings.maxFileSizeMB ?? 0,
       [this.external.getMobileMountPrefix() ?? ""].filter(Boolean),
+      settings.allowedExtensions ?? [],
     );
 
     const localDevice: DeviceInfo = {
@@ -791,6 +793,12 @@ export class SyncCoordinator {
     this.watcher.updateMaxFileSizeMB(mb);
   }
 
+  /** Apply an edited file-type allow-list without restarting sync. */
+  updateAllowedExtensions(extensions: readonly string[]): void {
+    this.filter.updateAllowedExtensions(extensions);
+    this.watcher.updateAllowedExtensions(extensions);
+  }
+
   // ─── Private: Wire up callbacks ─────────────────────────
 
   private _wireCallbacks(): void {
@@ -1243,7 +1251,7 @@ export class SyncCoordinator {
 
       case MessageType.FOLDER_CREATE: {
         const { path } = decodeJSON<{ path: string }>(payload);
-        if (!this._isAllowedPath(path)) break;
+        if (!this._isAllowedPath(path, false, true)) break;
         this.tombstones.clear(path);
         this.pendingFolderDeletes.delete(path);
         if (this._isMisnamedScopeFolder(path, this._connectionScope(deviceId))) break;
@@ -1253,7 +1261,7 @@ export class SyncCoordinator {
 
       case MessageType.FOLDER_DELETE: {
         const { path } = decodeJSON<{ path: string }>(payload);
-        if (!this._isAllowedPath(path)) break;
+        if (!this._isAllowedPath(path, false, true)) break;
         this.tombstones.add(path, FOLDER_HASH);
         this._scheduleFolderDelete(path);
         break;
@@ -2543,7 +2551,7 @@ export class SyncCoordinator {
   private _listFolders(): string[] {
     const all: TAbstractFile[] = this.vault.getAllLoadedFiles?.() ?? [];
     return all
-      .filter((f) => f instanceof TFolder && !f.isRoot() && this._isAllowedPath(f.path))
+      .filter((f) => f instanceof TFolder && !f.isRoot() && this._isAllowedPath(f.path, false, true))
       .map((f) => f.path);
   }
 
@@ -2570,7 +2578,11 @@ export class SyncCoordinator {
   ): Promise<void> {
     // Only the folders of this connection (see sync-scope), on either side.
     const remote = new Set(
-      remoteFolders.filter((p) => (!isLimited(scope) || (typeof p === "string" && inScope(p, scope))) && this._isAllowedPath(p)),
+      remoteFolders.filter(
+        (p) => typeof p === "string"
+          && (!isLimited(scope) || inScope(p, scope))
+          && this._isAllowedPath(p, false, true),
+      ),
     );
     for (const path of remote) {
       if (this.vault.getAbstractFileByPath(path)) continue;
@@ -4227,7 +4239,12 @@ export class SyncCoordinator {
     this.deleteConflictLoggedAt.set(path, Date.now());
   }
 
-  private _isAllowedPath(filePath: string, report = false): boolean {
+  private _isAllowedPath(
+    filePath: string,
+    report = false,
+    isFolder = false,
+  ): boolean {
+    if (!isFolder && !this.filter.isAllowedFileType(filePath)) return false;
     if (this.external.isExternal(filePath)) {
       // 库外路径只走二进制通道，且历史归档目录（点目录）永不参与同步。
       if (filePath.split("/").some((segment) => segment.startsWith("."))) return false;

@@ -41,8 +41,16 @@ export class VaultWatcher {
     maxFileSizeMB: number = 0,
     /** A phone's external mount: scanned by ExternalSyncService, not the vault watcher. */
     extraIgnored: string[] = [],
+    /** Only these file extensions sync (settings.allowedExtensions); empty = all. */
+    allowedExtensions: readonly string[] = [],
   ) {
-    this.filter = new FileFilter(ignoredPaths, syncFolder, maxFileSizeMB, extraIgnored);
+    this.filter = new FileFilter(
+      ignoredPaths,
+      syncFolder,
+      maxFileSizeMB,
+      extraIgnored,
+      allowedExtensions,
+    );
   }
 
   updateIgnoredPaths(paths: string[]): void {
@@ -55,6 +63,10 @@ export class VaultWatcher {
 
   updateMaxFileSizeMB(mb: number): void {
     this.filter.updateMaxFileSizeMB(mb);
+  }
+
+  updateAllowedExtensions(extensions: readonly string[]): void {
+    this.filter.updateAllowedExtensions(extensions);
   }
 
   onFileChanged(cb: (event: FileChangeEvent) => void): void {

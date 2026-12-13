@@ -2730,6 +2730,18 @@ export default class EasySyncPlugin extends Plugin {
   }
 
   /**
+   * Whether a vault-relative path belongs to this device's OneDrive sync
+   * scope. Used by the virtual tree's status dots; scope only, no hashing.
+   */
+  isPathInSyncScope(path: string, isFolder = false, size = 0): boolean {
+    const normalized = normalizeVaultPathForSyncApi(path);
+    if (!normalized) return false;
+    if (isFolder) return this.scanner.shouldSyncFolderPath(normalized);
+    if (!this.scanner.shouldSyncPath(normalized)) return false;
+    return size <= 0 || !this.scanner.isLargeFile(normalized, size);
+  }
+
+  /**
    * 件③ 反转入口的两个事实：面板看不见、但仍在记录族里的被忽略条目数
    * （记录已退场的旧忽略项不计——它们本来就不会回来）。
    */
