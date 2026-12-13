@@ -119,6 +119,7 @@ export class LANSyncSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.enabled)
           .onChange(async (value) => {
             this.plugin.settings.enabled = value;
+            if (!value) this.plugin.settings.paused = false;
             await this.plugin.saveSettings();
             if (value) {
               await this.plugin.startSync();

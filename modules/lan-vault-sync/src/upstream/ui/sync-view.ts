@@ -10,6 +10,10 @@ import { buildDeviceRows, type LanDeviceRow } from './device-list';
 
 export interface SyncViewStatus {
   state: SyncState;
+  /** Sync service is running (not paused). */
+  running: boolean;
+  /** The user paused it from the panel; resume starts it again. */
+  paused: boolean;
   /** Devices connected now. */
   devices: DeviceInfo[];
   /** Same-vault devices heard on the LAN, connected or not. */
@@ -34,14 +38,20 @@ export interface SyncViewActions {
   dismissAlert?(key: string): void;
   exportDiagnostics?(): Promise<unknown>;
   openHistory?(): void;
+  /** Stop the running service and remember the pause (OneDrive-style). */
+  pauseSync?(): Promise<void>;
+  /** Start it again after a pause, or when it is stopped. */
+  resumeSync?(): Promise<void>;
 }
 
 /** How long new log lines wait to be shown, so that they are drawn together. */
 const RENDER_DELAY_MS = 250;
 
 export class SyncView extends ItemView {
-  private logs: string[] = [];
+  private logs: Array<{ text: string; detail: boolean }> = [];
   private renderTimer: number | null = null;
+  /** Detailed log mode shows per-file lines; normal mode hides them. */
+  private detailed = false;
 
   /**
    * The status is read when the view renders rather than kept from events:
@@ -76,11 +86,11 @@ export class SyncView extends ItemView {
     this.render();
   }
 
-  addLog(message: string): void {
+  addLog(message: string, detail = false): void {
     const timestamp = formatTime(Date.now());
-    this.logs.unshift(`[${timestamp}] ${message}`);
-    // Keep last 100 entries
-    if (this.logs.length > 100) this.logs.pop();
+    this.logs.unshift({ text: `[${timestamp}] ${message}`, detail });
+    // Detailed mode can hold more lines; the normal view still shows the last 20.
+    if (this.logs.length > 200) this.logs.pop();
     // A bulk change logs an event per file; the view is drawn again at most
     // a few times a second, not once for each.
     if (this.renderTimer) return;
@@ -96,6 +106,8 @@ export class SyncView extends ItemView {
     container.empty();
     const {
       state,
+      running = true,
+      paused = false,
       devices,
       discovered = [],
       lanDevices = [],
@@ -110,6 +122,19 @@ export class SyncView extends ItemView {
     const statusSection = container.createDiv({ cls: 'lan-sync-section' });
     const statusHead = statusSection.createDiv({ cls: 'lan-sync-section-head' });
     statusHead.createEl('h4', { text: t('view.status') });
+    if (this.actions?.pauseSync || this.actions?.resumeSync) {
+      const button = statusHead.createEl('button', {
+        text: running ? t('view.pauseSync') : paused ? t('view.resumeSync') : t('view.startSync'),
+        cls: 'lan-sync-section-action',
+      });
+      button.onclick = () => {
+        button.disabled = true;
+        const action = running
+          ? this.actions?.pauseSync?.()
+          : this.actions?.resumeSync?.();
+        void Promise.resolve(action).finally(() => this.render());
+      };
+    }
     if (this.actions?.openHistory) {
       const historyBtn = statusHead.createEl('button', {
         text: t('history.title'),
@@ -118,7 +143,11 @@ export class SyncView extends ItemView {
       historyBtn.addEventListener('click', () => this.actions?.openHistory?.());
     }
     const statusBadge = statusSection.createDiv({ cls: 'lan-sync-status-badge' });
-    statusBadge.createSpan({ text: this._stateLabel(state), cls: `lan-sync-state-${state}` });
+    if (!running && paused) {
+      statusBadge.createSpan({ text: t('state.paused'), cls: 'lan-sync-state-idle' });
+    } else {
+      statusBadge.createSpan({ text: this._stateLabel(state), cls: `lan-sync-state-${state}` });
+    }
     for (const address of unreachable) {
       statusSection.createEl('p', {
         text: t('view.cannotReach', { address }),
@@ -157,16 +186,30 @@ export class SyncView extends ItemView {
 
     this._renderHealth(container as HTMLElement, devices, health, alerts);
 
-    // Logs section
+    // Logs section: normal mode is a summary; the button switches to the
+    // most detailed log (per-file send/receive/difference lines included).
     const logsSection = container.createDiv({ cls: 'lan-sync-section' });
-    logsSection.createEl('h4', { text: t('view.events') });
+    const logsHead = logsSection.createDiv({ cls: 'lan-sync-section-head' });
+    logsHead.createEl('h4', { text: t('view.events') });
+    const detailBtn = logsHead.createEl('button', {
+      text: this.detailed ? t('view.eventsSimple') : t('view.eventsDetailed'),
+      cls: 'lan-sync-section-action',
+    });
+    detailBtn.onclick = () => {
+      this.detailed = !this.detailed;
+      this.render();
+    };
     const logContainer = logsSection.createDiv({ cls: 'lan-sync-logs' });
 
-    if (this.logs.length === 0) {
+    const shown = this.detailed ? this.logs : this.logs.filter((entry) => !entry.detail);
+    if (shown.length === 0) {
       logContainer.createEl('p', { text: t('view.noEvents'), cls: 'lan-sync-muted' });
     } else {
-      for (const log of this.logs.slice(0, 20)) {
-        logContainer.createDiv({ text: log, cls: 'lan-sync-log-entry' });
+      for (const entry of shown.slice(0, this.detailed ? 200 : 20)) {
+        logContainer.createDiv({
+          text: entry.text,
+          cls: entry.detail ? 'lan-sync-log-entry is-detailed' : 'lan-sync-log-entry',
+        });
       }
     }
   }

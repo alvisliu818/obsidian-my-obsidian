@@ -142,6 +142,8 @@ export class SyncCoordinator {
    * last had in common with us), by peer and path; see _decideWithoutFileLists.
    */
   private peerAgreedHashes = new Map<string, string>();
+  /** 上一次文件列表核对的摘要，按 peer；完全相同的无差异结果不重复刷事件。 */
+  private lastTreeSummary = new Map<string, string>();
   /**
    * Notes whose doc this device replaced a moment ago with a peer's
    * separate history and another text (see _applyFullState), by path: when,
@@ -233,7 +235,7 @@ export class SyncCoordinator {
   private onStateChangeCb: ((state: SyncState) => void) | null = null;
   private startError: { key: string; vars: Record<string, string | number> } | null = null;
   private running = false;
-  private onSyncEventCb: ((msg: string) => void) | null = null;
+  private onSyncEventCb: ((msg: string, detail?: boolean) => void) | null = null;
   private onAuthFailedCb: ((failure: AuthFailure) => void) | null = null;
   private onUnsyncableCb: ((path: string, reason: string) => void) | null = null;
   /** Files the user was told cannot be synced, so it is told once. */
@@ -347,7 +349,7 @@ export class SyncCoordinator {
     this.onStateChangeCb = cb;
   }
 
-  onSyncEvent(cb: (msg: string) => void): void {
+  onSyncEvent(cb: (msg: string, detail?: boolean) => void): void {
     this.onSyncEventCb = cb;
   }
 
@@ -2194,7 +2196,48 @@ export class SyncCoordinator {
       this.pendingInitialBootstrapPeers.delete(deviceId);
     }
 
-    this._emitEvent("event.tree-sync", { peer: this._who(deviceId), added: treeDiff.remoteOnly.length, conflicts: treeDiff.conflicting.length });
+    // A periodic round with nothing to do must not print the same「核对文件
+    // 列表」line every 30 seconds; only a changed summary is reported. With
+    // differences, the first ten paths of each kind go to the detailed log.
+    const checked = localFiles.size + treeDiff.remoteOnly.length;
+    const localOnly = treeDiff.localOnly.length;
+    const remoteOnly = treeDiff.remoteOnly.length;
+    const conflicts = treeDiff.conflicting.length;
+    const signature = `${checked}/${localOnly}/${remoteOnly}/${conflicts}`;
+    if (this.lastTreeSummary.get(deviceId) !== signature) {
+      this.lastTreeSummary.set(deviceId, signature);
+      const hasDiff = localOnly + remoteOnly + conflicts > 0;
+      this._emitEvent(hasDiff ? "event.tree-sync" : "event.tree-consistent", {
+        peer: this._who(deviceId),
+        checked,
+        localOnly,
+        remoteOnly,
+        conflicts,
+      });
+      if (hasDiff) {
+        const detailLimit = 10;
+        for (const file of treeDiff.localOnly.slice(0, detailLimit)) {
+          this._emitEvent("event.tree-detail-local", { path: file.path }, true);
+        }
+        for (const file of treeDiff.remoteOnly.slice(0, detailLimit)) {
+          this._emitEvent("event.tree-detail-remote", { path: file.path, peer: this._who(deviceId) }, true);
+        }
+        for (const pair of treeDiff.conflicting.slice(0, detailLimit)) {
+          this._emitEvent("event.tree-detail-changed", { path: pair.local.path }, true);
+        }
+        const more = Math.max(0, localOnly - detailLimit) + Math.max(0, remoteOnly - detailLimit) + Math.max(0, conflicts - detailLimit);
+        if (more > 0) this._emitEvent("event.tree-detail-more", { count: more }, true);
+      } else {
+        // 全部一致时也给出抽样，让详细日志能回答「核对的是哪些文件」。
+        const sample = Array.from(localFiles.keys()).slice(0, 20);
+        for (const path of sample) {
+          this._emitEvent("event.tree-detail-checked", { path }, true);
+        }
+        if (checked > sample.length) {
+          this._emitEvent("event.tree-detail-more", { count: checked - sample.length }, true);
+        }
+      }
+    }
   }
 
   /**
@@ -3491,7 +3534,7 @@ export class SyncCoordinator {
    * the log keeps it in English. An `op` is shown as the recovery center
    * names it.
    */
-  private _emitEvent(key: string, vars: Record<string, string | number> = {}): void {
+  private _emitEvent(key: string, vars: Record<string, string | number> = {}, detail = false): void {
     const say = (lang: Lang) => {
       const v = { ...vars };
       if (typeof v.op === "string") {
@@ -3505,7 +3548,7 @@ export class SyncCoordinator {
     const msg = say("en");
     logger.info(msg);
     this.eventLog.record({ op: "log", msg });
-    this.onSyncEventCb?.(say(currentLanguage()));
+    this.onSyncEventCb?.(say(currentLanguage()), detail);
   }
 
   /** Who made a peer's deletion: the record's maker, else that peer. */

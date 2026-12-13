@@ -44,6 +44,7 @@ import {
 	stopRibbonIconWatch,
 	sweepRibbonDuplicates,
 } from "./ribbonDedupe";
+import { ScreenWakeService } from "./screenWake";
 import type {
 	DataPreview,
 	DiagnosticsConflict,
@@ -712,6 +713,10 @@ export default class MyObsidianPlugin extends Plugin {
 	/** 孤儿数据片是否已全部落盘；失败时保留在 data.json，避免清理即丢。 */
 	private orphanArchiveOk = true;
 	private layoutReady = false;
+	/** 屏幕常亮（桌面用 powerSaveBlocker，移动端用 wake lock）。 */
+	private screenWake: ScreenWakeService | null = null;
+	/** 同步活跃度轮询：局域网/OneDrive 实际传输时自动常亮。 */
+	private syncWakeTimer = 0;
 	private placeholderRepairDone = false;
 	private unloading = false;
 	/** 正在 onload 的模块；设置页 enableModule 与后台队列不能重复启动同一模块。 */
@@ -2005,6 +2010,7 @@ export default class MyObsidianPlugin extends Plugin {
 		}
 		// ===== 临时内存插桩结束 =====
 		await this.loadSettings();
+		this.initScreenWake();
 		// 状态栏不依赖 diagnostics 模块：模块排在后台队列末尾，等它 onload
 		// 才挂状态栏会让用户长时间看不到运行状态。
 		this.setupRuntimeStatusBar();
@@ -2017,6 +2023,10 @@ export default class MyObsidianPlugin extends Plugin {
 			save: () => this.saveSettings(),
 			reload: (id) => this.enableModule(id),
 			capturedTabs: this.capturedTabs,
+			setScreenAwakeStartup: (value: boolean) => {
+				if (value) this.screenWake?.hold("startup");
+				else this.screenWake?.release("startup");
+			},
 		});
 		this.hostSettingTab = hostTab;
 		this.addSettingTab(hostTab);
@@ -2504,6 +2514,80 @@ export default class MyObsidianPlugin extends Plugin {
 				console.warn("[my-obsidian] deferred leaf repair failed", e);
 			});
 		}, 100);
+	}
+
+	/**
+	 * 屏幕常亮（2026-12-13 用户需求）：命令 / 启动设置 / 同步期间自动常亮。
+	 * 桌面端用 Electron powerSaveBlocker，移动端退化为 Screen Wake Lock；
+	 * 按理由持有，手动、启动、同步三者互不覆盖。
+	 */
+	private initScreenWake(): void {
+		if (this.screenWake) return;
+		const wake = new ScreenWakeService();
+		this.screenWake = wake;
+		if (this.settings.keepScreenAwakeOnStartup === true) wake.hold("startup");
+		this.register(() => wake.dispose());
+		this.addCommand({
+			id: "screen-wake-on",
+			name: "屏幕常亮：开启",
+			callback: () => {
+				wake.hold("manual");
+				new Notice("屏幕常亮已开启");
+			},
+		});
+		this.addCommand({
+			id: "screen-wake-off",
+			name: "屏幕常亮：关闭",
+			callback: () => {
+				wake.release("manual");
+				new Notice("屏幕常亮已关闭");
+			},
+		});
+		this.addCommand({
+			id: "screen-wake-toggle",
+			name: "屏幕常亮：切换",
+			callback: () => {
+				if (wake.has("manual")) {
+					wake.release("manual");
+					new Notice("屏幕常亮已关闭");
+				} else {
+					wake.hold("manual");
+					new Notice("屏幕常亮已开启");
+				}
+			},
+		});
+		this.syncWakeTimer = window.setInterval(() => this.refreshSyncWake(), 2000);
+		this.register(() => {
+			if (this.syncWakeTimer) window.clearInterval(this.syncWakeTimer);
+			this.syncWakeTimer = 0;
+		});
+		window.setTimeout(() => this.refreshSyncWake(), 1500);
+	}
+
+	/** 局域网 / OneDrive 等同步实际传输时自动持有「sync」常亮理由。 */
+	private refreshSyncWake(): void {
+		const wake = this.screenWake;
+		if (!wake) return;
+		if (this.settings.keepScreenAwakeDuringSync === false) {
+			wake.release("sync");
+			return;
+		}
+		let active = false;
+		try {
+			const lan = this.moduleInstance("lan-vault-sync") as unknown as {
+				isActivelySyncing?: () => boolean;
+			};
+			if (lan?.isActivelySyncing?.() === true) active = true;
+			const easy = this.moduleInstance("easy-sync") as unknown as {
+				syncExecutor?: { isRunning?: boolean; hasSideActionsInFlight?: boolean };
+			};
+			const executor = easy?.syncExecutor;
+			if (executor?.isRunning === true || executor?.hasSideActionsInFlight === true) active = true;
+		} catch {
+			/* 模块尚未启动或结构变化：本轮按空闲处理 */
+		}
+		if (active) wake.hold("sync");
+		else wake.release("sync");
 	}
 
 	/**

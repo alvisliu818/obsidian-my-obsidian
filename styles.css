@@ -92313,6 +92313,12 @@ body.auto-hide-header .workspace-tab-header-container + .workspace-tab-container
   color: var(--text-muted);
 }
 
+.lan-sync-log-entry.is-detailed {
+  padding-left: 10px;
+  color: var(--text-faint);
+  font-size: 10.5px;
+}
+
 /* ─── Settings: Peer List ──────────────────────── */
 .lan-sync-peer-row {
   display: flex;

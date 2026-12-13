@@ -23,6 +23,8 @@ export interface LANExternalRoot {
 
 export interface LANSyncSettings {
   enabled: boolean;
+  /** 用户在同步面板点了「暂停同步」：下次启动也不自动恢复，直到「继续同步」。 */
+  paused?: boolean;
   deviceName: string;
   deviceId: string;
   port: number;
@@ -69,6 +71,7 @@ export interface LANSyncSettings {
 
 export const DEFAULT_SETTINGS: LANSyncSettings = {
   enabled: true,
+  paused: false,
   deviceName: "",
   deviceId: "",
   port: 0, // 0 = not yet assigned; will be randomised in onload()

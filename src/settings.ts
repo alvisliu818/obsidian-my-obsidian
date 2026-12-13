@@ -52,6 +52,10 @@ export interface MyObsidianSettings {
 	 *  用户澄清：不要 Ribbon 跟随光标，点击图标不要自己滚到最前）。
 	 *  true/缺省 = 点击不滚动；false = Obsidian 原生会把点中的元素滚进可视区。 */
 	sidebarClickKeepScroll?: boolean;
+	/** 打开 Obsidian 后默认保持屏幕常亮（2026-12-13 用户需求）。 */
+	keepScreenAwakeOnStartup?: boolean;
+	/** 局域网 / OneDrive 等同步进行时保持屏幕常亮（缺省 true）。 */
+	keepScreenAwakeDuringSync?: boolean;
 }
 
 /** Catalogue of what can be switched on. Order = the order shown in settings. */
@@ -161,7 +165,7 @@ export interface HostServices {
 	getMenuFollowMouseScroll(): boolean;
 }
 
-export const DEFAULT_SETTINGS: MyObsidianSettings = { modules: {}, codeFileExtensions: [], scriptMenuFolder: DEFAULT_SCRIPT_MENU_FOLDER, suppressTitlebarMenu: false, proxy: "", menuFollowMouseScroll: false, ribbonFollowMouseScroll: false, sidebarClickKeepScroll: true };
+export const DEFAULT_SETTINGS: MyObsidianSettings = { modules: {}, codeFileExtensions: [], scriptMenuFolder: DEFAULT_SCRIPT_MENU_FOLDER, suppressTitlebarMenu: false, proxy: "", menuFollowMouseScroll: false, ribbonFollowMouseScroll: false, sidebarClickKeepScroll: true, keepScreenAwakeOnStartup: false, keepScreenAwakeDuringSync: true };
 
 export function defaultModuleState(desktopOnly: boolean): ModuleState {
 	return { enabled: !desktopOnly || isDesktopApp(), data: {} };
@@ -196,6 +200,8 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 		save(): Promise<void>;
 		reload(id: string): Promise<void>;
 		capturedTabs: Map<string, unknown>;
+		/** 宿主级「打开后默认屏幕常亮」开关即时生效（无需重启）。 */
+		setScreenAwakeStartup?: (value: boolean) => void;
 	};
 
 	/**
@@ -228,6 +234,8 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 			reload(id: string): Promise<void>;
 			/** 模块自己的设置页（addSettingTab 截获物），键 = 模块 id。 */
 			capturedTabs: Map<string, unknown>;
+			/** 宿主级「打开后默认屏幕常亮」开关即时生效（无需重启）。 */
+			setScreenAwakeStartup?: (value: boolean) => void;
 		},
 	) {
 		super(app, plugin as never);
@@ -918,6 +926,30 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 				toggle.setValue(this.host.settings.sidebarClickKeepScroll !== false).onChange(async (value) => {
 					this.host.settings.sidebarClickKeepScroll = value;
 					setSidebarClickKeepScroll(value);
+					await this.host.save();
+				}),
+			);
+		new SettingCtor(listEl)
+			.setName("打开 Obsidian 后屏幕常亮")
+			.setDesc(
+				"开启后，每次打开 Obsidian 都默认保持屏幕常亮（桌面端阻止显示器休眠，移动端使用屏幕唤醒锁）；" +
+					"也可以随时用命令面板的「屏幕常亮」命令开关。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.host.settings.keepScreenAwakeOnStartup === true).onChange(async (value) => {
+					this.host.settings.keepScreenAwakeOnStartup = value;
+					this.host.setScreenAwakeStartup?.(value);
+					await this.host.save();
+				}),
+			);
+		new SettingCtor(listEl)
+			.setName("同步时保持屏幕常亮")
+			.setDesc(
+				"开启后，局域网同步、OneDrive 等同步实际传输文件期间自动保持屏幕常亮；空闲时恢复系统自动息屏。默认开启。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.host.settings.keepScreenAwakeDuringSync !== false).onChange(async (value) => {
+					this.host.settings.keepScreenAwakeDuringSync = value;
 					await this.host.save();
 				}),
 			);

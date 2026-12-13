@@ -78,6 +78,8 @@ export default class LANSyncPlugin extends Plugin {
   private startTimer: number | null = null;
   private restartTimer: number | null = null;
   private unloaded = false;
+  /** 最近一次同步事件/状态变化，用于判断「此刻是否真的在同步」。 */
+  private lastSyncActivityAt = 0;
 
   async onload(): Promise<void> {
     // Sync state lives in the plugin's folder of the vault's config folder.
@@ -138,6 +140,8 @@ export default class LANSyncPlugin extends Plugin {
         dismissAlert: (key) => this.coordinator?.health.dismiss(key),
         exportDiagnostics: () => this.exportDiagnostics(),
         openHistory: () => void this.activateSyncHistoryView(),
+        pauseSync: () => this.pauseSync(),
+        resumeSync: () => this.resumeSync(),
       });
     });
     // A visible entry point: commands alone hid the panel from anyone who did
@@ -256,7 +260,7 @@ export default class LANSyncPlugin extends Plugin {
     );
 
     // Auto-start if enabled
-    if (this.settings.enabled) {
+    if (this.settings.enabled && this.settings.paused !== true) {
       // Delay to let Obsidian finish loading
       // Cleared on unload, so disabling the plugin right after enabling it
       // does not leave a sync server running.
@@ -493,6 +497,10 @@ export default class LANSyncPlugin extends Plugin {
   }
 
   async startSync(): Promise<void> {
+    if (this.settings.paused === true) {
+      this.settings.paused = false;
+      await this.saveSettings();
+    }
     if (this.coordinator) {
       await this.stopSync();
     }
@@ -529,7 +537,10 @@ export default class LANSyncPlugin extends Plugin {
       for (const view of this.openSyncViews()) view.refresh();
     });
 
-    this.coordinator.onStateChange(() => this.showStatus());
+    this.coordinator.onStateChange(() => {
+      this.lastSyncActivityAt = Date.now();
+      this.showStatus();
+    });
 
     // Two devices with one ID (settings copied with the vault) cannot sync
     // with each other: offer to give this one a new ID.
@@ -574,8 +585,9 @@ export default class LANSyncPlugin extends Plugin {
     this.coordinator.onAuthFailed((failure) => this.notifyAuthFailure(failure));
     this.coordinator.onUnsyncableFile((path, reason) => this.notifyUnsyncable(path, reason));
 
-    this.coordinator.onSyncEvent((msg: string) => {
-      for (const view of this.openSyncViews()) view.addLog(msg);
+    this.coordinator.onSyncEvent((msg: string, detail?: boolean) => {
+      this.lastSyncActivityAt = Date.now();
+      for (const view of this.openSyncViews()) view.addLog(msg, detail);
     });
 
     await this.coordinator.start();
@@ -595,11 +607,38 @@ export default class LANSyncPlugin extends Plugin {
     this.showStatus();
   }
 
+  /** 面板「暂停同步」：停掉服务并记住暂停，重启 Obsidian 也不会自动恢复。 */
+  async pauseSync(): Promise<void> {
+    this.settings.paused = true;
+    await this.saveSettings();
+    await this.stopSync();
+    this.showStatus();
+  }
+
+  /** 面板「继续同步 / 开始同步」：清除暂停并重新启动服务。 */
+  async resumeSync(): Promise<void> {
+    this.settings.paused = false;
+    this.settings.enabled = true;
+    await this.saveSettings();
+    await this.startSync();
+    this.showStatus();
+  }
+
+  /** 宿主屏幕常亮判断：是否正在握手/初次同步/近期有同步事件。 */
+  isActivelySyncing(): boolean {
+    if (!this.coordinator) return false;
+    const state = this.coordinator.getState();
+    if (state === "discovering" || state === "connecting" || state === "initial-sync") return true;
+    return Date.now() - this.lastSyncActivityAt < 15_000;
+  }
+
   /** What the status bar and the sync view show, read from the running sync. */
   getSyncStatus(): SyncViewStatus {
     const coordinator = this.coordinator;
     return {
       state: coordinator?.getState() ?? "idle",
+      running: coordinator !== null,
+      paused: this.settings.paused === true,
       devices: coordinator?.getConnectedPeers() ?? [],
       discovered: coordinator?.getDiscoveredDevices() ?? [],
       lanDevices: coordinator?.getLanDevices() ?? [],
