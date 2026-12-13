@@ -47,6 +47,9 @@ const KEEP_GIT_SAVE = [...KEEP_CORE, ...KEEP_LIFE, /modules\/save-control\//];
 const HOST_HELPERS = [
   'dataviewBridge', 'windowFrame',
   'remoteBootstrap', 'atLinkSuggest', 'libraryInitPatch',
+  // 索引状态快照是纯类型 + 纯函数，宿主 main.ts 静态 import；stub 掉会
+  // 因缺少 emptyIndexSnapshot 导出而构建失败。路径可能无 .ts 后缀。
+  'indexRuntime',
 ];
 
 function shouldStub(spec, keep, helpers) {
@@ -55,8 +58,11 @@ function shouldStub(spec, keep, helpers) {
   // 模块内部的相对导入如 `./modules/cockpit` 不是「模块根」路径，保留真实实现；
   // 否则 Momentum 的 ./modules/* 子模块会被误判成未保留模块而 stub。
   if (s.startsWith('./modules/')) return false;
+  // 索引状态快照是纯类型 + 纯函数，宿主 main.ts 静态 import；stub 掉会
+  // 因缺少 emptyIndexSnapshot 导出而构建失败。
+  if (/\/modules\/shared\/indexRuntime(\.ts)?$/.test(s)) return false;
   if (/\/modules\//.test(s)) return true;
-  if (helpers.some((h) => s === `./${h}` || s.endsWith(`/${h}`) || s.endsWith(`/${h}.ts`))) return true;
+  if (helpers.some((h) => s === `./${h}` || s === h || s.endsWith(`/${h}`) || s.endsWith(`/${h}.ts`))) return true;
   return false;
 }
 
