@@ -3555,7 +3555,7 @@ export default class MyObsidianPlugin extends Plugin {
 			// Obsidian 的 loadData 在部分版本会把 JSON 解析失败吞成 null。文件明明
 			// 存在且非空却读成空设置，绝不能当新库继续跑——否则下一次保存会用默认
 			// 设置覆盖掉用户全部模块数据。
-			if ((raw === null || !raw.modules) && this.settingsFileLooksNonEmpty()) {
+			if ((!raw || typeof raw !== "object" || !raw.modules) && this.settingsFileLooksNonEmpty()) {
 				throw new Error("data.json 存在但解析结果为空");
 			}
 		} catch (e) {
