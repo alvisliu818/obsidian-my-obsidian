@@ -24,6 +24,7 @@ const en = {
   "cmd.openPanel": "Open sync panel",
   "cmd.openLog": "Open sync log",
   "cmd.openHistory": "Open sync history",
+  "cmd.openScope": "Open sync scope",
   "cmd.addPeer": "Add device by address",
   "cmd.openRecovery": "Open recovery center",
   "cmd.exportDiagnostics": "Export diagnostics",
@@ -247,6 +248,26 @@ const en = {
   "history.vscodeUnsupported": "Opening a diff in VS Code is only available on desktop.",
   "history.vscodeMissing": "No comparable version file was found.",
   "history.vscodeLaunchFailed": "Could not start VS Code. Check that the `code` command is installed.",
+
+  // Sync scope view
+  "scope.open": "Sync scope",
+  "scope.title": "Sync scope",
+  "scope.refresh": "Refresh",
+  "scope.search": "Search paths...",
+  "scope.loading": "Scanning the vault...",
+  "scope.scanning": "Scanning...",
+  "scope.wholeVault": "Whole vault",
+  "scope.onlyFolder": "Only folder: {folder}",
+  "scope.invalid": "The folder set for sync is invalid; nothing is synced",
+  "scope.counts": "{files} file(s) · {folders} folder(s) take part",
+  "scope.fileCount": "{count} file(s)",
+  "scope.generatedAt": "Scanned {time}",
+  "scope.empty": "No files take part in LAN Sync",
+  "scope.noMatches": "No paths match the search",
+  "scope.emptyFolder": "(empty folder)",
+  "scope.externalBadge": "Outside vault",
+  "scope.pathCopied": "Path copied",
+  "scope.scanFailed": "Could not scan the vault: {error}",
 };
 
 export type I18nKey = keyof typeof en;
@@ -267,6 +288,7 @@ const zh: Record<I18nKey, string> = {
   "cmd.openPanel": "打开同步面板",
   "cmd.openLog": "打开同步日志",
   "cmd.openHistory": "打开同步历史",
+  "cmd.openScope": "打开同步范围",
   "cmd.addPeer": "按地址添加设备",
   "cmd.openRecovery": "打开恢复中心",
   "cmd.exportDiagnostics": "导出诊断包",
@@ -485,6 +507,26 @@ const zh: Record<I18nKey, string> = {
   "history.vscodeUnsupported": "仅桌面端支持用 VS Code 打开差异",
   "history.vscodeMissing": "没有找到可对比的版本文件",
   "history.vscodeLaunchFailed": "无法启动 VS Code，请确认已安装 `code` 命令。",
+
+  // Sync scope view
+  "scope.open": "同步范围",
+  "scope.title": "同步范围",
+  "scope.refresh": "刷新",
+  "scope.search": "搜索路径…",
+  "scope.loading": "正在扫描仓库…",
+  "scope.scanning": "正在扫描…",
+  "scope.wholeVault": "整个库",
+  "scope.onlyFolder": "仅文件夹：{folder}",
+  "scope.invalid": "设置的同步文件夹无效，当前不会同步任何文件",
+  "scope.counts": "{files} 个文件 · {folders} 个文件夹参与同步",
+  "scope.fileCount": "{count} 个文件",
+  "scope.generatedAt": "扫描于 {time}",
+  "scope.empty": "没有文件参与局域网同步",
+  "scope.noMatches": "没有匹配的路径",
+  "scope.emptyFolder": "（空文件夹）",
+  "scope.externalBadge": "库外",
+  "scope.pathCopied": "路径已复制",
+  "scope.scanFailed": "扫描仓库失败：{error}",
 };
 
 export type Lang = "en" | "zh";

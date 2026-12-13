@@ -38,6 +38,7 @@ export interface SyncViewActions {
   dismissAlert?(key: string): void;
   exportDiagnostics?(): Promise<unknown>;
   openHistory?(): void;
+  openScope?(): void;
   /** Stop the running service and remember the pause (OneDrive-style). */
   pauseSync?(): Promise<void>;
   /** Start it again after a pause, or when it is stopped. */
@@ -135,6 +136,13 @@ export class SyncView extends ItemView {
           : this.actions?.resumeSync?.();
         void Promise.resolve(action).finally(() => this.render());
       };
+    }
+    if (this.actions?.openScope) {
+      const scopeBtn = statusHead.createEl('button', {
+        text: t('scope.open'),
+        cls: 'lan-sync-section-action',
+      });
+      scopeBtn.addEventListener('click', () => this.actions?.openScope?.());
     }
     if (this.actions?.openHistory) {
       const historyBtn = statusHead.createEl('button', {

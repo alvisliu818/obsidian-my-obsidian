@@ -26,6 +26,7 @@ import type {
 import {
   MAX_SYNC_HISTORY_SESSIONS,
   SYNC_HISTORY_ARCHIVE_DIR,
+  SYNC_HISTORY_BACKFILL_FILE,
   SYNC_HISTORY_FILE_PATH,
   SYNC_HISTORY_SESSION_GAP_MS,
 } from "../constants";
@@ -46,6 +47,8 @@ export class SyncHistoryService {
   private onChangeCb: (() => void) | null = null;
   private sequence = 0;
   private sessionCounter = 0;
+  /** Old sync-log entries were already folded into the history once. */
+  private backfillDone = false;
 
   constructor(private readonly deps: SyncHistoryDeps) {}
 
@@ -80,6 +83,44 @@ export class SyncHistoryService {
       }
     } catch {
       this.sessions = [];
+    }
+    try {
+      this.backfillDone = await adapter.exists(SYNC_HISTORY_BACKFILL_FILE);
+    } catch {
+      this.backfillDone = false;
+    }
+  }
+
+  /**
+   * History arrived after the sync log had already recorded changes. Fold the
+   * existing log in once, so a fresh install does not look as if nothing ever
+   * synced. A history the user cleared stays cleared: the marker file survives
+   * that and stops this from running again.
+   */
+  async backfillFromLog(entries: SyncLogEntry[]): Promise<void> {
+    if (this.backfillDone) return;
+    if (this.sessions.length === 0 && entries.length > 0) {
+      const ordered = [...entries].sort((a, b) => a.timestamp - b.timestamp);
+      for (const entry of ordered) {
+        // Entries saved with a session ID already belong to a history that
+        // was written before this history file was lost; do not repeat them.
+        if (entry.historySessionId) continue;
+        this.record(entry);
+      }
+    }
+    await this._markBackfilled();
+    await this.flush();
+  }
+
+  private async _markBackfilled(): Promise<void> {
+    this.backfillDone = true;
+    const adapter = this.deps.vault.adapter;
+    if (!adapter?.write) return;
+    try {
+      await ensureParentDirectory(adapter, SYNC_HISTORY_BACKFILL_FILE);
+      await adapter.write(SYNC_HISTORY_BACKFILL_FILE, "1");
+    } catch (error) {
+      logger.debug("Could not write the history backfill marker:", error);
     }
   }
 
@@ -354,6 +395,7 @@ export class SyncHistoryService {
 
   async clear(): Promise<void> {
     this.sessions = [];
+    await this._markBackfilled();
     this.scheduleSave();
     this.onChangeCb?.();
   }

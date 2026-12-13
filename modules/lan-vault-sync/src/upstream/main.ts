@@ -1,11 +1,12 @@
 import { Notice, Platform, Plugin, TAbstractFile, WorkspaceLeaf } from "obsidian";
 import { LANSyncSettings, DEFAULT_SETTINGS } from "./types";
-import type { LanSendResult, LanSendState } from "./types";
+import type { LanSendResult, LanSendState, SyncScopeTree } from "./types";
 import {
   PLUGIN_ID,
   SYNC_VIEW_TYPE,
   SYNC_LOG_VIEW_TYPE,
   SYNC_HISTORY_VIEW_TYPE,
+  SYNC_SCOPE_VIEW_TYPE,
   WS_PORT_MIN,
   WS_PORT_MAX,
   FILE_INDEX_FILE,
@@ -27,7 +28,9 @@ import { SyncView } from "./ui/sync-view";
 import type { SyncViewStatus } from "./ui/sync-view";
 import { SyncLogView } from "./ui/sync-log-view";
 import { SyncHistoryView } from "./ui/sync-history-view";
+import { SyncScopeView } from "./ui/sync-scope-view";
 import { SyncHistoryService } from "./history/sync-history-service";
+import { buildSyncScopeTree } from "./sync/scope-tree";
 import { ExternalSyncService } from "./external/external-sync-service";
 import { canUseNodeRuntime } from "./utils/runtime";
 import { t } from "./i18n";
@@ -129,6 +132,7 @@ export default class LANSyncPlugin extends Plugin {
       versionStore: () => this.coordinator?.versionStore ?? null,
     });
     await this.historyService.loadFromDisk();
+    await this.historyService.backfillFromLog(this.syncLogService.getEntries());
     this.syncLogService.onEntry((entry) => this.historyService?.record(entry));
 
     // Register view
@@ -140,6 +144,7 @@ export default class LANSyncPlugin extends Plugin {
         dismissAlert: (key) => this.coordinator?.health.dismiss(key),
         exportDiagnostics: () => this.exportDiagnostics(),
         openHistory: () => void this.activateSyncHistoryView(),
+        openScope: () => void this.activateSyncScopeView(),
         pauseSync: () => this.pauseSync(),
         resumeSync: () => this.resumeSync(),
       });
@@ -168,6 +173,10 @@ export default class LANSyncPlugin extends Plugin {
     this.registerView(
       SYNC_HISTORY_VIEW_TYPE,
       (leaf: WorkspaceLeaf) => new SyncHistoryView(leaf, this.historyService!),
+    );
+    this.registerView(
+      SYNC_SCOPE_VIEW_TYPE,
+      (leaf: WorkspaceLeaf) => new SyncScopeView(leaf, () => this.getSyncScopeTree()),
     );
 
     // Status bar
@@ -207,6 +216,12 @@ export default class LANSyncPlugin extends Plugin {
       id: "open-sync-history",
       name: t("cmd.openHistory"),
       callback: () => this.activateSyncHistoryView(),
+    });
+
+    this.addCommand({
+      id: "open-sync-scope",
+      name: t("cmd.openScope"),
+      callback: () => void this.activateSyncScopeView(),
     });
 
     this.addCommand({
@@ -632,6 +647,15 @@ export default class LANSyncPlugin extends Plugin {
     return Date.now() - this.lastSyncActivityAt < 15_000;
   }
 
+  /** The tree of files and folders the current settings let LAN Sync take. */
+  async getSyncScopeTree(): Promise<SyncScopeTree> {
+    return buildSyncScopeTree({
+      vault: this.app.vault,
+      settings: this.settings,
+      external: this.external,
+    });
+  }
+
   /** What the status bar and the sync view show, read from the running sync. */
   getSyncStatus(): SyncViewStatus {
     const coordinator = this.coordinator;
@@ -813,6 +837,19 @@ export default class LANSyncPlugin extends Plugin {
       if (rightLeaf) {
         leaf = rightLeaf;
         await leaf.setViewState({ type: SYNC_HISTORY_VIEW_TYPE, active: true });
+      }
+    }
+    if (leaf) await workspace.revealLeaf(leaf);
+  }
+
+  async activateSyncScopeView(): Promise<void> {
+    const { workspace } = this.app;
+    let leaf = workspace.getLeavesOfType(SYNC_SCOPE_VIEW_TYPE)[0];
+    if (!leaf) {
+      const rightLeaf = workspace.getRightLeaf(false);
+      if (rightLeaf) {
+        leaf = rightLeaf;
+        await leaf.setViewState({ type: SYNC_SCOPE_VIEW_TYPE, active: true });
       }
     }
     if (leaf) await workspace.revealLeaf(leaf);

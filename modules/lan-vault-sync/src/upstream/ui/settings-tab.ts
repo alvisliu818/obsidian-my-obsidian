@@ -730,6 +730,11 @@ export class LANSyncSettingTab extends PluginSettingTab {
         }).open();
       }),
     );
+    setting.addButton((button) =>
+      button.setButtonText(t("scope.open")).onClick(() => {
+        void this.plugin.activateSyncScopeView();
+      }),
+    );
   }
 
   private async _setSyncFolder(path: string): Promise<void> {

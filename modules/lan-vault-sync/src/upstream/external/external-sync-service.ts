@@ -18,7 +18,7 @@ import {
   normalizeExternalSyncRoots,
   type ExternalSyncRoot,
 } from "../../../../easy-sync/src/sync/external-roots";
-import type { FileMeta, LANExternalRoot, LANSyncSettings } from "../types";
+import type { FileMeta, LANExternalRoot, LANSyncSettings, SyncScopeFolderNode, SyncScopeNode } from "../types";
 import { computeFileHash } from "../binary-sync/file-hash";
 import { logger } from "../logger";
 
@@ -113,6 +113,97 @@ export class ExternalSyncService {
       }
     }
     return out;
+  }
+
+  /**
+   * The external roots as a folder tree, for the sync-scope panel. Unlike
+   * scan() this does not hash file contents: opening the tree must not read
+   * every external file.
+   */
+  async listTree(): Promise<SyncScopeNode[]> {
+    const roots: SyncScopeNode[] = [];
+    for (const root of this.getRoots()) {
+      if (!root.enabled) continue;
+      try {
+        const node = await this._tree(root, root.remoteSubpath, 0);
+        if (node) roots.push(node);
+      } catch (error) {
+        logger.debug(`Cannot list external root ${root.remoteSubpath}:`, error);
+      }
+    }
+    return roots;
+  }
+
+  private async _tree(
+    root: ExternalSyncRoot,
+    dir: string,
+    depth: number,
+  ): Promise<SyncScopeFolderNode | null> {
+    if (depth > MAX_DEPTH) return null;
+    let entries;
+    try {
+      entries = await this.router.readDir(dir);
+    } catch (error) {
+      logger.debug(`Cannot list external folder ${dir}:`, error);
+      return null;
+    }
+
+    const children: SyncScopeNode[] = [];
+    let fileCount = 0;
+    let folderCount = 0;
+    const maxBytes = this.getSettings().maxFileSizeMB > 0
+      ? Math.round(this.getSettings().maxFileSizeMB * 1024 * 1024)
+      : 0;
+
+    for (const entry of entries) {
+      if (!entry.name || entry.name.startsWith(".")) continue;
+      if (entry.name === EXTERNAL_HISTORY_DIR_NAME) continue;
+      if (entry.isSymbolicLink) continue;
+      const child = `${dir}/${entry.name}`;
+      if (!isPathInExternalRootScope(root, child)) continue;
+      if (entry.isDirectory) {
+        const sub = await this._tree(root, child, depth + 1);
+        if (sub) {
+          children.push(sub);
+          folderCount += sub.folderCount;
+        }
+        continue;
+      }
+      if (!entry.isFile) continue;
+      try {
+        const stat = await this.router.stat(child);
+        if (!stat || stat.type !== "file") continue;
+        if (maxBytes > 0 && stat.size > maxBytes) continue;
+        children.push({
+          kind: "file",
+          name: entry.name,
+          path: child,
+          size: stat.size,
+          external: true,
+        });
+        fileCount++;
+      } catch (error) {
+        logger.debug(`Cannot stat external file ${child}:`, error);
+      }
+    }
+
+    children.sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === "folder" ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    const name = dir === root.remoteSubpath
+      ? (root.label || dir)
+      : (dir.slice(dir.lastIndexOf("/") + 1) || root.label || root.remoteSubpath);
+    return {
+      kind: "folder",
+      name,
+      path: dir,
+      children,
+      fileCount,
+      folderCount: folderCount + 1,
+      external: true,
+    };
   }
 
   private async _walk(

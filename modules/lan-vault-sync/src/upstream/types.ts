@@ -470,6 +470,43 @@ export interface SyncHistorySession {
   items: SyncHistoryItem[];
 }
 
+// ─── Sync scope tree ──────────────────────────────────────
+/** A file or folder in the tree of paths LAN Sync takes part with. */
+export interface SyncScopeFileNode {
+  kind: "file";
+  name: string;
+  path: string;
+  size: number;
+  /** Read through `_external/...` rather than from the vault. */
+  external?: boolean;
+}
+
+export interface SyncScopeFolderNode {
+  kind: "folder";
+  name: string;
+  path: string;
+  children: SyncScopeNode[];
+  /** Files below this folder that take part in sync. */
+  fileCount: number;
+  /** Folders below this one, itself included. */
+  folderCount: number;
+  /** Read through `_external/...` rather than from the vault. */
+  external?: boolean;
+}
+
+export type SyncScopeNode = SyncScopeFileNode | SyncScopeFolderNode;
+
+export interface SyncScopeTree {
+  /** "" for the whole vault, a folder path when limited, null when invalid. */
+  scope: string | null;
+  /** Folder as entered in settings, when `scope` is a folder. */
+  scopeLabel?: string;
+  roots: SyncScopeNode[];
+  fileCount: number;
+  folderCount: number;
+  generatedAt: number;
+}
+
 // ─── Logger helper ─── (accessible everywhere via app)
 export interface SyncLogger {
   debug(...args: unknown[]): void;

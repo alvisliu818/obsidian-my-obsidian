@@ -148,4 +148,23 @@ describe('SyncHistoryService conflict archive', () => {
     expect(item.beforePath).toBeTruthy();
     expect([...writes.keys()].some((path) => path.includes('/history/archive/'))).toBe(true);
   });
+
+  it('folds existing sync-log entries into an empty history once', async () => {
+    const { service, writes } = makeHarness();
+    await service.loadFromDisk();
+    const entries: Entry[] = [
+      { id: 'a', timestamp: 10_000, type: 'local-send', path: 'notes/a.md', hasSnapshot: false, details: { isText: true, op: 'added' } },
+      { id: 'b', timestamp: 10_100, type: 'remote-overwrite', path: 'notes/b.md', hasSnapshot: false, details: { isText: true } },
+      { id: 'c', timestamp: 10_200, type: 'local-send', path: 'notes/c.md', hasSnapshot: false, details: { isText: true, reason: 'delete' } },
+    ];
+    await service.backfillFromLog(entries as never[]);
+
+    const sessions = service.getSessions();
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].items.map((item) => item.op)).toEqual(['added', 'modified', 'deleted']);
+    expect([...writes.keys()].some((path) => path.endsWith('sync-history.backfilled'))).toBe(true);
+
+    await service.backfillFromLog(entries as never[]);
+    expect(service.getSessions()).toHaveLength(1);
+  });
 });
