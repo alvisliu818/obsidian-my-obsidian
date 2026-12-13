@@ -96596,3 +96596,23 @@ body .popover.hover-editor .view-content {
 	}
 }
 /* ==================== end PDF Studio ==================== */
+
+/* ==================== 模块组设置页 ==================== */
+.myobsidian-module-group-row .setting-item-name {
+	font-weight: 600;
+}
+.myobsidian-module-group-row .setting-item-description {
+	line-height: 1.45;
+}
+.myobsidian-module-group-page .setting-item-name {
+	font-weight: 500;
+}
+.myobsidian-module-group-page .setting-item-description {
+	line-height: 1.45;
+}
+@media (max-width: 600px) {
+	.myobsidian-module-group-row .setting-item-description {
+		font-size: 12px;
+	}
+}
+/* ==================== end 模块组设置页 ==================== */
