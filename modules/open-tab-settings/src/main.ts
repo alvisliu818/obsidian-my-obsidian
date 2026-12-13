@@ -100,6 +100,7 @@ export default class OpenTabSettingsPlugin extends Plugin {
     settings: OpenTabSettingsPluginSettings = {...DEFAULT_SETTINGS};
     private tabWidthObserver: MutationObserver | null = null;
     private tabWidthFrame = 0;
+    private orphanTabCleanupTimer = 0;
     private readonly watchedTabContainers = new WeakSet<Element>();
 
     async onload() {
@@ -118,12 +119,18 @@ export default class OpenTabSettingsPlugin extends Plugin {
         this.registerFileMenuOptions();
         this.registerPreviewTabsEvents();
         this.tabWidthObserver = new MutationObserver(() => this.scheduleTabWidthFit());
-        this.registerEvent(this.app.workspace.on('layout-change', () => this.scheduleTabWidthFit()));
+        this.registerEvent(this.app.workspace.on('layout-change', () => {
+            this.scheduleTabWidthFit();
+            this.scheduleOrphanTabCleanup();
+        }));
         this.applyTabWidth();
+        this.scheduleOrphanTabCleanup();
         this.register(() => {
             this.tabWidthObserver?.disconnect();
             this.tabWidthObserver = null;
             if (this.tabWidthFrame) clearTimeout(this.tabWidthFrame);
+            if (this.orphanTabCleanupTimer) clearTimeout(this.orphanTabCleanupTimer);
+            this.orphanTabCleanupTimer = 0;
             document.body.classList.remove('ots-tab-max-width-on');
             document.body.style.removeProperty('--ots-tab-max-width');
             for (const header of document.querySelectorAll<HTMLElement>(MAIN_TAB_HEADER_SELECTOR)) {
@@ -564,13 +571,51 @@ export default class OpenTabSettingsPlugin extends Plugin {
     }
 
     /**
+     * 删掉不属于任何叶的标签头。Obsidian 关标签时靠 width/opacity 动画的
+     * 结束回调 detach 旧 header；窗口在后台虚拟桌面时动画可能不推进，回调
+     * 永远不跑，header 就永久留在标签条上（点关闭「没反应」）。这里加一道
+     * 与动画无关的兜底，布局变化后延迟清理一次。
+     */
+    private scheduleOrphanTabCleanup(): void {
+        if (this.orphanTabCleanupTimer) return;
+        this.orphanTabCleanupTimer = window.setTimeout(() => {
+            this.orphanTabCleanupTimer = 0;
+            this.cleanupOrphanTabHeaders();
+        }, 350);
+    }
+
+    private cleanupOrphanTabHeaders(): void {
+        const liveHeaders = this.collectLiveTabHeaders();
+        for (const header of document.querySelectorAll<HTMLElement>(MAIN_TAB_HEADER_SELECTOR)) {
+            if (!liveHeaders.has(header)) header.detach();
+        }
+    }
+
+    /** 当前仍挂在 workspace 叶上的主区标签头。 */
+    private collectLiveTabHeaders(): Set<HTMLElement> {
+        const liveHeaders = new Set<HTMLElement>();
+        this.app.workspace.iterateAllLeaves((leaf) => {
+            const header = (leaf as unknown as { tabHeaderEl?: HTMLElement }).tabHeaderEl;
+            if (header) liveHeaders.add(header);
+        });
+        return liveHeaders;
+    }
+
+    /**
      * 先让每条标签按内容自然展开,量出真实内容宽度,再按设置的最大值封顶。
      * Obsidian 的 tab header 自带 `container-type: inline-size`(内容不参与
      * 内在宽度),所以不能用纯 CSS 的 max-content;这里用一次同步测量。
      */
     private fitTabWidths(): void {
         const max = Math.max(0, Math.round(Number(this.settings.tabMaxWidth ?? 0) || 0));
+        // 只处理仍挂在 workspace 叶上的 header。关标签时 Obsidian 会先把
+        // 旧 header 换成克隆节点，再给克隆播 width→0 / opacity→0 动画，
+        // 动画结束回调里才 detach。克隆不属于任何叶，若在这里 cancel 它的
+        // 尺寸动画，结束回调永远不会执行，标签头就会一直留在 DOM 里——
+        // 表现就是「点了关闭，标签关不掉」。
+        const liveHeaders = this.collectLiveTabHeaders();
         for (const header of document.querySelectorAll<HTMLElement>(MAIN_TAB_HEADER_SELECTOR)) {
+            if (!header.isConnected || !liveHeaders.has(header)) continue;
             const title = header.querySelector<HTMLElement>('.workspace-tab-header-inner-title');
             if (!title) continue;
             // Obsidian 打开/关闭标签时会用 Web Animations 播放 width 动画。
