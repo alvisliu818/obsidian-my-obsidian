@@ -3,6 +3,7 @@ import { FileMeta } from '../types';
 import { FileFilter } from '../watcher/file-filter';
 import { computeFileHash } from '../binary-sync/file-hash';
 import { isPlainUtf8 } from '../utils/utf8';
+import type { ExternalSyncService } from '../external/external-sync-service';
 
 export interface FileTreeSnapshot {
   files: Map<string, FileMeta>;
@@ -20,6 +21,7 @@ export async function buildFileTree(
   filter: FileFilter,
   cache?: FileHashCache,
   onCacheChange?: () => void,
+  external?: ExternalSyncService | null,
 ): Promise<FileTreeSnapshot> {
   const files = new Map<string, FileMeta>();
   const allFiles = vault.getFiles();
@@ -55,6 +57,13 @@ export async function buildFileTree(
       size: file.stat.size,
       isTextFile: isText,
     });
+  }
+
+  if (external) {
+    for (const meta of await external.scan(cache as unknown as Map<string, { mtime: number; size: number; hash: string; plain?: boolean }> | undefined, onCacheChange)) {
+      if (!filter.isWithinMaxFileSize(meta.size)) continue;
+      files.set(meta.path, meta);
+    }
   }
 
   if (cache) {

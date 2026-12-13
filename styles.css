@@ -97600,3 +97600,150 @@ body .popover.hover-editor .view-content {
 	}
 }
 /* ==================== end Better Manager / Config Profiles ==================== */
+
+/* ==================== LAN Sync history ==================== */
+.sync-history-container {
+  padding: 8px 10px 16px;
+  overflow-y: auto;
+}
+
+.sync-history-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.sync-history-toolbar .sync-log-search-input {
+  flex: 1;
+  min-width: 120px;
+}
+
+.sync-history-clear {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+
+.sync-history-session {
+  margin-bottom: 14px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--background-primary);
+}
+
+.sync-history-session-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--background-secondary);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.sync-history-session-head h5 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-normal);
+}
+
+.sync-history-device {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.sync-history-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-left: 3px solid transparent;
+  cursor: default;
+}
+
+.sync-history-item:hover {
+  background: var(--background-secondary);
+}
+
+.sync-history-item.sync-history-op-added {
+  border-left-color: var(--text-success);
+}
+
+.sync-history-item.sync-history-op-modified {
+  border-left-color: var(--color-orange);
+}
+
+.sync-history-item.sync-history-op-deleted {
+  border-left-color: var(--text-error);
+}
+
+.sync-history-icon {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.sync-history-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sync-history-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.sync-history-path {
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sync-history-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.sync-history-op-label {
+  font-weight: 600;
+}
+
+.sync-history-label-added {
+  color: var(--text-success);
+}
+
+.sync-history-label-modified {
+  color: var(--color-orange);
+}
+
+.sync-history-label-deleted {
+  color: var(--text-error);
+}
+
+.sync-history-actions {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.sync-history-modal-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* ==================== end LAN Sync history ==================== */
+

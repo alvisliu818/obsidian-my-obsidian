@@ -10,6 +10,7 @@ export class SyncLogService {
   private entries: SyncLogEntry[] = [];
   private saveTimer: number | null = null;
   private onChangeCb: (() => void) | null = null;
+  private onEntryCb: ((entry: SyncLogEntry) => void) | null = null;
   private sequence = 0;
   private lastLocalSendTime = new Map<string, number>();
   /** How long the last write of the log took, in ms; see _scheduleSave. */
@@ -30,6 +31,11 @@ export class SyncLogService {
 
   onChange(cb: () => void): void {
     this.onChangeCb = cb;
+  }
+
+  /** Called once per accepted entry; the history panel listens here. */
+  onEntry(cb: (entry: SyncLogEntry) => void): void {
+    this.onEntryCb = cb;
   }
 
   getEntries(): SyncLogEntry[] {
@@ -74,6 +80,7 @@ export class SyncLogService {
 
     this._scheduleSave();
     this.onChangeCb?.();
+    this.onEntryCb?.(entry);
     return entry;
   }
 

@@ -5,6 +5,7 @@ import {
   PLUGIN_ID,
   SYNC_VIEW_TYPE,
   SYNC_LOG_VIEW_TYPE,
+  SYNC_HISTORY_VIEW_TYPE,
   WS_PORT_MIN,
   WS_PORT_MAX,
   FILE_INDEX_FILE,
@@ -25,6 +26,9 @@ import { LANSyncSettingTab } from "./ui/settings-tab";
 import { SyncView } from "./ui/sync-view";
 import type { SyncViewStatus } from "./ui/sync-view";
 import { SyncLogView } from "./ui/sync-log-view";
+import { SyncHistoryView } from "./ui/sync-history-view";
+import { SyncHistoryService } from "./history/sync-history-service";
+import { ExternalSyncService } from "./external/external-sync-service";
 import { canUseNodeRuntime } from "./utils/runtime";
 import { t } from "./i18n";
 import { openRecoveryCenter, registerRecoveryCenter } from "./history/recovery-view";
@@ -59,6 +63,8 @@ export default class LANSyncPlugin extends Plugin {
   private statusBar: StatusBar | null = null;
   private backupService: ConflictBackupService | null = null;
   syncLogService: SyncLogService | null = null;
+  private external: ExternalSyncService | null = null;
+  private historyService: SyncHistoryService | null = null;
   /**
    * Last notice time per refused device and reason, so retries don't spam
    * notices. By device rather than address: the two connections between
@@ -114,6 +120,14 @@ export default class LANSyncPlugin extends Plugin {
       this.backupService,
     );
     await this.syncLogService.loadFromDisk();
+    this.external = new ExternalSyncService(this.app.vault, () => this.settings);
+    this.historyService = new SyncHistoryService({
+      vault: this.app.vault,
+      external: this.external,
+      versionStore: () => this.coordinator?.versionStore ?? null,
+    });
+    await this.historyService.loadFromDisk();
+    this.syncLogService.onEntry((entry) => this.historyService?.record(entry));
 
     // Register view
     this.registerView(SYNC_VIEW_TYPE, (leaf: WorkspaceLeaf) => {
@@ -146,6 +160,10 @@ export default class LANSyncPlugin extends Plugin {
     );
 
     this.registerView(SYNC_LOG_VIEW_TYPE, (leaf: WorkspaceLeaf) => new SyncLogView(leaf, this.syncLogService!));
+    this.registerView(
+      SYNC_HISTORY_VIEW_TYPE,
+      (leaf: WorkspaceLeaf) => new SyncHistoryView(leaf, this.historyService!),
+    );
 
     // Status bar
     this.statusBar = new StatusBar(this, () => void this.activateView());
@@ -178,6 +196,12 @@ export default class LANSyncPlugin extends Plugin {
       id: "open-sync-log",
       name: t("cmd.openLog"),
       callback: () => this.activateSyncLogView(),
+    });
+
+    this.addCommand({
+      id: "open-sync-history",
+      name: t("cmd.openHistory"),
+      callback: () => this.activateSyncHistoryView(),
     });
 
     this.addCommand({
@@ -476,6 +500,7 @@ export default class LANSyncPlugin extends Plugin {
       backupService: this.backupService!,
       syncLogService: this.syncLogService!,
       workspace: this.app.workspace,
+      external: this.external ?? undefined,
       trash: (file) => this.app.fileManager.trashFile(file),
     });
     setLogSink(this.coordinator.eventLog);
@@ -565,6 +590,7 @@ export default class LANSyncPlugin extends Plugin {
       this.coordinator = null;
       this.recoveryCenter?.storeChanged();
     }
+    await this.historyService?.flush();
     this.showStatus();
   }
 
@@ -737,6 +763,19 @@ export default class LANSyncPlugin extends Plugin {
 
   async activateRecoveryCenter(): Promise<void> {
     await openRecoveryCenter(this);
+  }
+
+  async activateSyncHistoryView(): Promise<void> {
+    const { workspace } = this.app;
+    let leaf = workspace.getLeavesOfType(SYNC_HISTORY_VIEW_TYPE)[0];
+    if (!leaf) {
+      const rightLeaf = workspace.getRightLeaf(false);
+      if (rightLeaf) {
+        leaf = rightLeaf;
+        await leaf.setViewState({ type: SYNC_HISTORY_VIEW_TYPE, active: true });
+      }
+    }
+    if (leaf) await workspace.revealLeaf(leaf);
   }
 
   /** Overridden by the merged module to open the manual task panel. */

@@ -3,7 +3,7 @@ import { SyncLogEntry } from "../types";
 import { SyncLogService } from "../sync-log/sync-log-service";
 import { t } from "../i18n";
 
-interface DiffLine {
+export interface DiffLine {
   type: "add" | "remove" | "same";
   content: string;
 }
@@ -144,7 +144,7 @@ export class SyncLogModal extends Modal {
  * Compute a line-level diff using LCS (Longest Common Subsequence).
  * Pure TypeScript, no external dependencies.
  */
-function computeLineDiff(oldText: string, newText: string): DiffLine[] {
+export function computeLineDiff(oldText: string, newText: string): DiffLine[] {
   const oldLines = oldText.split("\n");
   const newLines = newText.split("\n");
   const n = oldLines.length;

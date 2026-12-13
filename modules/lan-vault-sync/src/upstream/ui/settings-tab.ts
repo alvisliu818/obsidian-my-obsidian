@@ -1,4 +1,4 @@
-import { App, Notice, PluginSettingTab, Setting, TFolder } from "obsidian";
+import { App, Notice, Platform, PluginSettingTab, Setting, TFolder } from "obsidian";
 import type LANSyncPlugin from "../main";
 import { getLocalIPv4Addresses } from "../utils/network";
 import { supportsIncomingConnections } from "../utils/runtime";
@@ -9,6 +9,14 @@ import { confirmDialog } from "./confirm-modal";
 import { addStrings, t } from "../i18n";
 import { FolderSuggestModal } from "./folder-suggest-modal";
 import { normalizeSyncFolder } from "../sync/sync-scope";
+import {
+  defaultRemoteSubpath,
+  isAbsoluteLocalPath,
+  normalizeExternalMobileFolder,
+  normalizeExternalSyncRoots,
+  validateExternalRoot,
+} from "../../../../easy-sync/src/sync/external-roots";
+import type { LANExternalRoot } from "../types";
 
 addStrings("en", {
   "set.maxReceiveMB": "Largest file to receive (MB)",
@@ -18,6 +26,22 @@ addStrings("en", {
   "set.manualHeading": "Manual three-way sync",
   "set.manualOpen": "Open task panel",
   "set.manualOpenDesc": "Preview and run explicit folder-to-folder tasks with the HTTP server/client engine. Real-time sync must be stopped while a manual task runs.",
+  "set.externalHeading": "Folders outside the vault",
+  "set.externalDesc": "Sync folders outside the vault through the reserved _external/ prefix, like OneDrive's external roots. The archive folder .lan-vault-sync-history inside each root is never synced.",
+  "set.externalAdd": "Add external folder",
+  "set.externalAddDesc": "Enter an absolute path. Its remote name is generated from the folder name; files appear as _external/<name>/... on other devices.",
+  "set.externalPathPlaceholder": "D:\\Notes or /Users/me/Notes",
+  "set.externalAddButton": "Add",
+  "set.externalEmpty": "No external folders configured.",
+  "set.externalRemove": "Remove",
+  "set.externalEnabled": "Sync this folder",
+  "set.externalInvalid": "Enter an absolute path outside the vault.",
+  "set.externalDuplicate": "That folder is already in the list.",
+  "set.externalMobile": "Phone mount folder",
+  "set.externalMobileDesc": "On a phone, _external/... is read from and written to this vault folder. It is excluded from normal vault sync, so files are not sent twice.",
+  "set.externalMobilePlaceholder": "external",
+  "set.historyOpen": "Open sync history",
+  "set.historyOpenDesc": "Changes grouped by sync time, with added/modified/deleted files and before/after differences.",
 });
 
 addStrings("zh", {
@@ -28,6 +52,22 @@ addStrings("zh", {
   "set.manualHeading": "手动三方同步",
   "set.manualOpen": "打开任务面板",
   "set.manualOpenDesc": "用 HTTP 服务端/客户端引擎预览并执行明确的本机文件夹到对端共享根任务。执行手动任务时必须先停止实时同步。",
+  "set.externalHeading": "库外文件夹",
+  "set.externalDesc": "通过保留前缀 _external/ 同步库外目录，和 OneDrive 的库外根一致。每个根内的 .lan-vault-sync-history 归档目录不会参与同步。",
+  "set.externalAdd": "添加库外文件夹",
+  "set.externalAddDesc": "填绝对路径。远端名称按文件夹名生成，其他设备看到的是 _external/<名称>/...。",
+  "set.externalPathPlaceholder": "D:\\Notes 或 /Users/me/Notes",
+  "set.externalAddButton": "添加",
+  "set.externalEmpty": "还没有配置库外文件夹。",
+  "set.externalRemove": "移除",
+  "set.externalEnabled": "同步这个文件夹",
+  "set.externalInvalid": "请填一个库外的绝对路径。",
+  "set.externalDuplicate": "这个文件夹已经在列表里了。",
+  "set.externalMobile": "手机挂载文件夹",
+  "set.externalMobileDesc": "手机上的 _external/... 会读写这个库内文件夹。它不参与普通库同步，避免同一批文件被发送两次。",
+  "set.externalMobilePlaceholder": "external",
+  "set.historyOpen": "打开同步历史",
+  "set.historyOpenDesc": "按同步时间分组显示新增、修改、删除，以及修改前后的差异。",
 });
 
 function makeCopyable(el: HTMLElement, getText: () => string): void {
@@ -290,6 +330,7 @@ export class LANSyncSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName(t("set.scopeHeading")).setHeading();
 
     this._renderSyncFolder(containerEl);
+    this._renderExternalSettings(containerEl);
 
     new Setting(containerEl)
       .setName(t("set.ignoredHeading"))
@@ -470,6 +511,15 @@ export class LANSyncSettingTab extends PluginSettingTab {
         }),
       );
 
+    new Setting(containerEl)
+      .setName(t("set.historyOpen"))
+      .setDesc(t("set.historyOpenDesc"))
+      .addButton((btn) =>
+        btn.setButtonText(t("common.open")).onClick(() => {
+          void this.plugin.activateSyncHistoryView();
+        }),
+      );
+
     // ─── Sync Log ───────────────────────────────────────
     new Setting(containerEl).setName(t("set.logHeading")).setHeading();
 
@@ -532,6 +582,127 @@ export class LANSyncSettingTab extends PluginSettingTab {
           this.plugin.openManualSyncPanel();
         }),
       );
+  }
+
+  /**
+   * 库外根：桌面端保存绝对路径；手机端只保存一个库内挂载目录。
+   * 远端路径始终是 `_external/<安全名称>`，与 EasySync 的 OneDrive 库外目录
+   * 使用同一套路径约定。
+   */
+  private _renderExternalSettings(containerEl: HTMLElement): void {
+    new Setting(containerEl).setName(t("set.externalHeading")).setHeading();
+    containerEl.createEl("p", {
+      text: t("set.externalDesc"),
+      cls: "setting-item-description",
+    });
+
+    if (Platform.isMobileApp) {
+      new Setting(containerEl)
+        .setName(t("set.externalMobile"))
+        .setDesc(t("set.externalMobileDesc"))
+        .addText((text) =>
+          text
+            .setPlaceholder(t("set.externalMobilePlaceholder"))
+            .setValue(this.plugin.settings.mobileExternalFolder)
+            .onChange(async (value) => {
+              const normalized = normalizeExternalMobileFolder(value);
+              if (!normalized) return;
+              this.plugin.settings.mobileExternalFolder = normalized;
+              await this.plugin.saveSettings();
+              this.plugin.restartSyncSoon();
+            }),
+        );
+      return;
+    }
+
+    this.plugin.settings.externalRoots = normalizeExternalSyncRoots(
+      this.plugin.settings.externalRoots,
+    ) as LANExternalRoot[];
+    if (this.plugin.settings.externalRoots.length === 0) {
+      containerEl.createEl("p", { text: t("set.externalEmpty"), cls: "lan-sync-muted" });
+    }
+    for (const root of this.plugin.settings.externalRoots) {
+      new Setting(containerEl)
+        .setName(root.label)
+        .setDesc(`${root.absPath} → ${root.remoteSubpath}`)
+        .addToggle((toggle) =>
+          toggle.setValue(root.enabled).onChange(async (value) => {
+            root.enabled = value;
+            await this.plugin.saveSettings();
+            this.plugin.restartSyncSoon();
+          }),
+        )
+        .addButton((button) =>
+          button
+            .setButtonText(t("set.externalRemove"))
+            .setWarning()
+            .onClick(async () => {
+              this.plugin.settings.externalRoots = this.plugin.settings.externalRoots.filter(
+                (item) => item.id !== root.id,
+              );
+              await this.plugin.saveSettings();
+              this.plugin.restartSyncSoon();
+              this.display();
+            }),
+        );
+    }
+
+    let pathInput: { getValue(): string; setValue(value: string): unknown } | null = null;
+    new Setting(containerEl)
+      .setName(t("set.externalAdd"))
+      .setDesc(t("set.externalAddDesc"))
+      .addText((text) => {
+        pathInput = text;
+        text.setPlaceholder(t("set.externalPathPlaceholder"));
+      })
+      .addButton((button) =>
+        button.setButtonText(t("set.externalAddButton")).onClick(async () => {
+          const raw = pathInput?.getValue().trim() ?? "";
+          if (!raw || !isAbsoluteLocalPath(raw)) {
+            new Notice(t("set.externalInvalid"));
+            return;
+          }
+          const existing = this.plugin.settings.externalRoots;
+          const normalizedAbs = raw.replace(/[\\/]+$/, "").toLowerCase();
+          if (existing.some((root) => root.absPath.replace(/[\\/]+$/, "").toLowerCase() === normalizedAbs)) {
+            new Notice(t("set.externalDuplicate"));
+            return;
+          }
+          const label = raw.split(/[\\/]/).filter(Boolean).pop() || "external";
+          const remoteSubpath = defaultRemoteSubpath(label, existing);
+          const validation = validateExternalRoot({
+            absPath: raw,
+            remoteSubpath,
+            existingRoots: existing,
+            vaultBasePath: this._vaultBasePath(),
+            vaultPrefixConflict: this.app.vault.getAbstractFileByPath("_external") !== null,
+          });
+          if (!validation.ok) {
+            new Notice(validation.reason);
+            return;
+          }
+          existing.push({
+            id: `external-${Date.now()}`,
+            absPath: raw,
+            label,
+            remoteSubpath,
+            includePaths: [],
+            enabled: true,
+          });
+          await this.plugin.saveSettings();
+          this.plugin.restartSyncSoon();
+          this.display();
+        }),
+      );
+  }
+
+  private _vaultBasePath(): string | undefined {
+    const adapter = this.app.vault.adapter as { getBasePath?: () => string };
+    try {
+      return typeof adapter.getBasePath === "function" ? adapter.getBasePath() : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**

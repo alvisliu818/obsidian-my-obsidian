@@ -74,6 +74,8 @@ export let HASH_CACHE_FILE = "";
  */
 export let AGREED_HASHES_FILE = "";
 export let SYNC_LOG_FILE_PATH = "";
+export let SYNC_HISTORY_FILE_PATH = "";
+export let SYNC_HISTORY_ARCHIVE_DIR = "";
 
 /** Points the paths above at the vault's config folder. */
 export function setConfigDir(configDir: string): void {
@@ -86,6 +88,8 @@ export function setConfigDir(configDir: string): void {
   HASH_CACHE_FILE = `${PLUGIN_STATE_DIR}/hash-cache.json`;
   AGREED_HASHES_FILE = `${PLUGIN_STATE_DIR}/agreed-files.json`;
   SYNC_LOG_FILE_PATH = `${PLUGIN_STATE_DIR}/sync-log.json`;
+  SYNC_HISTORY_FILE_PATH = `${PLUGIN_STATE_DIR}/sync-history.json`;
+  SYNC_HISTORY_ARCHIVE_DIR = `${PLUGIN_STATE_DIR}/history/archive`;
 }
 /** How long a deletion is remembered for peers that were offline. */
 export const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -134,4 +138,9 @@ export const WS_PING_INTERVAL_MS = 30000;
 export const PROTOCOL_VERSION = 3;
 
 export const SYNC_LOG_VIEW_TYPE = "lan-vault-sync-log-view";
+export const SYNC_HISTORY_VIEW_TYPE = "lan-vault-sync-history-view";
 export const MAX_SYNC_LOG_ENTRIES = 500;
+/** History sessions kept for the panel. */
+export const MAX_SYNC_HISTORY_SESSIONS = 200;
+/** Changes closer together than this belong to one sync session. */
+export const SYNC_HISTORY_SESSION_GAP_MS = 2 * 60 * 1000;

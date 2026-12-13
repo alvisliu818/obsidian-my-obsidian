@@ -17,6 +17,7 @@
 import { decodeFileChunk, decodeFileData, decodeFileRequest, decodeJSON, decodeMessage, decodeYjsSync } from '../transport/protocol';
 import { MessageType } from '../types';
 import { isSafeSyncPath } from '../utils/path-utils';
+import { isExternalPrefixPath } from '../../../../easy-sync/src/sync/external-roots';
 
 export type SyncScope = string | null;
 
@@ -41,6 +42,9 @@ export function isLimited(scope: SyncScope): boolean {
 /** Whether a path lies in a scope: the folder itself or anything in it. Case matters. */
 export function inScope(path: string, scope: SyncScope): boolean {
   if (scope === null) return false;
+  // 库外根不属于 vault 的 syncFolder；它由自己的根设置控制，桌面与移动端
+  // 都使用同一套 `_external/...` 远端布局。
+  if (isExternalPrefixPath(path)) return true;
   if (scope === '') return true;
   return path === scope || path.startsWith(`${scope}/`);
 }

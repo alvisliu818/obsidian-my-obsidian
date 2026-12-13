@@ -33,6 +33,7 @@ import {
   MAX_SYNC_FILE_SIZE,
 } from "../constants";
 import { ensureVaultParentFolder, isCaseVariant, isSafeSyncPath } from "../utils/path-utils";
+import type { ExternalSyncService } from "../external/external-sync-service";
 
 interface IncomingFile extends FileVersionInfo {
   path: string;
@@ -87,7 +88,7 @@ export class BinaryFileSyncService {
     | null = null;
   private canCreateCb: ((path: string) => Promise<boolean>) | null = null;
   private onRemoteFileStoredCb:
-    | ((path: string, hash: string, content: Uint8Array, fromDeviceId?: string, info?: FileVersionInfo) => void | Promise<void>)
+    | ((path: string, hash: string, content: Uint8Array, fromDeviceId?: string, info?: FileVersionInfo, created?: boolean) => void | Promise<void>)
     | null = null;
   private isOwnVersionCb: ((path: string, hash: string) => boolean) | null = null;
   private isOlderCopyCb: ((deviceId: string, path: string, hash: string) => boolean) | null = null;
@@ -127,6 +128,7 @@ export class BinaryFileSyncService {
     private backupService: ConflictBackupService,
     private isAllowedPath: (path: string) => boolean = isSafeSyncPath,
     private isTextPath: (path: string) => boolean = () => false,
+    private external: ExternalSyncService | null = null,
   ) {
     // Replaced by the coordinator's gate (setGate), which has the trash.
     this.gate = new ApplyGate({
@@ -371,17 +373,19 @@ export class BinaryFileSyncService {
    * when known better than the file's modified time.
    */
   async sendFileToPeer(deviceId: string, path: string, opts: { base?: string; madeAt?: number } = {}): Promise<void> {
-    const file = this.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
+    const externalStat = this.external?.isExternal(path) ? await this.external.stat(path) : null;
+    const file = this.external?.isExternal(path) ? null : this.vault.getAbstractFileByPath(path);
+    if (!externalStat && !(file instanceof TFile)) return;
 
     // Outside the folder the peer (or this device) syncs: not read, not sent.
     if (!this._peerTakes(deviceId, path)) return;
+    const size = externalStat?.size ?? (file as TFile).stat.size;
     // The peer said it would refuse a file this large: it is not sent.
-    if (this._overPeerLimit(deviceId, file.stat.size)) return;
-    if (file.stat.size > CHUNKED_FILE_THRESHOLD) {
+    if (this._overPeerLimit(deviceId, size)) return;
+    if (size > CHUNKED_FILE_THRESHOLD) {
       // Read when its turn comes (see _queueTransfer); `madeAt` belongs to
       // the version seen now, so it is dropped if the file changes before.
-      const seenMtime = file.stat.mtime;
+      const seenMtime = externalStat?.mtime ?? (file as TFile).stat.mtime;
       this._queueTransfer(deviceId, path, () => this._readOutgoing(path, opts, seenMtime));
       return;
     }
@@ -417,7 +421,7 @@ export class BinaryFileSyncService {
     }
   }
 
-  /** Build metadata list of all non-text files in the vault */
+  /** Build metadata list of all non-text files in the vault and external roots */
   async buildBinaryFileList(): Promise<FileMeta[]> {
     const files = this.vault.getFiles();
     const result: FileMeta[] = [];
@@ -434,14 +438,21 @@ export class BinaryFileSyncService {
       });
     }
 
+    if (this.external) {
+      for (const meta of await this.external.scan()) {
+        result.push({ ...meta, isTextFile: false });
+      }
+    }
+
     return result;
   }
 
   // ─── Private ────────────────────────────────────────────
 
   private async _sendFile(deviceId: string, path: string): Promise<void> {
-    const file = this.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) {
+    const external = this.external?.isExternal(path) ? await this.external.stat(path) : null;
+    const file = external ? null : this.vault.getAbstractFileByPath(path);
+    if (!external && !(file instanceof TFile)) {
       logger.warn(`Requested file not found: ${path}`);
       return;
     }
@@ -470,23 +481,31 @@ export class BinaryFileSyncService {
     opts: { base?: string; madeAt?: number },
     seenMtime?: number,
   ): Promise<OutgoingFile | null> {
-    const file = this.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return null;
+    const externalData = await this.external?.read(path).catch(() => null);
     let content: Uint8Array;
-    try {
-      content = new Uint8Array(await this.vault.readBinary(file));
-    } catch (err) {
-      // Renamed or deleted while it was read, e.g. for another peer whose
-      // messages are handled alongside: nothing to send under this name.
-      // Thrown, it ended the whole file list exchange that sent it.
-      if (this.vault.getAbstractFileByPath(path) !== file) return null;
-      throw err;
+    let mtime: number;
+    if (externalData) {
+      content = externalData.bytes;
+      mtime = externalData.mtime;
+    } else {
+      const file = this.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) return null;
+      try {
+        content = new Uint8Array(await this.vault.readBinary(file));
+      } catch (err) {
+        // Renamed or deleted while it was read, e.g. for another peer whose
+        // messages are handled alongside: nothing to send under this name.
+        // Thrown, it ended the whole file list exchange that sent it.
+        if (this.vault.getAbstractFileByPath(path) !== file) return null;
+        throw err;
+      }
+      mtime = file.stat.mtime;
     }
     const hash = await computeFileHash(toExactArrayBuffer(content));
-    const madeAt = seenMtime === undefined || seenMtime === file.stat.mtime ? opts.madeAt : undefined;
-    const info: FileVersionInfo = { hash, madeAt: madeAt ?? file.stat.mtime };
+    const madeAt = seenMtime === undefined || seenMtime === mtime ? opts.madeAt : undefined;
+    const info: FileVersionInfo = { hash, madeAt: madeAt ?? mtime };
     if (opts.base) info.base = opts.base;
-    return { content, mtime: file.stat.mtime, info };
+    return { content, mtime, info };
   }
 
   /**
@@ -763,6 +782,73 @@ export class BinaryFileSyncService {
     return run;
   }
 
+  private async _receiveExternalFileNow(
+    path: string,
+    content: Uint8Array,
+    _mtime: number,
+    fromDeviceId?: string,
+    info: FileVersionInfo = {},
+    knownHash?: string,
+  ): Promise<void> {
+    const external = this.external;
+    if (!external) return;
+    const ctx: OpContext = {
+      peer: fromDeviceId ? this.peerLabelCb(fromDeviceId) : undefined,
+      rule: "external-binary",
+    };
+    let expected = this.expected.get(path);
+    if (expected && Date.now() - expected.at >= BinaryFileSyncService.EXPECT_FOR_MS) {
+      this.expected.delete(path);
+      expected = undefined;
+    }
+    try {
+      const existing = await external.stat(path);
+      const current = existing ? await external.read(path) : null;
+      const currentContent = current?.bytes ?? null;
+      if (currentContent && this._isSameBinary(currentContent, content)) {
+        if (expected) this.expected.delete(path);
+        await this.onRemoteFileStoredCb?.(path, knownHash ?? info.hash ?? "", content, fromDeviceId, info, false);
+        return;
+      }
+      const hash = knownHash ?? await computeFileHash(toExactArrayBuffer(content));
+      if (info.hash && info.hash !== hash) {
+        this.gate.failed("receive", path, ctx, new Error("content does not match the hash the peer sent"));
+        return;
+      }
+      const currentHash = currentContent ? await computeFileHash(toExactArrayBuffer(currentContent)) : null;
+      const actual = currentContent ? { hash: currentHash!, size: currentContent.byteLength } : null;
+      if (!existing && this.isDeletedCb?.(path, hash)) return;
+      if (expected && currentHash !== expected.hash) {
+        this.gate.preconditionFailed("overwrite", path, ctx, expected.hash ?? undefined, actual, "changed here while the peer's version was on its way");
+        return;
+      }
+      if (!expected && info.base && currentHash && currentHash !== info.base) {
+        this.gate.preconditionFailed("overwrite", path, ctx, info.base, actual, "the peer changed a version this device had already changed");
+        return;
+      }
+      if (!expected && !info.base && currentHash && this.isOwnVersionCb?.(path, currentHash)) {
+        this.gate.preconditionFailed("overwrite", path, ctx, undefined, actual, "changed here, and the peer did not say which version it replaces");
+        return;
+      }
+      if (!existing && this.canCreateCb && !(await this.canCreateCb(path))) return;
+      let kept: { id: string; hash?: string } | null = null;
+      if (currentContent) {
+        kept = await this.gate.keepOld(path, currentContent, "remote-file-overwrite", ctx);
+        if (!kept) return;
+        this.onBackupCreatedCb?.(path, kept.id, "remote-file-overwrite");
+      }
+      if (expected) this.expected.delete(path);
+      this.onRemoteFileWrittenCb?.(path, "write", content);
+      await external.write(path, content);
+      this.gate.applied("overwrite", path, ctx, actual ?? undefined, { hash, size: content.byteLength }, kept?.hash ?? kept?.id);
+      await this.onRemoteFileStoredCb?.(path, hash, content, fromDeviceId, info, !existing);
+      logger.debug(`Received external binary file: ${path}`);
+    } catch (err) {
+      this.gate.failed("write", path, ctx, err);
+      logger.error(`Failed to write external file ${path}:`, err);
+    }
+  }
+
   private async _receiveFileNow(
     path: string,
     content: Uint8Array,
@@ -772,6 +858,9 @@ export class BinaryFileSyncService {
     /** The content's hash when the caller has just computed it (a large file). */
     knownHash?: string,
   ): Promise<void> {
+    if (this.external?.isExternal(path)) {
+      return this._receiveExternalFileNow(path, content, mtime, fromDeviceId, info, knownHash);
+    }
     const ctx: OpContext = {
       peer: fromDeviceId ? this.peerLabelCb(fromDeviceId) : undefined,
       rule: "binary-newer",
@@ -808,7 +897,7 @@ export class BinaryFileSyncService {
       // and a file sent as bytes would be sent back by its modify event.
       if (currentContent && this._isSameBinary(currentContent, content)) {
         if (expected) this.expected.delete(path);
-        await this.onRemoteFileStoredCb?.(path, hash, content, fromDeviceId, info);
+        await this.onRemoteFileStoredCb?.(path, hash, content, fromDeviceId, info, false);
         return;
       }
       // A peer that has not yet seen our deletion may still send the file
@@ -873,7 +962,7 @@ export class BinaryFileSyncService {
         await ensureVaultParentFolder(this.vault, path, (folder) => this.onRemoteFolderMadeCb?.(folder));
         await this.vault.createBinary(path, toExactArrayBuffer(content), mtimeOption(info.madeAt ?? mtime));
       }
-      await this.onRemoteFileStoredCb?.(path, hash, content, fromDeviceId, info);
+      await this.onRemoteFileStoredCb?.(path, hash, content, fromDeviceId, info, !existing);
       logger.debug(`Received binary file: ${path}`);
     } catch (err) {
       this.gate.failed("write", path, ctx, err);
@@ -915,7 +1004,7 @@ export class BinaryFileSyncService {
     // way, which leaves nothing for this one to do.
     await this.deleting.get(del.path)?.catch(() => false);
     // A file removed while it was read (by the trash, or the user) is gone.
-    const snap = await this.gate.snapshot(del.path).catch(() => null);
+    const snap = await this._snapshotForDelete(del.path);
     if (!snap) return false;
     if (admit && this.admitDeleteCb && !this.admitDeleteCb(deviceId, del)) return false;
     let ok: boolean | undefined;
@@ -1003,8 +1092,47 @@ export class BinaryFileSyncService {
     return run;
   }
 
+  /** Snapshot for a deletion: vault through ApplyGate, external through its router. */
+  private async _snapshotForDelete(
+    path: string,
+  ): Promise<{ file: TFile | null; bytes: Uint8Array; hash: string } | null> {
+    if (!this.external?.isExternal(path)) return this.gate.snapshot(path).catch(() => null);
+    const data = await this.external.read(path).catch(() => null);
+    if (!data) return null;
+    return {
+      file: null,
+      bytes: data.bytes,
+      hash: await computeFileHash(toExactArrayBuffer(data.bytes)),
+    };
+  }
+
   /** See _deleteFile; returns whether the file was deleted. */
   private async _deleteFileNow(path: string, opts: DeleteOptions): Promise<boolean> {
+    if (this.external?.isExternal(path)) {
+      const { expectHash, movedTo, record, ctx } = opts;
+      const data = await this.external.read(path).catch(() => null);
+      if (!data) return false;
+      const before = { hash: await computeFileHash(toExactArrayBuffer(data.bytes)), size: data.bytes.byteLength };
+      if (expectHash && before.hash !== expectHash) {
+        this.gate.preconditionFailed("delete", path, ctx, expectHash, before, "changed here since the deletion was decided");
+        return false;
+      }
+      try {
+        const kept = await this.gate.keepOld(path, data.bytes, "remote-file-delete", ctx);
+        if (!kept) return false;
+        this.onBackupCreatedCb?.(path, kept.id, "remote-file-delete");
+        this.onRemoteFileWrittenCb?.(path, "delete");
+        await this.external.remove(path);
+        this.gate.applied(movedTo ? "rename" : "delete", path, ctx, before, undefined, kept.hash ?? kept.id, movedTo ? `moved to ${movedTo}` : undefined);
+        await this.onRemoteFileDeletedCb?.(path, movedTo, record, ctx.peer, before.hash);
+        logger.debug(`Deleted external file: ${path}`);
+        return true;
+      } catch (err) {
+        this.gate.failed("delete", path, ctx, err);
+        logger.error(`Failed to delete external file ${path}:`, err);
+        return false;
+      }
+    }
     const { expectHash, movedTo, record, ctx } = opts;
     // Renamed to another case of its own name: where the storage does not
     // tell the two apart, deleting the old name would delete the renamed
@@ -1067,6 +1195,31 @@ export class BinaryFileSyncService {
 
   private async _renameFile(oldPath: string, newPath: string, ctx: OpContext = { rule: "live-rename" }): Promise<void> {
     if (oldPath === newPath) return;
+    if (this.external?.isExternal(oldPath) && this.external.isExternal(newPath)) {
+      const oldData = await this.external.read(oldPath).catch(() => null);
+      if (!oldData) {
+        await this.onRemoteFileRenamedCb?.(oldPath, newPath);
+        return;
+      }
+      try {
+        const target = await this.external.read(newPath).catch(() => null);
+        let kept: { id: string; hash?: string } | null = null;
+        if (target) {
+          kept = await this.gate.keepOld(newPath, target.bytes, "remote-file-rename-overwrite", ctx);
+          if (!kept) return;
+          this.onBackupCreatedCb?.(newPath, kept.id, "remote-file-rename-overwrite");
+        }
+        this.onRemoteFileWrittenCb?.(oldPath, "rename");
+        this.onRemoteFileWrittenCb?.(newPath, "rename");
+        await this.external.rename(oldPath, newPath);
+        this.gate.applied("rename", oldPath, ctx, undefined, { hash: await computeFileHash(toExactArrayBuffer(oldData.bytes)), size: oldData.bytes.byteLength }, kept?.hash ?? kept?.id, `renamed to ${newPath}`);
+        await this.onRemoteFileRenamedCb?.(oldPath, newPath);
+        return;
+      } catch (err) {
+        this.gate.failed("rename", oldPath, ctx, err);
+        return;
+      }
+    }
 
     const file = this.vault.getAbstractFileByPath(oldPath);
     if (!file) {

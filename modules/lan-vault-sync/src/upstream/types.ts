@@ -2,6 +2,25 @@ import { canUseNodeRuntime } from "./utils/runtime";
 import { PHONE_MAX_RECEIVE_MB } from "./constants";
 
 // ─── Settings ────────────────────────────────────────────
+/**
+ * A folder outside the vault that syncs through the reserved `_external/`
+ * prefix (see easy-sync's external-roots; the same path model is used so
+ * OneDrive and LAN sync agree on what an external path means).
+ */
+export interface LANExternalRoot {
+  id: string;
+  /** Absolute path on a computer; a vault-relative mount on a phone. */
+  absPath: string;
+  label: string;
+  /** Always `_external/...`, without a trailing slash. */
+  remoteSubpath: string;
+  includePaths: string[];
+  enabled: boolean;
+  /** `vault` is a phone's mounted folder, read through the adapter. */
+  storage?: "device" | "vault";
+  vaultFolder?: string;
+}
+
 export interface LANSyncSettings {
   enabled: boolean;
   deviceName: string;
@@ -16,6 +35,17 @@ export interface LANSyncSettings {
    * handshake and send nothing outside it. See sync/sync-scope.
    */
   syncFolder: string;
+  /**
+   * Folders outside the vault, mapped into the sync path space as
+   * `_external/<label>/...`. Empty on installs that do not use them.
+   */
+  externalRoots: LANExternalRoot[];
+  /**
+   * On a phone, the vault folder that stands in for the computer's external
+   * folders. `_external/...` is read from and written to this folder, so the
+   * same remote layout works on every device (see OneDrive's mount).
+   */
+  mobileExternalFolder: string;
   manualPeers: string[]; // "ip:port" list
   /** Shared pairing key; only devices with the same key can connect. */
   syncKey: string;
@@ -47,6 +77,8 @@ export const DEFAULT_SETTINGS: LANSyncSettings = {
   // The config folder is added as the plugin loads; see loadSettings.
   ignoredPaths: [".trash/"],
   syncFolder: "",
+  externalRoots: [],
+  mobileExternalFolder: "external",
   manualPeers: [],
   syncKey: "",
   vaultId: "",
@@ -387,7 +419,39 @@ export interface SyncLogEntry {
     fileSize?: number;
     isText?: boolean;
     reason?: string;
+    /** Added locally in this round of change reporting. */
+    op?: "added" | "modified" | "deleted" | "renamed";
   };
+  /** A sync session groups the changes that arrived together. */
+  historySessionId?: string;
+}
+
+// ─── Sync history ────────────────────────────────────────
+export type SyncHistoryOp = "added" | "modified" | "deleted";
+
+export interface SyncHistoryItem {
+  id: string;
+  timestamp: number;
+  path: string;
+  op: SyncHistoryOp;
+  deviceName?: string;
+  isText: boolean;
+  /** Old bytes (before the change), when they were kept. */
+  beforePath?: string;
+  /** New bytes (after the change), when they were copied. */
+  afterPath?: string;
+  sizeBefore?: number;
+  sizeAfter?: number;
+  /** The path no longer exists after a delete. */
+  deleted?: boolean;
+}
+
+export interface SyncHistorySession {
+  id: string;
+  startedAt: number;
+  finishedAt: number;
+  deviceName?: string;
+  items: SyncHistoryItem[];
 }
 
 // ─── Logger helper ─── (accessible everywhere via app)

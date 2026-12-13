@@ -3,20 +3,32 @@ import { inScope, normalizeSyncFolder, type SyncScope } from '../sync/sync-scope
 
 export class FileFilter {
   private ignoredPaths: string[];
+  /** A phone's external mount is inside the vault; it is scanned separately. */
+  private extraIgnored: string[] = [];
   /** See settings.syncFolder; null (an invalid folder) ignores everything. */
   private scope: SyncScope;
   /** See settings.maxFileSizeMB; 0 for no limit. */
   private maxFileSizeBytes = 0;
 
   /** `syncFolder`: sync only this folder (settings.syncFolder); "" for the whole vault. */
-  constructor(ignoredPaths: string[], syncFolder: string = '', maxFileSizeMB: number = 0) {
+  constructor(
+    ignoredPaths: string[],
+    syncFolder: string = '',
+    maxFileSizeMB: number = 0,
+    extraIgnored: string[] = [],
+  ) {
     this.ignoredPaths = ignoredPaths;
+    this.extraIgnored = extraIgnored;
     this.scope = normalizeSyncFolder(syncFolder);
     this.updateMaxFileSizeMB(maxFileSizeMB);
   }
 
   updateIgnoredPaths(paths: string[]): void {
     this.ignoredPaths = paths;
+  }
+
+  updateExtraIgnored(paths: string[]): void {
+    this.extraIgnored = paths;
   }
 
   updateMaxFileSizeMB(mb: number): void {
@@ -41,6 +53,7 @@ export class FileFilter {
   /** Ignored: in an ignored path, or outside the folder this device syncs. */
   shouldIgnore(filePath: string): boolean {
     if (!inScope(filePath, this.scope)) return true;
+    if (this.extraIgnored.some((prefix) => filePath === prefix || filePath.startsWith(prefix))) return true;
     return this.ignoredPaths.some(pattern => {
       if (pattern.endsWith('/')) {
         return filePath.startsWith(pattern) || filePath.startsWith(pattern.slice(0, -1));

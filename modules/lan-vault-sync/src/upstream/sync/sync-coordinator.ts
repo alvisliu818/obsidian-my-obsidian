@@ -35,6 +35,7 @@ import { DiscoveryService } from "../discovery/discovery-service";
 import { FileFilter } from "../watcher/file-filter";
 import { SyncStateMachine } from "./sync-state";
 import { buildFileTree, diffFileTrees, FileHashCache, FileTreeSnapshot } from "./file-tree";
+import { ExternalSyncService } from "../external/external-sync-service";
 import { TombstoneStore, olderHashes } from "./tombstones";
 import { computeFileHash } from "../binary-sync/file-hash";
 import { SyncLogService } from "../sync-log/sync-log-service";
@@ -216,6 +217,8 @@ export class SyncCoordinator {
   private breaker: DeleteBreaker;
   private onHeldDeletionsCb: ((held: HeldDeletion[]) => void) | null = null;
   private syncLogService: SyncLogService | null;
+  /** 库外根：桌面绝对路径 / 手机库内挂载，统一映射到 `_external/...`。 */
+  readonly external: ExternalSyncService;
 
   private onStateChangeCb: ((state: SyncState) => void) | null = null;
   private startError: { key: string; vars: Record<string, string | number> } | null = null;
@@ -237,6 +240,8 @@ export class SyncCoordinator {
       workspace?: Workspace;
       eventLog?: EventLog;
       versionStore?: VersionStore | null;
+      /** The plugin's external-root service; a new one if omitted. */
+      external?: ExternalSyncService;
       /** Moves a file to the user's trash (Obsidian's fileManager.trashFile). */
       trash: (file: TAbstractFile) => Promise<void>;
       /** Overrides the bulk-deletion limits (tests). */
@@ -259,8 +264,14 @@ export class SyncCoordinator {
           : null;
     // Generate a vault ID from the vault name
     this.vaultId = effectiveVaultId(settings, vault.getName());
+    this.external = options.external ?? new ExternalSyncService(vault, () => this.settings);
 
-    this.filter = new FileFilter(settings.ignoredPaths, settings.syncFolder ?? "", settings.maxFileSizeMB ?? 0);
+    this.filter = new FileFilter(
+      settings.ignoredPaths,
+      settings.syncFolder ?? "",
+      settings.maxFileSizeMB ?? 0,
+      [this.external.getMobileMountPrefix() ?? ""].filter(Boolean),
+    );
     this.stateMachine = new SyncStateMachine();
     this.connectionManager = new ConnectionManager(settings, this.vaultId);
     this.connectionManager.setInstance(this.instance);
@@ -278,7 +289,8 @@ export class SyncCoordinator {
       this.connectionManager,
       this.backupService,
       (path) => this._isAllowedPath(path),
-      (path) => this.filter.isTextFile(path),
+      (path) => !this.external.isExternal(path) && this._isVaultText(path),
+      this.external,
     );
     this.gate = new ApplyGate({
       vault,
@@ -302,6 +314,7 @@ export class SyncCoordinator {
       options?.workspace,
       settings.syncFolder ?? "",
       settings.maxFileSizeMB ?? 0,
+      [this.external.getMobileMountPrefix() ?? ""].filter(Boolean),
     );
 
     const localDevice: DeviceInfo = {
@@ -900,7 +913,7 @@ export class SyncCoordinator {
       this.watcher.markRemoteWrite(path, kind);
       if (kind !== "delete") this.tombstones.clear(path);
       // A note's text written as bytes: its modify event is this write.
-      if (content && this.filter.isTextFile(path) && isPlainUtf8(content)) {
+      if (content && this._isVaultText(path) && isPlainUtf8(content)) {
         this._rememberRemoteWrite(path, new TextDecoder().decode(content));
       }
     });
@@ -913,7 +926,7 @@ export class SyncCoordinator {
     // such a note is not the copy a peer deletes. Typing still waiting to
     // be taken in (see VaultWatcher) is taken in first, so it counts.
     this.binarySync.setHoldsOtherContent(async (path, hash) => {
-      if (!this.filter.isTextFile(path)) return false;
+      if (!this._isVaultText(path)) return false;
       await this._flushPendingLocalTextChange(path);
       if (!(await this.docManager.hasDocState(path))) return false;
       return (await this._hashText(await this.docManager.getContent(path))) !== hash;
@@ -955,17 +968,17 @@ export class SyncCoordinator {
     // An attachment version no peer is known to have (none listed it or
     // sent it): made or changed here. A peer's version sent with no base
     // does not replace it (see BinaryFileSyncService._receiveFileNow).
-    this.binarySync.setOwnVersionCheck((path, hash) => !this.filter.isTextFile(path) && !this.agreed.sharedWithSomeone(path, hash));
+    this.binarySync.setOwnVersionCheck((path, hash) => !this._isVaultText(path) && !this.agreed.sharedWithSomeone(path, hash));
     // An attachment still at the version we last had in common with the
     // peer, and not changed since, is older than the peer's deletion of it
     // (see TombstoneStore.covers): changed there and then deleted, it goes.
-    this.binarySync.setOlderCopyCheck((deviceId, path, hash) => !this.filter.isTextFile(path) && this.agreed.confirmed(deviceId, path) === hash);
+    this.binarySync.setOlderCopyCheck((deviceId, path, hash) => !this._isVaultText(path) && this.agreed.confirmed(deviceId, path) === hash);
     // A peer may hold what was sent to it without having recorded it yet
     // (see AgreedVersions.sent); a deletion of the file lists those versions.
     this.binarySync.onFileSent((deviceId, path, hash) => {
-      if (!this.filter.isTextFile(path)) this.agreed.noteSent(deviceId, path, hash);
+      if (!this._isVaultText(path)) this.agreed.noteSent(deviceId, path, hash);
     });
-    this.binarySync.onRemoteFileStored(async (path, hash, content, fromDeviceId, info) => {
+    this.binarySync.onRemoteFileStored(async (path, hash, content, fromDeviceId, info, created) => {
       this.knownHashes.set(path, hash);
       this.syncedHashes.set(path, hash);
       // We now share this version with the sender. Recorded now, not at the
@@ -977,7 +990,15 @@ export class SyncCoordinator {
       // The sender's time for this version, kept now rather than at the next
       // file list (plan 4.5): our own modified time is when we wrote it.
       if (isTime(info?.madeAt) && (!info?.hash || info.hash === hash)) this.agreed.noteMadeAt(path, hash, info.madeAt);
-      if (this.filter.isTextFile(path)) await this._storedTextAsBytes(path, hash, content, fromDeviceId);
+      if (this._isVaultText(path)) await this._storedTextAsBytes(path, hash, content, fromDeviceId);
+      if (created) {
+        // Binary additions have no backup (there was nothing to keep), so
+        // this is the only log entry that tells the history panel about them.
+        this.syncLogService?.addEntry("initial-sync-receive", path, {
+          hasSnapshot: false,
+          details: { isText: false, op: "added" },
+        });
+      }
     });
 
     this.binarySync.onRemoteFileDeleted(async (path, movedTo, record, by, deletedHash) => {
@@ -990,7 +1011,7 @@ export class SyncCoordinator {
       // too: listed with the record (see Tombstone.older), so that a device
       // with the same old copy deletes it rather than sending it back here.
       // So do the versions we sent to peers that they have not confirmed.
-      const attachment = !this.filter.isTextFile(path);
+      const attachment = !this._isVaultText(path);
       const sent = attachment ? this.agreed.sentVersions(path) : [];
       if (record) {
         const hash = record.hash ?? this.knownHashes.get(path);
@@ -1009,7 +1030,7 @@ export class SyncCoordinator {
       // for a deletion made while sync was off, which deleted it again.
       this.lastRunFiles.delete(path);
       void this._prunePendingFolders();
-      if (!this.filter.isTextFile(path)) return;
+      if (!this._isVaultText(path)) return;
       await this.docManager.removeDoc(path);
       this._clearConflictLoserGuard(path);
     });
@@ -1047,8 +1068,8 @@ export class SyncCoordinator {
       }
       await this._recordRename(oldPath, newPath);
       void this._prunePendingFolders();
-      const oldIsText = this.filter.isTextFile(oldPath);
-      const newIsText = this.filter.isTextFile(newPath);
+      const oldIsText = this._isVaultText(oldPath);
+      const newIsText = this._isVaultText(newPath);
 
       if (oldIsText && newIsText) {
         this._rememberRemoteTextRename(oldPath, newPath);
@@ -1074,7 +1095,7 @@ export class SyncCoordinator {
     switch (type) {
       case MessageType.YJS_SYNC_STEP1: {
         const raw = decodeYjsSync(payload);
-        if (!this._isAllowedPath(raw.filePath)) break;
+        if (!this._isAllowedPath(raw.filePath) || this.external.isExternal(raw.filePath)) break;
         const { stateVector, apart } = decodeSyncStep1Data(raw.data);
         const msg = { filePath: raw.filePath, data: stateVector };
         await this._renameSettled(msg.filePath);
@@ -1149,7 +1170,7 @@ export class SyncCoordinator {
 
       case MessageType.YJS_SYNC_STEP2: {
         const msg = decodeYjsSync(payload);
-        if (!this._isAllowedPath(msg.filePath)) break;
+        if (!this._isAllowedPath(msg.filePath) || this.external.isExternal(msg.filePath)) break;
         await this._renameSettled(msg.filePath);
         const resolvedPath = this._resolveRecentRemoteTextRename(msg.filePath);
         await this._receiveRemoteUpdate(
@@ -1163,7 +1184,7 @@ export class SyncCoordinator {
 
       case MessageType.YJS_FULL_STATE: {
         const msg = decodeYjsSync(payload);
-        if (!this._isAllowedPath(msg.filePath)) break;
+        if (!this._isAllowedPath(msg.filePath) || this.external.isExternal(msg.filePath)) break;
         await this._renameSettled(msg.filePath);
         const resolvedPath = this._resolveRecentRemoteTextRename(msg.filePath);
         // The peer answered with its whole doc (separate histories, say):
@@ -1180,7 +1201,7 @@ export class SyncCoordinator {
 
       case MessageType.YJS_UPDATE: {
         const msg = decodeYjsSync(payload);
-        if (!this._isAllowedPath(msg.filePath)) break;
+        if (!this._isAllowedPath(msg.filePath) || this.external.isExternal(msg.filePath)) break;
         await this._renameSettled(msg.filePath);
         const resolvedPath = this._resolveRecentRemoteTextRename(msg.filePath);
         await this._receiveRemoteUpdate(deviceId, resolvedPath, msg.data);
@@ -1338,7 +1359,7 @@ export class SyncCoordinator {
    * note, whose history decides.
    */
   private _sentOlder(path: string, hash: string | undefined, also: readonly string[] = []): string[] | undefined {
-    if (this.filter.isTextFile(path)) return undefined;
+    if (this._isVaultText(path)) return undefined;
     const older = olderHashes([...also, ...this.agreed.sentVersions(path)], hash);
     return older.length > 0 ? older : undefined;
   }
@@ -1410,7 +1431,7 @@ export class SyncCoordinator {
         }
         this.syncLogService?.addEntry("local-send", path, {
           hasSnapshot: false,
-          details: { isText: isTextFile },
+          details: { isText: isTextFile, op: type === "create" ? "added" : "modified" },
         });
         break;
       }
@@ -1441,18 +1462,18 @@ export class SyncCoordinator {
         this.binarySync.broadcastFileDelete(path, deletedAt, { hash: deletedHash, sv, source: "event", ...(older ? { older } : {}) });
         this.syncLogService?.addEntry("local-send", path, {
           hasSnapshot: false,
-          details: { isText: isTextFile, reason: "delete" },
+          details: { isText: isTextFile, reason: "delete", op: "deleted" },
         });
         break;
       }
 
       case "rename": {
         if (!oldPath) break;
-        const oldIsText = this.filter.isTextFile(oldPath);
+        const oldIsText = this._isVaultText(oldPath);
         // Under its old name, so peers apply it to the note they have before
         // they move it.
         const editBefore =
-          event.editedBeforeRename && oldIsText && this.filter.isTextFile(path) &&
+          event.editedBeforeRename && oldIsText && this._isVaultText(path) &&
           (await this._applyEditMadeBeforeRename(event, oldPath));
         await this._recordRename(oldPath, path);
         if (oldIsText && isTextFile) {
@@ -2422,7 +2443,7 @@ export class SyncCoordinator {
     // the whole vault every time.
     const tree = await buildFileTree(this.vault, this.filter, this.hashCache, () => {
       this.hashCacheDirty = true;
-    });
+    }, this.external);
     for (const [path, meta] of tree.files) {
       this.knownHashes.set(path, meta.hash);
       // Peers could not store it; see _unportableName.
@@ -2872,16 +2893,16 @@ export class SyncCoordinator {
     try {
       const tree = await buildFileTree(this.vault, this.filter, this.hashCache, () => {
         this.hashCacheDirty = true;
-      });
+      }, this.external);
       for (const [path, meta] of tree.files) {
         // Deleted while the list was being read: its events have been seen.
-        if (!(this.vault.getAbstractFileByPath(path) instanceof TFile)) continue;
+        if (!this.external.isExternal(path) && !(this.vault.getAbstractFileByPath(path) instanceof TFile)) continue;
         // A change seen meanwhile already recorded a newer hash.
         if (!this.knownHashes.has(path)) this.knownHashes.set(path, meta.hash);
         // Put back while sync was not running.
         if (this.tombstones.get(path)) {
           this.tombstones.revive(path);
-          if (!this.filter.isTextFile(path)) this.agreed.noteChanged(path);
+          if (!this._isVaultText(path)) this.agreed.noteChanged(path);
         }
       }
       await this._findRenamesWhileStopped(tree.files);
@@ -2925,10 +2946,10 @@ export class SyncCoordinator {
       if (oldPaths.length !== 1 || newPaths?.length !== 1) continue;
       const [oldPath] = oldPaths;
       const [newPath] = newPaths;
-      if (this.filter.isTextFile(oldPath) !== this.filter.isTextFile(newPath)) continue;
+      if (this._isVaultText(oldPath) !== this._isVaultText(newPath)) continue;
       this.lastRunFiles.delete(oldPath);
       this.tombstones.add(oldPath, hash, undefined, newPath);
-      if (this.filter.isTextFile(oldPath)) await this.docManager.renameDoc(oldPath, newPath);
+      if (this._isVaultText(oldPath)) await this.docManager.renameDoc(oldPath, newPath);
       this._emitEvent("event.renamed-offline", { from: oldPath, to: newPath });
     }
   }
@@ -3021,11 +3042,11 @@ export class SyncCoordinator {
 
   /** The existing note that a missing note was renamed to, if any. */
   private _renamedTextTarget(oldPath: string): string | null {
-    if (!this.filter.isTextFile(oldPath) || this.vault.getAbstractFileByPath(oldPath)) return null;
+    if (!this._isVaultText(oldPath) || this.vault.getAbstractFileByPath(oldPath)) return null;
     let target = this.tombstones.get(oldPath)?.movedTo;
     for (let hops = 0; target && hops < 8; hops++) {
       if (this.vault.getAbstractFileByPath(target) instanceof TFile) {
-        return this.filter.isTextFile(target) ? target : null;
+        return this._isVaultText(target) ? target : null;
       }
       target = this.tombstones.get(target)?.movedTo;
     }
@@ -3038,7 +3059,7 @@ export class SyncCoordinator {
       if (this.vault.getAbstractFileByPath(target) instanceof TFile) break;
       target = this.tombstones.get(target)?.movedTo;
     }
-    if (!target || !this.filter.isTextFile(target)) return false;
+    if (!target || !this._isVaultText(target)) return false;
     if (!(this.vault.getAbstractFileByPath(target) instanceof TFile)) return false;
     await this._flushPendingLocalTextChange(target);
     await this._ensureCrdtInitialized(target);
@@ -3174,8 +3195,8 @@ export class SyncCoordinator {
     newPath: string,
     record?: Tombstone,
   ): Promise<boolean> {
-    let isText = this.filter.isTextFile(oldPath);
-    if (!this._isAllowedPath(newPath) || this.filter.isTextFile(newPath) !== isText) return false;
+    let isText = this._isVaultText(oldPath);
+    if (!this._isAllowedPath(newPath) || this._isVaultText(newPath) !== isText) return false;
     const file = this.vault.getAbstractFileByPath(oldPath);
     // Already followed, e.g. for another peer a moment ago.
     if (!(file instanceof TFile)) return this.tombstones.get(oldPath)?.movedTo === newPath;
@@ -3313,7 +3334,7 @@ export class SyncCoordinator {
    */
   private _noteRestored(path: string, exists: boolean): void {
     // A change made here, before its event comes (see VaultWatcher).
-    if (!this.filter.isTextFile(path)) this.agreed.noteChanged(path);
+    if (!this._isVaultText(path)) this.agreed.noteChanged(path);
     if (this.tombstones.get(path)) this.tombstones.revive(path);
     else if (!exists) this.tombstones.noteRevival(path, Date.now());
     if (this.tombstones.getRevival(path)) this._scheduleTreeSync();
@@ -4070,7 +4091,21 @@ export class SyncCoordinator {
    * that every device can store (see _unportableName), which `report` tells
    * the user about when it is not.
    */
+  /**
+   * Text paths are vault paths whose extension says text. External files
+   * never use the CRDT/text channel, even when they end in .md.
+   */
+  private _isVaultText(path: string): boolean {
+    return !this.external.isExternal(path) && this.filter.isTextFile(path);
+  }
+
   private _isAllowedPath(filePath: string, report = false): boolean {
+    if (this.external.isExternal(filePath)) {
+      // 库外路径只走二进制通道，且历史归档目录（点目录）永不参与同步。
+      if (filePath.split("/").some((segment) => segment.startsWith("."))) return false;
+      if (report ? this._unportableName(filePath) : unportableNameChars(filePath)) return false;
+      return isSafeSyncPath(filePath);
+    }
     if (this.filter.shouldIgnore(filePath)) return false;
     // Before the safety check, which refuses some of these names too ("a:b.md"
     // looks like a drive letter), so that they are reported.
