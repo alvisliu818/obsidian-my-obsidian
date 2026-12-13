@@ -116,6 +116,7 @@ export class SyncView extends ItemView {
       held = [],
       health = [],
       alerts = [],
+      summary,
     } = this.getStatus();
 
     // Status section
@@ -143,10 +144,10 @@ export class SyncView extends ItemView {
       historyBtn.addEventListener('click', () => this.actions?.openHistory?.());
     }
     const statusBadge = statusSection.createDiv({ cls: 'lan-sync-status-badge' });
-    if (!running && paused) {
-      statusBadge.createSpan({ text: t('state.paused'), cls: 'lan-sync-state-idle' });
-    } else {
-      statusBadge.createSpan({ text: this._stateLabel(state), cls: `lan-sync-state-${state}` });
+    const statusInfo = this._statusInfo(state, running, paused, devices, summary);
+    statusBadge.createSpan({ text: statusInfo.text, cls: `lan-sync-state-${statusInfo.cls}` });
+    if (statusInfo.detail) {
+      statusSection.createEl('p', { text: statusInfo.detail, cls: 'lan-sync-muted' });
     }
     for (const address of unreachable) {
       statusSection.createEl('p', {
@@ -348,6 +349,49 @@ export class SyncView extends ItemView {
       del.onclick = act('delete');
       keep.onclick = act('keep');
     }
+  }
+
+  /**
+   * The engine's `watching` state only means "connected and waiting"; it does
+   * not say whether the last file-list exchange matched. Use the health
+   * summary so the badge reads 已同步 / 未同步 instead of a permanent 同步中.
+   */
+  private _statusInfo(
+    state: SyncState,
+    running: boolean,
+    paused: boolean,
+    devices: DeviceInfo[],
+    summary?: HealthSummary,
+  ): { text: string; cls: 'idle' | 'watching' | 'error'; detail?: string } {
+    if (!running) {
+      return paused
+        ? { text: t('state.paused'), cls: 'idle' }
+        : { text: t('state.idle'), cls: 'idle' };
+    }
+    if (state !== 'watching') {
+      return {
+        text: this._stateLabel(state),
+        cls: state === 'error' ? 'error' : 'watching',
+      };
+    }
+    if (devices.length === 0) {
+      return { text: t('state.waitingForPeer'), cls: 'idle', detail: t('view.syncWaitingDetail') };
+    }
+    if (summary && summary.unsynced > 0) {
+      return {
+        text: t('state.unsynced', { count: summary.unsynced }),
+        cls: 'error',
+        detail: t('view.syncUnsyncedDetail', { count: summary.unsynced }),
+      };
+    }
+    if (summary && summary.consistent === devices.length && summary.since) {
+      return {
+        text: t('state.synced'),
+        cls: 'watching',
+        detail: t('view.syncChecked', { time: formatWhen(summary.since) }),
+      };
+    }
+    return { text: t('state.checking'), cls: 'watching' };
   }
 
   private _stateLabel(state: SyncState): string {
