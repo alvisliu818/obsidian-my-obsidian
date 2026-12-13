@@ -104,7 +104,10 @@ dist-release/
 /modules/tine-outline-editor/web-dist/
 /modules/tine-outline-editor/tests/artifacts/
 
-# Tine fork 源码（AGPL-3.0）随主仓跟踪；tine-kernel / tine-outline-editor 直接引用
+# 嵌套独立仓：Tine fork 工作树放在 modules/tine-upstream（自带 .git 目录），本仓不跟踪
+/modules/tine-upstream/
+
+# 上游 Tine 源码不 vendor 进主仓；tine-kernel / tine-outline-editor 直接引用 modules/tine-upstream
 /modules/tine-kernel/vendor/tine/
 /modules/tine-outline-editor/vendor/tine/
 
