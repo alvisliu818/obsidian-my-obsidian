@@ -34,6 +34,13 @@ import {
 	stopRibbonScrollFollow,
 	stopSidebarClickGuard,
 } from "./menuScroll";
+import {
+	captureRibbonOrder,
+	installRibbonDedupe,
+	normalizeRibbon,
+	scheduleRibbonDedupe,
+	sweepRibbonDuplicates,
+} from "./ribbonDedupe";
 import type {
 	DataPreview,
 	DiagnosticsConflict,
@@ -1903,6 +1910,9 @@ export default class MyObsidianPlugin extends Plugin {
 		// Must precede every module load: the mnaoumov modules call these during
 		// their own onload, and the second one to arrive used to throw.
 		allowReentrantLibraryInit();
+		// Ribbon 去重补丁必须在任何模块 onload 之前装好：模块重复注册同一图标时
+		// 复用已有条目，而不是再 push 一条「鬼图标」。
+		installRibbonDedupe(this.app);
 		// 启动洪峰治理（2026-11-05 内存优化）：55k 文件库启动期构建
 		// metadata/索引/模块结构的瞬时分配会把 renderer RSS 推到 ~3GB 高水位
 		// （实测峰值 3008MB@69s），V8 保留页不主动还给 OS，稳定态实测仅 ~1.4GB。
@@ -2474,6 +2484,22 @@ export default class MyObsidianPlugin extends Plugin {
 			if (!this.unloading) refreshRibbonScrollFollow();
 		});
 		this.register(stopRibbonScrollFollow);
+		// Ribbon 鬼图标清扫：启动收尾先扫一次，布局变化后再延迟扫一次（合并同轮
+		// 多次触发）；模块晚注册的图标也能被后续几轮兜住。
+		sweepRibbonDuplicates(this.app);
+		this.registerEvent(
+			this.app.workspace.on("layout-change", () => scheduleRibbonDedupe(this.app)),
+		);
+		this.app.workspace.onLayoutReady(() => {
+			if (this.unloading) return;
+			scheduleRibbonDedupe(this.app, 500);
+			// 模块全部启动之后再定型一次：去重 + 按上次存档恢复顺序（用户拖拽过
+			// 的排列也会被记录下来，下次启动不再因加载顺序不同而乱跳）。
+			scheduleRibbonDedupe(this.app, 2000);
+			window.setTimeout(() => {
+				if (!this.unloading) normalizeRibbon(this.app);
+			}, 2600);
+		});
 		setSidebarClickKeepScroll(this.settings.sidebarClickKeepScroll !== false);
 		this.register(stopSidebarClickGuard);
 		// 兜底清扫：内层实例若经 addTab 之外的路径把「宿主 id」标签塞进
@@ -3487,6 +3513,12 @@ export default class MyObsidianPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		// 退出/重载前把当前 Ribbon 顺序写进本地存档，下次启动据此恢复。
+		try {
+			captureRibbonOrder(this.app);
+		} catch {
+			/* ignore */
+		}
 		// 状态栏先摘掉，避免卸载过程中 3 秒定时器继续写 DOM。
 		this.runtimeStatusBarEl?.remove();
 		this.runtimeStatusBarEl = null;
@@ -4441,6 +4473,9 @@ export default class MyObsidianPlugin extends Plugin {
 		(window as unknown as { __moduleInitMs?: Record<string, number> }).__moduleInitMs =
 			this.moduleInitMs;
 		if (modMs >= 150) console.info(`[my-obsidian] ${d.id} onload ${modMs}ms`);
+		// 模块可能在这一轮里重复注册 ribbon（热重载 / 二次 onload）；启动完一个
+		// 就顺手扫一遍，避免「鬼图标」被用户先看到。
+		scheduleRibbonDedupe(this.app, 0);
 		// 后台启动期间插件被停用：onload 可能刚返回（无法中断），不要再把实例
 		// 挂进 live / 注册兼容别名，否则 onunload 已经扫过的实例会重新泄漏。
 		if (this.unloading) {
