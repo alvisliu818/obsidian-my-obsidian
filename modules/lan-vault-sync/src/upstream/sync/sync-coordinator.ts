@@ -83,6 +83,30 @@ export type UnsyncedActionOutcome =
   | "not-in-scope"
   | "failed";
 
+/** Result of keeping both sides: each copy gets its own device suffix. */
+export type KeepBothOutcome =
+  | { kind: "kept-both"; localPath: string; peerPath: string; peerName: string }
+  | { kind: Exclude<UnsyncedActionOutcome, "sent" | "requested" | "text-existing"> };
+
+/**
+ * `dir/name.ext` → `dir/name_<device>.ext`. A leading dot is part of the
+ * name, not an extension; a device name is made safe for a file name.
+ */
+export function deviceSuffixedPath(path: string, device: string, index = 1): string {
+  const safe =
+    device
+      .replace(/[\\/:*?"<>|\s]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-+|-+$/g, "") || "device";
+  const slash = path.lastIndexOf("/");
+  const dir = slash >= 0 ? path.slice(0, slash + 1) : "";
+  const name = path.slice(slash + 1);
+  const dot = name.lastIndexOf(".");
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : "";
+  return `${dir}${stem}_${index === 1 ? safe : `${safe}-${index}`}${ext}`;
+}
+
 /** How long to wait before reading a note again that read as empty. */
 const EMPTY_REREAD_MS = 500;
 
@@ -571,6 +595,73 @@ export class SyncCoordinator {
       : null;
     this.binarySync.requestFile(deviceId, path, expect);
     return "requested";
+  }
+
+  /**
+   * Keep both versions of a conflicting file. Each side's copy is renamed to
+   * `<name>_<device><ext>`: the peer is asked to rename first, then the local
+   * file is renamed and the new local copy is pushed. Each device keeps its
+   * own version; the two new paths then travel to the other device as
+   * ordinary files, so neither version is overwritten.
+   */
+  async keepBothUnsyncedPath(
+    deviceId: string,
+    path: string,
+  ): Promise<KeepBothOutcome> {
+    if (!this.connectionManager.getConnectedPeerIds().includes(deviceId)) {
+      return { kind: "not-connected" };
+    }
+    if (!this._isAllowedPath(path)) return { kind: "not-in-scope" };
+    if (!(await this._localFileBytes(path))) return { kind: "missing-local" };
+    const peerName = this._who(deviceId);
+    const taken = new Set<string>();
+    let localPath = await this._uniqueSuffixedPath(path, this._localDeviceName(), taken);
+    taken.add(localPath);
+    let peerPath = await this._uniqueSuffixedPath(path, peerName, taken);
+    if (localPath === peerPath) {
+      peerPath = await this._uniqueSuffixedPath(path, `${peerName}-peer`, taken);
+    }
+    try {
+      this.binarySync.sendFileRenameTo(deviceId, path, peerPath);
+      await this._renameLocalPath(path, localPath);
+      await this.pushUnsyncedPath(deviceId, localPath);
+      return { kind: "kept-both", localPath, peerPath, peerName };
+    } catch (err) {
+      logger.warn(`Could not keep both copies of ${path}:`, err);
+      return { kind: "failed" };
+    }
+  }
+
+  private _localDeviceName(): string {
+    return this.settings.deviceName?.trim() || `Device-${this.settings.deviceId.slice(0, 6)}`;
+  }
+
+  /** `dir/name_ext` → `dir/name_<suffix>_ext`, avoiding an existing path. */
+  private async _uniqueSuffixedPath(
+    path: string,
+    device: string,
+    taken: Set<string>,
+  ): Promise<string> {
+    for (let n = 1; n <= 99; n += 1) {
+      const candidate = deviceSuffixedPath(path, device, n);
+      if (!taken.has(candidate) && !(await this._pathExists(candidate))) return candidate;
+    }
+    return deviceSuffixedPath(path, `${device}-${Date.now()}`, 1);
+  }
+
+  private async _pathExists(path: string): Promise<boolean> {
+    if (this.external.isExternal(path)) return this.external.exists(path);
+    return this.vault.getAbstractFileByPath(path) !== null;
+  }
+
+  private async _renameLocalPath(path: string, newPath: string): Promise<void> {
+    if (this.external.isExternal(path) && this.external.isExternal(newPath)) {
+      await this.external.rename(path, newPath);
+      return;
+    }
+    const file = this.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) throw new Error(`File not found: ${path}`);
+    await this.binarySync.renameInVault(file, newPath);
   }
 
   /** A peer's copy of one file, for a diff only; never written to the vault. */

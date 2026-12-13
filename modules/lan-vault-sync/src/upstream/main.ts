@@ -30,6 +30,7 @@ import type { SyncViewStatus } from "./ui/sync-view";
 import { UnsyncedFileModal } from "./ui/unsynced-file-modal";
 import type { UnsyncedActionResult } from "./ui/unsynced-file-modal";
 import type { UnsyncedActionOutcome } from "./sync/sync-coordinator";
+import type { KeepBothOutcome } from "./sync/sync-coordinator";
 import { openDiffInVSCode, openTextDiffInVSCode } from "./ui/vscode-diff";
 import { BinaryCompareModal } from "./ui/binary-compare-modal";
 import { UnsyncedView } from "./ui/unsynced-view";
@@ -842,6 +843,8 @@ export default class LANSyncPlugin extends Plugin {
           await coordinator.pullUnsyncedPath(peerId, path),
           name,
         ),
+      onKeepBoth: async () =>
+        this._keepBothResult(await coordinator.keepBothUnsyncedPath(peerId, path), name),
       onCompare: async () => this._compareUnsyncedWithHistory(path),
       onOpen: () => this._openUnsyncedLocal(path),
       onOpenHistory: () => void this.activateSyncHistoryView(),
@@ -885,6 +888,20 @@ export default class LANSyncPlugin extends Plugin {
         return { ok: false, message: t("unsynced.failedGeneric") };
     }
     return { ok: false, message: t("unsynced.failedGeneric") };
+  }
+
+  private _keepBothResult(result: KeepBothOutcome, peer: string): UnsyncedActionResult {
+    if (result.kind === "kept-both") {
+      return {
+        ok: true,
+        message: t("unsynced.keptBoth", {
+          localPath: result.localPath,
+          peerPath: result.peerPath,
+          peer: result.peerName,
+        }),
+      };
+    }
+    return this._unsyncedResult(result.kind, peer);
   }
 
   /**
@@ -1005,19 +1022,41 @@ export default class LANSyncPlugin extends Plugin {
       );
       if (!ok) return t("unsyncedView.cancelled");
     }
+    if (action === "both") {
+      const ok = await confirmDialog(
+        this.app,
+        t("unsyncedView.bothTitle"),
+        [
+          t("unsyncedView.bothConfirm", {
+            count: items.length,
+            folder: label,
+            peer,
+          }),
+        ],
+        t("unsyncedView.bothAction"),
+      );
+      if (!ok) return t("unsyncedView.cancelled");
+    }
 
     let sent = 0;
     let requested = 0;
     let skipped = 0;
     let failed = 0;
+    let kept = 0;
     let done = 0;
-    const run = async (item: UnsyncedViewItem): Promise<UnsyncedActionOutcome> => {
+    const run = async (
+      item: UnsyncedViewItem,
+    ): Promise<"kept-both" | UnsyncedActionOutcome> => {
       if (action === "push") return coordinator.pushUnsyncedPath(peerId, item.path);
       if (action === "pull") return coordinator.pullUnsyncedPath(peerId, item.path);
+      if (action === "both") {
+        const result = await coordinator.keepBothUnsyncedPath(peerId, item.path);
+        return result.kind;
+      }
       return coordinator.retryUnsyncedPath(peerId, item.path);
     };
 
-    const size = action === "pull" ? 4 : 8;
+    const size = action === "both" ? 1 : action === "pull" ? 4 : 8;
     for (let start = 0; start < items.length; start += size) {
       const chunk = items.slice(start, start + size);
       const results = await Promise.all(
@@ -1032,6 +1071,7 @@ export default class LANSyncPlugin extends Plugin {
       for (const result of results) {
         if (result === "sent") sent += 1;
         else if (result === "requested") requested += 1;
+        else if (result === "kept-both") kept += 1;
         else if (result === "text-existing" || result === "not-in-scope") skipped += 1;
         else failed += 1;
       }
@@ -1043,6 +1083,7 @@ export default class LANSyncPlugin extends Plugin {
       peer,
       sent,
       requested,
+      kept,
       skipped,
       failed,
     });

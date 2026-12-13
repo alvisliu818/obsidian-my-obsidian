@@ -367,6 +367,11 @@ export class BinaryFileSyncService {
     this.connectionManager.broadcast(msg);
   }
 
+  /** Ask one peer to rename its copy, for "keep both" conflict handling. */
+  sendFileRenameTo(deviceId: string, oldPath: string, newPath: string): void {
+    this.connectionManager.sendTo(deviceId, encodeFileRename({ oldPath, newPath }));
+  }
+
   /**
    * Request a file from a specific peer. `expectHash` is the hash of our
    * copy when the peer's version was chosen (null: we have none): the peer's

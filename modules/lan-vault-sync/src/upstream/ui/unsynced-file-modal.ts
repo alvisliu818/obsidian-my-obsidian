@@ -23,6 +23,7 @@ export interface UnsyncedFileModalOptions {
   onRetry: () => Promise<UnsyncedActionResult>;
   onPush: () => Promise<UnsyncedActionResult>;
   onPull: () => Promise<UnsyncedActionResult>;
+  onKeepBoth: () => Promise<UnsyncedActionResult>;
   onCompare: () => Promise<UnsyncedActionResult>;
   onOpen: () => void;
   onOpenHistory: () => void;
@@ -114,6 +115,12 @@ export class UnsyncedFileModal extends Modal {
         pull.onclick = () => void this._run(pull, this.opts.onPull);
       }
 
+      if (this.opts.localExists) {
+        const both = actions.createEl("button", { text: t("unsynced.keepBoth") });
+        both.title = t("unsynced.keepBothHint");
+        both.onclick = () => void this._run(both, this.opts.onKeepBoth);
+      }
+
       if (this.opts.canCompare) {
         const compare = actions.createEl("button", { text: t("unsynced.compare") });
         compare.onclick = () => void this._run(compare, this.opts.onCompare);
@@ -192,6 +199,9 @@ addStrings("en", {
   "unsynced.retry": "Retry sync",
   "unsynced.push": "Keep local and push",
   "unsynced.pull": "Use peer version",
+  "unsynced.keepBoth": "Keep both",
+  "unsynced.keepBothHint": "Save both versions with their device names added before the extension.",
+  "unsynced.keptBoth": "Kept both: {localPath} (this device) and {peerPath} ({peer}).",
   "unsynced.compare": "Compare with last synced version (VS Code)",
   "unsynced.open": "Open local file",
   "unsynced.history": "Open sync history",
@@ -224,6 +234,9 @@ addStrings("zh", {
   "unsynced.retry": "重新同步",
   "unsynced.push": "保留本机并推送",
   "unsynced.pull": "使用对端版本",
+  "unsynced.keepBoth": "两个都保留",
+  "unsynced.keepBothHint": "两份内容都保留，并在文件名后缀点前加上对应设备名。",
+  "unsynced.keptBoth": "已保留两份：{localPath}（本机）和 {peerPath}（{peer}）。",
   "unsynced.compare": "与上次同步版本对比（VS Code）",
   "unsynced.open": "打开本机文件",
   "unsynced.history": "打开同步历史",

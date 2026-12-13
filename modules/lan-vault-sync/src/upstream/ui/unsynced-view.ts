@@ -16,7 +16,7 @@ export interface UnsyncedPeerGroup {
   items: UnsyncedViewItem[];
 }
 
-export type UnsyncedBatchAction = "retry" | "push" | "pull";
+export type UnsyncedBatchAction = "retry" | "push" | "pull" | "both";
 
 export interface UnsyncedViewActions {
   process(item: UnsyncedViewItem): Promise<void>;
@@ -302,6 +302,7 @@ export class UnsyncedView extends ItemView {
       ["retry", t("unsyncedView.retryFolder")],
       ["push", t("unsyncedView.pushFolder")],
       ["pull", t("unsyncedView.pullFolder")],
+      ["both", t("unsyncedView.bothFolder")],
     ] as Array<[UnsyncedBatchAction, string]>) {
       const button = actions.createEl("button", { text: label });
       button.title =
@@ -309,7 +310,9 @@ export class UnsyncedView extends ItemView {
           ? t("unsyncedView.pushFolderHint")
           : action === "pull"
             ? t("unsyncedView.pullFolderHint")
-            : t("unsyncedView.retryFolderHint");
+            : action === "both"
+              ? t("unsyncedView.bothFolderHint")
+              : t("unsyncedView.retryFolderHint");
       button.onclick = (event) => {
         event.stopPropagation();
         void this._runBatch(node, action, button);
@@ -394,19 +397,24 @@ addStrings("en", {
   "unsyncedView.retryFolder": "Retry folder",
   "unsyncedView.pushFolder": "Use this device's copy",
   "unsyncedView.pullFolder": "Use the peer's copy",
+  "unsyncedView.bothFolder": "Keep both",
   "unsyncedView.retryFolderHint": "Send this device's files that the peer lacks, and ask again for files this device lacks.",
   "unsyncedView.pushFolderHint": "Keep this device's files and send them to the peer, replacing the peer's versions.",
   "unsyncedView.pullFolderHint": "Keep the peer's files and replace this device's versions. Text notes are merged, not replaced.",
+  "unsyncedView.bothFolderHint": "Keep both versions, adding each device's name before the file extension.",
   "unsyncedView.tooLarge": "over limit",
   "unsyncedView.working": "Working…",
   "unsyncedView.progress": "Working… {done} / {total}",
-  "unsyncedView.batchDone": "Done in {folder}: {sent} sent, {requested} requested, {skipped} skipped, {failed} failed.",
+  "unsyncedView.batchDone": "Done in {folder}: {sent} sent, {requested} requested, {kept} kept both, {skipped} skipped, {failed} failed.",
   "unsyncedView.batchFailed": "Batch failed: {error}",
   "unsyncedView.nothingToDo": "There is nothing to do here.",
   "unsyncedView.wholeVault": "the whole vault",
   "unsyncedView.pullTitle": "Take the peer's copies",
   "unsyncedView.pullConfirm": "Replace up to {count} local file(s) under {folder} with {peer}'s copies. This cannot be undone, and text notes are skipped because they merge instead of being overwritten.",
   "unsyncedView.pullAction": "Replace",
+  "unsyncedView.bothTitle": "Keep both copies",
+  "unsyncedView.bothConfirm": "Keep both versions of up to {count} file(s) under {folder}: each copy gets its device name before the extension, on {peer} and on this device.",
+  "unsyncedView.bothAction": "Keep both",
   "unsyncedView.cancelled": "Cancelled.",
 });
 
@@ -427,18 +435,23 @@ addStrings("zh", {
   "unsyncedView.retryFolder": "重试本文件夹",
   "unsyncedView.pushFolder": "以本机为准",
   "unsyncedView.pullFolder": "以对方为准",
+  "unsyncedView.bothFolder": "两个都保留",
   "unsyncedView.retryFolderHint": "把本机有、对方缺的文件发过去，同时再向对方要一次本机缺的文件。",
   "unsyncedView.pushFolderHint": "保留本机文件并发给对方，用本机版本替换对方的版本。",
   "unsyncedView.pullFolderHint": "保留对方文件并替换本机版本；文本笔记会按合并处理，不会被整文件替换。",
+  "unsyncedView.bothFolderHint": "两份内容都保留，并在文件名后缀点前加上对应设备名。",
   "unsyncedView.tooLarge": "超出上限",
   "unsyncedView.working": "处理中…",
   "unsyncedView.progress": "处理中… {done} / {total}",
-  "unsyncedView.batchDone": "完成（{folder}）：已发送 {sent}，已请求 {requested}，跳过 {skipped}，失败 {failed}。",
+  "unsyncedView.batchDone": "完成（{folder}）：已发送 {sent}，已请求 {requested}，保留两份 {kept}，跳过 {skipped}，失败 {failed}。",
   "unsyncedView.batchFailed": "批量处理失败：{error}",
   "unsyncedView.nothingToDo": "这里没有可处理的项。",
   "unsyncedView.wholeVault": "整个库",
   "unsyncedView.pullTitle": "使用对端版本",
   "unsyncedView.pullConfirm": "将用 {peer} 的版本覆盖 {folder} 下最多 {count} 个本机文件，此操作无法撤销；文本笔记会跳过，因为文本按合并处理而不是整文件覆盖。",
   "unsyncedView.pullAction": "覆盖",
+  "unsyncedView.bothTitle": "两个都保留",
+  "unsyncedView.bothConfirm": "将保留 {folder} 下最多 {count} 个文件的两份内容：{peer} 和本机各一份，文件名后缀点前会加上对应设备名。",
+  "unsyncedView.bothAction": "两个都保留",
   "unsyncedView.cancelled": "已取消。",
 });
