@@ -92203,6 +92203,67 @@ body.auto-hide-header .workspace-tab-header-container + .workspace-tab-container
   font-size: 13px;
 }
 
+.lan-sync-device-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--background-modifier-border-hover);
+}
+
+.lan-sync-device-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lan-sync-device-main .lan-sync-device-name {
+  overflow-wrap: anywhere;
+}
+
+.lan-sync-device-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.lan-sync-device-badge {
+  padding: 1px 5px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 3px;
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.lan-sync-device-badge.is-connected {
+  color: var(--text-success);
+  border-color: var(--text-success);
+}
+
+.lan-sync-device-badge.is-pending {
+  color: var(--text-muted);
+}
+
+.lan-sync-device-badge.is-same-vault {
+  color: var(--text-accent);
+  border-color: var(--text-accent);
+}
+
+.lan-sync-device-badge.is-other-vault {
+  color: var(--text-warning);
+  border-color: var(--text-warning);
+}
+
+.lan-sync-device-badge.is-manual {
+  color: var(--text-muted);
+  border-style: dashed;
+}
+
 .lan-sync-device-name {
   font-weight: 500;
 }

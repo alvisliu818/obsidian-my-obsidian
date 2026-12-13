@@ -574,6 +574,9 @@ export default class LANSyncPlugin extends Plugin {
     return {
       state: coordinator?.getState() ?? "idle",
       devices: coordinator?.getConnectedPeers() ?? [],
+      discovered: coordinator?.getDiscoveredDevices() ?? [],
+      lanDevices: coordinator?.getLanDevices() ?? [],
+      localVaultId: this.settings.vaultId,
       unreachable: coordinator?.getUnreachablePeers() ?? [],
       held: coordinator?.getHeldDeletions() ?? [],
       health: coordinator?.health.peers() ?? [],

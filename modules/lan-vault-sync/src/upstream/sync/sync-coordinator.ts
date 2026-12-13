@@ -350,6 +350,11 @@ export class SyncCoordinator {
     return this.discovery.getOnlineDevices();
   }
 
+  /** Every device heard on the LAN, including devices of other vaults. */
+  getLanDevices(): DeviceInfo[] {
+    return this.discovery.getAllDiscoveredDevices();
+  }
+
   getConnectedPeers(): DeviceInfo[] {
     return this.connectionManager.getConnectedPeers();
   }
@@ -773,6 +778,12 @@ export class SyncCoordinator {
     this.discovery.onDeviceFound((device) => {
       this._emitEvent("event.device-found", { name: device.deviceName });
       this.connectionManager.connectToPeer(device);
+    });
+
+    // A device from another vault is listed in the panel but never called;
+    // this also redraws the panel when the LAN-wide list changes.
+    this.discovery.onDevicesChanged(() => {
+      this.onStateChangeCb?.(this.stateMachine.getState());
     });
 
     this.discovery.onDeviceLost((device) => {

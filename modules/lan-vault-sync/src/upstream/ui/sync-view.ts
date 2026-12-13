@@ -6,11 +6,18 @@ import { t, formatTime, formatWhen } from '../i18n';
 import type { HeldDeletion } from '../sync/delete-breaker';
 import type { Alert, HealthSummary, PeerHealth } from '../diagnostics/health';
 import { alertText, peerName } from '../diagnostics/health';
+import { buildDeviceRows, type LanDeviceRow } from './device-list';
 
 export interface SyncViewStatus {
   state: SyncState;
   /** Devices connected now. */
   devices: DeviceInfo[];
+  /** Same-vault devices heard on the LAN, connected or not. */
+  discovered: DeviceInfo[];
+  /** Every device heard on the LAN, including other vaults. */
+  lanDevices: DeviceInfo[];
+  /** The vault these lists belong to; marks other-vault devices. */
+  localVaultId: string;
   /** Addresses added by hand that cannot be reached; still retried. */
   unreachable: string[];
   /** Deletions held until the user confirms them. */
@@ -86,7 +93,17 @@ export class SyncView extends ItemView {
     const container = this.containerEl.children[1];
     if (!container) return;
     container.empty();
-    const { state, devices, unreachable, held = [], health = [], alerts = [] } = this.getStatus();
+    const {
+      state,
+      devices,
+      discovered = [],
+      lanDevices = [],
+      localVaultId = '',
+      unreachable,
+      held = [],
+      health = [],
+      alerts = [],
+    } = this.getStatus();
 
     // Status section
     const statusSection = container.createDiv({ cls: 'lan-sync-section' });
@@ -108,19 +125,25 @@ export class SyncView extends ItemView {
 
     if (held.length > 0) this._renderHeld(container as HTMLElement, held);
 
-    // Devices section
-    const devicesSection = container.createDiv({ cls: 'lan-sync-section' });
-    devicesSection.createEl('h4', { text: t('view.devices', { count: devices.length }) });
-
-    if (devices.length === 0) {
-      devicesSection.createEl('p', { text: t('view.noDevices'), cls: 'lan-sync-muted' });
+    // Same-vault devices: what this device can pair and sync with.
+    const sameVaultRows = buildDeviceRows(discovered, devices, localVaultId);
+    const sameSection = container.createDiv({ cls: 'lan-sync-section' });
+    sameSection.createEl('h4', { text: t('view.sameVaultDevices', { count: sameVaultRows.length }) });
+    if (sameVaultRows.length === 0) {
+      sameSection.createEl('p', { text: t('view.noSameVaultDevices'), cls: 'lan-sync-muted' });
     } else {
-      const list = devicesSection.createEl('ul', { cls: 'lan-sync-device-list' });
-      for (const device of devices) {
-        const item = list.createEl('li');
-        item.createSpan({ text: device.deviceName || device.deviceId, cls: 'lan-sync-device-name' });
-        item.createSpan({ text: ` (${device.ip}:${device.port})`, cls: 'lan-sync-device-addr' });
-      }
+      this._renderDeviceRows(sameSection, sameVaultRows, false);
+    }
+
+    // Every device heard on the LAN, including other vaults. Other-vault
+    // devices are display-only: discovery never connects to them.
+    const lanRows = buildDeviceRows(lanDevices, devices, localVaultId);
+    const lanSection = container.createDiv({ cls: 'lan-sync-section' });
+    lanSection.createEl('h4', { text: t('view.lanDevices', { count: lanRows.length }) });
+    if (lanRows.length === 0) {
+      lanSection.createEl('p', { text: t('view.noLanDevices'), cls: 'lan-sync-muted' });
+    } else {
+      this._renderDeviceRows(lanSection, lanRows, true);
     }
 
     this._renderHealth(container as HTMLElement, devices, health, alerts);
@@ -135,6 +158,32 @@ export class SyncView extends ItemView {
     } else {
       for (const log of this.logs.slice(0, 20)) {
         logContainer.createDiv({ text: log, cls: 'lan-sync-log-entry' });
+      }
+    }
+  }
+
+  /** One row per device: name and address, then its state badges. */
+  private _renderDeviceRows(container: HTMLElement, rows: LanDeviceRow[], showVault: boolean): void {
+    const list = container.createEl('ul', { cls: 'lan-sync-device-list' });
+    for (const row of rows) {
+      const item = list.createEl('li', { cls: 'lan-sync-device-row' });
+      const main = item.createDiv({ cls: 'lan-sync-device-main' });
+      main.createSpan({ text: row.deviceName || row.deviceId, cls: 'lan-sync-device-name' });
+      if (row.address) main.createSpan({ text: row.address, cls: 'lan-sync-device-addr' });
+
+      const badges = item.createDiv({ cls: 'lan-sync-device-badges' });
+      badges.createSpan({
+        text: row.connected ? t('view.deviceConnected') : t('view.deviceWaiting'),
+        cls: `lan-sync-device-badge ${row.connected ? 'is-connected' : 'is-pending'}`,
+      });
+      if (showVault) {
+        badges.createSpan({
+          text: row.sameVault ? t('view.sameVaultBadge') : t('view.otherVaultBadge'),
+          cls: `lan-sync-device-badge ${row.sameVault ? 'is-same-vault' : 'is-other-vault'}`,
+        });
+      }
+      if (row.manual) {
+        badges.createSpan({ text: t('view.deviceManual'), cls: 'lan-sync-device-badge is-manual' });
       }
     }
   }
