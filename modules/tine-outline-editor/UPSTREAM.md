@@ -14,11 +14,10 @@
 - Fork launcher-lifecycle commit: `955adab` (`Tie Tine Dev Fast to a job object so console and window close each other`)
 - License: AGPL-3.0-only; see `../tine-upstream/LICENSE` and the upstream README's licensing notes.
 
-The Tine source is a **build-time dependency**, not part of this repository's
-tracked tree. The main repository's `.gitignore` excludes
-`/modules/tine-upstream/`; `tine-kernel` and this module reference it by relative
-path. The deployed Obsidian plugin contains only built artifacts, never Tine
-source.
+The Tine source is **vendored in this repository's tracked tree** at
+`modules/tine-upstream` (no nested `.git`); `tine-kernel` and this module
+reference it by relative path. The deployed Obsidian plugin contains only built
+artifacts, never Tine source.
 
 The fork working tree contains the full Git-tracked source of Tine 0.10.0-beta.2:
 `src/`, `crates/`, `src-tauri/`, `scripts/`, `docs/`, `website/`, `packaging/`,

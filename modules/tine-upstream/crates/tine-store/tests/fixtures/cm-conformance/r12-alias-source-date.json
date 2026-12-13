@@ -1,0 +1,6 @@
+{
+  "files": {
+    "pages/owner.md": "alias:: 2026-10-26, ML\n\n- owner\n",
+    "pages/c.md": "- [[2026-10-26]] [[ML]]\n- {{query (page \"2026-10-26\")}}\n"
+  }
+}

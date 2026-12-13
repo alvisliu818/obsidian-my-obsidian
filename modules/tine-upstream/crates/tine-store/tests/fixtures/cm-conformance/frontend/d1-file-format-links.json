@@ -1,0 +1,511 @@
+{
+  "backlinks": {
+    "Notes": [],
+    "Oct 22nd, 2026": [
+      {
+        "blocks": [
+          {
+            "children": [],
+            "collapsed": false,
+            "id": "75143738-034a-8dd7-b08f-38fa7295e7fd",
+            "raw": "file form [[22-10-2026]]",
+            "tags": []
+          },
+          {
+            "children": [],
+            "collapsed": false,
+            "id": "840cab30-0095-83b5-beac-32e44cbcce48",
+            "raw": "title form [[Oct 22nd, 2026]]",
+            "tags": []
+          },
+          {
+            "children": [],
+            "collapsed": false,
+            "id": "3b38235a-9fae-85eb-9de9-3773ae417ef4",
+            "raw": "iso form [[2026-10-22]]",
+            "tags": []
+          }
+        ],
+        "kind": "page",
+        "page": "Notes"
+      }
+    ],
+    "Oct 23rd, 2026": [
+      {
+        "blocks": [
+          {
+            "children": [],
+            "collapsed": false,
+            "id": "40b6e5b1-bf8a-8ec7-a458-1c60acf71f64",
+            "raw": "other day [[23-10-2026]]",
+            "tags": []
+          }
+        ],
+        "kind": "page",
+        "page": "Notes"
+      }
+    ],
+    "Plan": []
+  },
+  "conflicts": [],
+  "counts": [
+    [
+      [
+        "pages/Notes.md",
+        0
+      ],
+      [
+        "pages/Plan.md",
+        0
+      ],
+      [
+        "journals/22-10-2026.md",
+        3
+      ]
+    ],
+    [
+      [
+        "Oct 23rd, 2026",
+        1
+      ]
+    ]
+  ],
+  "inventory": [
+    {
+      "day": null,
+      "is_journal": false,
+      "key": "notes",
+      "name": "Notes",
+      "target": {
+        "id": "pages/Notes.md",
+        "kind": "existing",
+        "others": []
+      }
+    },
+    {
+      "day": 20261022,
+      "is_journal": true,
+      "key": "oct 22nd, 2026",
+      "name": "Oct 22nd, 2026",
+      "target": {
+        "id": "journals/22-10-2026.md",
+        "kind": "existing",
+        "others": []
+      }
+    },
+    {
+      "day": 20261023,
+      "is_journal": true,
+      "key": "oct 23rd, 2026",
+      "name": "Oct 23rd, 2026",
+      "target": {
+        "id": "journals/23-10-2026.md",
+        "kind": "absent"
+      }
+    },
+    {
+      "day": 20261024,
+      "is_journal": true,
+      "key": "oct 24th, 2026",
+      "link": {
+        "kind": "page",
+        "name": "Plan"
+      },
+      "name": "Oct 24th, 2026",
+      "namespace_excluded": true,
+      "target": {
+        "kind": "alias",
+        "owners": [
+          "pages/Plan.md"
+        ]
+      }
+    },
+    {
+      "day": null,
+      "is_journal": false,
+      "key": "plan",
+      "name": "Plan",
+      "target": {
+        "id": "pages/Plan.md",
+        "kind": "existing",
+        "others": []
+      }
+    }
+  ],
+  "journalFileFormat": "dd-MM-yyyy",
+  "journalTitleFormat": null,
+  "keyOf": {
+    "Notes": "notes",
+    "Oct 22nd, 2026": "Day 2026-10-22",
+    "Oct 23rd, 2026": "Day 2026-10-23",
+    "Oct 24th, 2026": "Day 2026-10-24",
+    "Plan": "plan"
+  },
+  "namespaceTree": [],
+  "open": {
+    "2026-10-22": {
+      "journal": [
+        "journal",
+        "Day 2026-10-22"
+      ],
+      "page": [
+        "journal",
+        "Day 2026-10-22"
+      ]
+    },
+    "22-10-2026": {
+      "journal": [
+        "journal",
+        "Day 2026-10-22"
+      ],
+      "page": [
+        "journal",
+        "Day 2026-10-22"
+      ]
+    },
+    "23-10-2026": {
+      "journal": [
+        "journal",
+        "Day 2026-10-23"
+      ],
+      "page": [
+        "page",
+        "23-10-2026"
+      ]
+    },
+    "24-10-2026": {
+      "journal": [
+        "page",
+        "plan"
+      ],
+      "page": [
+        "page",
+        "plan"
+      ]
+    },
+    "25-10-2026": {
+      "journal": [
+        "journal",
+        "Day 2026-10-25"
+      ],
+      "page": [
+        "page",
+        "25-10-2026"
+      ]
+    },
+    "Notes": {
+      "journal": [
+        "journal",
+        "notes"
+      ],
+      "page": [
+        "page",
+        "notes"
+      ]
+    },
+    "Oct 22nd, 2026": {
+      "journal": [
+        "journal",
+        "Day 2026-10-22"
+      ],
+      "page": [
+        "journal",
+        "Day 2026-10-22"
+      ]
+    },
+    "Oct 23rd, 2026": {
+      "journal": [
+        "journal",
+        "Day 2026-10-23"
+      ],
+      "page": [
+        "page",
+        "oct 23rd, 2026"
+      ]
+    },
+    "Oct 24th, 2026": {
+      "journal": [
+        "page",
+        "plan"
+      ],
+      "page": [
+        "page",
+        "plan"
+      ]
+    },
+    "Oct 25th, 2026": {
+      "journal": [
+        "journal",
+        "Day 2026-10-25"
+      ],
+      "page": [
+        "page",
+        "oct 25th, 2026"
+      ]
+    },
+    "Plan": {
+      "journal": [
+        "journal",
+        "plan"
+      ],
+      "page": [
+        "page",
+        "plan"
+      ]
+    }
+  },
+  "owner": {
+    "2026-10-22": {
+      "journal": "journals/22-10-2026.md",
+      "page": "journals/22-10-2026.md"
+    },
+    "22-10-2026": {
+      "journal": "journals/22-10-2026.md",
+      "page": "journals/22-10-2026.md"
+    },
+    "23-10-2026": {
+      "journal": null,
+      "page": null
+    },
+    "24-10-2026": {
+      "journal": "pages/Plan.md",
+      "page": "pages/Plan.md"
+    },
+    "25-10-2026": {
+      "journal": null,
+      "page": null
+    },
+    "Notes": {
+      "journal": null,
+      "page": "pages/Notes.md"
+    },
+    "Oct 22nd, 2026": {
+      "journal": "journals/22-10-2026.md",
+      "page": "journals/22-10-2026.md"
+    },
+    "Oct 23rd, 2026": {
+      "journal": null,
+      "page": null
+    },
+    "Oct 24th, 2026": {
+      "journal": "pages/Plan.md",
+      "page": "pages/Plan.md"
+    },
+    "Oct 25th, 2026": {
+      "journal": null,
+      "page": null
+    },
+    "Plan": {
+      "journal": null,
+      "page": "pages/Plan.md"
+    }
+  },
+  "pages": [
+    {
+      "key": "Day 2026-10-22",
+      "kind": "journal",
+      "linkedRefs": 3,
+      "name": "Oct 22nd, 2026",
+      "owner": "journals/22-10-2026.md",
+      "parent": null
+    },
+    {
+      "key": "Day 2026-10-23",
+      "kind": "journal",
+      "linkedRefs": 1,
+      "name": "Oct 23rd, 2026",
+      "owner": null,
+      "parent": null
+    },
+    {
+      "key": "notes",
+      "kind": "page",
+      "linkedRefs": 0,
+      "name": "Notes",
+      "owner": "pages/Notes.md",
+      "parent": null
+    },
+    {
+      "key": "plan",
+      "kind": "page",
+      "linkedRefs": 0,
+      "name": "Plan",
+      "owner": "pages/Plan.md",
+      "parent": null
+    }
+  ],
+  "spellings": {
+    "2026-10-22": {
+      "backend": [
+        "journal",
+        "Day 2026-10-22"
+      ],
+      "day": [
+        2026,
+        10,
+        22
+      ],
+      "model": [
+        "journal",
+        "Day 2026-10-22"
+      ]
+    },
+    "22-10-2026": {
+      "backend": [
+        "journal",
+        "Day 2026-10-22"
+      ],
+      "day": [
+        2026,
+        10,
+        22
+      ],
+      "model": [
+        "journal",
+        "Day 2026-10-22"
+      ]
+    },
+    "23-10-2026": {
+      "backend": [
+        "journal",
+        "Day 2026-10-23"
+      ],
+      "day": [
+        2026,
+        10,
+        23
+      ],
+      "model": [
+        "journal",
+        "Day 2026-10-23"
+      ]
+    },
+    "24-10-2026": {
+      "backend": [
+        "page",
+        "plan"
+      ],
+      "day": [
+        2026,
+        10,
+        24
+      ],
+      "model": [
+        "page",
+        "plan"
+      ]
+    },
+    "25-10-2026": {
+      "backend": [
+        "journal",
+        "Day 2026-10-25"
+      ],
+      "day": [
+        2026,
+        10,
+        25
+      ],
+      "model": [
+        "journal",
+        "Day 2026-10-25"
+      ]
+    },
+    "Notes": {
+      "backend": [
+        "page",
+        "notes"
+      ],
+      "day": null,
+      "model": [
+        "page",
+        "notes"
+      ]
+    },
+    "Oct 22nd, 2026": {
+      "backend": [
+        "journal",
+        "Day 2026-10-22"
+      ],
+      "day": [
+        2026,
+        10,
+        22
+      ],
+      "model": [
+        "journal",
+        "Day 2026-10-22"
+      ]
+    },
+    "Plan": {
+      "backend": [
+        "page",
+        "plan"
+      ],
+      "day": null,
+      "model": [
+        "page",
+        "plan"
+      ]
+    }
+  },
+  "tree": [
+    {
+      "children": [],
+      "page": [
+        "journal",
+        "Day 2026-10-22"
+      ]
+    },
+    {
+      "children": [],
+      "page": [
+        "page",
+        "notes"
+      ]
+    },
+    {
+      "children": [],
+      "page": [
+        "page",
+        "plan"
+      ]
+    },
+    {
+      "children": [],
+      "page": [
+        "journal",
+        "Day 2026-10-23"
+      ]
+    }
+  ],
+  "treeParent": [
+    {
+      "page": [
+        "journal",
+        "Day 2026-10-22"
+      ],
+      "parent": null
+    },
+    {
+      "page": [
+        "journal",
+        "Day 2026-10-23"
+      ],
+      "parent": null
+    },
+    {
+      "page": [
+        "page",
+        "notes"
+      ],
+      "parent": null
+    },
+    {
+      "page": [
+        "page",
+        "plan"
+      ],
+      "parent": null
+    }
+  ]
+}

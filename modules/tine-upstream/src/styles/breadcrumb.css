@@ -1,0 +1,244 @@
+/* Page breadcrumb: page → root → … → focused block. It is deliberately quiet
+ * until a block is focused; the page crumb is always present so the row does
+ * not change height when a block gains focus. */
+.page-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-height: 22px;
+  padding: 0 0 4px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+  position: relative;
+  z-index: 8;
+}
+
+/* Reading past the title keeps the trail reachable without scrolling back. The
+ * negative top margin plus equal top padding preserve the original row height;
+ * the background covers blocks scrolling underneath the bar. Sticky ancestor
+ * pins climb to z-index 19, so the bar sits above them while staying below
+ * menus and popups (40+). */
+.page-breadcrumb-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  margin-top: -6px;
+  padding-top: 6px;
+  background: var(--bg-primary);
+  box-shadow: 0 1px 0 var(--border-color);
+}
+
+/* Sticky ancestors start one breadcrumb row lower, so the bar and the first
+ * pinned heading are both readable instead of sharing the same slot. */
+.main-content:has(.page-breadcrumb-sticky) {
+  --breadcrumb-sticky-height: 30px;
+}
+
+.page-breadcrumb .crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 220px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-breadcrumb .crumb:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover, color-mix(in srgb, var(--text-primary) 8%, transparent));
+}
+
+.page-breadcrumb .crumb.current {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.page-breadcrumb-page {
+  font-weight: 500;
+}
+
+.page-breadcrumb-page-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-breadcrumb-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.page-breadcrumb .crumb-sep {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  opacity: 0.55;
+  padding: 0 1px;
+  user-select: none;
+}
+
+.page-breadcrumb-block {
+  cursor: pointer;
+}
+
+.page-breadcrumb-block:active {
+  background: var(--bg-active, var(--bg-hover, color-mix(in srgb, var(--text-primary) 12%, transparent)));
+}
+
+.page-breadcrumb-next {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* The triangle is the separator now, so let its hit area start where the
+   * last crumb's text ends instead of leaving a chevron-sized gap. */
+  width: 16px;
+  height: 18px;
+  margin-inline-start: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.page-breadcrumb-next:hover,
+.page-breadcrumb-next[aria-expanded="true"] {
+  color: var(--text-primary);
+  background: var(--bg-hover, color-mix(in srgb, var(--text-primary) 8%, transparent));
+}
+
+.page-breadcrumb-menu {
+  position: fixed;
+  z-index: 40;
+  width: min(560px, calc(100vw - 16px));
+  max-height: min(480px, calc(100vh - 16px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 6px 4px 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+}
+
+.page-breadcrumb-tree-group {
+  margin-inline-start: 14px;
+  padding-inline-start: 5px;
+  border-inline-start: 1px solid var(--border-color);
+}
+
+.page-breadcrumb-tree-children {
+  margin-top: 1px;
+}
+
+.page-breadcrumb-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  min-width: 100%;
+  padding-inline-start: 2px;
+  border-radius: 4px;
+}
+
+.page-breadcrumb-menu-row:hover,
+.page-breadcrumb-menu-row:has(.page-breadcrumb-menu-item.current) {
+  background: var(--bg-hover, color-mix(in srgb, var(--text-primary) 8%, transparent));
+}
+
+.page-breadcrumb-menu-item {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex: 1 1 auto;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.page-breadcrumb-menu-item.current {
+  color: var(--accent-color, var(--text-primary));
+  font-weight: 600;
+}
+
+.page-breadcrumb-menu-page {
+  gap: 6px;
+}
+
+/* Tree labels all start from the same column, whether the row has a caret or
+ * only a spacer. Keep that column, but pull the caret to its right edge so the
+ * triangle sits next to the label instead of floating in the middle. */
+.page-breadcrumb-menu-next + .page-breadcrumb-menu-item,
+.page-breadcrumb-menu-caret-spacer + .page-breadcrumb-menu-item {
+  padding-inline-start: 2px;
+}
+
+.page-breadcrumb-menu-label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.page-breadcrumb-menu-tags {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.page-breadcrumb-menu-next,
+.page-breadcrumb-menu-caret-spacer {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.page-breadcrumb-menu-next {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.72rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.page-breadcrumb-menu-next span {
+  display: inline-block;
+  transition: transform 120ms ease;
+}
+
+.page-breadcrumb-menu-next[aria-expanded="true"] span {
+  transform: rotate(90deg);
+}
+
+.page-breadcrumb-menu-row:hover .page-breadcrumb-menu-next,
+.page-breadcrumb-menu-next:focus-visible {
+  opacity: 1;
+}
+
+.page-breadcrumb-menu-next:hover {
+  color: var(--text-primary);
+  background: var(--bg-active, color-mix(in srgb, var(--text-primary) 12%, transparent));
+}

@@ -1,0 +1,28 @@
+# vscode
+.vscode 
+.codex
+.claude
+
+# Intellij
+*.iml
+.idea
+
+# npm
+node_modules
+
+# Upstream ships main.js via GitHub releases. In this vendored tree the host
+# require bridge loads modules/llm-hub/main.js at runtime, so keep it tracked.
+!main.js
+main.css
+
+# Exclude sourcemaps
+*.map
+
+# obsidian
+data.json
+.hotreload
+
+# Exclude macOS Finder (System Explorer) View States
+.DS_Store
+
+/tmp/*

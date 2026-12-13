@@ -161,8 +161,8 @@ const SuperUsefulSqlPlugin = require("../modules/super-useful-sql/main.cjs") as 
 	app: unknown,
 	manifest: unknown,
 ) => SubPluginLike;
-// LLM Hub v0.39.5（takeshy，MIT）：**整仓嵌套**在 modules/llm-hub（自带 .git 目录，
-// 宿主的 .gitignore 忽略它，上游照常独立演进）。
+// LLM Hub v0.39.5（takeshy，MIT）：源码随主仓跟踪在 modules/llm-hub（不再嵌套
+// 独立 .git；main.js 作为宿主 require 桥的运行时产物一并入库）。
 //
 // 与其它模块不同,这里取的是上游**已构建产物** main.js,不是源码直连：上游构建
 // 链有一整套前置无法在宿主 esbuild 里等价复现——buildChatStyles() 生成 chat-ui

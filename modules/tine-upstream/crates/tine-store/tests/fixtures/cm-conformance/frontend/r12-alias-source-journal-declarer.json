@@ -1,0 +1,204 @@
+{
+  "backlinks": {
+    "Oct 26th, 2026": [],
+    "control": []
+  },
+  "conflicts": [],
+  "counts": [
+    [
+      [
+        "pages/control.md",
+        0
+      ],
+      [
+        "journals/2026_10_26.md",
+        0
+      ]
+    ],
+    []
+  ],
+  "inventory": [
+    {
+      "day": null,
+      "is_journal": false,
+      "key": "control",
+      "name": "control",
+      "target": {
+        "id": "pages/control.md",
+        "kind": "existing",
+        "others": []
+      }
+    },
+    {
+      "day": null,
+      "is_journal": false,
+      "key": "ml",
+      "link": {
+        "kind": "journal",
+        "name": "Oct 26th, 2026"
+      },
+      "name": "ML",
+      "namespace_excluded": true,
+      "target": {
+        "kind": "alias",
+        "owners": [
+          "journals/2026_10_26.md"
+        ]
+      }
+    },
+    {
+      "day": 20261026,
+      "is_journal": true,
+      "key": "oct 26th, 2026",
+      "name": "Oct 26th, 2026",
+      "target": {
+        "id": "journals/2026_10_26.md",
+        "kind": "existing",
+        "others": []
+      }
+    }
+  ],
+  "journalFileFormat": null,
+  "journalTitleFormat": null,
+  "keyOf": {
+    "ML": "ml",
+    "Oct 26th, 2026": "Day 2026-10-26",
+    "control": "control"
+  },
+  "namespaceTree": [],
+  "open": {
+    "ML": {
+      "journal": [
+        "journal",
+        "ml"
+      ],
+      "page": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    "Oct 26th, 2026": {
+      "journal": [
+        "journal",
+        "Day 2026-10-26"
+      ],
+      "page": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    "control": {
+      "journal": [
+        "journal",
+        "control"
+      ],
+      "page": [
+        "page",
+        "control"
+      ]
+    }
+  },
+  "owner": {
+    "ML": {
+      "journal": null,
+      "page": "journals/2026_10_26.md"
+    },
+    "Oct 26th, 2026": {
+      "journal": "journals/2026_10_26.md",
+      "page": "journals/2026_10_26.md"
+    },
+    "control": {
+      "journal": null,
+      "page": "pages/control.md"
+    }
+  },
+  "pages": [
+    {
+      "key": "Day 2026-10-26",
+      "kind": "journal",
+      "linkedRefs": 0,
+      "name": "Oct 26th, 2026",
+      "owner": "journals/2026_10_26.md",
+      "parent": null
+    },
+    {
+      "key": "control",
+      "kind": "page",
+      "linkedRefs": 0,
+      "name": "control",
+      "owner": "pages/control.md",
+      "parent": null
+    }
+  ],
+  "spellings": {
+    "ML": {
+      "backend": [
+        "journal",
+        "Day 2026-10-26"
+      ],
+      "day": null,
+      "model": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    "Oct 26th, 2026": {
+      "backend": [
+        "journal",
+        "Day 2026-10-26"
+      ],
+      "day": [
+        2026,
+        10,
+        26
+      ],
+      "model": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    "control": {
+      "backend": [
+        "page",
+        "control"
+      ],
+      "day": null,
+      "model": [
+        "page",
+        "control"
+      ]
+    }
+  },
+  "tree": [
+    {
+      "children": [],
+      "page": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    {
+      "children": [],
+      "page": [
+        "page",
+        "control"
+      ]
+    }
+  ],
+  "treeParent": [
+    {
+      "page": [
+        "journal",
+        "Day 2026-10-26"
+      ],
+      "parent": null
+    },
+    {
+      "page": [
+        "page",
+        "control"
+      ],
+      "parent": null
+    }
+  ]
+}

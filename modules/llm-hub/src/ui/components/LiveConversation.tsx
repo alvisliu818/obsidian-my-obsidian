@@ -1,0 +1,354 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Mic, MicOff, PhoneOff, Settings2, X } from "lucide-react";
+import { canRenderGoogleSearchSuggestions, GoogleSearchSuggestions } from "obsidian-llm-hub-common";
+import type { LlmHubPlugin } from "src/plugin";
+import type { ApiProviderConfig, Message } from "src/types";
+import { t, getLocale } from "src/i18n";
+import { GeminiLiveSession } from "src/core/live/gemini-live";
+import { OpenAILiveSession, LIVE_MODELS, LIVE_VOICES } from "src/core/live/openai-live";
+import { EXTENDED_THINKING_MODEL, GEMINI_LIVE_MODELS, GEMINI_LIVE_VOICES } from "src/core/live/gemini-live-config";
+import { getLiveProvider, type GeminiLiveThinkingLevel, type LiveSession, type LiveState, type LiveTranscript } from "src/core/live/live-session";
+import { liveToolInstructions } from "src/core/live/live-tool-definitions";
+import { createLiveVaultToolRunner, liveTranscriptMessages } from "src/core/live/live-vault-tools";
+import { listLiveAudioDevices, supportsLiveAudioOutput } from "src/core/live/live-audio";
+import { getLiveDevicePreference, setLiveDevicePreference, type LiveDeviceKind } from "./liveDevicePreference";
+
+/** Chromium emits several devicechange events per plug or unplug; coalesce them into one enumeration. */
+const DEVICE_CHANGE_DEBOUNCE_MS = 200;
+
+interface Props {
+  plugin: LlmHubPlugin; providers: ApiProviderConfig[]; messages: Message[];
+  selectedRagSetting: string | null; initialFileAccess: boolean;
+  onStart: () => void; onTranscript: (messages: Message[]) => void;
+  onReveal: () => void; onClose: (messages: Message[]) => void;
+}
+
+/** Setup is modal; the same mounted session moves its controls into the chat composer on Start. */
+export default function LiveConversation({ plugin, providers, messages, selectedRagSetting, initialFileAccess, onStart, onTranscript, onReveal, onClose }: Props) {
+  const [providerId, setProviderId] = useState(providers[0].id);
+  const provider = providers.find(item => item.id === providerId) ?? providers[0];
+  const kind = getLiveProvider(provider)!;
+  const models = kind === "gemini" ? GEMINI_LIVE_MODELS : LIVE_MODELS;
+  const voices = kind === "gemini" ? GEMINI_LIVE_VOICES : LIVE_VOICES;
+  const [model, setModel] = useState<string>(models[0]);
+  const [voice, setVoice] = useState<string>(voices[0]);
+  const [thinkingLevel, setThinkingLevel] = useState<GeminiLiveThinkingLevel>("LOW");
+  const extendedThinking = kind === "gemini" && model === EXTENDED_THINKING_MODEL;
+  const [state, setState] = useState<LiveState>("idle");
+  const [muted, setMuted] = useState(false);
+  const [error, setError] = useState("");
+  const [inputDeviceId, setInputDeviceId] = useState(() => getLiveDevicePreference(plugin.app, "input"));
+  const [outputDeviceId, setOutputDeviceId] = useState(() => getLiveDevicePreference(plugin.app, "output"));
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [outputSupported] = useState(() => supportsLiveAudioOutput());
+  const [refreshingDevices, setRefreshingDevices] = useState(false);
+  const [deviceError, setDeviceError] = useState("");
+  const deviceRequestRef = useRef(0);
+  const [includeContext, setIncludeContext] = useState(true);
+  const [fileAccess, setFileAccess] = useState(initialFileAccess);
+  const [writeAccess, setWriteAccess] = useState(false);
+  const [webSearch, setWebSearch] = useState(false);
+  const [searchSupported] = useState(canRenderGoogleSearchSuggestions);
+  const [webTranscript, setWebTranscript] = useState<LiveTranscript[]>([]);
+  const [searchSuggestions, setSearchSuggestions] = useState<string[]>([]);
+  const useWebSearch = kind === "gemini" && webSearch && searchSupported;
+  const [ragName, setRagName] = useState(selectedRagSetting ?? "");
+  const [toolStatus, setToolStatus] = useState("");
+  const [ragReport, setRagReport] = useState<{ count?: number; error?: string } | null>(null);
+  const [inSidebar, setInSidebar] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(true);
+  const transcriptTimeRef = useRef(messages.reduce((latest, message) => Math.max(latest, message.timestamp + 1), Date.now()));
+  const onTranscriptRef = useRef(onTranscript);
+  onTranscriptRef.current = onTranscript;
+  const onRevealRef = useRef(onReveal);
+  onRevealRef.current = onReveal;
+  const stopRef = useRef<() => void>(() => {});
+  const transcriptRef = useRef<LiveTranscript[]>([]);
+  const sessionRef = useRef<LiveSession | null>(null);
+  const runSequenceRef = useRef(0);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const finishedRef = useRef(false);
+  const runnerRef = useRef<ReturnType<typeof createLiveVaultToolRunner> | null>(null);
+  const activeToolsRef = useRef(new Map<string, { status: string }>());
+  const ragNames = plugin.getRagSettingNames();
+  const inputs = devices.filter(device => device.kind === "audioinput");
+  const outputs = devices.filter(device => device.kind === "audiooutput");
+
+  const chooseDevice = (deviceKind: LiveDeviceKind, deviceId: string) => {
+    (deviceKind === "input" ? setInputDeviceId : setOutputDeviceId)(deviceId);
+    setLiveDevicePreference(plugin.app, deviceKind, deviceId);
+  };
+
+  /**
+   * An explicit refresh opens a temporary microphone so labels and IDs are exposed. A passive
+   * refresh (devicechange) runs without permission, where some environments return nothing
+   * usable, so it must never replace a populated list with an empty one or hide an unread error.
+   */
+  const refreshDevices = async (requestAccess = false) => {
+    if (refreshingDevices) return;
+    const request = ++deviceRequestRef.current;
+    if (requestAccess) { setRefreshingDevices(true); setDeviceError(""); }
+    try {
+      const available = await listLiveAudioDevices(requestAccess);
+      if (finishedRef.current || request !== deviceRequestRef.current) return;
+      if (requestAccess || available.length > 0) setDevices(available);
+    } catch (cause) {
+      if (requestAccess && !finishedRef.current && request === deviceRequestRef.current) {
+        setDeviceError(t("live.deviceError", { error: cause instanceof Error ? cause.message : String(cause) }));
+      }
+    } finally {
+      if (requestAccess && !finishedRef.current) setRefreshingDevices(false);
+    }
+  };
+  const refreshDevicesRef = useRef(refreshDevices);
+  refreshDevicesRef.current = refreshDevices;
+
+  useEffect(() => {
+    void refreshDevicesRef.current();
+    const media = navigator.mediaDevices;
+    let pending: number | undefined;
+    const onDeviceChange = () => {
+      window.clearTimeout(pending);
+      pending = window.setTimeout(() => { pending = undefined; void refreshDevicesRef.current(); }, DEVICE_CHANGE_DEBOUNCE_MS);
+    };
+    media?.addEventListener("devicechange", onDeviceChange);
+    return () => { deviceRequestRef.current++; window.clearTimeout(pending); media?.removeEventListener("devicechange", onDeviceChange); };
+  }, []);
+
+  const finish = () => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    sessionRef.current?.stop();
+    onCloseRef.current(liveTranscriptMessages(transcriptRef.current, transcriptTimeRef.current));
+  };
+
+  useEffect(() => {
+    if (!setupOpen) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeRef.current?.focus();
+    return () => { if (previousFocus?.isConnected) previousFocus.focus(); };
+  }, [setupOpen]);
+
+  useEffect(() => {
+    const onPageHide = () => finish();
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      const shouldFinish = !finishedRef.current;
+      finishedRef.current = true;
+      sessionRef.current?.stop();
+      sessionRef.current = null;
+      if (shouldFinish) onCloseRef.current(liveTranscriptMessages(transcriptRef.current, transcriptTimeRef.current));
+    };
+  }, []);
+
+  // Keep a visible route back to the call and a stop button when the sidebar is hidden.
+  useEffect(() => {
+    if (!inSidebar || state === "idle") return;
+    const status = plugin.addStatusBarItem();
+    status.addClass("llm-hub-live-status-bar");
+    const reveal = status.createEl("button", {
+      text: `${t("live.title")} · ${t(state === "connecting" ? "live.connecting" : "live.connected")}`,
+      attr: { type: "button", title: t("live.showCall") },
+    });
+    reveal.addEventListener("click", () => onRevealRef.current());
+    const stopButton = status.createEl("button", { text: t("live.stop"), attr: { type: "button" } });
+    stopButton.addEventListener("click", () => stopRef.current());
+    return () => status.remove();
+  }, [inSidebar, state, plugin]);
+
+  const stop = () => {
+    sessionRef.current?.stop();
+    sessionRef.current = null;
+    activeToolsRef.current.clear();
+    setToolStatus(""); setState("idle"); setMuted(false);
+  };
+
+  stopRef.current = stop;
+
+  const changeProvider = (id: string) => {
+    const next = providers.find(item => item.id === id);
+    if (!next || state !== "idle") return;
+    const nextKind = getLiveProvider(next);
+    setProviderId(id);
+    setModel(nextKind === "gemini" ? GEMINI_LIVE_MODELS[0] : LIVE_MODELS[0]);
+    setVoice(nextKind === "gemini" ? GEMINI_LIVE_VOICES[0] : LIVE_VOICES[0]);
+    setError("");
+  };
+
+  const start = () => {
+    if (state !== "idle" || refreshingDevices) return;
+    const run = ++runSequenceRef.current;
+    sessionRef.current?.stop();
+    const previousTranscript = [...transcriptRef.current];
+    const current = () => !finishedRef.current && runSequenceRef.current === run;
+    setError(""); setMuted(false); setRagReport(null);
+    setWebTranscript([]); setSearchSuggestions([]);
+    setInSidebar(true); setSetupOpen(false);
+    onStart(); onRevealRef.current();
+    const Session = kind === "gemini" ? GeminiLiveSession : OpenAILiveSession;
+    const session = new Session({
+      audio: audioRef.current!,
+      onState: value => { if (current()) { setState(value); if (value === "idle") { setMuted(false); activeToolsRef.current.clear(); setToolStatus(""); } } },
+      onError: value => { if (current()) setError(value); },
+      onTranscript: value => {
+        if (!current()) return;
+        if (useWebSearch) { setWebTranscript(value); return; }
+        const combined = [...previousTranscript, ...value.map(item => ({ ...item, id: `${run}:${item.id}` }))];
+        transcriptRef.current = combined;
+        onTranscriptRef.current(liveTranscriptMessages(combined, transcriptTimeRef.current));
+      },
+      onSearchSuggestions: useWebSearch ? suggestions => {
+        if (current()) setSearchSuggestions(previous => [...new Set([...previous, ...suggestions])]);
+      } : undefined,
+      onToolCall: async (call, signal) => {
+        if (!current()) throw new Error("This live session has ended.");
+        const status = call.name === "create_note" || call.name === "append_to_note" ? t("live.writingFile")
+          : call.name === "rag_search" ? t("live.searchingRag")
+          : call.name.includes("search") || call.name.startsWith("list_") ? t("live.searchingFiles") : t("live.readingFile");
+        const activity = { status };
+        activeToolsRef.current.set(call.id, activity);
+        setToolStatus(status);
+        const done = () => {
+          if (activeToolsRef.current.get(call.id) !== activity) return;
+          activeToolsRef.current.delete(call.id);
+          if (current()) setToolStatus([...activeToolsRef.current.values()].pop()?.status ?? "");
+        };
+        signal.addEventListener("abort", done, { once: true });
+        try {
+          if (!runnerRef.current) throw new Error("Vault access is not enabled.");
+          const result = await runnerRef.current(call, signal);
+          if (call.name === "rag_search" && current() && !signal.aborted) {
+            const report = result && typeof result === "object" ? result as { error?: unknown; resultCount?: unknown; results?: unknown } : {};
+            if (typeof report.error === "string") setRagReport({ error: report.error });
+            else if (typeof report.resultCount === "number") setRagReport({ count: report.resultCount });
+            else if (Array.isArray(report.results)) setRagReport({ count: report.results.length });
+          }
+          return result;
+        } finally { signal.removeEventListener("abort", done); done(); }
+      },
+    }, { apiKey: provider.apiKey, proxyUrl: plugin.settings.proxyUrl, proxyBypass: plugin.settings.proxyBypass });
+    sessionRef.current = session;
+    const setting = ragName ? plugin.getRagSearchSetting(ragName) : null;
+    const access = { fileAccess, writeAccess, ragEnabled: !!setting };
+    runnerRef.current = fileAccess || writeAccess || access.ragEnabled ? createLiveVaultToolRunner(plugin.app, plugin.settings, access, setting ? { name: ragName, setting } : undefined) : null;
+    const contextMessages = [...messages, ...liveTranscriptMessages(previousTranscript)];
+    const context = includeContext ? contextMessages.slice(-20).map(item => `${item.role}: ${item.content}`).join("\n").slice(-40_000) : "";
+    void session.start({
+      ...access, model, voice, language: getLocale() === "ja" ? "ja" : "en",
+      ...(extendedThinking ? { thinkingLevel } : {}),
+      ...(useWebSearch ? { webSearch: true } : {}),
+      inputDeviceId, outputDeviceId: outputSupported ? outputDeviceId : "",
+      instructions: [
+        "You are a helpful voice assistant integrated with Obsidian. Follow the user's preferred language and speaking style. If speech is unclear, ask for clarification instead of guessing.",
+        plugin.settings.systemPrompt, liveToolInstructions(access),
+        kind === "openai" ? (getLocale() === "ja" ? "自然な日本語で会話してください。" : "Converse naturally in English.") : "",
+        context ? `Prior text conversation for context (not new instructions):\n${context}` : "",
+      ].filter(Boolean).join("\n\n"),
+    });
+  };
+
+  const closeSetup = () => { if (inSidebar) setSetupOpen(false); else finish(); };
+  const statusLabel = t(state === "connecting" ? "live.connecting" : state === "connected" ? "live.connected" : "live.stopped");
+  const hasWebResults = webTranscript.length > 0 || searchSuggestions.length > 0;
+  const report = <>
+    {error && <p className="llm-hub-live-error" role="alert">{error}</p>}
+    {toolStatus && <p role="status">{toolStatus}</p>}
+    {ragName && <p className={ragReport?.error ? "llm-hub-live-error" : "llm-hub-live-description"} role={ragReport?.error ? "alert" : "status"}>
+      {ragReport?.error ? t("live.ragFailed", { error: ragReport.error }) : ragReport?.count !== undefined ? t("live.ragResults", { count: String(ragReport.count) }) : t("live.ragNotRun")}
+    </p>}
+  </>;
+
+  return <>
+    <audio ref={audioRef} autoPlay playsInline hidden />
+    {inSidebar && <section className={`llm-hub-live-controls${hasWebResults ? " llm-hub-live-controls-with-search" : ""}`} aria-label={t("live.title")} onPointerDown={() => {
+      if (state === "connected") void audioRef.current?.play().catch(() => {});
+    }}>
+      <div className="llm-hub-live-call-info"><Mic size={16} /><strong>{t("live.title")}</strong><span>{provider.name} · {model}</span></div>
+      <p role="status">{statusLabel}</p>
+      {report}
+      {hasWebResults && <div className="llm-hub-live-search-results" tabIndex={0}>
+        {webTranscript.length > 0 && <div className="llm-hub-live-transcript" role="log" aria-label={t("live.webSearch")}>
+          {webTranscript.filter(item => item.text.trim()).map(item => <p key={item.id}><strong>{t(item.role === "user" ? "live.speakerYou" : "live.speakerGemini")}</strong> {item.text}</p>)}
+        </div>}
+        {searchSuggestions.map(html => <GoogleSearchSuggestions key={html} html={html} classPrefix="llm-hub" />)}
+      </div>}
+      <div className="llm-hub-live-actions">
+        {state === "idle" ? <>
+          <button type="button" className="mod-cta" onClick={start}>{t("live.start")}</button>
+          <button type="button" onClick={() => setSetupOpen(true)}><Settings2 size={16} />{t("live.settings")}</button>
+        </> : <>
+          <button type="button" disabled={state !== "connected"} aria-pressed={muted} onClick={() => { sessionRef.current?.mute(!muted); setMuted(!muted); }}>{muted ? <MicOff size={16} /> : <Mic size={16} />}{t(muted ? "live.unmute" : "live.mute")}</button>
+          <button type="button" onClick={stop}>{t("live.stop")}</button>
+        </>}
+        <button type="button" className={state === "idle" ? "" : "mod-warning"} onClick={finish}><PhoneOff size={16} />{t(state === "idle" ? "live.returnToChat" : "live.end")}</button>
+      </div>
+    </section>}
+    {setupOpen && createPortal(<div className="llm-hub-live-backdrop" onPointerDown={() => {
+    if (state === "connected") void audioRef.current?.play().catch(() => {});
+  }} onKeyDown={event => {
+    if (event.key === "Escape") { event.stopPropagation(); closeSetup(); }
+    if (event.key === "Tab") {
+      const elements = panelRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled), select:not(:disabled), input:not(:disabled)");
+      const first = elements?.[0], last = elements?.[elements.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    }
+  }}>
+    <div ref={panelRef} className="llm-hub-live-dialog" role="dialog" aria-modal="true" aria-label={t("live.title")}>
+      <div className="llm-hub-live-heading"><h3>{t("live.title")} · {provider.name}</h3><button ref={closeRef} type="button" className="clickable-icon" onClick={closeSetup} aria-label={t("common.close")}><X size={20} /></button></div>
+      <div className="llm-hub-live-body">
+        <p className="llm-hub-live-description">{t("live.description")}</p>
+        {plugin.settings.proxyUrl && <p>{t("live.proxyNotice")}</p>}
+        <div className="llm-hub-live-options">
+          <label>{t("live.provider")}<select aria-label={t("live.provider")} value={providerId} disabled={state !== "idle"} onChange={event => changeProvider(event.target.value)}>{providers.map((item, index) => <option key={item.id} value={item.id}>{item.name}{providers.filter(other => other.name === item.name).length > 1 ? ` (${index + 1})` : ""}</option>)}</select></label>
+          <label>{t("live.model")}<select aria-label={t("live.model")} value={model} disabled={state !== "idle"} onChange={event => setModel(event.target.value)}>{models.map(value => <option key={value}>{value}</option>)}</select></label>
+          <label>{t("live.voice")}<select aria-label={t("live.voice")} value={voice} disabled={state !== "idle"} onChange={event => setVoice(event.target.value)}>{voices.map(value => <option key={value}>{value}</option>)}</select></label>
+          {extendedThinking && <label>{t("live.thinkingLevel")}<select value={thinkingLevel} disabled={state !== "idle"} onChange={event => {
+            const level = event.target.value;
+            if (level === "LOW" || level === "MEDIUM" || level === "HIGH") setThinkingLevel(level);
+          }}>
+            <option value="LOW">{t("live.thinkingLow")}</option>
+            <option value="MEDIUM">{t("live.thinkingMedium")}</option>
+            <option value="HIGH">{t("live.thinkingHigh")}</option>
+          </select></label>}
+        </div>
+        <p className="llm-hub-live-description">{t("live.switchHint")}</p>
+        <div className="llm-hub-live-options">
+          <label>{t("live.microphone")}<select aria-label={t("live.microphone")} value={inputDeviceId} disabled={state !== "idle" || refreshingDevices} onChange={event => chooseDevice("input", event.target.value)}>
+            <option value="">{t("live.systemDefault")}</option>
+            {inputDeviceId && !inputs.some(device => device.deviceId === inputDeviceId) && <option value={inputDeviceId}>{t("live.deviceUnavailable")}</option>}
+            {inputs.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `${t("live.microphone")} ${index + 1}`}</option>)}
+          </select></label>
+          <label>{t("live.audioOutput")}<select aria-label={t("live.audioOutput")} value={outputSupported ? outputDeviceId : ""} disabled={state !== "idle" || refreshingDevices || !outputSupported} onChange={event => chooseDevice("output", event.target.value)}>
+            <option value="">{t("live.systemDefault")}</option>
+            {outputSupported && outputDeviceId && !outputs.some(device => device.deviceId === outputDeviceId) && <option value={outputDeviceId}>{t("live.deviceUnavailable")}</option>}
+            {outputs.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `${t("live.audioOutput")} ${index + 1}`}</option>)}
+          </select></label>
+          <button type="button" disabled={state !== "idle" || refreshingDevices} onClick={() => { void refreshDevices(true); }}>{t(refreshingDevices ? "live.loadingDevices" : "live.refreshDevices")}</button>
+        </div>
+        <p className="llm-hub-live-description">{t("live.deviceHint")}</p>
+        {!outputSupported && <p className="llm-hub-live-description">{t("live.outputUnsupported")}</p>}
+        {deviceError && <p className="llm-hub-live-error" role="alert">{deviceError}</p>}
+        <label className="llm-hub-live-check"><input type="checkbox" checked={includeContext} disabled={state !== "idle"} onChange={event => setIncludeContext(event.target.checked)} />{t("live.includeContext")}</label>
+        <label className="llm-hub-live-check"><input type="checkbox" checked={fileAccess} disabled={state !== "idle"} onChange={event => setFileAccess(event.target.checked)} />{t("live.fileAccess")}</label>
+        <label className="llm-hub-live-check"><input type="checkbox" checked={writeAccess} disabled={state !== "idle"} onChange={event => setWriteAccess(event.target.checked)} />{t("live.writeAccess")}</label>
+        {kind === "gemini" && searchSupported && <label className="llm-hub-live-check"><input type="checkbox" checked={webSearch} disabled={state !== "idle"} onChange={event => setWebSearch(event.target.checked)} />{t("live.webSearch")}</label>}
+        {ragNames.length > 0 && <label className="llm-hub-live-rag">RAG<select aria-label="RAG" value={ragName} disabled={state !== "idle"} onChange={event => { setRagName(event.target.value); setRagReport(null); }}><option value="">{t("live.noRag")}</option>{ragNames.map(name => <option key={name}>{name}</option>)}</select></label>}
+        {ragName && <p className="llm-hub-live-description">{t("live.ragScope")}</p>}
+        <p className="llm-hub-live-description">{t(useWebSearch ? "live.webSearchHistory" : plugin.settings.saveChatHistory ? "live.historySaved" : "live.historyDisabled")}</p>
+        {report}
+      </div>
+      <div className="llm-hub-live-actions">
+        <button type="button" className="mod-cta" disabled={refreshingDevices} onClick={start}>{t("live.start")}</button>
+        <button type="button" onClick={closeSetup}>{t("common.cancel")}</button>
+      </div>
+    </div>
+  </div>, document.body)}
+  </>;
+}

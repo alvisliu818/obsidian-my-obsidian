@@ -1,0 +1,51 @@
+# Rust
+/target
+**/target
+Cargo.lock.bak
+
+# Node
+node_modules
+dist
+.vite
+
+# Playwright
+/test-results
+/playwright-report
+/.playwright
+
+# Editor / OS
+.DS_Store
+*.swp
+
+# Local scratch
+/scratch
+/artifacts/
+samples/*/publish
+screenshots/
+scripts/app-icon-1024.png
+
+# Agent working agreement: repo-root AGENTS.md / CLAUDE.md are tracked POINTERS
+# to the canonical ../tine-agents/AGENTS.md (kept outside the
+# worktree so `git clean` can't delete it). They are tracked on purpose — a
+# tracked file survives `git clean`; do NOT ignore them.
+
+# Tauri regenerates these on every build; capabilities/*.json cite them only as editor hints.
+/src-tauri/gen/schemas/
+
+# Local agent scratch — subagent task specs + notes, and the internal
+# deferred-work list. Working artifacts between Martin and Claude, not shared.
+/subagent-tasks
+/evidence
+/DEFERRED.md
+/RECEIPT*.md
+
+# Private Reddit outreach data — keep locally, never publish
+reddit-backup/
+
+# Flatpak build inputs derived from the released files at build time
+# (scripts/derive-flatpak-identity.mjs); never committed.
+/flatpak/*.ci.yml
+/flatpak/derived/
+
+# Generated in CI by scripts/pages-beta-manifest.mjs (pages.yml)
+/website/updates/

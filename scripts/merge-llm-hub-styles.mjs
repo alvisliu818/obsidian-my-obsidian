@@ -1,7 +1,7 @@
 /**
  * 把 modules/llm-hub/styles.css 并入根 styles.css（2026-11-24 llm-hub 并入时新增）。
  *
- * 为什么需要这一步：llm-hub 是「整仓嵌套 + 取上游已构建产物 main.js」的方式并入的
+ * 为什么需要这一步：llm-hub 以「源码随主仓跟踪 + 取上游已构建产物 main.js」的方式并入
  * （见 src/main.ts 的 require 桥注释），它的样式由上游自己的构建链生成在
  * modules/llm-hub/styles.css；Obsidian 一个插件只加载一份 styles.css，所以必须并进
  * 根 styles.css，否则聊天界面、设置页、工作流面板全是裸 HTML。
@@ -30,7 +30,7 @@ if (at !== -1) {
 
 const block = [
 	MARKER,
-	"/* 上游 takeshy（MIT）整仓嵌套在 modules/llm-hub，本段是它的 styles.css 原文。",
+	"/* 上游 takeshy（MIT）源码随主仓跟踪在 modules/llm-hub，本段是它的 styles.css 原文。",
 	"   不要手改这里：改 modules/llm-hub/styles.source.css 后在上游仓 npm run build，",
 	"   再跑 node scripts/merge-llm-hub-styles.mjs 重新合并。 */",
 	moduleCss.trim(),

@@ -1,0 +1,1189 @@
+{
+  "aliasMerge": {
+    "fixtures": {},
+    "harnessSkipped": [],
+    "random": {},
+    "randomGraphs": 0
+  },
+  "conflictNames": {
+    "fixtures": {},
+    "harnessSkipped": [],
+    "random": {},
+    "randomGraphs": 0
+  },
+  "extraction": {
+    "fixtures": {
+      "md/cloze/ns": [
+        "rename-only: [[x]] in {{cloze}} [ns/old]"
+      ],
+      "md/cloze/plain": [
+        "rename-only: [[x]] in {{cloze}} [old]"
+      ],
+      "md/cloze/unicode": [
+        "rename-only: [[x]] in {{cloze}} [über]"
+      ],
+      "md/cloze/words": [
+        "rename-only: [[x]] in {{cloze}} [old page]"
+      ],
+      "md/embed-block/ns": [
+        "evidence-only explicit_embed: bare in {{embed}} [((6571a2b3-1111-2222-3333-444455556666))]"
+      ],
+      "md/embed-block/plain": [
+        "evidence-only explicit_embed: bare in {{embed}} [((6571a2b3-1111-2222-3333-444455556666))]"
+      ],
+      "md/embed-block/unicode": [
+        "evidence-only explicit_embed: bare in {{embed}} [((6571a2b3-1111-2222-3333-444455556666))]"
+      ],
+      "md/embed-block/words": [
+        "evidence-only explicit_embed: bare in {{embed}} [((6571a2b3-1111-2222-3333-444455556666))]"
+      ],
+      "md/marker/plain": [
+        "evidence-only explicit_task_marker: bare [todo]"
+      ],
+      "md/nested-outer/ns": [
+        "evidence-only explicit_nested_link: [[x]] nested [x]"
+      ],
+      "md/nested-outer/plain": [
+        "evidence-only explicit_nested_link: [[x]] nested [x]"
+      ],
+      "md/nested-outer/unicode": [
+        "evidence-only explicit_nested_link: [[x]] nested [x]"
+      ],
+      "md/nested-outer/words": [
+        "evidence-only explicit_nested_link: [[x]] nested [x]"
+      ],
+      "md/nested/ns": [
+        "evidence-only explicit_nested_link: [[x]] nested [ns/old]"
+      ],
+      "md/nested/plain": [
+        "evidence-only explicit_nested_link: [[x]] nested [old]"
+      ],
+      "md/nested/unicode": [
+        "evidence-only explicit_nested_link: [[x]] nested [über]"
+      ],
+      "md/nested/words": [
+        "evidence-only explicit_nested_link: [[x]] nested [old page]"
+      ],
+      "md/priority/plain": [
+        "evidence-only explicit_priority: [#x] [a]",
+        "evidence-only explicit_task_marker: bare [todo]"
+      ],
+      "md/query-and/ns": [
+        "rename-only: [[x]] in {{query}} [ns/old]"
+      ],
+      "md/query-and/plain": [
+        "rename-only: [[x]] in {{query}} [old]"
+      ],
+      "md/query-and/unicode": [
+        "rename-only: [[x]] in {{query}} [über]"
+      ],
+      "md/query-and/words": [
+        "rename-only: [[x]] in {{query}} [old page]"
+      ],
+      "md/query-link/ns": [
+        "rename-only: [[x]] in {{query}} [ns/old]"
+      ],
+      "md/query-link/plain": [
+        "rename-only: [[x]] in {{query}} [old]"
+      ],
+      "md/query-link/unicode": [
+        "rename-only: [[x]] in {{query}} [über]"
+      ],
+      "md/query-link/words": [
+        "rename-only: [[x]] in {{query}} [old page]"
+      ],
+      "md/query-page-bare/ns": [
+        "rename-only: bare in {{query}} [ns/old]"
+      ],
+      "md/query-page-bare/plain": [
+        "rename-only: bare in {{query}} [old]"
+      ],
+      "md/query-page-bare/unicode": [
+        "rename-only: bare in {{query}} [über]"
+      ],
+      "md/query-page/ns": [
+        "rename-only: bare in {{query}} [ns/old]"
+      ],
+      "md/query-page/plain": [
+        "rename-only: bare in {{query}} [old]"
+      ],
+      "md/query-page/unicode": [
+        "rename-only: bare in {{query}} [über]"
+      ],
+      "md/query-page/words": [
+        "rename-only: bare in {{query}} [old page]"
+      ],
+      "md/query-plus-link/ns": [
+        "rename-only: [[x]] in {{query}} [ns/old]"
+      ],
+      "md/query-plus-link/plain": [
+        "rename-only: [[x]] in {{query}} [old]"
+      ],
+      "md/query-plus-link/unicode": [
+        "rename-only: [[x]] in {{query}} [über]"
+      ],
+      "md/query-plus-link/words": [
+        "rename-only: [[x]] in {{query}} [old page]"
+      ],
+      "md/renderer/ns": [
+        "rename-only: [[x]] in {{renderer}} [ns/old]"
+      ],
+      "md/renderer/plain": [
+        "rename-only: [[x]] in {{renderer}} [old]"
+      ],
+      "md/renderer/unicode": [
+        "rename-only: [[x]] in {{renderer}} [über]"
+      ],
+      "md/renderer/words": [
+        "rename-only: [[x]] in {{renderer}} [old page]"
+      ],
+      "org/cloze/ns": [
+        "rename-only: [[x]] in {{cloze}} [ns/old]"
+      ],
+      "org/cloze/plain": [
+        "rename-only: [[x]] in {{cloze}} [old]"
+      ],
+      "org/cloze/unicode": [
+        "rename-only: [[x]] in {{cloze}} [über]"
+      ],
+      "org/cloze/words": [
+        "rename-only: [[x]] in {{cloze}} [old page]"
+      ],
+      "org/embed-block/ns": [
+        "evidence-only explicit_embed: bare in {{embed}} [((6571a2b3-1111-2222-3333-444455556666))]"
+      ],
+      "org/embed-block/plain": [
+        "evidence-only explicit_embed: bare in {{embed}} [((6571a2b3-1111-2222-3333-444455556666))]"
+      ],
+      "org/embed-block/unicode": [
+        "evidence-only explicit_embed: bare in {{embed}} [((6571a2b3-1111-2222-3333-444455556666))]"
+      ],
+      "org/embed-block/words": [
+        "evidence-only explicit_embed: bare in {{embed}} [((6571a2b3-1111-2222-3333-444455556666))]"
+      ],
+      "org/file-link-bare/ns": [
+        "rename-only: [[file:…x.org]] [ns/old]"
+      ],
+      "org/file-link-bare/plain": [
+        "rename-only: [[file:…x.org]] [old]"
+      ],
+      "org/file-link-bare/unicode": [
+        "rename-only: [[file:…x.org]] [über]"
+      ],
+      "org/file-link-bare/words": [
+        "rename-only: [[file:…x.org]] [old page]"
+      ],
+      "org/file-link-label/ns": [
+        "rename-only: [[file:…x.org]] [ns/old]"
+      ],
+      "org/file-link-label/plain": [
+        "rename-only: [[file:…][x]] [old]"
+      ],
+      "org/file-link-label/unicode": [
+        "rename-only: [[file:…][x]] [über]"
+      ],
+      "org/file-link-label/words": [
+        "rename-only: [[file:…][x]] [old page]"
+      ],
+      "org/file-link-other-label/ns": [
+        "rename-only: [[file:…x.org]] [ns/old]"
+      ],
+      "org/file-link-other-label/plain": [
+        "rename-only: [[file:…x.org]] [old]"
+      ],
+      "org/file-link-other-label/unicode": [
+        "rename-only: [[file:…x.org]] [über]"
+      ],
+      "org/file-link-other-label/words": [
+        "rename-only: [[file:…x.org]] [old page]"
+      ],
+      "org/marker/plain": [
+        "evidence-only explicit_task_marker: bare [todo]"
+      ],
+      "org/nested-outer/ns": [
+        "evidence-only explicit_nested_link: [[x]] nested [x]"
+      ],
+      "org/nested-outer/plain": [
+        "evidence-only explicit_nested_link: [[x]] nested [x]"
+      ],
+      "org/nested-outer/unicode": [
+        "evidence-only explicit_nested_link: [[x]] nested [x]"
+      ],
+      "org/nested-outer/words": [
+        "evidence-only explicit_nested_link: [[x]] nested [x]"
+      ],
+      "org/nested/ns": [
+        "evidence-only explicit_nested_link: [[x]] nested [ns/old]"
+      ],
+      "org/nested/plain": [
+        "evidence-only explicit_nested_link: [[x]] nested [old]"
+      ],
+      "org/nested/unicode": [
+        "evidence-only explicit_nested_link: [[x]] nested [über]"
+      ],
+      "org/nested/words": [
+        "evidence-only explicit_nested_link: [[x]] nested [old page]"
+      ],
+      "org/priority/plain": [
+        "evidence-only explicit_priority: [#x] [a]",
+        "evidence-only explicit_task_marker: bare [todo]"
+      ],
+      "org/query-and/ns": [
+        "rename-only: [[x]] in {{query}} [ns/old]"
+      ],
+      "org/query-and/plain": [
+        "rename-only: [[x]] in {{query}} [old]"
+      ],
+      "org/query-and/unicode": [
+        "rename-only: [[x]] in {{query}} [über]"
+      ],
+      "org/query-and/words": [
+        "rename-only: [[x]] in {{query}} [old page]"
+      ],
+      "org/query-link/ns": [
+        "rename-only: [[x]] in {{query}} [ns/old]"
+      ],
+      "org/query-link/plain": [
+        "rename-only: [[x]] in {{query}} [old]"
+      ],
+      "org/query-link/unicode": [
+        "rename-only: [[x]] in {{query}} [über]"
+      ],
+      "org/query-link/words": [
+        "rename-only: [[x]] in {{query}} [old page]"
+      ],
+      "org/query-page-bare/ns": [
+        "rename-only: bare in {{query}} [ns/old]"
+      ],
+      "org/query-page-bare/plain": [
+        "rename-only: bare in {{query}} [old]"
+      ],
+      "org/query-page-bare/unicode": [
+        "rename-only: bare in {{query}} [über]"
+      ],
+      "org/query-page/ns": [
+        "rename-only: bare in {{query}} [ns/old]"
+      ],
+      "org/query-page/plain": [
+        "rename-only: bare in {{query}} [old]"
+      ],
+      "org/query-page/unicode": [
+        "rename-only: bare in {{query}} [über]"
+      ],
+      "org/query-page/words": [
+        "rename-only: bare in {{query}} [old page]"
+      ],
+      "org/query-plus-link/ns": [
+        "rename-only: [[x]] in {{query}} [ns/old]"
+      ],
+      "org/query-plus-link/plain": [
+        "rename-only: [[x]] in {{query}} [old]"
+      ],
+      "org/query-plus-link/unicode": [
+        "rename-only: [[x]] in {{query}} [über]"
+      ],
+      "org/query-plus-link/words": [
+        "rename-only: [[x]] in {{query}} [old page]"
+      ],
+      "org/renderer/ns": [
+        "rename-only: [[x]] in {{renderer}} [ns/old]"
+      ],
+      "org/renderer/plain": [
+        "rename-only: [[x]] in {{renderer}} [old]"
+      ],
+      "org/renderer/unicode": [
+        "rename-only: [[x]] in {{renderer}} [über]"
+      ],
+      "org/renderer/words": [
+        "rename-only: [[x]] in {{renderer}} [old page]"
+      ]
+    },
+    "harnessSkipped": [],
+    "random": {},
+    "randomGraphs": 0
+  },
+  "frontend": {
+    "fixtures": {}
+  },
+  "frontendCounts": {
+    "fixtures": {
+      "c4-property-pages-excludelist": [
+        "frontend all pages: file pages/a.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "c5-property-pages-disabled": [
+        "frontend all pages: file pages/a.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "c6-markers-and-priorities": [
+        "frontend all pages: file pages/todo.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"a\") is reference-only and has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"b\") is reference-only and has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"c\") is reference-only and has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"canceled\") is reference-only and has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"doing\") is reference-only and has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"done\") is reference-only and has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"later\") is reference-only and has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"now\") is reference-only and has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"waiting\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "c7-ref-only-page-queries": [
+        "frontend all pages: file pages/A.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"b\") is reference-only and has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"todo\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "n1-legacy-codec": [
+        "frontend all pages: model page (\"page\", \"a\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "n2-triple-lowbar-codec": [
+        "frontend all pages: model page (\"page\", \"a\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "n3-org-file-links-legacy": [
+        "frontend all pages: model page (\"page\", \"a\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "n7-sync-conflict-names": [
+        "frontend all pages: model page (\"page\", \"a\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "o1-twin-file-name-before-folder": [
+        "frontend all pages: row pages/foo.md (count 1) owns no model page",
+        "frontend all pages: row pages/sub/Foo.md (count —) owns no model page"
+      ],
+      "o1-twin-journal-day": [
+        "frontend all pages: row journals/2026-10-26.md (count 1) owns no model page"
+      ],
+      "o1-twin-markdown-first": [
+        "frontend all pages: row pages/Foo.markdown (count 1) owns no model page",
+        "frontend all pages: row pages/foo.md (count —) owns no model page"
+      ],
+      "o1-twin-title-vs-file-name": [
+        "frontend all pages: row pages/a.md (count 2) owns no model page",
+        "frontend all pages: row pages/zed.md (count —) owns no model page"
+      ],
+      "o2-alias-on-non-owner-twin": [
+        "frontend all pages: file pages/a.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: file pages/b.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: row pages/a.md (count 0) owns no model page",
+        "frontend all pages: row pages/b.md (count —) owns no model page"
+      ],
+      "o2-date-alias-on-owner": [
+        "frontend all pages: file pages/A.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: file pages/b.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: row pages/A.md (count 1) owns no model page",
+        "frontend all pages: row pages/b.md (count —) owns no model page"
+      ],
+      "o2-date-alias-on-twin": [
+        "frontend all pages: file pages/2026-10-26.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: file pages/A.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: row pages/2026-10-26.md (count 0) owns no model page",
+        "frontend all pages: row pages/A.md (count —) owns no model page"
+      ],
+      "q1-duplicate-claim": [
+        "frontend all pages: row pages/Foo.md (count 1) owns no model page",
+        "frontend all pages: row pages/other.md (count —) owns no model page"
+      ],
+      "q1-page-and-journal-same-day": [
+        "frontend all pages: row journals/2026_10_26.md (count 1) owns no model page"
+      ],
+      "q6-task-and-priority-pages": [
+        "frontend all pages: model page (\"page\", \"a\") is reference-only and has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"todo\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r1-namespace-parent": [
+        "frontend all pages: model page (\"page\", \"a\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r1-relative-and-url-names": [
+        "frontend all pages: model page (\"page\", \"a\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r11-alias-namespace": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r11-empty-alias-source": [
+        "frontend all pages: file pages/B.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r11-empty-alias-target": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r11-fileless-empty-alias-target": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"b\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r11-leading-legacy-stem": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r11-leading-title": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-date": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-empty-target": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-journal": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-journal-target": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-namespace": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-other-owner": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-own-child": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-real": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-reference-target": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-same-key": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-same-owner": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-two-declarers": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-two-empty-targets": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-two-targets": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r12-alias-source-unused": [
+        "frontend all pages: file pages/c.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r2-alias-chain": [
+        "frontend all pages: file pages/A.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: file pages/B.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: file pages/C.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r3-indirect-declarer": [
+        "frontend all pages: file pages/A.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: file pages/B.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r5-favorites-excluded": [
+        "frontend all pages: file pages/A.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r6-merge-self-link": [
+        "frontend all pages: file pages/a.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"b\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r6-onto-alias": [
+        "frontend all pages: file pages/a.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: file pages/b.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r6-onto-real-page": [
+        "frontend all pages: file pages/a.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: file pages/b.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r6-rewrite-set": [
+        "frontend all pages: model page (\"page\", \"a\") is reference-only and has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"todo\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r6-task-marker-page": [
+        "frontend all pages: file pages/A.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"todo\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r7-and-not": [
+        "frontend all pages: model page (\"page\", \"a\") is reference-only and has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"b\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r7-nested-match": [
+        "frontend all pages: model page (\"page\", \"a\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r7-page-queries": [
+        "frontend all pages: file pages/A.md has no row (hidden as an OG built-in page, A11)",
+        "frontend all pages: model page (\"page\", \"b\") is reference-only and has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r9-case-rename-onto-taken-file": [
+        "frontend all pages: file pages/n%2Fy.md has no row (hidden as an OG built-in page, A11)"
+      ],
+      "r9-own-child-alias": [
+        "frontend all pages: file pages/a.md has no row (hidden as an OG built-in page, A11)"
+      ]
+    }
+  },
+  "frontendKeys": {
+    "fixtures": {
+      "corpus": [
+        "guide.ts key (declared: Guide titles are a separate namespace): \" Foo\" / \"/Foo\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \" Foo\" / \"/Foo/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \" Foo\" / \"Foo/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \" Über \" / \"/Über\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \" Über \" / \"/Über/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \" Über \" / \"Über/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"/Foo\" / \"/Foo/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"/Foo\" / \"Foo/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"/Foo\" / \"Foo \": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"/Foo\" / \"　Foo\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"/Foo/\" / \"Foo \": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"/Foo/\" / \"　Foo\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"/Über\" / \"/Über/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Foo \" / \"/Foo\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Foo \" / \"/Foo/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Foo \" / \"Foo/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Foo\" / \"/Foo\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Foo\" / \"/Foo/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Foo\" / \"Foo/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Foo/\" / \"/Foo/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Foo/\" / \"Foo \": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Foo/\" / \"　Foo\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Foo/Bar\" / \"foo/bar/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Über\" / \" Über \": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Über\" / \"/Über\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Über\" / \"/Über/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Über\" / \"ÜBER\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Über\" / \"Über/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"foo\" / \"/Foo\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"foo\" / \"/Foo/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"foo\" / \"Foo/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"über\" / \" Über \": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"über\" / \"/Über\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"über\" / \"/Über/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"über\" / \"ÜBER\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"über\" / \"Über/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Å\" / \"Å\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"ÜBER\" / \"/Über\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"ÜBER\" / \"/Über/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"ÜBER\" / \"Über/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Über\" / \"/Über\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Über\" / \"/Über/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Über\" / \"Über\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Über\" / \"über\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Über\" / \"Über/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Über/\" / \"/Über\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Über/\" / \"/Über/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"å\" / \"Å\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"über\" / \"/Über\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"über\" / \"/Über/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"über\" / \"Über\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"über\" / \"über\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"über\" / \"Über/\": page_key same, fold different",
+        "guide.ts key (declared: Guide titles are a separate namespace): \"Å\" / \"Å\": page_key same, fold different"
+      ]
+    }
+  },
+  "frontendNames": {
+    "fixtures": {}
+  },
+  "frontendNamespaces": {
+    "fixtures": {}
+  },
+  "frontendRefs": {
+    "fixtures": {}
+  },
+  "keys": {
+    "fixtures": {
+      "completion": [],
+      "corpus": [
+        "page_key is not idempotent (K1 with spell = id): \"//Über//\" -> \"/über/\" -> \"über\"",
+        "page_key is not idempotent (K1 with spell = id): \"//Foo//\" -> \"/foo/\" -> \"foo\"",
+        "page_key is not idempotent (K1 with spell = id): \"/ Foo /\" -> \" foo \" -> \"foo\"",
+        "like_fold: \"Über\" / \" Über \": page_key same, like_fold different",
+        "like_fold: \"Über\" / \"Über/\": page_key same, like_fold different",
+        "like_fold: \"Über\" / \"/Über\": page_key same, like_fold different",
+        "like_fold: \"Über\" / \"/Über/\": page_key same, like_fold different",
+        "like_fold: \"über\" / \" Über \": page_key same, like_fold different",
+        "like_fold: \"über\" / \"Über/\": page_key same, like_fold different",
+        "like_fold: \"über\" / \"/Über\": page_key same, like_fold different",
+        "like_fold: \"über\" / \"/Über/\": page_key same, like_fold different",
+        "like_fold: \"U\\u{308}ber\" / \" Über \": page_key same, like_fold different",
+        "like_fold: \"U\\u{308}ber\" / \"Über/\": page_key same, like_fold different",
+        "like_fold: \"U\\u{308}ber\" / \"/Über\": page_key same, like_fold different",
+        "like_fold: \"U\\u{308}ber\" / \"/Über/\": page_key same, like_fold different",
+        "like_fold: \"u\\u{308}ber\" / \" Über \": page_key same, like_fold different",
+        "like_fold: \"u\\u{308}ber\" / \"Über/\": page_key same, like_fold different",
+        "like_fold: \"u\\u{308}ber\" / \"/Über\": page_key same, like_fold different",
+        "like_fold: \"u\\u{308}ber\" / \"/Über/\": page_key same, like_fold different",
+        "like_fold: \"ÜBER\" / \" Über \": page_key same, like_fold different",
+        "like_fold: \"ÜBER\" / \"Über/\": page_key same, like_fold different",
+        "like_fold: \"ÜBER\" / \"/Über\": page_key same, like_fold different",
+        "like_fold: \"ÜBER\" / \"/Über/\": page_key same, like_fold different",
+        "like_fold: \" Über \" / \"Über/\": page_key same, like_fold different",
+        "like_fold: \" Über \" / \"/Über\": page_key same, like_fold different",
+        "like_fold: \" Über \" / \"/Über/\": page_key same, like_fold different",
+        "like_fold: \"Über/\" / \"/Über\": page_key same, like_fold different",
+        "like_fold: \"Über/\" / \"/Über/\": page_key same, like_fold different",
+        "like_fold: \"/Über\" / \"/Über/\": page_key same, like_fold different",
+        "like_fold: \"Foo\" / \" Foo\": page_key same, like_fold different",
+        "like_fold: \"Foo\" / \"Foo \": page_key same, like_fold different",
+        "like_fold: \"Foo\" / \"/Foo\": page_key same, like_fold different",
+        "like_fold: \"Foo\" / \"Foo/\": page_key same, like_fold different",
+        "like_fold: \"Foo\" / \"/Foo/\": page_key same, like_fold different",
+        "like_fold: \"Foo\" / \"\\u{3000}Foo\": page_key same, like_fold different",
+        "like_fold: \"Foo\" / \"Foo\\u{a0}\": page_key same, like_fold different",
+        "like_fold: \"foo\" / \" Foo\": page_key same, like_fold different",
+        "like_fold: \"foo\" / \"Foo \": page_key same, like_fold different",
+        "like_fold: \"foo\" / \"/Foo\": page_key same, like_fold different",
+        "like_fold: \"foo\" / \"Foo/\": page_key same, like_fold different",
+        "like_fold: \"foo\" / \"/Foo/\": page_key same, like_fold different",
+        "like_fold: \"foo\" / \"\\u{3000}Foo\": page_key same, like_fold different",
+        "like_fold: \"foo\" / \"Foo\\u{a0}\": page_key same, like_fold different",
+        "like_fold: \" Foo\" / \"Foo \": page_key same, like_fold different",
+        "like_fold: \" Foo\" / \"/Foo\": page_key same, like_fold different",
+        "like_fold: \" Foo\" / \"Foo/\": page_key same, like_fold different",
+        "like_fold: \" Foo\" / \"/Foo/\": page_key same, like_fold different",
+        "like_fold: \" Foo\" / \"\\u{3000}Foo\": page_key same, like_fold different",
+        "like_fold: \" Foo\" / \"Foo\\u{a0}\": page_key same, like_fold different",
+        "like_fold: \"Foo \" / \"/Foo\": page_key same, like_fold different",
+        "like_fold: \"Foo \" / \"Foo/\": page_key same, like_fold different",
+        "like_fold: \"Foo \" / \"/Foo/\": page_key same, like_fold different",
+        "like_fold: \"Foo \" / \"\\u{3000}Foo\": page_key same, like_fold different",
+        "like_fold: \"Foo \" / \"Foo\\u{a0}\": page_key same, like_fold different",
+        "like_fold: \"/Foo\" / \"Foo/\": page_key same, like_fold different",
+        "like_fold: \"/Foo\" / \"/Foo/\": page_key same, like_fold different",
+        "like_fold: \"/Foo\" / \"\\u{3000}Foo\": page_key same, like_fold different",
+        "like_fold: \"/Foo\" / \"Foo\\u{a0}\": page_key same, like_fold different",
+        "like_fold: \"Foo/\" / \"/Foo/\": page_key same, like_fold different",
+        "like_fold: \"Foo/\" / \"\\u{3000}Foo\": page_key same, like_fold different",
+        "like_fold: \"Foo/\" / \"Foo\\u{a0}\": page_key same, like_fold different",
+        "like_fold: \"/Foo/\" / \"\\u{3000}Foo\": page_key same, like_fold different",
+        "like_fold: \"/Foo/\" / \"Foo\\u{a0}\": page_key same, like_fold different",
+        "like_fold: \"\\u{3000}Foo\" / \"Foo\\u{a0}\": page_key same, like_fold different",
+        "like_fold: \"Foo/Bar\" / \"foo/bar/\": page_key same, like_fold different"
+      ]
+    },
+    "harnessSkipped": [],
+    "random": {},
+    "randomGraphs": 0
+  },
+  "keysPublish": {
+    "fixtures": {
+      "duplicate-claim": [
+        "ascii (pages/Abc.md, pages/abc.md): refused: query result has an ambiguous page owner",
+        "non-ascii (pages/Über.md, pages/über.md): refused: query result has an ambiguous page owner",
+        "nfd (pages/über.md, pages/über.md): refused: query result has an ambiguous page owner"
+      ],
+      "home-name": []
+    },
+    "harnessSkipped": [],
+    "random": {},
+    "randomGraphs": 0
+  },
+  "names": {
+    "fixtures": {
+      "n2-triple-lowbar-codec": [
+        "pages/caf%C3%A9.md: OG names it \"caf%C3%A9\", Tine Some(\"café\")"
+      ],
+      "n5-title-differs-from-stem": [
+        "journals/2026_10_27.md: OG names it \"Release day\", Tine Some(\"Oct 27th, 2026\")",
+        "pages/caps.md: launch walk \"caps\", answer Some(\"Caps Title\")",
+        "pages/o.org: launch walk \"o\", answer Some(\"Org Title\")",
+        "pages/stem-name.md: launch walk \"stem-name\", answer Some(\"Shown Title\")"
+      ],
+      "n6-title-rename": [
+        "pages/custom.md: launch walk \"custom\", answer Some(\"Custom Name\")",
+        "pages/stem-name.md: launch walk \"stem-name\", answer Some(\"Shown Title\")"
+      ],
+      "n7-sync-conflict-names": [
+        "pages/foo.md: launch walk \"foo\", answer Some(\"Bar\")"
+      ],
+      "o1-twin-title-vs-file-name": [
+        "pages/a.md: launch walk \"a\", answer Some(\"ZED\")"
+      ],
+      "o2-alias-on-non-owner-twin": [
+        "pages/b.md: launch walk \"b\", answer Some(\"a\")"
+      ],
+      "o2-date-alias-on-owner": [
+        "pages/b.md: launch walk \"b\", answer Some(\"a\")"
+      ],
+      "o2-date-alias-on-twin": [
+        "pages/2026-10-26.md: launch walk \"Oct 26th, 2026\", answer Some(\"a\")"
+      ],
+      "q1-duplicate-claim": [
+        "pages/other.md: launch walk \"other\", answer Some(\"foo\")"
+      ],
+      "r1-title-names-page": [
+        "pages/file-name.md: launch walk \"file-name\", answer Some(\"Real Name\")"
+      ],
+      "r10-relative-real-pages": [
+        "pages/dot.md: launch walk \"dot\", answer Some(\".\")",
+        "pages/dotx.md: launch walk \"dotx\", answer Some(\"./x\")"
+      ],
+      "r10-url-real-pages": [
+        "pages/scheme.md: launch walk \"scheme\", answer Some(\"https:\")",
+        "pages/url.md: launch walk \"url\", answer Some(\"https://a.b/c\")"
+      ],
+      "r11-leading-title": [
+        "pages/p.md: launch walk \"p\", answer Some(\"/n/y\")"
+      ],
+      "r9-case-rename-onto-taken-file": [
+        "pages/n%2Fy.md: launch walk \"n/y\", answer Some(\"B\")"
+      ]
+    },
+    "harnessSkipped": [],
+    "random": {},
+    "randomGraphs": 0
+  },
+  "notes": {
+    "d4-date-named-page-file-format": "The confirmed model decides it (SPEC §2.1): a pages-directory file whose effective name is an accepted date is the day, reached by every spelling of that day. Tine still reads it as an ordinary page reached only by its own spelling: a code bug under CM step 2, class K1 of the storeK part.",
+    "n1-legacy-codec": "Q-N1 ruled (D-20261103-CMA CM-NAMES (1)): the Legacy codec is OG's legacy-title-parsing, one decodeURIComponent over the whole stem, kept undecoded when any escape is malformed (\"50%25 of 100%\", \"%E9\"). No difference left. (\"contents\" -> \"Contents\" was fixed in batch 3, REG-CM-CONTENTS-PAGE-NAME.)",
+    "n2-triple-lowbar-codec": "Q-N1 ruled (D-20261103-CMA CM-NAMES (1)): malformed escapes and empty namespace parts now get OG's name (\"%E9\", \"bad%E9\", \"lead\", \"trail\", \"x/y\"). The one line left is Martin's deliberate difference: escapes that together spell UTF-8 decode (\"caf%C3%A9\" is \"café\"; OG decodes each escape alone and keeps it literal). tine-outline page_filename.rs decode_page_name.",
+    "n4-org-file-links-triple-lowbar": "A finding, not a decision (CM step 2 batch 6): `nearestLink` (follow link, Ctrl/Cmd+O) caches each block's link candidates per parsed AST (`candidatesByAst`), so after the graph's `:file/name-format` changes at runtime a block parsed before the change keeps the old format's page name for an Org file link. This test reads the same texts under legacy first, then triple-lowbar. Pre-existing; surfaced when this test moved off `pageRefsInText` (deleted). Fix: key the cache by the file-name format.",
+    "n5-title-differs-from-stem": "Q-N3 ruled 2026-11-03 (D-20261103-CMA CM-NAMES (2)): a journal is named by its date even with `title::`, a deliberate deviation from OG, which names it by its title (\"Release day\"). The model follows from round 9 on (store part: no difference left for this fixture); the `names` part still shows the OG-oracle difference, which is that deviation. The \"launch walk\" lines are declared, not bugs (CM step 2 batch 3, A7): page_identity.rs `launch_listing_walk` names a file by its file name as a provisional name, replaced by the answerer (`name_from`) for every file the launch reads; an unreadable file keeps the file-name name, as `discover_page_name` does, and is recorded as a discovery failure.",
+    "n6-title-rename": "The \"launch walk\" lines are declared, not bugs (CM step 2 batch 3, A7): page_identity.rs `launch_listing_walk` names a file by its file name as a provisional name, replaced by the answerer (`name_from`) for every file the launch reads; an unreadable file keeps the file-name name, as `discover_page_name` does, and is recorded as a discovery failure.",
+    "n7-sync-conflict-names": "The \"launch walk\" lines are declared, not bugs (CM step 2 batch 3, A7): page_identity.rs `launch_listing_walk` names a file by its file name as a provisional name, replaced by the answerer (`name_from`) for every file the launch reads; an unreadable file keeps the file-name name, as `discover_page_name` does, and is recorded as a discovery failure.",
+    "o1-twin-*": "O1 attribution lines (\"owner of (page, key): model X, Tine Y\") are the model's totalising fallback (path order) vs Tine's claimant order (SPEC 2.1); not a Tine defect. Harness follow-up: hand Tine's claimant order to the bridge as fileLe. Names part (batch 3): The \"launch walk\" lines are declared, not bugs (CM step 2 batch 3, A7): page_identity.rs `launch_listing_walk` names a file by its file name as a provisional name, replaced by the answerer (`name_from`) for every file the launch reads; an unreadable file keeps the file-name name, as `discover_page_name` does, and is recorded as a discovery failure. A non-owner twin answers None: its file's page is its owner's.",
+    "o2-alias-on-non-owner-twin": "pending S1/PQ-2 (OW-3): Tine counts an alias:: declared by a non-owner twin (a second file claiming the same page); the model counts the owners' declarations only. Kept as today's behaviour by the manager's ruling 2026-11-02 until Martin decides, with the S1 family, whether a non-owner duplicate contributes anything. Same pending note for the random class \"[duplicate claim] alias owner: declared by a non-owner twin\". Names part (batch 3): The \"launch walk\" lines are declared, not bugs (CM step 2 batch 3, A7): page_identity.rs `launch_listing_walk` names a file by its file name as a provisional name, replaced by the answerer (`name_from`) for every file the launch reads; an unreadable file keeps the file-name name, as `discover_page_name` does, and is recorded as a discovery failure.",
+    "o2-date-alias-on-owner": "The \"launch walk\" lines are declared, not bugs (CM step 2 batch 3, A7): page_identity.rs `launch_listing_walk` names a file by its file name as a provisional name, replaced by the answerer (`name_from`) for every file the launch reads; an unreadable file keeps the file-name name, as `discover_page_name` does, and is recorded as a discovery failure.",
+    "o2-date-alias-on-twin": "The \"launch walk\" lines are declared, not bugs (CM step 2 batch 3, A7): page_identity.rs `launch_listing_walk` names a file by its file name as a provisional name, replaced by the answerer (`name_from`) for every file the launch reads; an unreadable file keeps the file-name name, as `discover_page_name` does, and is recorded as a discovery failure.",
+    "q1-duplicate-claim": "The \"launch walk\" lines are declared, not bugs (CM step 2 batch 3, A7): page_identity.rs `launch_listing_walk` names a file by its file name as a provisional name, replaced by the answerer (`name_from`) for every file the launch reads; an unreadable file keeps the file-name name, as `discover_page_name` does, and is recorded as a discovery failure.",
+    "r1-title-names-page": "The \"launch walk\" lines are declared, not bugs (CM step 2 batch 3, A7): page_identity.rs `launch_listing_walk` names a file by its file name as a provisional name, replaced by the answerer (`name_from`) for every file the launch reads; an unreadable file keeps the file-name name, as `discover_page_name` does, and is recorded as a discovery failure.",
+    "r10-relative-real-pages": "The \"launch walk\" lines are declared, not bugs (CM step 2 batch 3, A7): page_identity.rs `launch_listing_walk` names a file by its file name as a provisional name, replaced by the answerer (`name_from`) for every file the launch reads; an unreadable file keeps the file-name name, as `discover_page_name` does, and is recorded as a discovery failure.",
+    "r10-url-real-pages": "The \"launch walk\" lines are declared, not bugs (CM step 2 batch 3, A7): page_identity.rs `launch_listing_walk` names a file by its file name as a provisional name, replaced by the answerer (`name_from`) for every file the launch reads; an unreadable file keeps the file-name name, as `discover_page_name` does, and is recorded as a discovery failure."
+  },
+  "storeK": {
+    "fixtures": {
+      "c1-counts-exclusions": [],
+      "c2-counts-date-spellings": [],
+      "c3-property-key-pages": [],
+      "c4-property-pages-excludelist": [],
+      "c5-property-pages-disabled": [],
+      "c6-markers-and-priorities": [],
+      "c7-ref-only-page-queries": [],
+      "d1-file-format-links": [],
+      "d2-title-format-links": [],
+      "d3-both-formats-alias-group": [],
+      "d4-date-named-page-file-format": [],
+      "d5-lenient-spellings": [],
+      "d6-fileless-date-parent": [],
+      "n1-legacy-codec": [],
+      "n2-triple-lowbar-codec": [],
+      "n3-org-file-links-legacy": [],
+      "n4-org-file-links-triple-lowbar": [],
+      "n5-title-differs-from-stem": [],
+      "n6-title-rename": [],
+      "n7-sync-conflict-names": [],
+      "o1-twin-file-name-before-folder": [],
+      "o1-twin-journal-day": [],
+      "o1-twin-markdown-first": [],
+      "o1-twin-title-vs-file-name": [],
+      "o2-alias-on-non-owner-twin": [],
+      "o2-alias-owner-path-order": [],
+      "o2-date-alias-on-owner": [],
+      "o2-date-alias-on-twin": [],
+      "q1-duplicate-claim": [],
+      "q1-page-and-journal-same-day": [],
+      "q6-task-and-priority-pages": [],
+      "r1-namespace-parent": [],
+      "r1-one-name-one-page": [],
+      "r1-relative-and-url-names": [],
+      "r1-title-names-page": [],
+      "r10-ref-source-alias-target": [],
+      "r10-ref-source-journal-risk": [],
+      "r10-ref-source-merge": [],
+      "r10-ref-source-own-child": [],
+      "r10-ref-source-parent-only": [],
+      "r10-ref-source-ref-only-target": [],
+      "r10-ref-source-unused": [],
+      "r10-relative-real-pages": [],
+      "r10-url-real-pages": [],
+      "r11-alias-namespace": [],
+      "r11-empty-alias-source": [],
+      "r11-empty-alias-target": [],
+      "r11-fileless-empty-alias-target": [],
+      "r11-leading-legacy-stem": [],
+      "r11-leading-title": [],
+      "r11-sparse-alias-parent": [],
+      "r12-alias-source-date": [],
+      "r12-alias-source-empty-target": [],
+      "r12-alias-source-journal": [],
+      "r12-alias-source-journal-declarer": [],
+      "r12-alias-source-journal-target": [],
+      "r12-alias-source-namespace": [],
+      "r12-alias-source-other-owner": [],
+      "r12-alias-source-own-child": [],
+      "r12-alias-source-real": [],
+      "r12-alias-source-reference-target": [],
+      "r12-alias-source-same-key": [],
+      "r12-alias-source-same-owner": [],
+      "r12-alias-source-two-declarers": [],
+      "r12-alias-source-two-empty-targets": [],
+      "r12-alias-source-two-targets": [],
+      "r12-alias-source-unused": [],
+      "r12-preamble-queries": [],
+      "r12-preamble-tag-property": [],
+      "r13-alias-edge-preview": [],
+      "r13-alias-image-conflict": [],
+      "r13-configured-date-literal": [],
+      "r13-empty-child-gains-parent": [],
+      "r13-empty-namespace-output": [],
+      "r13-empty-real-opens-self": [],
+      "r13-favorite-image-conflict": [],
+      "r13-fileless-multiple": [],
+      "r13-fixed-favorites-setting": [],
+      "r13-inactive-journal-anchor": [],
+      "r13-journal-parent-loss": [],
+      "r13-moving-child-vacates": [],
+      "r13-multiple-declarers": [],
+      "r13-org-merge-nested": [],
+      "r13-original-conflict": [],
+      "r13-own-child-chain": [],
+      "r13-plain-path-claimant-order": [],
+      "r13-priority-anchor": [],
+      "r13-protected-equal-header": [],
+      "r13-query-image-conflict": [],
+      "r13-query-output": [],
+      "r13-query-presentation-options": [],
+      "r13-rename-onto-date-iso-free": [],
+      "r13-rename-onto-date-iso-journal": [],
+      "r13-rename-onto-date-title-free": [],
+      "r13-rename-onto-date-title-journal": [],
+      "r13-rename-onto-date-underscore-free": [],
+      "r13-rename-onto-date-underscore-journal": [],
+      "r13-same-key-nested-org": [],
+      "r13-singleton-merge": [],
+      "r13-task-anchor": [],
+      "r13-transitive-component": [],
+      "r13-unrelated-twins": [],
+      "r13-unsafe-literal-safe-alternate": [],
+      "r13-unsupported-query-favorite": [],
+      "r13-virtual-capture": [],
+      "r13-whitespace-namespace-output": [],
+      "r2-alias-backlinks": [],
+      "r2-alias-chain": [],
+      "r2-journal-in-alias-group": [],
+      "r3-capital-sorts-first": [],
+      "r3-empty-own-file": [],
+      "r3-indirect-declarer": [],
+      "r3-own-file-wins": [],
+      "r3-two-declarers": [],
+      "r4-date-named-page": [],
+      "r4-journal-and-date-links": [],
+      "r5-favorites-excluded": [],
+      "r5-journal-alias": [],
+      "r6-case-only": [],
+      "r6-file-descendant": [],
+      "r6-into-namespace": [],
+      "r6-merge-self-link": [],
+      "r6-onto-alias": [],
+      "r6-onto-real-page": [],
+      "r6-ref-only-descendant": [],
+      "r6-refused-journal-risk": [],
+      "r6-rewrite-set": [],
+      "r6-task-marker-page": [],
+      "r7-alias-query": [],
+      "r7-and-not": [],
+      "r7-nested-match": [],
+      "r7-page-queries": [],
+      "r9-case-rename-onto-taken-file": [],
+      "r9-empty-alias-blank-block": [],
+      "r9-empty-alias-undeclared": [],
+      "r9-empty-alias-with-content": [],
+      "r9-journal-title": [],
+      "r9-merge-into-journal": [],
+      "r9-merge-through-alias": [],
+      "r9-own-child-alias": [],
+      "r9-own-child-page": [],
+      "r9-own-child-unused": [],
+      "random-0": [],
+      "random-1": [],
+      "random-10": [],
+      "random-100": [],
+      "random-101": [],
+      "random-102": [],
+      "random-103": [],
+      "random-104": [],
+      "random-105": [],
+      "random-106": [],
+      "random-107": [],
+      "random-108": [],
+      "random-109": [],
+      "random-11": [],
+      "random-110": [],
+      "random-111": [],
+      "random-112": [],
+      "random-113": [],
+      "random-114": [],
+      "random-115": [],
+      "random-116": [],
+      "random-117": [],
+      "random-118": [],
+      "random-119": [],
+      "random-12": [],
+      "random-120": [],
+      "random-121": [],
+      "random-122": [],
+      "random-123": [],
+      "random-124": [],
+      "random-125": [],
+      "random-126": [],
+      "random-127": [],
+      "random-128": [],
+      "random-129": [],
+      "random-13": [],
+      "random-130": [],
+      "random-131": [],
+      "random-132": [],
+      "random-133": [],
+      "random-134": [],
+      "random-135": [],
+      "random-136": [],
+      "random-137": [],
+      "random-138": [],
+      "random-139": [],
+      "random-14": [],
+      "random-140": [],
+      "random-141": [],
+      "random-142": [],
+      "random-143": [],
+      "random-144": [],
+      "random-145": [],
+      "random-146": [],
+      "random-147": [],
+      "random-148": [],
+      "random-149": [],
+      "random-15": [],
+      "random-150": [],
+      "random-151": [],
+      "random-152": [],
+      "random-153": [],
+      "random-154": [],
+      "random-155": [],
+      "random-156": [],
+      "random-157": [],
+      "random-158": [],
+      "random-159": [],
+      "random-16": [],
+      "random-160": [],
+      "random-161": [],
+      "random-162": [],
+      "random-163": [],
+      "random-164": [],
+      "random-165": [],
+      "random-166": [],
+      "random-167": [],
+      "random-168": [],
+      "random-169": [],
+      "random-17": [],
+      "random-170": [],
+      "random-171": [],
+      "random-172": [],
+      "random-173": [],
+      "random-174": [],
+      "random-175": [],
+      "random-176": [],
+      "random-177": [],
+      "random-178": [],
+      "random-179": [],
+      "random-18": [],
+      "random-180": [],
+      "random-181": [],
+      "random-182": [],
+      "random-183": [],
+      "random-184": [],
+      "random-185": [],
+      "random-186": [],
+      "random-187": [],
+      "random-188": [],
+      "random-189": [],
+      "random-19": [],
+      "random-190": [],
+      "random-191": [],
+      "random-192": [],
+      "random-193": [],
+      "random-194": [],
+      "random-195": [],
+      "random-196": [],
+      "random-197": [],
+      "random-198": [],
+      "random-199": [],
+      "random-2": [],
+      "random-20": [],
+      "random-200": [],
+      "random-201": [],
+      "random-202": [],
+      "random-203": [],
+      "random-204": [],
+      "random-205": [],
+      "random-206": [],
+      "random-207": [],
+      "random-208": [],
+      "random-209": [],
+      "random-21": [],
+      "random-210": [],
+      "random-211": [],
+      "random-212": [],
+      "random-213": [],
+      "random-214": [],
+      "random-215": [],
+      "random-216": [],
+      "random-217": [],
+      "random-218": [],
+      "random-219": [],
+      "random-22": [],
+      "random-220": [],
+      "random-221": [],
+      "random-222": [],
+      "random-223": [],
+      "random-224": [],
+      "random-225": [],
+      "random-226": [],
+      "random-227": [],
+      "random-228": [],
+      "random-229": [],
+      "random-23": [],
+      "random-230": [],
+      "random-231": [],
+      "random-232": [],
+      "random-233": [],
+      "random-234": [],
+      "random-235": [],
+      "random-236": [],
+      "random-237": [],
+      "random-238": [],
+      "random-239": [],
+      "random-24": [],
+      "random-240": [],
+      "random-241": [],
+      "random-242": [],
+      "random-243": [],
+      "random-244": [],
+      "random-245": [],
+      "random-246": [],
+      "random-247": [],
+      "random-248": [],
+      "random-249": [],
+      "random-25": [],
+      "random-250": [],
+      "random-251": [],
+      "random-252": [],
+      "random-253": [],
+      "random-254": [],
+      "random-255": [],
+      "random-256": [],
+      "random-257": [],
+      "random-258": [],
+      "random-259": [],
+      "random-26": [],
+      "random-260": [],
+      "random-261": [],
+      "random-262": [],
+      "random-263": [],
+      "random-264": [],
+      "random-265": [],
+      "random-266": [],
+      "random-267": [],
+      "random-268": [],
+      "random-269": [],
+      "random-27": [],
+      "random-270": [],
+      "random-271": [],
+      "random-272": [],
+      "random-273": [],
+      "random-274": [],
+      "random-275": [],
+      "random-276": [],
+      "random-277": [],
+      "random-278": [],
+      "random-279": [],
+      "random-28": [],
+      "random-280": [],
+      "random-281": [],
+      "random-282": [],
+      "random-283": [],
+      "random-284": [],
+      "random-285": [],
+      "random-286": [],
+      "random-287": [],
+      "random-288": [],
+      "random-289": [],
+      "random-29": [],
+      "random-290": [],
+      "random-291": [],
+      "random-292": [],
+      "random-293": [],
+      "random-294": [],
+      "random-295": [],
+      "random-296": [],
+      "random-297": [],
+      "random-298": [],
+      "random-299": [],
+      "random-3": [],
+      "random-30": [],
+      "random-31": [],
+      "random-32": [],
+      "random-33": [],
+      "random-34": [],
+      "random-35": [],
+      "random-36": [],
+      "random-37": [],
+      "random-38": [],
+      "random-39": [],
+      "random-4": [],
+      "random-40": [],
+      "random-41": [],
+      "random-42": [],
+      "random-43": [],
+      "random-44": [],
+      "random-45": [],
+      "random-46": [],
+      "random-47": [],
+      "random-48": [],
+      "random-49": [],
+      "random-5": [],
+      "random-50": [],
+      "random-51": [],
+      "random-52": [],
+      "random-53": [],
+      "random-54": [],
+      "random-55": [],
+      "random-56": [],
+      "random-57": [],
+      "random-58": [],
+      "random-59": [],
+      "random-6": [],
+      "random-60": [],
+      "random-61": [],
+      "random-62": [],
+      "random-63": [],
+      "random-64": [],
+      "random-65": [],
+      "random-66": [],
+      "random-67": [],
+      "random-68": [],
+      "random-69": [],
+      "random-7": [],
+      "random-70": [],
+      "random-71": [],
+      "random-72": [],
+      "random-73": [],
+      "random-74": [],
+      "random-75": [],
+      "random-76": [],
+      "random-77": [],
+      "random-78": [],
+      "random-79": [],
+      "random-8": [],
+      "random-80": [],
+      "random-81": [],
+      "random-82": [],
+      "random-83": [],
+      "random-84": [],
+      "random-85": [],
+      "random-86": [],
+      "random-87": [],
+      "random-88": [],
+      "random-89": [],
+      "random-9": [],
+      "random-90": [],
+      "random-91": [],
+      "random-92": [],
+      "random-93": [],
+      "random-94": [],
+      "random-95": [],
+      "random-96": [],
+      "random-97": [],
+      "random-98": [],
+      "random-99": []
+    },
+    "harnessSkipped": [],
+    "random": {},
+    "randomGraphs": 0
+  }
+}

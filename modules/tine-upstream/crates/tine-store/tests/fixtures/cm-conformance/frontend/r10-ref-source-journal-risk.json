@@ -1,0 +1,303 @@
+{
+  "backlinks": {
+    "Oct 26th, 2026": [
+      {
+        "blocks": [
+          {
+            "children": [],
+            "collapsed": false,
+            "id": "3fb2c382-2c99-8de9-a02d-183b9c95ee56",
+            "raw": "[[kb/sub]]",
+            "tags": []
+          }
+        ],
+        "kind": "page",
+        "page": "p"
+      }
+    ],
+    "kb": [
+      {
+        "blocks": [
+          {
+            "children": [],
+            "collapsed": false,
+            "id": "page-property:Journal:oct 26th, 2026",
+            "raw": "alias:: kb/sub",
+            "tags": []
+          }
+        ],
+        "kind": "journal",
+        "page": "Oct 26th, 2026"
+      },
+      {
+        "blocks": [
+          {
+            "children": [],
+            "collapsed": false,
+            "id": "3fb2c382-2c99-8de9-a02d-183b9c95ee56",
+            "raw": "[[kb/sub]]",
+            "tags": []
+          }
+        ],
+        "kind": "page",
+        "page": "p"
+      }
+    ],
+    "p": []
+  },
+  "conflicts": [],
+  "counts": [
+    [
+      [
+        "pages/p.md",
+        0
+      ],
+      [
+        "journals/2026_10_26.md",
+        1
+      ]
+    ],
+    [
+      [
+        "kb",
+        2
+      ]
+    ]
+  ],
+  "inventory": [
+    {
+      "day": null,
+      "is_journal": false,
+      "key": "kb",
+      "name": "kb",
+      "namespace_parent": true,
+      "target": {
+        "id": "pages/kb.md",
+        "kind": "absent"
+      }
+    },
+    {
+      "day": null,
+      "is_journal": false,
+      "key": "kb/sub",
+      "link": {
+        "kind": "journal",
+        "name": "Oct 26th, 2026"
+      },
+      "name": "kb/sub",
+      "namespace_excluded": true,
+      "parent": {
+        "kind": "page",
+        "name": "kb"
+      },
+      "target": {
+        "kind": "alias",
+        "owners": [
+          "journals/2026_10_26.md"
+        ]
+      }
+    },
+    {
+      "day": 20261026,
+      "is_journal": true,
+      "key": "oct 26th, 2026",
+      "name": "Oct 26th, 2026",
+      "target": {
+        "id": "journals/2026_10_26.md",
+        "kind": "existing",
+        "others": []
+      }
+    },
+    {
+      "day": null,
+      "is_journal": false,
+      "key": "p",
+      "name": "p",
+      "target": {
+        "id": "pages/p.md",
+        "kind": "existing",
+        "others": []
+      }
+    }
+  ],
+  "journalFileFormat": null,
+  "journalTitleFormat": null,
+  "keyOf": {
+    "Oct 26th, 2026": "Day 2026-10-26",
+    "kb": "kb",
+    "kb/sub": "kb/sub",
+    "p": "p"
+  },
+  "namespaceTree": [],
+  "open": {
+    "Oct 26th, 2026": {
+      "journal": [
+        "journal",
+        "Day 2026-10-26"
+      ],
+      "page": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    "kb": {
+      "journal": [
+        "journal",
+        "kb"
+      ],
+      "page": [
+        "page",
+        "kb"
+      ]
+    },
+    "kb/sub": {
+      "journal": [
+        "journal",
+        "kb/sub"
+      ],
+      "page": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    "p": {
+      "journal": [
+        "journal",
+        "p"
+      ],
+      "page": [
+        "page",
+        "p"
+      ]
+    }
+  },
+  "owner": {
+    "Oct 26th, 2026": {
+      "journal": "journals/2026_10_26.md",
+      "page": "journals/2026_10_26.md"
+    },
+    "kb": {
+      "journal": null,
+      "page": null
+    },
+    "kb/sub": {
+      "journal": null,
+      "page": "journals/2026_10_26.md"
+    },
+    "p": {
+      "journal": null,
+      "page": "pages/p.md"
+    }
+  },
+  "pages": [
+    {
+      "key": "Day 2026-10-26",
+      "kind": "journal",
+      "linkedRefs": 1,
+      "name": "Oct 26th, 2026",
+      "owner": "journals/2026_10_26.md",
+      "parent": null
+    },
+    {
+      "key": "kb",
+      "kind": "page",
+      "linkedRefs": 2,
+      "name": "kb",
+      "owner": null,
+      "parent": null
+    },
+    {
+      "key": "p",
+      "kind": "page",
+      "linkedRefs": 0,
+      "name": "p",
+      "owner": "pages/p.md",
+      "parent": null
+    }
+  ],
+  "spellings": {
+    "Oct 26th, 2026": {
+      "backend": [
+        "journal",
+        "Day 2026-10-26"
+      ],
+      "day": [
+        2026,
+        10,
+        26
+      ],
+      "model": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    "kb/sub": {
+      "backend": [
+        "journal",
+        "Day 2026-10-26"
+      ],
+      "day": null,
+      "model": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    "p": {
+      "backend": [
+        "page",
+        "p"
+      ],
+      "day": null,
+      "model": [
+        "page",
+        "p"
+      ]
+    }
+  },
+  "tree": [
+    {
+      "children": [],
+      "page": [
+        "journal",
+        "Day 2026-10-26"
+      ]
+    },
+    {
+      "children": [],
+      "page": [
+        "page",
+        "p"
+      ]
+    },
+    {
+      "children": [],
+      "page": [
+        "page",
+        "kb"
+      ]
+    }
+  ],
+  "treeParent": [
+    {
+      "page": [
+        "journal",
+        "Day 2026-10-26"
+      ],
+      "parent": null
+    },
+    {
+      "page": [
+        "page",
+        "kb"
+      ],
+      "parent": null
+    },
+    {
+      "page": [
+        "page",
+        "p"
+      ],
+      "parent": null
+    }
+  ]
+}

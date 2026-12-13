@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "page.tine.favorite-tree",
+  "name": "Favorite tree quick filters",
+  "version": "0.2.0",
+  "apiVersion": "0.2",
+  "description": "Read a page's tags:: (or configured hierarchy property) as its parents, cycle saved Linked References filter combinations, and pin the page's Logseq fixed:: order.",
+  "author": "Tine community",
+  "license": "MIT",
+  "source": "https://github.com/martinkoutecky/tine/tree/master/community-plugins/favorite-tree",
+  "entry": "plugin.wasm",
+  "platforms": ["desktop"],
+  "capabilities": [
+    "commands.register",
+    "graph.write.block",
+    "settings.read"
+  ],
+  "contributions": {
+    "commands": [
+      {
+        "id": "cycle-filter",
+        "title": "Favorite tree: next quick filter",
+        "description": "Apply the next quick-filters:: combination to this page's filters:: property."
+      },
+      {
+        "id": "save-filter",
+        "title": "Favorite tree: save current filters",
+        "description": "Append the current positive Linked References filters to this page's quick-filters:: property."
+      },
+      {
+        "id": "pin-order",
+        "title": "Favorite tree: pin this page",
+        "description": "Write fixed:: with the Pin order setting so Logseq's Favorite Tree sorts this page."
+      },
+      {
+        "id": "unpin-order",
+        "title": "Favorite tree: unpin this page",
+        "description": "Remove the page's fixed:: order property."
+      },
+      {
+        "id": "show-parents",
+        "title": "Favorite tree: show parent pages",
+        "description": "Read the tags:: property (or the configured Hierarchy property) as [[page]] parent links and report them."
+      }
+    ]
+  },
+  "settings": [
+    {
+      "key": "default-order",
+      "type": "number",
+      "label": "Pin order",
+      "description": "The fixed:: value written by Pin this page. Lower values sort first in Logseq's Favorite Tree.",
+      "default": 0,
+      "min": 0,
+      "max": 9999,
+      "step": 1
+    },
+    {
+      "key": "hierarchy-property",
+      "type": "string",
+      "label": "Hierarchy property",
+      "description": "Page property whose [[page]] links are this page's parents, as in Logseq's Favorite Tree. The default, tags, is also what Tine's Tagged Pages reads.",
+      "default": "tags",
+      "maxLength": 80
+    }
+  ],
+  "portedFrom": {
+    "ecosystem": "logseq",
+    "name": "logseq-plugin-favorite-tree",
+    "source": "https://github.com/sethyuan/logseq-plugin-favorite-tree",
+    "revision": "v1.2.1 dist bundle sha256:658be0dbf48063fe72bc8a6053770d282d913ee1e3304224018a99aca30e30d9",
+    "license": "Unknown (no LICENSE file in the archived v1.2.1 package)",
+    "authors": ["sethyuan"],
+    "relationship": "behavioral-port"
+  },
+  "aiDevelopment": "primary"
+}

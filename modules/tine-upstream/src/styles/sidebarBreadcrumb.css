@@ -1,0 +1,171 @@
+/* Sidebar heading outline: the file name is the section header, headings form
+ * the tree below it. Nested lists supply the level rails; each row is a quiet
+ * line. */
+.sidebar-breadcrumb-tree {
+  /* H1 sits under the file name; deeper levels add their own rails. */
+  padding: 2px 0 4px 13px;
+}
+
+/* The generic nav section indents its content; the file name is the root, so
+ * the outline starts at the section's own edge. */
+.nav-section.sidebar-breadcrumb > .sidebar-breadcrumb-tree {
+  margin-inline-start: 0;
+}
+
+.sidebar-breadcrumb-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-breadcrumb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sidebar-breadcrumb-branch {
+  position: relative;
+  min-width: 0;
+}
+
+.sidebar-breadcrumb-list .sidebar-breadcrumb-list {
+  margin-inline-start: 7px;
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid var(--border-color);
+}
+
+.sidebar-breadcrumb-list .sidebar-breadcrumb-list > .sidebar-breadcrumb-branch::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -8px;
+  top: 12px;
+  width: 7px;
+  height: 1px;
+  background: var(--border-color);
+  pointer-events: none;
+}
+
+.sidebar-breadcrumb-row {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.sidebar-breadcrumb-row:hover {
+  color: var(--text-primary);
+  background: var(--bg-tertiary, var(--bg-hover, color-mix(in srgb, var(--text-primary) 8%, transparent)));
+}
+
+.sidebar-breadcrumb-row.current {
+  color: var(--text-primary);
+  font-weight: 600;
+  background: var(--bg-tertiary, var(--bg-hover, color-mix(in srgb, var(--text-primary) 8%, transparent)));
+}
+
+.sidebar-breadcrumb-main {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 3px 6px 3px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sidebar-breadcrumb-main:focus-visible,
+.sidebar-breadcrumb-caret:focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: -1px;
+  border-radius: 3px;
+}
+
+.sidebar-breadcrumb-caret,
+.sidebar-breadcrumb-caret-spacer {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 24px;
+}
+
+.sidebar-breadcrumb-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.sidebar-breadcrumb-caret:hover {
+  color: var(--text-primary);
+}
+
+.sidebar-breadcrumb-caret-icon {
+  margin-inline-end: 0;
+}
+
+.sidebar-breadcrumb-caret-icon .triangle {
+  width: 10px;
+  height: 10px;
+}
+
+.sidebar-breadcrumb-level {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  padding: 0 3px;
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  color: var(--text-muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+  letter-spacing: 0.02em;
+}
+
+.sidebar-breadcrumb-row.current .sidebar-breadcrumb-level {
+  border-color: var(--text-secondary);
+  color: var(--text-primary);
+}
+
+/* Heading levels keep the outline scannable without turning the sidebar into a
+ * second document: the top levels carry weight, deeper levels stay quiet. */
+.sidebar-breadcrumb-row[data-heading="1"]:not(.current) {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.sidebar-breadcrumb-row[data-heading="2"]:not(.current) {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.sidebar-breadcrumb-row[data-heading="3"]:not(.current) {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.sidebar-breadcrumb-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

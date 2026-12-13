@@ -1,0 +1,199 @@
+[package]
+autotests = false
+name = "tine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+name = "tine_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+serde_json = { workspace = true }
+
+# `custom-protocol` switches the app from dev mode (load the frontend from the
+# Vite dev server at devUrl) to prod mode (serve the embedded `dist/` over the
+# tauri:// protocol). The Tauri CLI enables this on `tauri build`; a bare
+# `cargo build --release` does NOT — so release binaries MUST be built with
+# `--features custom-protocol`, else they show "Could not connect to localhost".
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+# `image-png` supports the clipboard plugin's PNG image resources.
+# `devtools` ships the WebKit/WebView inspector in RELEASE builds too (it's on by
+# default only in debug), so users can open it for theme/CSS debugging (GH #31).
+tauri = { version = "2", features = ["image-png", "devtools"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-process = "2"
+serde = { workspace = true }
+uuid = { workspace = true }
+serde_json = { workspace = true }
+# Asset write commands receive bytes as base64 (a single compact string) instead
+# of a JSON number[] (~4-5x payload + a giant per-element parse on the UI thread).
+base64 = "0.22"
+cap-std = "4.0.2"
+same-file = "1.0.6"
+notify = "6"
+sha2 = "0.10"
+# Zip launch backups (backup/archive.rs): raw Deflate through the pure-Rust
+# miniz_oxide backend only, no C codec on any target.
+flate2 = { version = "1.1.9", default-features = false, features = ["rust_backend"] }
+ed25519-dalek = "2"
+# Handle-relative no-replace restore publication on Unix-family platforms.
+libc = "0.2"
+# Resolve the app-data dir before the Tauri app (and its `path()` API) exists, so
+# the identifier-rename migration can run BEFORE the webview creates its store.
+# `dirs::data_dir()` is the exact base Tauri v2's `app_data_dir()` joins the id onto.
+dirs = "6"
+# One schema owns parsing, --help, man pages and the forwarded-launch request
+# (ADR 0068 on master; the hand-rolled parser split those across three places).
+clap = { version = "4.5", features = ["derive", "env"] }
+tine-core = { path = "../crates/tine-core" }
+tine-guide = { path = "../crates/tine-guide" }
+# The logbook's local timestamp for a command-line marker transition (as the window's Date).
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tine-store = { path = "../crates/tine-store" }
+tine-graph-features = { path = "../crates/tine-graph-features" }
+# data_home: probe the app-data home with an unnamed temporary file (og I1a).
+tempfile = "3"
+# Quick share's device-flow poll waits (DESIGN §3.4); tokio is already in the
+# lock through tauri and reqwest. Smart git HTTP runs async reqwest IO on one
+# private multi-thread runtime while libgit2 stays on the dedicated blocking
+# git thread; bytes shares buffered retry bodies without duplicating a push
+# pack. TLS/proxy are target-defined below.
+tokio = { version = "1", default-features = false, features = ["time", "sync", "rt-multi-thread"] }
+bytes = "1"
+# Git autocommit, sync, seen and CLI runs on all five shipped targets (ADR 0078
+# slices 1-3, D-20261028-GM). libgit2 per git-sync G7, vendored, no built-in
+# https/ssh (git sync registers reqwest HTTPS); libgit2-sys for
+# GIT_OPT_ENABLE_FSYNC_GITDIR, which git2 does not expose (spike §9.5: history
+# writes must fsync).
+git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
+libgit2-sys = "0.18"
+
+[dev-dependencies]
+clap_mangen = "0.2"
+# lib.rs: a mock-runtime window to prove Quick Capture survives a close request (GH #967).
+tauri = { version = "2", features = ["test"] }
+# backup/tests.rs: NFC/NFD page names in a zip round trip.
+unicode-normalization = "0.1"
+tine-store = { path = "../crates/tine-store", features = ["test-faults"] }
+# host_retirement.rs and the quick-share tests call GF test-support helpers.
+tine-graph-features = { path = "../crates/tine-graph-features", features = ["test-faults"] }
+
+# Mobile + Windows: open http/mailto URLs via the OS — an ACTION_VIEW Intent on
+# Android (GH #49), ShellExecute on Windows (GH #215; `explorer <url>` opens a
+# File Explorer window instead of the browser). Linux/macOS spawn
+# xdg-open/open directly (env-scrubbed) in platform::open_external.
+[target.'cfg(any(target_os = "android", target_os = "ios", target_os = "windows"))'.dependencies]
+tauri-plugin-opener = "2"
+
+# iOS graph-folder picker (UIDocumentPicker over Tine's own Documents and iCloud
+# containers). Build-only crate: its build script compiles the Swift package;
+# src/ios_folder_picker.rs keeps its rlib in the link graph.
+[target.'cfg(target_os = "ios")'.dependencies]
+tine-ios-folder-picker-native = { path = "ios-folder-picker-native" }
+# iOS native integrations (ADR 0073): share inbox location, Core Spotlight,
+# quick-action and Spotlight routing. Build-only crate, kept in the link by
+# src/native_integrations.rs.
+tine-ios-native-integrations = { path = "ios-native-integrations" }
+
+# GH #701: SIGTERM/SIGHUP/SIGINT run an orderly Quit (src/quit_signal.rs).
+# Already in Cargo.lock through tokio; pinned to the version it resolves.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+signal-hook-registry = "=1.4.8"
+
+# Quick share's GitHub transport (DESIGN §3.3) on Linux, macOS, Android and
+# iOS: rustls with the platform verifier and the ring provider, the updater's
+# own rustls stack (no aws-lc). Android's JVM hook and AAR are wired below
+# and in android_quick_share_tls.rs. Windows is declared below.
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "android", target_os = "ios"))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Match reqwest's locked verifier; this initializes its process-global JVM
+# context. Gradle locates the matching Kotlin AAR through cargo metadata.
+# Linux, macOS, Windows and iOS require no Android initialization or JNI.
+rustls-platform-verifier = { version = "=0.7.0", default-features = false }
+jni = { version = "0.22.4", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+clipboard-win = "5.4.1"
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_System_Console", "Win32_Storage_Packaging_Appx", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_Com", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_System_IO", "Win32_System_Pipes"] }
+# Already enabled by the desktop dependency graph; make the pipe adapter's
+# runtime and networking requirements explicit on Windows.
+tokio = { version = "1", default-features = false, features = ["net", "rt-multi-thread", "time"] }
+# Windows uses Schannel through native-tls: the default rustls transport does
+# not inherit every Windows network/certificate policy and failed before
+# fetching latest.json on an otherwise-online Windows 11 system (GH #241).
+tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "zip"] }
+# The updater disables Reqwest defaults; opt back into Reqwest's Windows
+# system-proxy reader so it follows the same route as WebView2 and the browser
+# instead of consulting only proxy environment variables (GH #241).
+# Quick share's GitHub transport (DESIGN §3.3) takes the same Windows route:
+# Schannel through native-tls plus the system proxy. Pinned by the guard test
+# `quick_share_tls_is_declared_for_every_shipped_target`.
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# System tray (GH #625): desktop only, so the feature is requested only here.
+# `tray-icon` was already in Cargo.lock as tauri's optional dependency; on
+# Linux it dlopens libayatana-appindicator at run time (no link-time need).
+# LOAD-BEARING PLACEMENT: tauri-cli reads only `[dependencies].tauri` features
+# (and `app.trayIcon` in tauri.conf.json). Finding `tray-icon` there makes it add
+# a hard `Depends` on libayatana-appindicator3 to the .deb/.rpm and bundle the
+# .so into the AppImage; this target table is invisible to it, which keeps the
+# library a `recommends` (src/trayPackaging.guard.test.ts fails on a move).
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-window-state = "2"
+tauri-plugin-single-instance = "2"
+# Read OS-native copied-file lists (CF_HDROP / NSPasteboard file URLs /
+# text/uri-list), with a bounded bitmap alongside the original file on copy.
+clipboard-rs = { version = "0.3.5", default-features = false, features = ["image", "wayland"] }
+# In-app self-update (Win/Linux; macOS stays manual — unsigned). The updater
+# verifies each artifact against `plugins.updater.pubkey` (minisign); process lets
+# the frontend relaunch after `downloadAndInstall()`. See docs/adr + release.yml.
+# The updater itself is declared per transport below; the guard test
+# `updater_transport_is_declared_for_every_desktop_target` (src/lib.rs) pins it.
+
+# Linux/macOS keep the established rustls transport. Mobile does not compile
+# or expose the updater.
+[target.'cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))'.dependencies]
+tauri-plugin-updater = "2"
+
+# Linux/WebKitGTK only: enable the webview's native spell checker (enchant +
+# hunspell). Pinned to the exact version wry already resolves so the
+# `PlatformWebview::inner()` WebView type unifies. Other platforms' webviews
+# spellcheck via the textarea attribute alone, so no equivalent dep is needed.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "=2.0.2"
+# Inspect the actual GTK display backend before deciding whether WebKit's
+# inspector should detach. Native Wayland currently renders detached inspector
+# contents black on Fedora/WebKitGTK, while X11/XWayland does not.
+gtk = "0.18.2"
+# Set xdg_toplevel.app_id per native Wayland window without turning GTK into a
+# competing single-instance router (which would swallow `tine --capture`).
+gdkwayland-sys = { version = "0.18.2", features = ["v3_24_22"] }
+# A secondary X11 launch can initialize GTK/Xlib work on more than one thread
+# while the single-instance plugin forwards `--capture`. XInitThreads must run
+# before any GTK/Xlib call or XCB can abort the short-lived forwarder.
+x11 = { version = "2.21.0", features = ["xlib"] }
+# SIGKILL WebKitGTK's helper subprocesses at quit so they don't run their GL/EGL
+# driver atexit teardown (which double-frees → SIGABRT coredump on many Mesa/driver
+# combos). See platform::kill_webkit_children and GH #28.
+
+[target.'cfg(windows)'.dev-dependencies]
+# Keep auto-started serve descendants inside the integration test's cleanup guard.
+windows-sys = { version = "0.61.2", features = ["Win32_System_JobObjects", "Win32_System_Diagnostics_ToolHelp"] }
+
+# Keep all integration cases in one linked executable.
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

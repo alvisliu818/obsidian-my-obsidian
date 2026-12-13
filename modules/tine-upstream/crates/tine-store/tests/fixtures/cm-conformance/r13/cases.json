@@ -1,0 +1,293 @@
+[
+  {
+    "name": "r13-multiple-declarers",
+    "files": {
+      "pages/A.md": "- source\n",
+      "pages/B.md": "alias:: X\n\n- B body\n",
+      "pages/C.md": "alias:: X\n\n- C body\n"
+    }
+  },
+  {
+    "name": "r13-transitive-component",
+    "files": {
+      "pages/A.md": "- source\n",
+      "pages/B.md": "alias:: X, Y\n\n- B body\n",
+      "pages/C.md": "alias:: Y\n\n- C body\n"
+    }
+  },
+  {
+    "name": "r13-unsafe-literal-safe-alternate",
+    "files": {
+      "pages/A.md": "- source [[A/x]]\n",
+      "pages/B.md": "alias:: X\n\n- B body\n",
+      "pages/X%2Fx.md": "- stationary\n"
+    }
+  },
+  {
+    "name": "r13-fileless-multiple",
+    "files": {
+      "pages/R.md": "- [[A]]\n",
+      "pages/B.md": "alias:: X\n\n- B\n",
+      "pages/C.md": "alias:: X\n\n- C\n"
+    }
+  },
+  {
+    "name": "r13-singleton-merge",
+    "files": {
+      "pages/A.md": "- first\n",
+      "pages/B.md": "- second\n"
+    }
+  },
+  {
+    "name": "r13-own-child-chain",
+    "files": {
+      "pages/A.md": "- root\n",
+      "pages/A%2Fx.md": "- child [[A/x/y]]\n"
+    }
+  },
+  {
+    "name": "r13-virtual-capture",
+    "files": {
+      "pages/A.md": "- [[A/x]]\n",
+      "pages/B%2Fx.md": "- stationary\n"
+    }
+  },
+  {
+    "name": "r13-moving-child-vacates",
+    "files": {
+      "pages/A.md": "- [[A/x/y]]\n",
+      "pages/A%2Fx%2Fy.md": "- moving\n"
+    }
+  },
+  {
+    "name": "r13-task-anchor",
+    "files": {
+      "pages/TODO.md": "- page\n",
+      "pages/R.md": "- TODO [[TODO]]\n"
+    }
+  },
+  {
+    "name": "r13-priority-anchor",
+    "files": {
+      "pages/A.md": "- page\n",
+      "pages/R.md": "- [#A] [[A]]\n"
+    }
+  },
+  {
+    "name": "r13-inactive-journal-anchor",
+    "files": {
+      "pages/P.md": "title:: Oct 26th, 2026\n\n- active\n",
+      "journals/2026_10_26.md": "- inactive\n"
+    }
+  },
+  {
+    "name": "r13-original-conflict",
+    "files": {
+      "pages/A.md": "- first\n",
+      "pages/Z.md": "title:: A\n\n- second\n"
+    }
+  },
+  {
+    "name": "r13-alias-image-conflict",
+    "files": {
+      "pages/A.md": "- source\n",
+      "pages/O.md": "alias:: A/x\n\n- O\n",
+      "pages/P.md": "title:: B/x\n\n- first\n",
+      "pages/Q.md": "title:: B/x\n\n- second\n"
+    }
+  },
+  {
+    "name": "r13-query-image-conflict",
+    "files": {
+      "pages/A.md": "- source\n",
+      "pages/R.md": "- {{query (page \"A/x\")}}\n",
+      "pages/P.md": "title:: B/x\n\n- first\n",
+      "pages/Q.md": "title:: B/x\n\n- second\n"
+    }
+  },
+  {
+    "name": "r13-favorite-image-conflict",
+    "files": {
+      "pages/A.md": "- source\n",
+      "pages/P.md": "title:: B/x\n\n- first\n",
+      "pages/Q.md": "title:: B/x\n\n- second\n"
+    },
+
+    "config": {
+      "edn": [
+        ":favorites [\"A/x\"]"
+      ]
+    }
+  },
+  {
+    "name": "r13-unrelated-twins",
+    "files": {
+      "pages/A.md": "- source\n",
+      "pages/P.md": "title:: Z\n\n- first [[Visible]]\n",
+      "pages/Q.md": "title:: Z\nalias:: Hidden\n\n- second [[Masked]]\n"
+    }
+  },
+  {
+    "name": "r13-empty-real-opens-self",
+    "files": {
+      "pages/A.md": "alias:: B\n\n- owner\n",
+      "pages/B.md": ""
+    },
+    "navigate": [
+      "B"
+    ]
+  },
+  {
+    "name": "r13-empty-child-gains-parent",
+    "files": {
+      "pages/A.md": "- source\n",
+      "pages/B%2Fx.md": ""
+    }
+  },
+  {
+    "name": "r13-same-key-nested-org",
+    "files": {
+      "pages/nested/physical.org": "#+TITLE: Alpha\n* prose `[[Alpha]]` [[Alpha]]\n"
+    }
+  },
+  {
+    "name": "r13-alias-edge-preview",
+    "files": {
+      "pages/A.md": "alias:: Z\n\n- source\n",
+      "pages/B.md": "alias:: X\n\n- B\n",
+      "pages/R.md": "- [[Z]]\n"
+    }
+  },
+  {
+    "name": "r13-journal-parent-loss",
+    "files": {
+      "journals/2026_10_26.md": "alias:: A/x\n\n- [[A/x]]\n",
+      "pages/R.md": "- [[A]]\n"
+    }
+  },
+  {
+    "name": "r13-protected-equal-header",
+    "files": {
+      "pages/A.md": "same:: equal\nalias:: X\n\n- source `[[A]]`\n",
+      "pages/B.md": "same:: equal\n\n- destination\n"
+    }
+  },
+  {
+    "name": "r13-query-output",
+    "files": {
+      "pages/A.md": "- [[A/x]]\n  - child\n",
+      "pages/R.md": "- {{query (and [[A]] (not (page \"Other\")))}}\n- {{tine-query @page and name = 'A'}}\n"
+    },
+    "queries": [
+      {
+        "anchor": "block",
+        "q": {
+          "not": {
+            "refs": "Other"
+          }
+        }
+      },
+      {
+        "anchor": "page",
+        "q": {
+          "name": "A"
+        }
+      }
+    ]
+  },
+  {
+    "name": "r13-configured-date-literal",
+    "files": {
+      "pages/2026-11-06.md": "- ordinary\n",
+      "journals/2026_11_06.md": "alias:: Today\n\n- journal\n",
+      "pages/R.md": "- [[2026-11-06]] [[Nov 6th, 2026]] [[Today]]\n"
+    },
+    "navigate": [
+      "2026-11-06",
+      "Nov 6th, 2026",
+      "Today"
+    ]
+  },
+  {
+    "name": "r13-org-merge-nested",
+    "files": {
+      "pages/nested/A.org": "#+TITLE: A\n* source [[A]]\n",
+      "pages/nested/B.org": "#+TITLE: B\n* destination\n"
+    }
+  },
+  {
+    "name": "r13-unsupported-query-favorite",
+    "files": {
+      "pages/R.md": "- {{query (page \"Absent\")}}\n"
+    },
+    "config": {
+      "edn": [
+        ":favorites [\"Absent\"]"
+      ]
+    }
+  },
+  {
+    "name": "r13-plain-path-claimant-order",
+    "files": {
+      "pages/A.org": "#+TITLE: Same\n* [[Visible]]\n",
+      "pages/Same.md": "- [[Hidden]]\n"
+    },
+    "navigate": [
+      "Same",
+      "Visible",
+      "Hidden"
+    ]
+  },
+  {
+    "name": "r13-fixed-favorites-setting",
+    "files": {
+      "pages/Favorites.md": "- [[Target]]\n",
+      "pages/R.md": "- [[Favorites/virtual]]\n"
+    },
+    "favoritesPage": "Favorites",
+    "config": {
+      "edn": [
+        ":favorites [\"Favorites\" \"Favorites/virtual\"]"
+      ]
+    }
+  },
+  {
+    "name": "r13-query-presentation-options",
+    "files": {
+      "pages/A.md": "related:: [[Target]]\n\nProse [[Target]]\n\n- [[Target]]\n  - [[Target]]\n"
+    },
+    "queries": [
+      {
+        "anchor": "block",
+        "q": {
+          "refs": "Target"
+        }
+      },
+      {
+        "anchor": "block",
+        "q": {
+          "refs": "Target"
+        },
+        "tine": "[[Target]] {:remove-block-children? false}"
+      }
+    ]
+  },
+  {
+    "name": "r13-empty-namespace-output",
+    "files": {
+      "pages/A.md": ""
+    }
+  },
+  {
+    "name": "r13-whitespace-namespace-output",
+    "files": {
+      "pages/A.md": " \n\t"
+    }
+  },
+  {"name": "r13-rename-onto-date-underscore-free", "files": {"pages/Foo.md": "- foo body\n", "pages/r.md": "- see [[Foo]]\n- day [[2026_11_02]] [[2026-11-02]] [[Nov 2nd, 2026]]\n"}, "navigate": ["2026_11_02", "2026-11-02", "Nov 2nd, 2026"]},
+  {"name": "r13-rename-onto-date-iso-free", "files": {"pages/Foo.md": "- foo body\n", "pages/r.md": "- see [[Foo]]\n- day [[2026_11_02]] [[2026-11-02]] [[Nov 2nd, 2026]]\n"}, "navigate": ["2026_11_02", "2026-11-02", "Nov 2nd, 2026"]},
+  {"name": "r13-rename-onto-date-title-free", "files": {"pages/Foo.md": "- foo body\n", "pages/r.md": "- see [[Foo]]\n- day [[2026_11_02]] [[2026-11-02]] [[Nov 2nd, 2026]]\n"}, "navigate": ["2026_11_02", "2026-11-02", "Nov 2nd, 2026"]},
+  {"name": "r13-rename-onto-date-underscore-journal", "files": {"pages/Foo.md": "- foo body\n", "pages/r.md": "- see [[Foo]]\n- day [[2026_11_02]] [[2026-11-02]] [[Nov 2nd, 2026]]\n", "journals/2026_11_02.md": "- day body\n"}, "navigate": ["2026_11_02", "2026-11-02", "Nov 2nd, 2026"]},
+  {"name": "r13-rename-onto-date-iso-journal", "files": {"pages/Foo.md": "- foo body\n", "pages/r.md": "- see [[Foo]]\n- day [[2026_11_02]] [[2026-11-02]] [[Nov 2nd, 2026]]\n", "journals/2026_11_02.md": "- day body\n"}, "navigate": ["2026_11_02", "2026-11-02", "Nov 2nd, 2026"]},
+  {"name": "r13-rename-onto-date-title-journal", "files": {"pages/Foo.md": "- foo body\n", "pages/r.md": "- see [[Foo]]\n- day [[2026_11_02]] [[2026-11-02]] [[Nov 2nd, 2026]]\n", "journals/2026_11_02.md": "- day body\n"}, "navigate": ["2026_11_02", "2026-11-02", "Nov 2nd, 2026"]}
+]

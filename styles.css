@@ -66679,7 +66679,7 @@ div.dataview-error-box {
 }
 
 /* ==================== LLM Hub (modules/llm-hub) ==================== */
-/* 上游 takeshy（MIT）整仓嵌套在 modules/llm-hub，本段是它的 styles.css 原文。
+/* 上游 takeshy（MIT）源码随主仓跟踪在 modules/llm-hub，本段是它的 styles.css 原文。
    不要手改这里：改 modules/llm-hub/styles.source.css 后在上游仓 npm run build，
    再跑 node scripts/merge-llm-hub-styles.mjs 重新合并。 */
 /* LLM Hub Plugin Styles */
