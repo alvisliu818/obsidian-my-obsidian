@@ -88,6 +88,11 @@ export class ExternalSyncService {
     return this.router.resolveExternal(path) !== null;
   }
 
+  /** The real local path behind an external path, for opening apps. */
+  absolutePath(path: string): string | null {
+    return this.resolveEnabled(path)?.absPath ?? null;
+  }
+
   /** Resolve a path only when its root is enabled; disabled roots are not read. */
   private resolveEnabled(path: string): ReturnType<LocalIoRouter["resolveExternal"]> {
     const resolved = this.router.resolveExternal(path);

@@ -1,7 +1,8 @@
 import { App, Modal, Notice, TFile } from "obsidian";
 import type { SyncHistoryItem } from "../types";
 import type { SyncHistoryService } from "../history/sync-history-service";
-import { computeLineDiff } from "./sync-log-modal";
+import { buildTextDiff, inlineDiff, type TextDiffLine } from "./text-diff";
+import { openDiffInVSCode } from "./vscode-diff";
 import { t } from "../i18n";
 
 type Tab = "before" | "after" | "diff";
@@ -76,6 +77,26 @@ export class SyncHistoryModal extends Modal {
       if (file instanceof TFile) void this.app.workspace.getLeaf(false).openFile(file);
       else new Notice(t("history.fileMissing", { path: this.item.path }));
     });
+    if (this.item.isText && (this.item.beforePath || this.item.afterPath || this.item.op !== "added")) {
+      const vscode = actions.createEl("button", { text: t("history.vscodeDiff") });
+      vscode.addEventListener("click", () => {
+        void (async () => {
+          const before = this.item.beforePath ? this.history.absolutePath(this.item.beforePath) : null;
+          // A deletion's "after" is the current copy when a delete/edit
+          // conflict kept it; otherwise the helper uses an empty file.
+          const after = this.history.absolutePath(this.item.afterPath ?? this.item.path);
+          const result = await openDiffInVSCode(before, after);
+          if (result.ok) return;
+          const message =
+            result.reason === "unsupported"
+              ? t("history.vscodeUnsupported")
+              : result.reason === "missing"
+                ? t("history.vscodeMissing")
+                : t("history.vscodeLaunchFailed");
+          new Notice(message);
+        })();
+      });
+    }
     const copy = actions.createEl("button", { text: t("history.copyPath") });
     copy.addEventListener("click", () => {
       void navigator.clipboard.writeText(this.item.path);
@@ -127,13 +148,81 @@ export class SyncHistoryModal extends Modal {
     }
     const oldText = before ? new TextDecoder().decode(before) : "";
     const newText = after ? new TextDecoder().decode(after) : "";
-    const diff = computeLineDiff(oldText, newText);
-    const diffEl = container.createDiv({ cls: "sync-log-diff" });
-    for (const line of diff) {
-      const row = diffEl.createDiv({ cls: `sync-log-diff-line sync-log-diff-${line.type}` });
-      const prefix = line.type === "add" ? "+" : line.type === "remove" ? "-" : " ";
-      row.setText(`${prefix} ${line.content}`);
+    const diff = buildTextDiff(oldText, newText);
+
+    if (diff.tooLarge) {
+      container.createEl("p", { text: t("history.diffTooLarge"), cls: "sync-log-modal-error" });
+      return;
     }
+    if (diff.hunks.length === 0) {
+      container.createEl("p", { text: t("history.diffNoChanges"), cls: "lan-sync-muted" });
+      return;
+    }
+
+    const diffEl = container.createDiv({ cls: "sync-history-diff" });
+    const fileHead = diffEl.createDiv({ cls: "sync-diff-file-head" });
+    fileHead.createSpan({ text: `--- a/${this.item.path}`, cls: "sync-diff-file-old" });
+    fileHead.createSpan({ text: `+++ b/${this.item.path}`, cls: "sync-diff-file-new" });
+    fileHead.createSpan({
+      text: t("history.diffStats", { added: diff.added, removed: diff.removed }),
+      cls: "sync-diff-stats",
+    });
+
+    for (const hunk of diff.hunks) {
+      const hunkEl = diffEl.createDiv({ cls: "sync-diff-hunk" });
+      hunkEl.createDiv({ text: hunk.header, cls: "sync-diff-hunk-head" });
+      for (let i = 0; i < hunk.lines.length; i++) {
+        const line = hunk.lines[i];
+        // A removed line followed by an added one is the pair git would
+        // word-diff: highlight only the characters that changed.
+        const next = hunk.lines[i + 1];
+        if (line.type === "remove" && next?.type === "add") {
+          const inline = inlineDiff(line.content, next.content);
+          this._renderDiffLine(hunkEl, line, inline);
+          this._renderDiffLine(hunkEl, next, inline);
+          i++;
+        } else {
+          this._renderDiffLine(hunkEl, line);
+        }
+      }
+    }
+  }
+
+  private _renderDiffLine(
+    parent: HTMLElement,
+    line: TextDiffLine,
+    inline?: ReturnType<typeof inlineDiff>,
+  ): void {
+    const row = parent.createDiv({ cls: `sync-diff-line sync-diff-${line.type}` });
+    row.createSpan({
+      text: line.oldLine !== undefined ? String(line.oldLine) : "",
+      cls: "sync-diff-no sync-diff-no-old",
+    });
+    row.createSpan({
+      text: line.newLine !== undefined ? String(line.newLine) : "",
+      cls: "sync-diff-no sync-diff-no-new",
+    });
+    const sign = line.type === "add" ? "+" : line.type === "remove" ? "-" : " ";
+    row.createSpan({ text: sign, cls: "sync-diff-sign" });
+    const text = row.createSpan({ cls: "sync-diff-text" });
+    if (!inline) {
+      text.setText(line.content);
+      return;
+    }
+    text.appendText(inline.prefix);
+    const changed =
+      line.type === "remove"
+        ? inline.oldChanged
+        : line.type === "add"
+          ? inline.newChanged
+          : "";
+    if (changed) {
+      text.createSpan({
+        text: changed,
+        cls: line.type === "remove" ? "sync-diff-inline-remove" : "sync-diff-inline-add",
+      });
+    }
+    text.appendText(inline.suffix);
   }
 
   private _opLabel(): string {

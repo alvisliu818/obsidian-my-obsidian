@@ -57,6 +57,17 @@ export class SyncHistoryService {
     return this.sessions;
   }
 
+  /** A vault or external history path as a real path for desktop apps. */
+  absolutePath(path: string): string | null {
+    if (this.deps.external.isExternal(path)) {
+      return this.deps.external.absolutePath(path);
+    }
+    const adapter = this.deps.vault.adapter as { getBasePath?: () => string };
+    const base = adapter.getBasePath?.();
+    if (!base) return null;
+    return `${base.replace(/[\\/]+$/, "")}/${path.replace(/^[/\\]+/, "")}`;
+  }
+
   async loadFromDisk(): Promise<void> {
     const adapter = this.deps.vault.adapter;
     if (!adapter?.read) return;

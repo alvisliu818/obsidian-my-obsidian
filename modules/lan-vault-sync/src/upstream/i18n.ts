@@ -227,6 +227,13 @@ const en = {
   "history.conflict": "Conflict",
   "history.search": "Search file paths...",
   "history.archive": "Archive: {path}",
+  "history.diffStats": "+{added} −{removed}",
+  "history.diffNoChanges": "No differences",
+  "history.diffTooLarge": "The file is too large for a line-level diff; open it in VS Code instead.",
+  "history.vscodeDiff": "Open diff in VS Code",
+  "history.vscodeUnsupported": "Opening a diff in VS Code is only available on desktop.",
+  "history.vscodeMissing": "No comparable version file was found.",
+  "history.vscodeLaunchFailed": "Could not start VS Code. Check that the `code` command is installed.",
 };
 
 export type I18nKey = keyof typeof en;
@@ -445,6 +452,13 @@ const zh: Record<I18nKey, string> = {
   "history.conflict": "冲突",
   "history.search": "搜索文件路径…",
   "history.archive": "归档：{path}",
+  "history.diffStats": "+{added} 行 −{removed} 行",
+  "history.diffNoChanges": "没有差异",
+  "history.diffTooLarge": "文件过大，已跳过逐行对比；可用 VS Code 打开完整差异。",
+  "history.vscodeDiff": "在 VS Code 中对比",
+  "history.vscodeUnsupported": "仅桌面端支持用 VS Code 打开差异",
+  "history.vscodeMissing": "没有找到可对比的版本文件",
+  "history.vscodeLaunchFailed": "无法启动 VS Code，请确认已安装 `code` 命令。",
 };
 
 export type Lang = "en" | "zh";
