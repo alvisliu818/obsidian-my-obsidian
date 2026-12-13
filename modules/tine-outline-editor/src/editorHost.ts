@@ -45,6 +45,8 @@ export class TineEditorHost {
   private readonly onWindowResize = () => this.syncGeometry();
   private warming = false;
   private disposed = false;
+  /** 用户关掉过的页；下次重开先让前端 forget，避免旧 working set 挡住同一物理页。 */
+  private readonly closedPaths = new Set<string>();
   /** Why the last page switch was refused (kept across frame rebuilds). */
   lastOpenFailure = "";
 
@@ -104,6 +106,17 @@ export class TineEditorHost {
   /** Drop the open PageHost buffer for `path` after a host-side disk write. */
   async discard(path: string): Promise<void> {
     await this.bridge?.discardPage(path);
+  }
+
+  /**
+   * 用户关掉了这篇 Tine 页：丢掉 PageHost 的旧缓冲，下次重开先 forget。
+   * 如果不清理，改过 `editor` 属性后再打开会撞上旧页的 working set，
+   * Tine 会显示「physical page is no longer available at that path」。
+   */
+  markClosed(path: string): void {
+    if (!path) return;
+    this.closedPaths.add(path);
+    void this.discard(path).catch(() => undefined);
   }
 
   /** Flush pending PageHost edits for `path` before a host-side read/write. */
@@ -216,6 +229,11 @@ export class TineEditorHost {
     let answered = false;
     try {
       const identity = await this.pageIdentity(file);
+      if (this.closedPaths.delete(file.path)) {
+        // 上一篇关掉时可能留下了前端 working set；重开前先让它忘掉旧页，
+        // 否则同路径会被旧 transactional page 挡成「no longer available」。
+        await this.bridge!.forgetPageForReload(identity.name).catch(() => false);
+      }
       answered = await this.bridge!.openPage(file, identity.name, identity.kind);
     } catch (error) {
       console.error("Tine outline: page switch failed", error);

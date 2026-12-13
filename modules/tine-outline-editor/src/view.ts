@@ -141,10 +141,14 @@ export class TineOutlineView extends FileView {
     }
     this.plugin.forget(this);
     this.plugin.editor.release(this);
-    // 用户手动关标签页时，同路径的其他重复标签页也一起关掉。否则用户关掉
-    // 前面那个，后面还剩一个「看似同一个」的，表现就是关不掉。去重逻辑自己
-    // 关闭的标签页除外——它必须留下唯一那个。
-    if (!this.dedupeClosing) this.plugin.closeRemainingTineLeaves(this);
+    this.plugin.scheduleTineHeaderCleanup(this);
+    // 用户手动关标签页时，先记下关闭状态：同路径的异步打开/路由在短时间内
+    // 不能再把它拉回来；同路径的其他重复标签页也一起关掉。
+    if (!this.dedupeClosing) {
+      this.plugin.noteTineClosed(this);
+      if (this.filePath) this.plugin.editor.markClosed(this.filePath);
+      this.plugin.closeRemainingTineLeaves(this);
+    }
   }
 
   /** Take the shared editor into this tab and show this note or Journals. */

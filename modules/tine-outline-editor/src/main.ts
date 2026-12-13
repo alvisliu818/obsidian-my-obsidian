@@ -16,6 +16,7 @@ import {
 	TFile,
 	Workspace,
 	WorkspaceLeaf,
+	parseYaml,
 	type OpenViewState,
 	type PaneType,
 	type ViewState,
@@ -41,7 +42,7 @@ import {
 	normalizeFolders,
 	type EditorChoice,
 } from "./routing";
-import { normalizePagePropertyFormat, type PagePropertyFormat } from "./properties";
+import { normalizePagePropertyFormat, splitFrontmatter, type PagePropertyFormat } from "./properties";
 import { YamlFrontmatterModal } from "./yamlFrontmatterModal";
 
 const MARKDOWN = /\.(md|markdown)$/i;
@@ -180,6 +181,16 @@ export default class TineOutlinePlugin extends Plugin {
 	private readonly pageChoice = new Map<string, { mtime: number; choice: EditorChoice }>();
 	/** 同一路径的打开请求串行化：并发点击只允许生成一个 Tine 标签页。 */
 	private readonly opening = new Map<string, Promise<void>>();
+	/** 用户刚手动关掉的 Tine 页；短期内不允许布局/路由把它补回来。 */
+	private readonly tineClosedAt = new Map<string, number>();
+	/** 关闭代数：异步打开完成时若代数变了，说明用户已经关掉，不能再落标签页。 */
+	private readonly tineCloseEpoch = new Map<string, number>();
+	/** 关闭后的路由冷却时间：足够覆盖 Obsidian 本轮 layout/active 回调。 */
+	private static readonly TINE_CLOSE_COOLDOWN_MS = 400;
+	/** 属性面板保存 `editor` 后会连续写盘；合并成一次编辑器切换。 */
+	private readonly editorSwitchTimers = new Map<string, number>();
+	/** 正在把同一个 leaf 从 Tine 换成 Markdown：标签头要保留给新视图。 */
+	private readonly switchingEditor = new Set<WorkspaceLeaf>();
 	/** 运行期间的 Tine 标签页去重防抖；布局变化和关闭事件都会触发。 */
 	private dedupeTimer: number | null = null;
 	private deduping = false;
@@ -352,6 +363,7 @@ export default class TineOutlinePlugin extends Plugin {
 					for (const view of this.views) {
 						if (view.path === file.path) view.scheduleReloadIfChanged();
 					}
+					this.scheduleEditorRouteSync(file);
 				}
 			}),
 		);
@@ -427,6 +439,8 @@ export default class TineOutlinePlugin extends Plugin {
 		// The prototype wrapper stays installed (another module may sit inside
 		// it); it stops deciding anything once `routing` is off.
 		this.routing = false;
+		for (const timer of this.editorSwitchTimers.values()) window.clearTimeout(timer);
+		this.editorSwitchTimers.clear();
 		this.gitAuto.dispose();
 		this.views.clear();
 		this.editor.destroy();
@@ -1005,6 +1019,11 @@ export default class TineOutlinePlugin extends Plugin {
 				await this.revealTineFile(file.path);
 				return;
 			}
+		} else if (this.isTineCloseCoolingDown(file.path)) {
+			// 只有「随 Obsidian 启动自动补开」这类强制打开才吃关闭冷却；
+			// 用户自己刚关掉又点开同一篇时必须立刻响应。
+			this.kernelLog(`skip auto reopening recently closed tine path=${file.path}`);
+			return;
 		}
 		const run = this.openFileNow(file, forceNew);
 		if (forceNew) {
@@ -1020,8 +1039,15 @@ export default class TineOutlinePlugin extends Plugin {
 	}
 
 	private async openFileNow(file: TFile, forceNew: boolean): Promise<void> {
+		const key = this.normalizeTinePath(file.path);
+		const closeEpoch = this.tineCloseEpochFor(key);
+		if (forceNew && this.isTineCloseCoolingDown(file.path)) {
+			this.kernelLog(`skip auto reopening recently closed tine path=${key}`);
+			return;
+		}
 		this.rememberLastTinePath(file.path);
 		if (!forceNew && (await this.revealTineFile(file.path))) return;
+		if (this.tineCloseEpochFor(key) !== closeEpoch) return;
 		let leaf: WorkspaceLeaf;
 		try {
 			leaf = this.app.workspace.getLeaf(forceNew ? "tab" : false);
@@ -1030,14 +1056,94 @@ export default class TineOutlinePlugin extends Plugin {
 			// Obsidian pick one rather than throwing an unhandled rejection.
 			leaf = this.app.workspace.getLeaf(false);
 		}
-		await leaf.setViewState({
-			type: VIEW_TYPE_TINE_OUTLINE,
-			state: { file: file.path },
-			active: true,
-		});
+		try {
+			await leaf.setViewState({
+				type: VIEW_TYPE_TINE_OUTLINE,
+				state: { file: file.path },
+				active: true,
+			});
+		} catch (error) {
+			if (this.tineCloseEpochFor(key) === closeEpoch) throw error;
+			return;
+		}
+		// setViewState 期间用户可能已经点了标签页关闭。此时再 reveal 会让
+		// Obsidian 重新挂回 leaf，表现就是「关掉又自动开一个、而且关不掉」。
+		if (this.tineCloseEpochFor(key) !== closeEpoch) {
+			this.dropResurrectedTineLeaf(leaf, key);
+			return;
+		}
 		await this.app.workspace.revealLeaf(leaf);
+		if (this.tineCloseEpochFor(key) !== closeEpoch) {
+			this.dropResurrectedTineLeaf(leaf, key);
+			return;
+		}
 		// setViewState 与 revealLeaf 之间可能插入另一条并发打开；落定后再清一次。
 		this.scheduleTineDedupe(0);
+	}
+
+	/** 异步打开创建出来的 leaf 若已被用户关掉，就不要再留在工作区。 */
+	private dropResurrectedTineLeaf(leaf: WorkspaceLeaf, key: string): void {
+		if (this.tineLeafIdentity(leaf) !== key) return;
+		const view = leaf.view;
+		if (view instanceof TineOutlineView) view.markDedupeClose();
+		this.detachTineLeaf(leaf);
+		this.kernelLog(`drop resurrected tine tab path=${key}`);
+	}
+
+	/**
+	 * 关掉一个 Tine leaf，并确保它的标签头也从 DOM 移除。Obsidian 在视图
+	 * 还在加载时 `detach()` 有时只摘叶子、留下一个点不掉的空标签头。
+	 */
+	private detachTineLeaf(leaf: WorkspaceLeaf): void {
+		const header = (leaf as unknown as { tabHeaderEl?: HTMLElement }).tabHeaderEl;
+		leaf.detach();
+		if (header?.isConnected) header.remove();
+	}
+
+	/**
+	 * 用户点标签页关闭后，Obsidian 偶尔会留下一个没有 leaf 的 Tine 标签头；
+	 * 它看着像「自动又开了一个、而且关不掉」。等到工作区里已经没有 Tine
+	 * leaf 时，把所有残留的 Tine 标签头清掉。
+	 */
+	scheduleTineHeaderCleanup(view: TineOutlineView): void {
+		// 同一 leaf 正在从 Tine 换成 Markdown：onClose 也会触发，但标签头
+		// 马上要归新视图使用，绝不能在这里删掉。
+		if (this.switchingEditor.has(view.leaf)) return;
+		const leaf = view.leaf;
+		const header = (leaf as unknown as { tabHeaderEl?: HTMLElement }).tabHeaderEl;
+		if (!header) return;
+		let tries = 0;
+		const tick = () => {
+			if (this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE).length === 0) {
+				for (const item of document.querySelectorAll(
+					`.workspace-tab-header[data-type="${VIEW_TYPE_TINE_OUTLINE}"]`,
+				)) {
+					item.remove();
+				}
+				return;
+			}
+			if (++tries < 6) window.setTimeout(tick, 100);
+		};
+		window.setTimeout(tick, 0);
+	}
+
+	/** 用户手动关闭 Tine 标签页：记下冷却时间和关闭代数。 */
+	noteTineClosed(view: TineOutlineView): void {
+		const key = view.isJournals ? "@journals" : this.normalizeTinePath(view.path);
+		if (!key) return;
+		this.tineClosedAt.set(key, Date.now());
+		this.tineCloseEpoch.set(key, (this.tineCloseEpoch.get(key) ?? 0) + 1);
+		this.kernelLog(`user closed tine tab path=${key}`);
+	}
+
+	private tineCloseEpochFor(path: string): number {
+		return this.tineCloseEpoch.get(this.normalizeTinePath(path)) ?? 0;
+	}
+
+	private isTineCloseCoolingDown(path: string): boolean {
+		const key = this.normalizeTinePath(path);
+		const at = this.tineClosedAt.get(key);
+		return at !== undefined && Date.now() - at < TineOutlinePlugin.TINE_CLOSE_COOLDOWN_MS;
 	}
 
 	/** 已有同路径 Tine 标签页时直接切过去，返回是否命中。 */
@@ -1075,7 +1181,7 @@ export default class TineOutlinePlugin extends Plugin {
 			if (view === source || !(view instanceof TineOutlineView)) continue;
 			if (view.identityKey !== key) continue;
 			view.markDedupeClose();
-			leaf.detach();
+			this.detachTineLeaf(leaf);
 		}
 	}
 
@@ -1106,7 +1212,7 @@ export default class TineOutlinePlugin extends Plugin {
 					if (leaf !== keep) {
 						const view = leaf.view;
 						if (view instanceof TineOutlineView) view.markDedupeClose();
-						leaf.detach();
+						this.detachTineLeaf(leaf);
 						closed++;
 					}
 				}
@@ -1385,7 +1491,12 @@ export default class TineOutlinePlugin extends Plugin {
 		}
 		target ??= this.app.workspace.getLeaf(false);
 		this.skipNext.add(target);
-		await target.setViewState({ type: "markdown", state: { file: path } });
+		this.switchingEditor.add(target);
+		try {
+			await target.setViewState({ type: "markdown", state: { file: path } });
+		} finally {
+			this.switchingEditor.delete(target);
+		}
 	}
 
 	/** One open that must not be routed to Tine (used by the view's own switch). */
@@ -1435,6 +1546,13 @@ export default class TineOutlinePlugin extends Plugin {
 						}
 					: state;
 			if (plugin.routing && path && isMainRegion(this)) {
+				// 用户刚关掉这个 Tine 标签页时，Obsidian 可能在本轮 layout
+				// 回调里又把同一篇笔记按 markdown 打开。此时不要再转成 Tine，
+				// 否则看起来就是「关掉后自动再开一个、而且一直关不掉」。
+				if (plugin.isTineCloseCoolingDown(path)) {
+					plugin.kernelLog(`routing suppressed after tine close path=${path}`);
+					return original.call(this, effective, eState);
+				}
 				const file = plugin.app.vault.getAbstractFileByPath(path);
 				if (file instanceof TFile && MARKDOWN.test(file.path)) {
 					if (await plugin.routesToTine(file)) {
@@ -1504,6 +1622,10 @@ export default class TineOutlinePlugin extends Plugin {
 
 	/** Page property first (most specific), then the folder list. */
 	private async routesToTine(file: TFile): Promise<boolean> {
+		// 属性面板刚保存时 metadataCache 可能还拿着旧值；以磁盘为准，
+		// 否则「改成 tine 后立刻重开」会被旧 native 值挡回 Markdown。
+		const fromDisk = await this.diskEditorChoice(file);
+		if (fromDisk) return fromDisk === "tine";
 		const frontmatter = this.app.metadataCache.getCache(file.path)?.frontmatter as
 			| Record<string, unknown>
 			| undefined;
@@ -1518,6 +1640,96 @@ export default class TineOutlinePlugin extends Plugin {
 	 * Other modules route through this instead of bypassing Tine's open patch. */
 	async routesFileToTine(file: TFile): Promise<boolean> {
 		return this.routesToTine(file);
+	}
+
+	/**
+	 * 属性面板保存 `editor` 后自动换编辑器：文件已经开着时只替换当前
+	 * 标签页的视图，不关闭再重开，也不把正文重新序列化一遍。
+	 */
+	private scheduleEditorRouteSync(file: TFile): void {
+		if (!this.routing || !MARKDOWN.test(file.path)) return;
+		// 同步/批量写盘时会有成百上千个 modify；只对此刻真开着的标签页做切换。
+		if (!this.hasOpenViewFor(file.path)) return;
+		const previous = this.editorSwitchTimers.get(file.path);
+		if (previous !== undefined) window.clearTimeout(previous);
+		const timer = window.setTimeout(() => {
+			this.editorSwitchTimers.delete(file.path);
+			if (this.editor.isOwnWrite(file.path)) return;
+			void this.syncEditorRoute(file).catch((error: unknown) =>
+				this.kernelLog(`editor route sync failed path=${file.path} ${String(error)}`),
+			);
+		}, 300);
+		this.editorSwitchTimers.set(file.path, timer);
+	}
+
+	private async syncEditorRoute(file: TFile): Promise<void> {
+		if (!this.routing) return;
+		const choice = await this.diskEditorChoice(file);
+		const wantTine = choice ? choice === "tine" : await this.routesToTine(file);
+		if (wantTine) {
+			for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+				if (!isMainRegion(leaf) || this.leafFilePath(leaf) !== file.path) continue;
+				// MarkdownView.save 把编辑器里还没落到磁盘的正文先写完，避免
+				// 换视图时丢掉用户刚敲的内容。
+				const view = leaf.view as unknown as { save?: () => Promise<void> };
+				try {
+					await view.save?.();
+				} catch {
+					/* 保存失败仍切换，至少 Tine 会按磁盘现存内容打开 */
+				}
+				await leaf.setViewState({
+					type: VIEW_TYPE_TINE_OUTLINE,
+					state: { file: file.path },
+				});
+				this.kernelLog(`editor switched to tine path=${file.path}`);
+			}
+			return;
+		}
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)) {
+			if (!isMainRegion(leaf) || this.leafFilePath(leaf) !== file.path) continue;
+			// Tine 里可能还有没提交的正文；先 flush，再交给原生编辑器。
+			await this.editor.flush(file.path).catch(() => false);
+			this.skipNext.add(leaf);
+			this.switchingEditor.add(leaf);
+			try {
+				await leaf.setViewState({ type: "markdown", state: { file: file.path } });
+			} finally {
+				this.switchingEditor.delete(leaf);
+			}
+			this.kernelLog(`editor switched to markdown path=${file.path}`);
+		}
+	}
+
+	private leafFilePath(leaf: WorkspaceLeaf): string {
+		const raw = (leaf.getViewState().state as { file?: string } | undefined)?.file;
+		return raw ? this.normalizeTinePath(raw) : "";
+	}
+
+	private hasOpenViewFor(path: string): boolean {
+		const types = ["markdown", VIEW_TYPE_TINE_OUTLINE];
+		for (const type of types) {
+			for (const leaf of this.app.workspace.getLeavesOfType(type)) {
+				if (isMainRegion(leaf) && this.leafFilePath(leaf) === path) return true;
+			}
+		}
+		return false;
+	}
+
+	/** Read the `editor` property from disk, not the metadata cache that may
+	 *  still hold the value from before the property panel's write landed. */
+	private async diskEditorChoice(file: TFile): Promise<EditorChoice> {
+		try {
+			const text = await this.app.vault.cachedRead(file);
+			const parts = splitFrontmatter(text);
+			if (parts.yaml) {
+				const parsed = parseYaml(parts.yaml) as Record<string, unknown> | null;
+				const choice = editorChoiceFromProps(parsed);
+				if (choice) return choice;
+			}
+			return editorChoiceFromPageText(text);
+		} catch {
+			return null;
+		}
 	}
 
 	/** Logseq-style `editor::` property block at the top of the file (mtime-cached). */
