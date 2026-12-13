@@ -13,8 +13,10 @@ import {
   normalizeGroups,
   normalizeMoreIcon,
   normalizeMoreTucked,
+  normalizeRibbonOrder,
   pruneTucked,
   renameGroup,
+  stabilizeRibbonOrder,
 } from "../src/core/ribbonGroups";
 
 const g = (id: string, items: string[]): RibbonGroup => ({ id, name: id, items });
@@ -253,5 +255,20 @@ describe("more-menu settings normalizers", () => {
   it("pruneTucked drops claimed ids, keeps unclaimed, preserves order", () => {
     const groups = [g("a", ["p:1"]), ungrouped()];
     expect(pruneTucked(groups, ["p:9", "p:1", "p:8"])).toEqual(["p:9", "p:8"]);
+  });
+});
+
+describe("stable ribbon order", () => {
+  it("normalizes a stored order to unique strings", () => {
+    expect(normalizeRibbonOrder(["a", "b", "a", 3, null, "c"])).toEqual(["a", "b", "c"]);
+    expect(normalizeRibbonOrder(undefined)).toEqual([]);
+  });
+
+  it("keeps saved ids, appends new ones, and drops missing ones", () => {
+    expect(stabilizeRibbonOrder(["b", "gone", "a"], ["a", "b", "new"])).toEqual(["b", "a", "new"]);
+  });
+
+  it("uses live registration order for a fresh install", () => {
+    expect(stabilizeRibbonOrder([], ["x", "y"])).toEqual(["x", "y"]);
   });
 });

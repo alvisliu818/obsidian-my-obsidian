@@ -180,6 +180,9 @@ export default class TineOutlinePlugin extends Plugin {
 	private readonly pageChoice = new Map<string, { mtime: number; choice: EditorChoice }>();
 	/** 同一路径的打开请求串行化：并发点击只允许生成一个 Tine 标签页。 */
 	private readonly opening = new Map<string, Promise<void>>();
+	/** 运行期间的 Tine 标签页去重防抖；布局变化和关闭事件都会触发。 */
+	private dedupeTimer: number | null = null;
+	private deduping = false;
 	private originalSetViewState: WorkspaceLeaf["setViewState"] | null = null;
 	private originalOpenLinkText: Workspace["openLinkText"] | null = null;
 	private routing = false;
@@ -394,7 +397,12 @@ export default class TineOutlinePlugin extends Plugin {
 			void this.startAfterLayout();
 			// 记录用户对 Tine 标签页的去留：手动关掉后，下次启动不再补开。
 			this.registerEvent(
-				this.app.workspace.on("layout-change", () => this.captureTineLayoutPresence()),
+				this.app.workspace.on("layout-change", () => {
+					this.captureTineLayoutPresence();
+					// 运行期间也可能经 setViewState / 文件树 / 链接并发开出同路径的
+					// Tine 标签页；全局只保留一个，否则关掉前面那个、后面那个还在。
+					this.scheduleTineDedupe();
+				}),
 			);
 		});
 	}
@@ -803,6 +811,28 @@ export default class TineOutlinePlugin extends Plugin {
 		return vaultPathFromFileUrl(raw, this.vaultBasePath());
 	}
 
+	/**
+	 * Tine's own persisted tab state may carry a graph-relative path such as
+	 * `pages/foo.md` (Tine 的图根是配置文件夹 `Tine/`). 转成库内真实路径，
+	 * 否则恢复出来的标签页既拿不到 TFile，也无法和 `Tine/pages/foo.md`
+	 * 这样的新标签页去重。
+	 */
+	normalizeTinePath(raw: string): string {
+		const normalized = this.normalizeInputPath(raw);
+		if (!normalized) return normalized;
+		if (this.app.vault.getAbstractFileByPath(normalized)) return normalized;
+		if (/^(?:[A-Za-z]:[\\/]|\/)/.test(normalized)) return normalized;
+		const relative = normalized.replace(/^\.?\//, "");
+		for (const folder of this.settings.folders) {
+			const prefix = folder.replace(/^\/+|\/+$/g, "");
+			if (!prefix) continue;
+			const candidate = `${prefix}/${relative}`;
+			const file = this.app.vault.getAbstractFileByPath(candidate);
+			if (file instanceof TFile) return file.path;
+		}
+		return normalized;
+	}
+
 	/** Same conversion for a link, preserving `#heading` / `^block` suffixes. */
 	normalizeInputLink(raw: string): string {
 		return vaultLinkFromFileUrl(raw, this.vaultBasePath());
@@ -1006,56 +1036,94 @@ export default class TineOutlinePlugin extends Plugin {
 			active: true,
 		});
 		await this.app.workspace.revealLeaf(leaf);
+		// setViewState 与 revealLeaf 之间可能插入另一条并发打开；落定后再清一次。
+		this.scheduleTineDedupe(0);
 	}
 
 	/** 已有同路径 Tine 标签页时直接切过去，返回是否命中。 */
 	private async revealTineFile(path: string): Promise<boolean> {
+		const target = this.normalizeTinePath(path);
 		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)) {
-			const state = leaf.view.getState() as { file?: string };
-			if (state.file === path) {
-				await this.app.workspace.revealLeaf(leaf);
-				return true;
-			}
+			if (this.tineLeafIdentity(leaf) !== target) continue;
+			await this.app.workspace.revealLeaf(leaf);
+			this.scheduleTineDedupe(0);
+			return true;
 		}
 		return false;
 	}
 
+	/** 标签页当前显示的库内路径；Journals 用 `@journals`，无法解析时退回 state。 */
+	private tineLeafIdentity(leaf: WorkspaceLeaf): string {
+		if (leaf.view instanceof TineOutlineView) {
+			return leaf.view.isJournals ? "@journals" : this.normalizeTinePath(leaf.view.path);
+		}
+		const state = leaf.view.getState() as { file?: string; journals?: boolean };
+		if (state.journals === true) return "@journals";
+		return state.file ? this.normalizeTinePath(state.file) : "";
+	}
+
 	/**
-	 * 同一个标签组里出现两个同路径的 Tine 标签页时，只保留当前/最前面那个。
-	 * 不同分栏里的同篇笔记是用户有意的并排查看，不能动。
+	 * 用户关掉一个 Tine 标签页时，把同路径的重复标签页一并关掉。否则重复
+	 * 标签页里关掉前面一个、后面还剩一个，用户会以为「关不掉」。去重逻辑
+	 * 自己 detach 的标签页会带 dedupeClosing 标记，不会再触发这里。
+	 */
+	closeRemainingTineLeaves(source: TineOutlineView): void {
+		const key = source.identityKey;
+		if (!key) return;
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)) {
+			const view = leaf.view;
+			if (view === source || !(view instanceof TineOutlineView)) continue;
+			if (view.identityKey !== key) continue;
+			view.markDedupeClose();
+			leaf.detach();
+		}
+	}
+
+	/**
+	 * 同一篇笔记在 Tine 里只保留一个标签页。Tine 的编辑器是全局单实例，
+	 * 同路径的第二个标签页只会显示「编辑器在另一个标签页里」；跨分栏保留
+	 * 两份也没有意义，反而会让用户关掉一个后以为「关不掉」。运行期间新建
+	 * 的重复标签页由 layout-change 的防抖清理。
 	 */
 	private dedupeTineLeaves(): void {
-		const groups = new Map<string, WorkspaceLeaf[]>();
-		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)) {
-			const state = leaf.view.getState() as { file?: string; journals?: boolean };
-			const key = state.journals === true
-				? "@journals"
-				: state.file
-					? this.normalizeInputPath(state.file)
-					: "";
-			if (!key) continue;
-			const group = leaf.parent;
-			if (!group) continue;
-			const bucket = `${group.id}\u0000${key}`;
-			const list = groups.get(bucket);
-			if (list) list.push(leaf);
-			else groups.set(bucket, [leaf]);
-		}
-		for (const leaves of groups.values()) {
-			if (leaves.length < 2) continue;
-			const active = this.app.workspace.activeLeaf;
-			const keep = leaves.find((leaf) => leaf === active) ?? leaves[0];
-			let closed = 0;
-			for (const leaf of leaves) {
-				if (leaf !== keep) {
-					leaf.detach();
-					closed++;
+		if (this.deduping) return;
+		this.deduping = true;
+		try {
+			const groups = new Map<string, WorkspaceLeaf[]>();
+			for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)) {
+				const key = this.tineLeafIdentity(leaf);
+				if (!key) continue;
+				const list = groups.get(key);
+				if (list) list.push(leaf);
+				else groups.set(key, [leaf]);
+			}
+			for (const [key, leaves] of groups) {
+				if (leaves.length < 2) continue;
+				const active = this.app.workspace.activeLeaf;
+				const keep = leaves.find((leaf) => leaf === active) ?? leaves[0];
+				let closed = 0;
+				for (const leaf of leaves) {
+					if (leaf !== keep) {
+						const view = leaf.view;
+						if (view instanceof TineOutlineView) view.markDedupeClose();
+						leaf.detach();
+						closed++;
+					}
 				}
+				if (closed > 0) this.kernelLog(`dedupe tine tabs path=${key} closed=${closed}`);
 			}
-			if (closed > 0) {
-				this.kernelLog(`dedupe tine tabs path=${(keep.view.getState() as { file?: string }).file ?? "@journals"} closed=${closed}`);
-			}
+		} finally {
+			this.deduping = false;
 		}
+	}
+
+	/** 布局变化/关闭事件后的短防抖；detach 自身也会触发布局事件，靠 deduping 截断。 */
+	scheduleTineDedupe(delay = 200): void {
+		if (this.dedupeTimer !== null) window.clearTimeout(this.dedupeTimer);
+		this.dedupeTimer = window.setTimeout(() => {
+			this.dedupeTimer = null;
+			this.dedupeTineLeaves();
+		}, delay);
 	}
 
 	/** 命令面板入口：打开 Tine 自己的 Journals 日志流（不是某一篇日记）。 */

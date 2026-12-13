@@ -4,7 +4,7 @@ import { BRAND_ICON_ID, BRAND_ICON_SVG } from "./core/icons";
 import { presentQuickMenuEntries, quickMenuEntries } from "./core/quickCommands";
 import { defaultMenus, normalizeMenus } from "./core/quickMenus";
 import { REAPPLY_BURST_LIMIT, REAPPLY_BURST_WINDOW_MS, RIBBON_ARRANGER_PLUGINS, pushReapplySample } from "./core/ribbonConflict";
-import { RibbonGroup, UNGROUPED_ID, computeMenuRows, computeRibbonLayout, defaultGroups, normalizeGroups, normalizeMoreIcon, normalizeMoreTucked, pruneTucked } from "./core/ribbonGroups";
+import { RibbonGroup, UNGROUPED_ID, computeMenuRows, computeRibbonLayout, defaultGroups, normalizeGroups, normalizeMoreIcon, normalizeMoreTucked, normalizeRibbonOrder, pruneTucked, stabilizeRibbonOrder } from "./core/ribbonGroups";
 import { cmdrHiddenSiblings, computeStatusBarOrder, deriveStatusBarIds, normalizeStatusBarOrder, splitStatusBarId } from "./core/statusBarItems";
 import { SEEN_CAP, StatusBarRule, applyStatusBarRules, normalizeStatusBarModes, normalizeStatusBarRules, normalizeStatusBarSeen, pushSeen } from "./core/statusBarRules";
 import { STATUS_BAR_MAX_CLASS, STATUS_BAR_MAX_HEIGHT_VAR, STATUS_BAR_MAX_LEFT_VAR, StatusBarLayout, normalizeStatusBarLayout } from "./core/statusBarLayout";
@@ -17,6 +17,7 @@ const SEEN_STORAGE_KEY = "ribbon-organizer-status-bar-seen";
 interface RibbonOrganizerSettings {
   menus: QuickMenu[];             // user-defined ribbon menus: one composite ribbon icon each
   groups: RibbonGroup[];          // top-to-bottom ribbon group order (includes the ungrouped sentinel)
+  ribbonOrder: string[];          // stable registration order for icons; keeps ungrouped icons from reshuffling across boots
   moreTucked: string[];           // ribbon item ids tucked into the more menu (Ungrouped members only; a group claim un-tucks)
   moreIcon: string;               // icon id for the more button; "ellipsis" until customized
   statusBarOrder: string[];       // status bar item ids, left-to-right; [] = never reordered, bar stays native
@@ -60,6 +61,10 @@ interface RibbonInternalItem {
 interface RibbonInternals {
   items: RibbonInternalItem[];
   ribbonItemsEl: HTMLElement;
+}
+
+function sameStringList(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
 // Undocumented internals: leftRibbon.items entries carry the registration id, the button
@@ -130,6 +135,7 @@ export default class RibbonOrganizerPlugin extends Plugin {
   settings: RibbonOrganizerSettings = {
     menus: defaultMenus(),
     groups: defaultGroups(),
+    ribbonOrder: [],
     moreTucked: normalizeMoreTucked(undefined),
     moreIcon: normalizeMoreIcon(undefined),
     statusBarOrder: [],
@@ -143,6 +149,7 @@ export default class RibbonOrganizerPlugin extends Plugin {
   private menuIcons: { name: string; el: HTMLElement }[] = [];
   private ribbonObserver: MutationObserver | null = null;
   private ribbonDragTimer: number | null = null; // deferred re-apply while a native ribbon drag is in flight
+  private ribbonOrderSaveTimer: number | null = null; // coalesce stable-order writes
   private ribbonDisplay = new WeakMap<HTMLElement, string>(); // last inline display written by us, to spot native hide
   private groupingDisabled = false;
   // Conflict standdown state: true while grouping has cleaned up and yielded the ribbon to a
@@ -283,6 +290,7 @@ export default class RibbonOrganizerPlugin extends Plugin {
       menus?: unknown;
       quickCommands?: unknown;
       groups?: unknown;
+      ribbonOrder?: unknown;
       moreTucked?: unknown;
       moreIcon?: unknown;
       statusBarOrder?: unknown;
@@ -298,6 +306,7 @@ export default class RibbonOrganizerPlugin extends Plugin {
     this.settings = {
       menus: normalizeMenus(raw.menus, raw.quickCommands), // pre-0.4.0 quickCommands migrates to one menu
       groups,
+      ribbonOrder: normalizeRibbonOrder(raw.ribbonOrder),
       moreTucked: pruneTucked(groups, normalizeMoreTucked(raw.moreTucked)),
       moreIcon: normalizeMoreIcon(raw.moreIcon),
       statusBarOrder: normalizeStatusBarOrder(raw.statusBarOrder),
@@ -769,10 +778,22 @@ export default class RibbonOrganizerPlugin extends Plugin {
     const tucked = new Set(this.settings.moreTucked.filter((id) => !claimed.has(id)));
     // An unmounted entry has no element to order, so it counts as hidden for the layout: it
     // gets no divider slot and cannot make a group visible.
-    const layout = computeRibbonLayout(
-      this.settings.groups,
-      internals.items.map((i) => ({ id: i.id, hidden: i.hidden || cmdrHidden.has(i.title) || i.buttonEl === null, tucked: tucked.has(i.id) }))
-    );
+    const liveItems = internals.items.map((i) => ({
+      id: i.id,
+      hidden: i.hidden || cmdrHidden.has(i.title) || i.buttonEl === null,
+      tucked: tucked.has(i.id),
+    }));
+    // 模块的 boot 完成顺序不是固定的；如果每次都按 live 原生顺序排未分组图标，
+    // 侧栏顺序就会在重启后变。持久化一次注册顺序，新图标追加到末尾，原生拖拽
+    // 结束后再从 DOM 采样覆盖。
+    const stableOrder = stabilizeRibbonOrder(this.settings.ribbonOrder, liveItems.map((i) => i.id));
+    if (!sameStringList(stableOrder, this.settings.ribbonOrder)) {
+      this.settings.ribbonOrder = stableOrder;
+      this.scheduleRibbonOrderSave();
+    }
+    const liveById = new Map(liveItems.map((i) => [i.id, i]));
+    const orderedLive = stableOrder.map((id) => liveById.get(id)).filter((i): i is (typeof liveItems)[number] => i !== undefined);
+    const layout = computeRibbonLayout(this.settings.groups, orderedLive);
     for (const item of internals.items) {
       if (item.buttonEl === null) continue;
       const order = layout.orders.get(item.id);
@@ -1109,8 +1130,38 @@ export default class RibbonOrganizerPlugin extends Plugin {
         this.applyGroupingAfterDrag(ribbonItemsEl);
         return;
       }
+      // 用户刚拖完的原生顺序才是最新意图；先采样再按保存顺序重排。
+      // 否则持久化的旧顺序会把这次拖拽弹回去。
+      this.captureRibbonOrderFromDom();
       this.applyGrouping();
     }, 250);
+  }
+
+  /** 记录当前 DOM 中的视觉顺序（原生拖拽结束后调用）。 */
+  private captureRibbonOrderFromDom(): void {
+    const internals = ribbonInternals(this.app);
+    if (internals === null) return;
+    const byEl = new Map<HTMLElement, string>();
+    for (const item of internals.items) if (item.buttonEl !== null) byEl.set(item.buttonEl, item.id);
+    const ids: string[] = [];
+    for (const el of Array.from(internals.ribbonItemsEl.querySelectorAll<HTMLElement>(":scope > .side-dock-ribbon-action"))) {
+      const id = byEl.get(el);
+      if (id !== undefined && !ids.includes(id)) ids.push(id);
+    }
+    for (const item of internals.items) if (!ids.includes(item.id)) ids.push(item.id);
+    if (ids.length === 0 || sameStringList(ids, this.settings.ribbonOrder)) return;
+    this.settings.ribbonOrder = ids;
+    this.scheduleRibbonOrderSave();
+  }
+
+  private scheduleRibbonOrderSave(): void {
+    if (this.ribbonOrderSaveTimer !== null) window.clearTimeout(this.ribbonOrderSaveTimer);
+    this.ribbonOrderSaveTimer = window.setTimeout(() => {
+      this.ribbonOrderSaveTimer = null;
+      void this.saveSettings().catch((error: unknown) =>
+        console.error("Ribbon Organizer: failed to save stable ribbon order", error)
+      );
+    }, 400);
   }
 
   // The last-resort fuse behind the known-arranger standdown: grouping latches off for the

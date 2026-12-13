@@ -28,6 +28,8 @@ export class TineOutlineView extends FileView {
   private reloading = false;
   /** 用户已经把标签页关掉；异步重载不能再把它拉回来。 */
   private closing = false;
+  /** 这个标签页是去重逻辑自己关的；onClose 不要再连带关闭同路径的保留标签页。 */
+  private dedupeClosing = false;
   /** 防止 active-leaf-change 与属性侧栏点击叠加触发两次磁盘版本检查。 */
   private checkingStale = false;
   /** 文件 modify 事件的短防抖：原生属性面板可能连续写多次。 */
@@ -87,10 +89,10 @@ export class TineOutlineView extends FileView {
       this.journalsMode = false;
       // An empty state object arrives while the leaf is still being created;
       // never let it wipe a path that is already mounted. Restored tabs can
-      // carry an absolute `file:` URL; store the vault path instead so links
-      // and `getActiveFile()` keep working.
+      // carry an absolute `file:` URL or a Tine graph-relative `pages/…` path;
+      // store the real vault path instead so links and `getActiveFile()` work.
       const raw = typeof state?.file === "string" && state.file ? state.file : previous;
-      this.filePath = raw ? this.plugin.normalizeInputPath(raw) : raw;
+      this.filePath = raw ? this.plugin.normalizeTinePath(raw) : raw;
       // Keep the base class's `file` current so `workspace.getActiveFile()` and
       // link/history handling see the note while Tine is in front.
       const file = this.filePath ? this.app.vault.getAbstractFileByPath(this.filePath) : null;
@@ -124,6 +126,11 @@ export class TineOutlineView extends FileView {
     else if (this.filePath) await this.showCurrent();
   }
 
+  /** 去重逻辑关闭前调用：不要把这次关闭当成用户「关掉整篇笔记」。 */
+  markDedupeClose(): void {
+    this.dedupeClosing = true;
+  }
+
   async onClose(): Promise<void> {
     this.closing = true;
     this.opened = false;
@@ -134,6 +141,10 @@ export class TineOutlineView extends FileView {
     }
     this.plugin.forget(this);
     this.plugin.editor.release(this);
+    // 用户手动关标签页时，同路径的其他重复标签页也一起关掉。否则用户关掉
+    // 前面那个，后面还剩一个「看似同一个」的，表现就是关不掉。去重逻辑自己
+    // 关闭的标签页除外——它必须留下唯一那个。
+    if (!this.dedupeClosing) this.plugin.closeRemainingTineLeaves(this);
   }
 
   /** Take the shared editor into this tab and show this note or Journals. */
@@ -267,6 +278,9 @@ export class TineOutlineView extends FileView {
   }
 
   private async showRoute(): Promise<void> {
+    // setState 的异步 showRoute 可能落在用户已关闭标签页之后；此时不能再
+    // 把 iframe 挂回一个已经 detach 的容器，否则会留下「复活」的标签页。
+    if (this.closing || !this.opened) return;
     if (this.journalsMode) await this.showJournals();
     else if (this.filePath) await this.showCurrent();
   }
@@ -280,6 +294,7 @@ export class TineOutlineView extends FileView {
 
   private async showCurrent(): Promise<void> {
     if (this.journalsMode || !this.filePath) return;
+    if (this.closing || !this.opened) return;
     const file = this.app.vault.getAbstractFileByPath(this.filePath);
     if (!(file instanceof TFile)) {
       this.showMessage(`无法用 Tine 打开：${this.filePath} 不是 Markdown 文件`);
@@ -287,7 +302,7 @@ export class TineOutlineView extends FileView {
     }
     this.prepareContent();
     const shown = await this.plugin.editor.show(this.contentEl, this, file);
-    if (!shown.ok) {
+    if (!shown.ok && this.opened && !this.closing) {
       this.showMessage(shown.message);
       return;
     }

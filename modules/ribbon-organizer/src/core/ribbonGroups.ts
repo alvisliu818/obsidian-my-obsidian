@@ -112,6 +112,38 @@ export function computeMenuRows(groups: RibbonGroup[], live: LiveRibbonItem[]): 
 
 export const DEFAULT_MORE_ICON = "ellipsis";
 
+// Persisted, stable registration order for live ribbon icons. This is not a user-visible
+// grouping: it only stops "which module booted first" from reshuffling the ungrouped icons
+// across launches. Unknown ids are appended, removed ids are dropped.
+export function normalizeRibbonOrder(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const v of raw) {
+    if (typeof v !== "string" || seen.has(v)) continue;
+    seen.add(v);
+    out.push(v);
+  }
+  return out;
+}
+
+export function stabilizeRibbonOrder(order: string[], liveIds: string[]): string[] {
+  const live = new Set(liveIds);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of order) {
+    if (!live.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  for (const id of liveIds) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
 // Defensive read of our own data.json: unique strings only, anything else dropped.
 export function normalizeMoreTucked(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
