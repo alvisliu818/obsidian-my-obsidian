@@ -92167,6 +92167,32 @@ body.auto-hide-header .workspace-tab-header-container + .workspace-tab-container
   font-weight: 600;
 }
 
+.lan-sync-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lan-sync-section-head h4 {
+  margin: 0;
+}
+
+.lan-sync-section-action {
+  font-size: 12px;
+  padding: 2px 8px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.lan-sync-section-action:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
 .lan-sync-status-badge {
   padding: 4px 8px;
   border-radius: 4px;

@@ -137,6 +137,7 @@ export default class LANSyncPlugin extends Plugin {
         },
         dismissAlert: (key) => this.coordinator?.health.dismiss(key),
         exportDiagnostics: () => this.exportDiagnostics(),
+        openHistory: () => void this.activateSyncHistoryView(),
       });
     });
     // A visible entry point: commands alone hid the panel from anyone who did

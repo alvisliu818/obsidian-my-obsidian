@@ -33,6 +33,7 @@ export interface SyncViewActions {
   resolveHeld(id: string, choice: 'delete' | 'keep'): Promise<boolean | void>;
   dismissAlert?(key: string): void;
   exportDiagnostics?(): Promise<unknown>;
+  openHistory?(): void;
 }
 
 /** How long new log lines wait to be shown, so that they are drawn together. */
@@ -107,7 +108,15 @@ export class SyncView extends ItemView {
 
     // Status section
     const statusSection = container.createDiv({ cls: 'lan-sync-section' });
-    statusSection.createEl('h4', { text: t('view.status') });
+    const statusHead = statusSection.createDiv({ cls: 'lan-sync-section-head' });
+    statusHead.createEl('h4', { text: t('view.status') });
+    if (this.actions?.openHistory) {
+      const historyBtn = statusHead.createEl('button', {
+        text: t('history.title'),
+        cls: 'lan-sync-section-action',
+      });
+      historyBtn.addEventListener('click', () => this.actions?.openHistory?.());
+    }
     const statusBadge = statusSection.createDiv({ cls: 'lan-sync-status-badge' });
     statusBadge.createSpan({ text: this._stateLabel(state), cls: `lan-sync-state-${state}` });
     for (const address of unreachable) {
