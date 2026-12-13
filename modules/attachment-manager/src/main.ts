@@ -53,8 +53,12 @@ export default class AttachmentManagerPlugin extends Plugin {
 	settings!: AttachmentManagerSettings;
 	sidecarManager!: SidecarManager;
 	private readonly importingPaths = new Set<string>();
-	/** onload 时已存在的文件；Obsidian 冷启动会为它们补发 create 事件，不能当成新文件自动建笔记。 */
-	private readonly startupPaths = new Set<string>();
+	/**
+	 * onload 时刻；Obsidian 冷启动会为已有文件补发 create 事件，不能当成新文件
+	 * 自动建笔记。原来把全库 5.6 万条路径塞进 Set，这里改用 ctime 时间线判断
+	 * （启动前创建的文件一律忽略），不再复制一份全库路径表。
+	 */
+	private readonly bootStartedAt = Date.now();
 	private layoutReady = false;
 
 	/** 导入模态先写入二进制；这一步会触发 create 事件，临时抑制自动建笔记，避免抢在模态前面建空 note。 */
@@ -66,7 +70,6 @@ export default class AttachmentManagerPlugin extends Plugin {
 	async onload(): Promise<void> {
 		await this.loadSettings();
 		this.sidecarManager = new SidecarManager(this.app, this.settings);
-		for (const file of this.app.vault.getFiles()) this.startupPaths.add(file.path);
 		this.addSettingTab(new AttachmentManagerSettingTab(this.app, this));
 
 		this.registerVaultEvents();
@@ -154,7 +157,8 @@ export default class AttachmentManagerPlugin extends Plugin {
 				if (!this.settings.autoCreate) return;
 				if (!this.layoutReady) return;
 				if (!(file instanceof TFile)) return;
-				if (this.startupPaths.delete(file.path)) return;
+				// 冷启动补齐事件：文件在插件 onload 之前就存在，不是新建。
+				if (file.stat.ctime < this.bootStartedAt) return;
 				if (!this.sidecarManager.isIndexable(file)) return;
 				if (this.importingPaths.has(file.path)) return;
 				window.setTimeout(() => {
@@ -166,7 +170,6 @@ export default class AttachmentManagerPlugin extends Plugin {
 
 		this.registerEvent(
 			this.app.vault.on("delete", (file: TAbstractFile) => {
-				this.startupPaths.delete(file.path);
 				if (!this.settings.autoDelete) return;
 				if (!this.sidecarManager.isIndexablePath(file.path)) return;
 				const stat = file instanceof TFile ? file.stat : undefined;
@@ -180,7 +183,6 @@ export default class AttachmentManagerPlugin extends Plugin {
 
 		this.registerEvent(
 			this.app.vault.on("rename", (file: TAbstractFile, oldPath: string) => {
-				this.startupPaths.delete(oldPath);
 				if (!(file instanceof TFile)) return;
 				const oldTracked = this.sidecarManager.isIndexablePath(oldPath);
 				const newTracked = this.sidecarManager.isIndexable(file);

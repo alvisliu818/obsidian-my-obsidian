@@ -142,7 +142,6 @@ export default class LogseqEditorPlugin extends Plugin {
    */
   private lazyIndex = {
     queue: [] as string[],
-    queued: new Set<string>(),
     processed: 0,
     total: 0,
     active: false,
@@ -557,7 +556,9 @@ export default class LogseqEditorPlugin extends Plugin {
     this.virtualLinkIndex = new VirtualLinkIndex(this);
     this.registerEvent(this.app.metadataCache.on('resolved', () => this.scheduleVirtualLinkRebuild()));
     this.registerEvent(this.app.metadataCache.on('changed', () => this.scheduleVirtualLinkRebuild()));
-    void this.virtualLinkIndex.rebuild();
+    // 词库索引只在功能开启时构建。默认关闭时原先仍会全库扫 5.5 万词条并建
+    // Trie（数十万个节点）——空耗内存与启动时间；开启后由设置页/事件触发构建。
+    if (this.settings.virtualLinksEnabled === true) void this.virtualLinkIndex.rebuild();
     registerVirtualLinks(this);
 
     // ---- Commands ----
@@ -1372,6 +1373,10 @@ export default class LogseqEditorPlugin extends Plugin {
 
   /** 虚拟链接词库防抖重建(fakelink 并入;settings 变更/右键排除词共用)。 */
   scheduleVirtualLinkRebuild(): void {
+    if (this.settings.virtualLinksEnabled !== true) {
+      this.virtualLinkIndex?.clear();
+      return;
+    }
     this.virtualLinkIndex?.scheduleRebuild();
   }
 
@@ -1704,7 +1709,6 @@ export default class LogseqEditorPlugin extends Plugin {
       this.lazyIndex.timer = null;
     }
     this.lazyIndex.queue = [];
-    this.lazyIndex.queued.clear();
     this.lazyIndex.processed = 0;
     this.lazyIndex.total = 0;
     this.lazyIndex.currentLabel = '';
@@ -1722,7 +1726,6 @@ export default class LogseqEditorPlugin extends Plugin {
     try {
       const files = this.allMarkdownPaths();
       this.lazyIndex.queue = files.slice();
-      this.lazyIndex.queued = new Set(files);
       this.lazyIndex.total = files.length;
       this.lazyIndex.processed = 0;
       this.lazyIndex.paused = false;

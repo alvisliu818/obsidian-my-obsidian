@@ -80,6 +80,16 @@ export class VirtualLinkIndex {
     return this.snapshot_;
   }
 
+  /** 关闭虚拟链接时立即释放 5 万级词条与 Trie，不等下一次重建覆盖。 */
+  clear(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.dirty = false;
+    this.snapshot_ = null;
+  }
+
   /** 防抖重建(事件风暴合并;重建进行中再来只标脏,完成后补一轮)。 */
   scheduleRebuild(): void {
     if (!this.host.settings.virtualLinksEnabled) return;

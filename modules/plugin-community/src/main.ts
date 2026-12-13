@@ -49,8 +49,9 @@ export default class PluginCommunityPlugin extends Plugin {
 			(data) => this.saveData(data),
 		);
 		await this.store.load();
-		// 目录就绪后整体补一轮增强（首启拉网络的那次错过就补上）
-		void this.store.ensureCatalog().then(() => this.refreshAll());
+		// 市场目录（约 2MB / 1.1 万条）不在启动时预拉：只有真正打开社区市场
+		// 弹窗才 ensureCatalog。原先启动即拉网络并常驻目录+两张反查表，属于
+		// 「不用也付内存/流量」。
 
 		this.attachWindow(window);
 		this.patchModalOpen();
@@ -113,6 +114,15 @@ export default class PluginCommunityPlugin extends Plugin {
 					this.attachWindow(doc.defaultView);
 					this.timers.delete(doc);
 					this.enhanceDoc(doc); // 列表可能已渲染完，观察器看不到过去
+					// 目录按需加载：打开市场弹窗才拉 2MB 目录；到达后补一轮增强。
+					void this.store
+						.ensureCatalog()
+						.then(() => {
+							if (this.docs.has(doc)) this.enhanceDoc(doc);
+						})
+						.catch(() => {
+							/* 离线时用本地旧目录；失败不影响弹窗本身 */
+						});
 				}
 			}
 			if (retries > 0) window.setTimeout(() => check(retries - 1), 500);
@@ -171,16 +181,6 @@ export default class PluginCommunityPlugin extends Plugin {
 		window.setTimeout(() => {
 			if (this.docs.has(doc)) this.enhanceDoc(doc);
 		}, 2000);
-	}
-
-	/** 目录缓存就绪/热重载后的全量补一轮。 */
-	private refreshAll(): void {
-		for (const doc of this.docs.keys()) {
-			const t = this.timers.get(doc);
-			if (t) window.clearTimeout(t);
-			this.timers.delete(doc);
-			this.enhanceDoc(doc);
-		}
 	}
 }
 

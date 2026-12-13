@@ -1966,49 +1966,6 @@ export default class MyObsidianPlugin extends Plugin {
 				this.register(() => window.clearInterval(idleGcTimer));
 			}, 60_000);
 		});
-		// ===== 临时内存插桩（调查 renderer 内存上涨，确认后删除）=====
-		// 每 20s 采一次 JS 堆（performance.memory）+ rss/external/arrayBuffers
-		// （process.memoryUsage），落 trace-mem.log：
-		//   used 涨 = JS 堆滞留；rss 涨而 used 不涨 = worker/wasm/DOM/原生层。
-		// 后台节流会把 setInterval 压到 1/min —— 正常，长时段趋势不受影响。
-		{
-			const perfMem = (): { used: number; total: number } | null => {
-				const m = (performance as unknown as {
-					memory?: { usedJSHeapSize: number; totalJSHeapSize: number };
-				}).memory;
-				return m ? { used: m.usedJSHeapSize / 1048576, total: m.totalJSHeapSize / 1048576 } : null;
-			};
-			const nodeMem = (): { rss: number; external: number; ab: number } | null => {
-				try {
-					// eslint-disable-next-line @typescript-eslint/no-require-imports
-					const p = require("node:process") as { memoryUsage: () => { rss: number; external: number; arrayBuffers: number } };
-					const u = p.memoryUsage();
-					return { rss: u.rss / 1048576, external: u.external / 1048576, ab: u.arrayBuffers / 1048576 };
-				} catch { return null; }
-			};
-			let prevUsed = perfMem()?.used ?? 0;
-			const memTimer = window.setInterval(() => {
-				const m = perfMem();
-				if (!m) return;
-				const n = nodeMem();
-				const line = `${new Date().toISOString()} used=${m.used.toFixed(1)}MB total=${m.total.toFixed(1)}MB d20s=${(m.used - prevUsed).toFixed(1)}MB`
-					+ (n ? ` rss=${n.rss.toFixed(1)}MB ext=${n.external.toFixed(1)}MB ab=${n.ab.toFixed(1)}MB` : "")
-					+ ` live=${this.live.size}\n`;
-				prevUsed = m.used;
-				try {
-					// eslint-disable-next-line @typescript-eslint/no-require-imports
-					const fs = require("node:fs") as { appendFileSync: (p: string, d: string) => void };
-					// eslint-disable-next-line @typescript-eslint/no-require-imports
-					const path = require("node:path") as { join: (...p: string[]) => string };
-					// manifest.dir 是相对路径，appendFileSync 会落到进程 CWD —— 用
-					// FileSystemAdapter.getBasePath() 拼绝对路径（trace-mem.log 落库外）。
-					const base = (this.app.vault.adapter as unknown as { getBasePath: () => string }).getBasePath();
-					fs.appendFileSync(path.join(base, this.manifest.dir ?? "", "trace-mem.log"), line);
-				} catch { /* ignore */ }
-			}, 20_000);
-			this.register(() => window.clearInterval(memTimer));
-		}
-		// ===== 临时内存插桩结束 =====
 		await this.loadSettings();
 		this.initScreenWake();
 		// 状态栏不依赖 diagnostics 模块：模块排在后台队列末尾，等它 onload
