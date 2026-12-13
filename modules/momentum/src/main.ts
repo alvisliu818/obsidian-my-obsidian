@@ -310,7 +310,7 @@ export default class MomentumPlugin extends Plugin implements PAHost {
           for (const leaf of centerLeaves.slice(0, -1)) leaf.detach();
         }
       })();
-      if (this.app.workspace.getLeavesOfType(VIEW_TYPE_PA_NAV).length === 0) {
+      if (this.leavesIncludingDeferred(VIEW_TYPE_PA_NAV).length === 0) {
         const leaf = this.app.workspace.getLeftLeaf(false);
         void leaf?.setViewState({ type: VIEW_TYPE_PA_NAV });
       }
@@ -696,7 +696,7 @@ export default class MomentumPlugin extends Plugin implements PAHost {
   /** Open (and reveal) the context panel in the right sidebar. */
   async openSidePanel(): Promise<void> {
     const { workspace } = this.app;
-    const leaf = workspace.getLeavesOfType(VIEW_TYPE_PA_SIDE)[0] ?? workspace.getRightLeaf(false);
+    const leaf = this.leavesIncludingDeferred(VIEW_TYPE_PA_SIDE)[0] ?? workspace.getRightLeaf(false);
     if (!leaf) return;
     await leaf.setViewState({ type: VIEW_TYPE_PA_SIDE, active: true });
     void workspace.revealLeaf(leaf);
@@ -708,7 +708,7 @@ export default class MomentumPlugin extends Plugin implements PAHost {
    *  it is created so it doesn't stay hidden behind another sidebar tab. */
   private async ensureSidePanel(): Promise<void> {
     const { workspace } = this.app;
-    if (workspace.getLeavesOfType(VIEW_TYPE_PA_SIDE).length) return;
+    if (this.leavesIncludingDeferred(VIEW_TYPE_PA_SIDE).length) return;
     const leaf = workspace.getRightLeaf(false);
     if (!leaf) return;
     await leaf.setViewState({ type: VIEW_TYPE_PA_SIDE, active: true });
@@ -1553,10 +1553,27 @@ export default class MomentumPlugin extends Plugin implements PAHost {
     }
   }
 
+  /**
+   * 统计某类型的所有叶，包含启动时尚未实例化的 deferred 叶。
+   * workspace.getLeavesOfType() 不把 deferred 叶算进去，用它查重会在每次
+   * 启动时误判「没有侧栏」，于是又新建一片，越启越多。
+   */
+  private leavesIncludingDeferred(type: string): WorkspaceLeaf[] {
+    const leaves: WorkspaceLeaf[] = [];
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      try {
+        if (leaf.getViewState?.().type === type) leaves.push(leaf);
+      } catch { /* ignore half-restored leaves */ }
+    });
+    return leaves;
+  }
+
   /** Keep at most one leaf of a given view type; detach the extras. */
   private dedupeLeaves(type: string): void {
-    const leaves = this.app.workspace.getLeavesOfType(type);
-    leaves.slice(1).forEach((l) => l.detach());
+    const leaves = this.leavesIncludingDeferred(type);
+    if (leaves.length < 2) return;
+    const keep = leaves.find((l) => (l as unknown as { isDeferred?: boolean }).isDeferred !== true) ?? leaves[0];
+    leaves.slice().forEach((l) => { if (l !== keep) l.detach(); });
   }
 
   /**

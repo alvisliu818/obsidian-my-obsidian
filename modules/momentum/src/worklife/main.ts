@@ -697,9 +697,20 @@ export default class CalendarPlugin extends Plugin {
     }
   }
 
+  /** 包含尚未实例化的 deferred 叶；getLeavesOfType 会漏掉它们。 */
+  private leavesOfType(type: string): WorkspaceLeaf[] {
+    const leaves: WorkspaceLeaf[] = [];
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      try {
+        if (leaf.getViewState?.().type === type) leaves.push(leaf);
+      } catch { /* ignore half-restored leaves */ }
+    });
+    return leaves;
+  }
+
   initLeaf(): void {
     // Open calendar in right sidebar
-    const existingCalLeaves = this.app.workspace.getLeavesOfType(VIEW_TYPE_CALENDAR);
+    const existingCalLeaves = this.leavesOfType(VIEW_TYPE_CALENDAR);
     if (existingCalLeaves.length === 0) {
       void this.app.workspace.getRightLeaf(false)!.setViewState({
         type: VIEW_TYPE_CALENDAR,
@@ -711,7 +722,7 @@ export default class CalendarPlugin extends Plugin {
 
   private async activateView(viewType: string): Promise<void> {
     const { workspace } = this.app;
-    const existing = workspace.getLeavesOfType(viewType);
+    const existing = this.leavesOfType(viewType);
     if (existing.length) {
       // Clean up duplicate leaves (keep only the first one)
       if (existing.length > 1) {

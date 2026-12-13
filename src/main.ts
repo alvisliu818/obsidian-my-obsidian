@@ -2385,6 +2385,44 @@ export default class MyObsidianPlugin extends Plugin {
 		).viewRegistry;
 		const getViewCreatorByType = registry?.getViewCreatorByType;
 		if (typeof getViewCreatorByType !== "function") return;
+		// 先清理同类型的重复延迟叶：模块如果只在 getLeavesOfType() 里查重，
+		// 延迟叶不算数，于是每次启动都再建一个，几年下来同一类型堆出好几片，
+		// 表现在侧栏就是「多个一模一样的图标」。同类型只留一片（优先留已经
+		// 正常实例化的），其余延迟副本直接关掉。
+		const groups = new Map<string, Array<{ leaf: { isDeferred?: boolean; detach?: () => unknown }; deferred: boolean }>>();
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const candidate = leaf as unknown as { isDeferred?: boolean; getViewState?: () => { type?: string; icon?: string } };
+			let type: string | undefined;
+			let icon: string | undefined;
+			try {
+				const viewState = candidate.getViewState?.() ?? {};
+				type = viewState.type;
+				icon = viewState.icon;
+			} catch {
+				return;
+			}
+			// 只清「幽灵」延迟叶；search/outline 这类核心视图的延迟叶图标正常，
+			// 同类型多开是用户自己的布局，不能误关。
+			if (!type || icon !== "lucide-ghost" || !getViewCreatorByType.call(registry, type)) return;
+			const entry = { leaf: candidate, deferred: candidate.isDeferred === true };
+			const list = groups.get(type) ?? [];
+			list.push(entry);
+			groups.set(type, list);
+		});
+		for (const list of groups.values()) {
+			const deferredLeaves = list.filter((entry) => entry.deferred);
+			if (deferredLeaves.length === 0) continue;
+			const hasRealLeaf = list.some((entry) => !entry.deferred);
+			const keep = hasRealLeaf ? null : deferredLeaves[0];
+			for (const entry of deferredLeaves) {
+				if (entry === keep) continue;
+				try {
+					entry.leaf.detach?.();
+				} catch (e) {
+					console.warn("[my-obsidian] failed to close duplicate deferred leaf", e);
+				}
+			}
+		}
 		const targets: Array<{
 			leaf: {
 				isDeferred?: boolean;
@@ -2405,7 +2443,6 @@ export default class MyObsidianPlugin extends Plugin {
 			}
 			const type = viewState.type;
 			if (!type || viewState.icon !== "lucide-ghost") return;
-			if (!this.moduleViewTypes.has(type)) return;
 			if (!registry) return;
 			if (!getViewCreatorByType.call(registry, type)) return;
 			targets.push({ leaf: candidate, type, state: viewState.state ?? {} });
@@ -2490,6 +2527,30 @@ export default class MyObsidianPlugin extends Plugin {
 		// Ribbon 鬼图标清扫：启动收尾先扫一次，布局变化后再延迟扫一次（合并同轮
 		// 多次触发）；模块晚注册的图标也能被后续几轮兜住。
 		sweepRibbonDuplicates(this.app);
+		// 启动时恢复的侧栏标签若是延迟叶（视图类型尚未注册），Obsidian 会给它们
+		// 画一个「幽灵」占位图标，点一下标签才重建视图。模块是异步逐个启动的，
+		// 所以启动后再持续补修 90 秒（每 3 秒一轮），注册一个就修一个。
+		const repairGhostLeaves = (): void => {
+			void this.repairDeferredLeaves().catch((e: unknown) => {
+				console.warn("[my-obsidian] deferred leaf repair failed", e);
+			});
+		};
+		window.setTimeout(() => {
+			if (!this.unloading) repairGhostLeaves();
+		}, 1000);
+		let ghostRepairTicks = 0;
+		const ghostRepairTimer = window.setInterval(() => {
+			ghostRepairTicks += 1;
+			if (this.unloading || ghostRepairTicks > 30) {
+				window.clearInterval(ghostRepairTimer);
+				return;
+			}
+			repairGhostLeaves();
+		}, 3000);
+		this.register(() => window.clearInterval(ghostRepairTimer));
+		// 模块晚启动时新建的标签会触发 layout-change，顺手补修一次，避免
+		// 「启动 90 秒后才建出来的标签」继续挂着幽灵图标。
+		this.registerEvent(this.app.workspace.on("layout-change", () => this.scheduleDeferredLeafRepair()));
 		// 空白图标（按钮先注册、自定义图标后注册）在启动后 60 秒内每秒补画一次。
 		startRibbonIconWatch(this.app);
 		this.registerEvent(
