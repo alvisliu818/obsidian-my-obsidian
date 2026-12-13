@@ -9,9 +9,8 @@
  * having to know they were merged.
  */
 import type { App, PluginManifest } from "obsidian";
-import { Notice, Platform, PluginSettingTab, Setting as SettingCtor, setIcon } from "obsidian";
+import { Notice, PluginSettingTab, Setting as SettingCtor, setIcon } from "obsidian";
 import { DEFAULT_CODE_EXTENSIONS } from "./codeFileView";
-import { resolveModuleGroups, type ResolvedModuleGroup } from "./moduleGroups";
 import { setTitlebarMenuSuppressed } from "./windowFrame";
 import {
 	setMenuFollowMouseScroll,
@@ -289,24 +288,6 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 			new Notice(`「${moduleName}」暂无设置页（模块可能尚未启动）`);
 			return;
 		}
-		this.openTabPage(tab, moduleName);
-	}
-
-	/**
-	 * 打开一个设置二级页。模块页和模块组页共用这套栈管理/挂载确认逻辑；
-	 * `tab` 只要求一个 containerEl + display()，模块组页因此不用伪装成
-	 * 一个真正的模块设置 tab。
-	 */
-	private openTabPage(
-		tab: {
-			containerEl: HTMLElement;
-			display(): void;
-			hide?(): void;
-			update?(): unknown;
-			renderTab?(): unknown;
-		},
-		pageName: string,
-	): void {
 		const api = this.app.setting as unknown as {
 			openPage?(page: unknown): void;
 			closePage?(): void;
@@ -342,7 +323,7 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 
 		this.modulePage = this.buildModulePage();
 		this.modulePageTab = tab;
-		this.modulePage.title = `${pageName} 设置`;
+		this.modulePage.title = `${moduleName} 设置`;
 		try {
 			api.openPage(this.modulePage);
 		} catch {
@@ -356,7 +337,7 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 			api.closePage?.();
 			api.openPage(this.modulePage);
 			if (!this.modulePage.rootEl.isConnected) {
-				new Notice(`「${pageName}」设置页打开失败，请重试`);
+				new Notice(`「${moduleName}」设置页打开失败，请重试`);
 			}
 		}
 	}
@@ -791,172 +772,6 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 	}
 
 
-	/** 当前平台实际可启停的模块：移动端不把 desktopOnly 模块算进组开关。 */
-	private availableDescriptors(descriptors: ModuleDescriptor[]): ModuleDescriptor[] {
-		return descriptors.filter((m) => !m.desktopOnly || !Platform.isMobileApp);
-	}
-
-	private moduleState(m: ModuleDescriptor): ModuleState {
-		let state = this.host.settings.modules[m.id];
-		if (!state) {
-			state = defaultModuleState(m.desktopOnly);
-			this.host.settings.modules[m.id] = state;
-		}
-		return state;
-	}
-
-	/** 单模块行：主设置页的组内二级页、搜索组齿轮都复用这套开关/齿轮。 */
-	private renderModuleRow(parent: HTMLElement, m: ModuleDescriptor, afterChange?: () => void): void {
-		const state = this.moduleState(m);
-		const row = new SettingCtor(parent)
-			.setName(m.name)
-			.setDesc(m.summary)
-			.addToggle((toggle) =>
-				toggle.setValue(state.enabled).onChange(async (value) => {
-					state.enabled = value;
-					await this.host.save();
-					// Loading can happen right away; unloading cannot —
-					// a plugin cannot revoke commands/views safely once
-					// registered, so that waits for the next restart.
-					if (value) {
-						if (m.restartOnEnable) {
-							new Notice(`「${m.name}」已启用，重启 Obsidian 后生效`);
-						} else {
-							await this.host.reload(m.id);
-						}
-					} else {
-						new Notice(`「${m.name}」已关闭，重启 Obsidian 后生效`);
-					}
-					afterChange?.();
-				}),
-			)
-			.addExtraButton((btn) =>
-				btn
-					.setIcon("settings-2")
-					.setTooltip(`${m.name} 设置`)
-					.onClick(() => this.openModulePage(m.id, m.name)),
-			);
-		// 附属设置页(momentum 并入 life,2026-11-21):每页一枚齿轮直达,
-		// 与主齿轮同款样式——并入的模块不再单独占行。
-		for (const sp of m.subPages ?? []) {
-			row.addExtraButton((btn) =>
-				btn
-					.setIcon("settings-2")
-					.setTooltip(`${sp.name} 设置`)
-					.onClick(() => this.openModulePage(sp.id, sp.name)),
-			);
-		}
-	}
-
-	private renderGroupRow(
-		parent: HTMLElement,
-		group: ResolvedModuleGroup<ModuleDescriptor>,
-	): void {
-		const available = this.availableDescriptors(group.descriptors);
-		const enabled = available.filter((m) => this.moduleState(m).enabled).length;
-		const deviceNote =
-			available.length === group.descriptors.length
-				? ""
-				: `，当前设备可用 ${available.length}/${group.descriptors.length}`;
-		const row = new SettingCtor(parent)
-			.setName(group.name)
-			.setDesc(`${group.summary} 已启用 ${enabled}/${available.length} 个模块${deviceNote}。`)
-			.addToggle((toggle) => {
-				if (!available.length) {
-					toggle.setDisabled(true);
-					return;
-				}
-				toggle
-					.setValue(enabled === available.length)
-					.onChange((value) => void this.setGroupEnabled(group, value));
-			})
-			.addExtraButton((btn) =>
-				btn
-					.setIcon("settings-2")
-					.setTooltip(`${group.name} 组内模块`)
-					.onClick(() => this.openGroupPage(group)),
-			);
-		row.settingEl.addClass("myobsidian-module-group-row");
-	}
-
-	/**
-	 * 整组启停：只改每个成员自己的 `enabled`（数据片/命令/兼容 id 全不动），
-	 * 保存后按组内顺序把尚未运行的模块拉起来；关闭仍走「重启后卸载」的既有
-	 * 语义。移动端跳过 desktopOnly 成员，避免把桌面配置误关掉。
-	 */
-	private async setGroupEnabled(
-		group: ResolvedModuleGroup<ModuleDescriptor>,
-		value: boolean,
-	): Promise<void> {
-		const members = this.availableDescriptors(group.descriptors);
-		const toBoot: ModuleDescriptor[] = [];
-		let changed = 0;
-		let restartOnly = 0;
-		for (const m of members) {
-			const state = this.moduleState(m);
-			if (state.enabled === value) continue;
-			state.enabled = value;
-			changed++;
-			if (value) {
-				if (m.restartOnEnable) restartOnly++;
-				else toBoot.push(m);
-			}
-		}
-		if (!changed) return;
-		await this.host.save();
-		if (!value) {
-			new Notice(`「${group.name}」已关闭 ${changed} 个模块，重启 Obsidian 后生效`);
-			return;
-		}
-		for (const m of toBoot) {
-			await this.host.reload(m.id);
-		}
-		const suffix = restartOnly ? `，其中 ${restartOnly} 个需重启 Obsidian 生效` : "";
-		new Notice(`「${group.name}」已启用 ${changed} 个模块${suffix}`);
-	}
-
-	/** 组内模块二级页：整组开关 + 每个成员的独立开关/设置齿轮。 */
-	private openGroupPage(group: ResolvedModuleGroup<ModuleDescriptor>): void {
-		const containerEl = createDiv("vertical-tab-content myobsidian-module-group-page");
-		const render = (): void => {
-			containerEl.empty();
-			containerEl.createEl("h2", { text: group.name });
-			containerEl.createEl("p", {
-				text: group.summary,
-				cls: "setting-item-description",
-			});
-			const available = this.availableDescriptors(group.descriptors);
-			const enabled = available.filter((m) => this.moduleState(m).enabled).length;
-			new SettingCtor(containerEl)
-				.setName("整组开关")
-				.setDesc(
-					`组内共 ${group.descriptors.length} 个模块，当前设备可用 ${available.length} 个；` +
-						`已启用 ${enabled} 个。关闭后需重启 Obsidian 才会卸载。`,
-				)
-				.addToggle((toggle) => {
-					if (!available.length) {
-						toggle.setDisabled(true);
-						return;
-					}
-					toggle
-						.setValue(enabled === available.length)
-						.onChange((value) => void this.setGroupEnabled(group, value).then(render));
-				});
-			containerEl.createEl("h3", { text: "组内模块" });
-			for (const m of group.descriptors) {
-				if (m.desktopOnly && Platform.isMobileApp) {
-					new SettingCtor(containerEl)
-						.setName(m.name)
-						.setDesc(`${m.summary}（桌面端专用，当前设备不加载）`)
-						.setDisabled(true);
-					continue;
-				}
-				this.renderModuleRow(containerEl, m, render);
-			}
-		};
-		this.openTabPage({ containerEl, display: render }, group.name);
-	}
-
 	display(): void {
 		const { containerEl } = this;
 		containerEl.empty();
@@ -967,7 +782,7 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 		this.searchEntries = null; // 每次重渲染重建索引缓存
 		containerEl.createEl("h2", { text: "My Obsidian" });
 		containerEl.createEl("p", {
-			text: "一个插件、一个 id。功能相近的模块已合并成模块组：每组一把总开关，组内模块仍可单独启停。关掉的模块在下次启动前不会占用资源；开启即时生效，关闭需重启 Obsidian 才能卸载已载入的模块。点每组齿轮进入组内模块列表。",
+			text: "一个插件、一个 id。每个功能一把大开关：关掉的功能在下次启动前不会占用任何资源；开启即时生效，关闭需重启 Obsidian 才能卸载已载入的模块。点齿轮进入该模块的设置页。",
 			cls: "setting-item-description",
 		});
 
@@ -996,17 +811,50 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 			void this.onSearchInput(this.lastQuery, resultsEl, listEl);
 		}
 
-		// 模块组按定义顺序显示；descriptor 数组本身不动（boot 顺序与 UI 无关）。
-		const resolution = resolveModuleGroups(this.host.descriptors);
-		if (resolution.unknown.length || resolution.duplicates.length) {
-			console.warn(
-				"[my-obsidian] module groups have unknown/duplicate ids",
-				resolution.unknown,
-				resolution.duplicates,
-			);
-		}
-		for (const group of resolution.groups) {
-			this.renderGroupRow(listEl, group);
+		// 模块行按名称排序（用户 2026-11-20：设置页模块按名称排序）——大小写
+		// 不敏的稳定排序，descriptor 数组本身不动（boot 顺序与 UI 无关）。
+		const sortedDescriptors = [...this.host.descriptors].sort((a, b) =>
+			a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
+		);
+		for (const m of sortedDescriptors) {
+			const state = this.host.settings.modules[m.id] ?? defaultModuleState(m.desktopOnly);
+			const row = new SettingCtor(listEl)
+				.setName(m.name)
+				.setDesc(m.summary)
+				.addToggle((toggle) =>
+					toggle.setValue(state.enabled).onChange(async (value) => {
+						state.enabled = value;
+						await this.host.save();
+						// Loading can happen right away; unloading cannot —
+						// a plugin cannot revoke commands/views safely once
+						// registered, so that waits for the next restart.
+						if (value) {
+							if (m.restartOnEnable) {
+								new Notice(`「${m.name}」已启用，重启 Obsidian 后生效`);
+							} else {
+								await this.host.reload(m.id);
+							}
+						} else {
+							new Notice(`「${m.name}」已关闭，重启 Obsidian 后生效`);
+						}
+					}),
+				)
+				.addExtraButton((btn) =>
+					btn
+						.setIcon("settings-2")
+						.setTooltip(`${m.name} 设置`)
+						.onClick(() => this.openModulePage(m.id, m.name)),
+				);
+			// 附属设置页(momentum 并入 life,2026-11-21):每页一枚齿轮直达,
+			// 与主齿轮同款样式——并入的模块不再单独占行。
+			for (const sp of m.subPages ?? []) {
+				row.addExtraButton((btn) =>
+					btn
+						.setIcon("settings-2")
+						.setTooltip(`${sp.name} 设置`)
+						.onClick(() => this.openModulePage(sp.id, sp.name)),
+				);
+			}
 		}
 
 		// 内层子插件实例的设置页（addTab 垫片截获的 inner: 键）：没有对应的

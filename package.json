@@ -16,7 +16,6 @@
 		"test:index-core": "node scripts/test-index-core.mjs",
 		"test:kernel": "vitest run --root modules/unified-search",
 		"test:audio-player": "vitest run --root modules/audio-player",
-		"test:groups": "vitest run --config tests/vitest.groups.config.ts",
 		"test:abstract-folder": "vitest run --root modules/abstract-folder",
 		"test:code-link": "vitest run --root modules/code-link",
 		"test:myst-reader": "vitest run --root modules/myst-reader",
