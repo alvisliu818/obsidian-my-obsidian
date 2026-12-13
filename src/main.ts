@@ -2214,8 +2214,15 @@ export default class MyObsidianPlugin extends Plugin {
 	/** 体检面板/命令面板共用：写开关后重载，让新状态在干净启动里生效。 */
 	async setSafeMode(enabled: boolean): Promise<void> {
 		try {
-			if (enabled) window.localStorage.setItem(this.safeModeKey, "已手动开启");
-			else window.localStorage.removeItem(this.safeModeKey);
+			if (enabled) {
+				window.localStorage.setItem(this.safeModeKey, "已手动开启");
+			} else {
+				window.localStorage.removeItem(this.safeModeKey);
+				// 退出安全模式 = 明确要求下一次完整启动。boot-attempt 若还留着
+				// 「未完成」，重载后会立刻再次熔断，用户看到的就是「点了退出还是
+				// 启动失败」——webview reload 不保证走 onunload 写 clean 标记。
+				window.localStorage.removeItem(this.bootAttemptKey);
+			}
 		} catch (e) {
 			new Notice(`无法写入安全模式开关：${(e as Error).message}`);
 			return;
@@ -3542,7 +3549,20 @@ export default class MyObsidianPlugin extends Plugin {
 	// ------------------------------------------------------------------
 
 	async loadSettings(): Promise<void> {
-		const raw = (await this.loadData()) as Partial<MyObsidianSettings> | null;
+		let raw: Partial<MyObsidianSettings> | null = null;
+		try {
+			raw = (await this.loadData()) as Partial<MyObsidianSettings> | null;
+			// Obsidian 的 loadData 在部分版本会把 JSON 解析失败吞成 null。文件明明
+			// 存在且非空却读成空设置，绝不能当新库继续跑——否则下一次保存会用默认
+			// 设置覆盖掉用户全部模块数据。
+			if ((raw === null || !raw.modules) && this.settingsFileLooksNonEmpty()) {
+				throw new Error("data.json 存在但解析结果为空");
+			}
+		} catch (e) {
+			const recovered = await this.recoverSettingsFromBackup(e);
+			if (!recovered) throw e;
+			raw = recovered;
+		}
 		await this.maybeDailySettingsSnapshot(raw);
 		// 一次性键名迁移(2026-11-03 模块更名):旧键 doc-tree 数据片改键 virtual-tree。
 		// 这里必须保留字面的旧键——老 data.json 里可能还有它,改名不等于删兼容。
@@ -3908,7 +3928,152 @@ export default class MyObsidianPlugin extends Plugin {
 	}
 
 	async saveSettings(): Promise<void> {
+		// 1.9MB 的 data.json 直接覆盖写，进程在中途退出就会留下半截 JSON，
+		// 下次启动 Obsidian 连插件都加载不了（2026-12-13 实测）。先写临时文件、
+		// fsync，再 rename 覆盖；rename 是原子的，旧文件要么完整保留，要么被
+		// 完整新文件替换。Node 不可用（移动端）时才退回 Obsidian 的 saveData。
+		const json = JSON.stringify(this.settings, null, 2);
+		if (this.writeSettingsAtomically(json)) return;
 		await this.saveData(this.settings);
+	}
+
+	/** 桌面端插件目录；拿不到 basePath（移动端）时返回 null。 */
+	private settingsDir(): string | null {
+		try {
+			const base = (this.app.vault.adapter as unknown as { getBasePath?: () => string }).getBasePath?.();
+			if (!base) return null;
+			// eslint-disable-next-line @typescript-eslint/no-require-imports
+			const path = require("node:path") as typeof import("node:path");
+			return path.join(base, this.manifest.dir ?? `.obsidian/plugins/${this.manifest.id}`);
+		} catch {
+			return null;
+		}
+	}
+
+	/** 原子写 data.json；返回 false 表示 Node/重命名不可用，调用方自行回退。 */
+	private writeSettingsAtomically(json: string): boolean {
+		const dir = this.settingsDir();
+		if (!dir) return false;
+		let tmp = "";
+		try {
+			// eslint-disable-next-line @typescript-eslint/no-require-imports
+			const fs = require("node:fs") as typeof import("node:fs");
+			// eslint-disable-next-line @typescript-eslint/no-require-imports
+			const path = require("node:path") as typeof import("node:path");
+			fs.mkdirSync(dir, { recursive: true });
+			const target = path.join(dir, "data.json");
+			tmp = path.join(dir, `data.json.tmp-${process.pid}-${Date.now()}`);
+			const fd = fs.openSync(tmp, "w");
+			try {
+				fs.writeFileSync(fd, json, "utf8");
+				fs.fsyncSync(fd);
+			} finally {
+				fs.closeSync(fd);
+			}
+			fs.renameSync(tmp, target);
+			return true;
+		} catch (e) {
+			console.error("[my-obsidian] atomic settings write failed", e);
+			try {
+				if (tmp) {
+					// eslint-disable-next-line @typescript-eslint/no-require-imports
+					const fs = require("node:fs") as typeof import("node:fs");
+					fs.unlinkSync(tmp);
+				}
+			} catch {
+				/* 临时文件可能已经被 rename */
+			}
+			return false;
+		}
+	}
+
+	/** data.json 存在且明显有内容（用于识别「解析失败被吞成 null」）。 */
+	private settingsFileLooksNonEmpty(): boolean {
+		const dir = this.settingsDir();
+		if (!dir) return false;
+		try {
+			// eslint-disable-next-line @typescript-eslint/no-require-imports
+			const fs = require("node:fs") as typeof import("node:fs");
+			// eslint-disable-next-line @typescript-eslint/no-require-imports
+			const path = require("node:path") as typeof import("node:path");
+			const target = path.join(dir, "data.json");
+			return fs.existsSync(target) && fs.statSync(target).size > 4096;
+		} catch {
+			return false;
+		}
+	}
+
+	/**
+	 * data.json 损坏时的最后一道自救：从最近的可解析备份恢复，并把坏文件
+	 * 改名留档。备份候选包括每次启动快照、before-* 迁移快照和 .bak。
+	 * 必须在 loadData() 抛错/返回空时调用，不能让插件带着默认设置启动——
+	 * 否则第一次 saveSettings 就把用户 90 多个模块的数据全部覆盖。
+	 */
+	private async recoverSettingsFromBackup(cause: unknown): Promise<Partial<MyObsidianSettings> | null> {
+		const dir = this.settingsDir();
+		if (!dir) return null;
+		try {
+			// eslint-disable-next-line @typescript-eslint/no-require-imports
+			const fs = require("node:fs") as typeof import("node:fs");
+			// eslint-disable-next-line @typescript-eslint/no-require-imports
+			const path = require("node:path") as typeof import("node:path");
+			const candidates: Array<{ file: string; name: string; at: number; size: number }> = [];
+			const addDir = (sub: string): void => {
+				const folder = path.join(dir, sub);
+				if (!fs.existsSync(folder)) return;
+				for (const name of fs.readdirSync(folder)) {
+					if (!name.endsWith(".json")) continue;
+					if (name === "data.json" || name.startsWith("data.json.tmp-")) continue;
+					if (name.startsWith("data.corrupt-")) continue;
+					if (!/^data[.\-]/.test(name)) continue;
+					const file = path.join(folder, name);
+					try {
+						const st = fs.statSync(file);
+						if (st.size < 4096) continue;
+						candidates.push({ file, name: sub ? `${sub}/${name}` : name, at: st.mtimeMs, size: st.size });
+					} catch {
+						/* 跳过不可读候选 */
+					}
+				}
+			};
+			addDir("backups");
+			addDir("");
+			candidates.sort((a, b) => b.at - a.at);
+			for (const candidate of candidates.slice(0, 24)) {
+				let parsed: Partial<MyObsidianSettings> | null = null;
+				try {
+					parsed = JSON.parse(fs.readFileSync(candidate.file, "utf8")) as Partial<MyObsidianSettings>;
+				} catch {
+					continue;
+				}
+				const modules = parsed?.modules;
+				if (!modules || typeof modules !== "object" || Object.keys(modules).length < 5) continue;
+				const target = path.join(dir, "data.json");
+				try {
+					if (fs.existsSync(target) && fs.statSync(target).size > 0) {
+						const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+						let corrupt = path.join(dir, `data.corrupt-${stamp}.json`);
+						let n = 1;
+						while (fs.existsSync(corrupt)) corrupt = path.join(dir, `data.corrupt-${stamp}-${n++}.json`);
+						fs.renameSync(target, corrupt);
+						console.error(`[my-obsidian] corrupt data.json archived to ${corrupt}`);
+					}
+					fs.writeFileSync(target, JSON.stringify(parsed, null, 2), "utf8");
+				} catch (e) {
+					console.error("[my-obsidian] failed to install recovered settings", e);
+					return null;
+				}
+				console.error(
+					`[my-obsidian] data.json unreadable (${String(cause)}); recovered from ${candidate.name} ` +
+						`(${Math.round(candidate.size / 1024)}KB)`,
+				);
+				new Notice(`设置文件损坏，已从 ${candidate.name} 自动恢复。`, 12000);
+				return parsed;
+			}
+		} catch (e) {
+			console.error("[my-obsidian] settings recovery failed", e);
+		}
+		return null;
 	}
 
 	/**
