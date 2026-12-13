@@ -101,6 +101,48 @@ export interface DiagnosticsSnapshot {
 	orphanSlices: OrphanSliceInfo[];
 }
 
+/** 运行时内存（字节）。rss 不可用时为 0；JS 堆是渲染进程 performance.memory。 */
+export interface RuntimeMemorySnapshot {
+	rssBytes: number;
+	heapTotalBytes: number;
+	heapUsedBytes: number;
+	externalBytes: number;
+	arrayBuffersBytes: number;
+	/** 渲染进程 JS 堆；部分平台不暴露 */
+	jsHeapUsedBytes?: number;
+	jsHeapTotalBytes?: number;
+}
+
+/**
+ * 状态栏用的轻量运行时快照（2026-12-13）。
+ *
+ * 与 `diagnosticsSnapshot()` 分开：后者为了算数据片体积会 JSON.stringify
+ * 90 个模块，不能 3 秒一次；这里只读宿主计数 + 进程内存，供状态栏轮询。
+ */
+export interface RuntimeSnapshot {
+	/** 采样时间（Date.now） */
+	at: number;
+	version: string;
+	/** 宿主 onload 至今（performance.now - bootStartedAt） */
+	uptimeMs: number;
+	hostOnloadMs: number | null;
+	live: number;
+	enabled: number;
+	total: number;
+	failed: number;
+	/** 启用但尚未 live、也未失败（启动中/待启动/让位/跳过） */
+	pending: number;
+	safeMode: boolean;
+	bootFinished: boolean;
+	/** 宿主进程 CPU 占用（%）；Electron 不可用时为 null */
+	cpuPercent: number | null;
+	memory: RuntimeMemorySnapshot;
+	vaultFiles: number;
+	vaultMarkdown: number;
+	/** 库规模缓存时间（Date.now）；每 30 秒最多扫一次 */
+	vaultScannedAt: number;
+}
+
 /** 导入前的「预演」结果：不写盘，只报差异。 */
 export interface DataPreview {
 	ok: boolean;

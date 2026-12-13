@@ -88177,6 +88177,83 @@ li.CodeMirror-hint-active {
 	flex-wrap: wrap;
 }
 
+/* ---- 运行情况（2026-12-13）：状态栏 + 运行时卡片 + 操作区 ---- */
+.myobs-runtime-status {
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-variant-numeric: tabular-nums;
+	user-select: none;
+}
+.myobs-runtime-status::before {
+	content: "";
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--color-green);
+	box-shadow: 0 0 0 2px rgba(var(--color-green-rgb, 0, 200, 83), 0.15);
+}
+.myobs-runtime-status.is-warn::before { background: var(--color-yellow); }
+.myobs-runtime-status.is-bad::before { background: var(--color-red); }
+.myobs-runtime-status:hover { color: var(--text-normal); }
+.myobs-diagnostics__runtime {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+	gap: 8px;
+	margin: 10px 0 12px;
+}
+.myobs-diagnostics__rtcard {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	padding: 8px 10px;
+	background: var(--background-secondary);
+	min-width: 0;
+}
+.myobs-diagnostics__rtcard.is-warn { border-color: var(--color-yellow); }
+.myobs-diagnostics__rtcard.is-bad { border-color: var(--background-modifier-error); }
+.myobs-diagnostics__rtlabel {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+.myobs-diagnostics__rtvalue {
+	font-size: calc(var(--font-ui-large) * 1.05);
+	font-weight: 650;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.35;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.myobs-diagnostics__rtmeta {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.myobs-diagnostics__runops {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	padding: 8px 10px;
+	margin: 0 0 12px;
+	background: var(--background-primary-alt);
+}
+.myobs-diagnostics__runops-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-bottom: 6px;
+}
+.myobs-diagnostics__runops-head h3 { margin: 0; }
+.myobs-diagnostics__runops-actions {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+.myobs-diagnostics__runops .myobs-diagnostics__hint { margin-top: 6px; }
 /* ---- 库巡检 ---- */
 .myobs-lint__chips {
 	display: flex;

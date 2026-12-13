@@ -19,14 +19,23 @@ import type {
 	DataPreview,
 	DiagnosticsSnapshot,
 	ModuleDiagnosticRow,
+	RuntimeSnapshot,
 	SettingsSnapshotInfo,
 } from "../../../src/diagnosticsTypes";
+import {
+	formatRuntimeBytes as formatBytes,
+	formatRuntimeCount as formatCount,
+	formatRuntimeDuration as formatDuration,
+	formatRuntimePercent as formatPercent,
+} from "../../../src/runtimeStatus";
 
 export const VIEW_DIAGNOSTICS = "myobsidian-diagnostics";
 
 /** 宿主实例（与模块同一个 app.plugins 表，只是取到的是宿主插件对象）。 */
 interface DiagnosticsHost {
 	diagnosticsSnapshot(): DiagnosticsSnapshot;
+	/** 状态栏轮询用的轻量快照；不读模块数据片。 */
+	runtimeSnapshot(): RuntimeSnapshot;
 	moduleDataSlice(id: string): unknown;
 	previewModuleData(id: string, text: string): DataPreview;
 	setModuleData(id: string, data: unknown, reload?: boolean): Promise<boolean>;
@@ -43,6 +52,8 @@ interface DiagnosticsHost {
 	setSafeMode?(enabled: boolean): Promise<void>;
 	/** 安全模式横幅：回滚维护中心的最近一份社区插件/配置基线。 */
 	rollbackLatestMaintenanceBackup?(): Promise<string | null>;
+	/** 打开 Obsidian 开发者工具；未暴露 Electron remote 时返回 false。 */
+	openDeveloperTools?(): boolean;
 }
 
 /** 启动预算：单模块 onload 超过 150ms、宿主 onload 超过 3000ms 视为异常。 */
@@ -60,12 +71,6 @@ const STATE_LABELS: Record<ModuleDiagnosticRow["state"], string> = {
 	"mobile-skip": "移动端跳过",
 };
 
-function formatBytes(n: number): string {
-	if (n < 1024) return `${n} B`;
-	if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-	return `${(n / 1024 / 1024).toFixed(2)} MB`;
-}
-
 function stamp(): string {
 	return new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
 }
@@ -82,12 +87,18 @@ export default class DiagnosticsPlugin extends Plugin {
 	async onload(): Promise<void> {
 		this.registerView(VIEW_DIAGNOSTICS, (leaf) => new DiagnosticsView(leaf, this));
 
-		this.addRibbonIcon("stethoscope", "模块体检", () => void this.open());
+		this.addRibbonIcon("activity", "运行情况", () => void this.open());
 
 		this.addCommand({
 			id: "open-module-diagnostics",
-			name: "打开模块体检",
+			name: "查看运行情况",
 			callback: () => void this.open(),
+		});
+
+		this.addCommand({
+			id: "copy-runtime-summary",
+			name: "复制插件运行摘要",
+			callback: () => void this.copyRuntimeSummary(),
 		});
 
 		this.addCommand({
@@ -105,8 +116,36 @@ export default class DiagnosticsPlugin extends Plugin {
 
 	private async open(): Promise<void> {
 		const leaf = this.app.workspace.getLeavesOfType(VIEW_DIAGNOSTICS)[0] ?? this.app.workspace.getLeaf("tab");
-	 await leaf.setViewState({ type: VIEW_DIAGNOSTICS, active: true });
+		await leaf.setViewState({ type: VIEW_DIAGNOSTICS, active: true });
 		this.app.workspace.revealLeaf(leaf);
+	}
+
+	/** 给面板按钮与命令面板共用的纯文本摘要。 */
+	async copyRuntimeSummary(): Promise<void> {
+		const host = this.host();
+		if (!host) {
+			new Notice("宿主实例不可用，无法复制运行摘要");
+			return;
+		}
+		const runtime = host.runtimeSnapshot();
+		const snap = host.diagnosticsSnapshot();
+		const lines = [
+			`MyObsidian ${snap.pluginId} v${snap.version}`,
+			`模块：运行 ${snap.live}/${snap.enabled}，共 ${snap.total}，失败 ${runtime.failed}`,
+			`内存：RSS ${formatBytes(runtime.memory.rssBytes)} · JS 堆 ${formatBytes(runtime.memory.jsHeapUsedBytes ?? 0)} / ${formatBytes(runtime.memory.jsHeapTotalBytes ?? 0)}`,
+			`CPU：${formatPercent(runtime.cpuPercent)}`,
+			`启动：宿主 onload ${snap.hostOnloadMs ?? "—"} ms · 已运行 ${formatDuration(runtime.uptimeMs)}`,
+			`库：${formatCount(runtime.vaultFiles)} 文件 · ${formatCount(runtime.vaultMarkdown)} Markdown`,
+			`数据片：${formatBytes(snap.dataBytes)} · 冲突 ${snap.conflicts.length}`,
+			`安全模式：${snap.safeMode ? `是（${snap.safeModeReason ?? "手动"}）` : "否"}`,
+		];
+		try {
+			await navigator.clipboard.writeText(lines.join("\n"));
+			new Notice("运行摘要已复制");
+		} catch (error) {
+			console.error("[diagnostics] 复制运行摘要失败", error);
+			new Notice("复制失败，详情见控制台");
+		}
 	}
 
 	/** 导出成库内文件：`Diagnostics/模块数据-<时间>.json`。 */
@@ -135,10 +174,21 @@ export default class DiagnosticsPlugin extends Plugin {
 		const host = this.host();
 		if (!host) return;
 		const snap = host.diagnosticsSnapshot();
+		const runtime = host.runtimeSnapshot();
 		const lines: string[] = [];
 		lines.push(`# 模块体检报告`, "", `- 生成时间：${new Date().toLocaleString()}`, `- 版本：${snap.version}`, "");
 		lines.push(
 			`- 模块：${snap.live}/${snap.enabled}/${snap.total} 已启动 · 数据片 ${formatBytes(snap.dataBytes)} · 宿主 onload ${snap.hostOnloadMs ?? "?"} ms`,
+			"",
+		);
+		lines.push(
+			`## 运行情况`,
+			"",
+			`- 已运行：${formatDuration(runtime.uptimeMs)}`,
+			`- 内存：RSS ${formatBytes(runtime.memory.rssBytes)} · JS 堆 ${formatBytes(runtime.memory.jsHeapUsedBytes ?? 0)} / ${formatBytes(runtime.memory.jsHeapTotalBytes ?? 0)} · external ${formatBytes(runtime.memory.externalBytes)}`,
+			`- CPU：${formatPercent(runtime.cpuPercent)}`,
+			`- 库规模：${formatCount(runtime.vaultFiles)} 文件 · ${formatCount(runtime.vaultMarkdown)} Markdown`,
+			`- 模块：运行 ${runtime.live} · 失败 ${runtime.failed} · 待启动 ${runtime.pending} · 共 ${runtime.total}`,
 			"",
 		);
 		if (snap.safeMode) {
@@ -212,10 +262,10 @@ class DiagnosticsView extends ItemView {
 		return VIEW_DIAGNOSTICS;
 	}
 	getDisplayText(): string {
-		return "模块体检";
+		return "运行情况";
 	}
 	getIcon(): string {
-		return "stethoscope";
+		return "activity";
 	}
 
 	async onOpen(): Promise<void> {
@@ -238,10 +288,11 @@ class DiagnosticsView extends ItemView {
 			return;
 		}
 		const snap = host.diagnosticsSnapshot();
+		const runtime = host.runtimeSnapshot();
 
 		// ---- 概览条 ----
 		const bar = contentEl.createDiv({ cls: "myobs-diagnostics__bar" });
-		bar.createEl("h2", { text: "模块体检" });
+		bar.createEl("h2", { text: "运行情况" });
 		const stats = bar.createDiv({ cls: "myobs-diagnostics__stats" });
 		stats.createSpan({ text: `运行 ${snap.live} · 启用 ${snap.enabled} · 共 ${snap.total}` });
 		stats.createSpan({ text: `数据片 ${formatBytes(snap.dataBytes)}` });
@@ -257,6 +308,12 @@ class DiagnosticsView extends ItemView {
 		add("刷新", "", () => this.render());
 		add("导出全部", "", () => void this.plugin.exportAll());
 		add("生成报告", "", () => void this.plugin.writeReport());
+
+		// ---- 运行时概览 ----
+		this.renderRuntimeCards(contentEl, snap, runtime);
+
+		// ---- 运行操作 ----
+		this.renderRuntimeOps(contentEl, snap, runtime, host);
 
 		// ---- 启动瀑布 ----
 		this.renderBootWaterfall(contentEl, snap, host);
@@ -529,6 +586,174 @@ class DiagnosticsView extends ItemView {
 				});
 			}
 		}
+	}
+
+	/**
+	 * 运行时概览卡片（2026-12-13）：模块、内存、CPU、启动、库规模、数据片。
+	 * 只读，不触发任何写盘；刷新由顶部「刷新」或状态栏轮询负责。
+	 */
+	private renderRuntimeCards(
+		hostEl: HTMLElement,
+		snap: DiagnosticsSnapshot,
+		runtime: RuntimeSnapshot,
+	): void {
+		const box = hostEl.createDiv({ cls: "myobs-diagnostics__runtime" });
+		const card = (label: string, value: string, meta: string, level: "ok" | "warn" | "bad" = "ok") => {
+			const el = box.createDiv({ cls: `myobs-diagnostics__rtcard is-${level}` });
+			el.createDiv({ cls: "myobs-diagnostics__rtlabel", text: label });
+			el.createDiv({ cls: "myobs-diagnostics__rtvalue", text: value });
+			el.createDiv({ cls: "myobs-diagnostics__rtmeta", text: meta });
+		};
+		const memoryLevel =
+			runtime.memory.rssBytes >= 4 * 1024 ** 3
+				? "bad"
+				: runtime.memory.rssBytes >= 2.5 * 1024 ** 3
+					? "warn"
+					: "ok";
+		card(
+			"模块",
+			`${runtime.live} / ${runtime.enabled}`,
+			`共 ${runtime.total} · 失败 ${runtime.failed} · 待启动 ${runtime.pending}`,
+			runtime.failed > 0 ? "bad" : "ok",
+		);
+		card(
+			"内存 RSS",
+			formatBytes(runtime.memory.rssBytes),
+			`JS 堆 ${formatBytes(runtime.memory.jsHeapUsedBytes ?? 0)} · external ${formatBytes(runtime.memory.externalBytes)}`,
+			memoryLevel,
+		);
+		card(
+			"CPU",
+			formatPercent(runtime.cpuPercent),
+			"宿主进程 · 状态栏 3 秒采样",
+			runtime.cpuPercent !== null && runtime.cpuPercent >= 80 ? "warn" : "ok",
+		);
+		card(
+			"启动",
+			runtime.hostOnloadMs === null ? "—" : `${runtime.hostOnloadMs} ms`,
+			`已运行 ${formatDuration(runtime.uptimeMs)} · ${runtime.bootFinished ? "启动完成" : "启动未完成"}`,
+			runtime.bootFinished ? "ok" : "warn",
+		);
+		card(
+			"库规模",
+			runtime.vaultScannedAt ? `${formatCount(runtime.vaultFiles)} 文件` : "扫描中",
+			`${formatCount(runtime.vaultMarkdown)} Markdown · 30 秒缓存`,
+		);
+		card(
+			"数据片",
+			formatBytes(snap.dataBytes),
+			`${snap.orphanSlices.length} 孤儿 · ${snap.conflicts.length} 注册冲突`,
+			snap.conflicts.length > 0 ? "warn" : "ok",
+		);
+	}
+
+	/**
+	 * 运行操作区：把常用运维动作收在一处。带副作用的按钮都二次确认；
+	 * 重载异常模块只碰 state=failed 的行，不碰正常模块。
+	 */
+	private renderRuntimeOps(
+		hostEl: HTMLElement,
+		snap: DiagnosticsSnapshot,
+		runtime: RuntimeSnapshot,
+		host: DiagnosticsHost,
+	): void {
+		const box = hostEl.createDiv({ cls: "myobs-diagnostics__runops" });
+		const head = box.createDiv({ cls: "myobs-diagnostics__runops-head" });
+		head.createEl("h3", { text: "运行操作" });
+		head.createSpan({
+			cls: "myobs-diagnostics__hint",
+			text: "带副作用的动作会写盘 / 重载，已加二次确认",
+		});
+		const row = box.createDiv({ cls: "myobs-diagnostics__runops-actions" });
+		const button = (label: string, cb: () => void, opts: { disabled?: boolean; title?: string; cta?: boolean; warning?: boolean } = {}) => {
+			const el = row.createEl("button", { text: label, cls: opts.cta ? "mod-cta" : opts.warning ? "mod-warning" : undefined });
+			el.type = "button";
+			el.disabled = opts.disabled === true;
+			if (opts.title) el.title = opts.title;
+			el.addEventListener("click", cb);
+		};
+
+		button("刷新状态", () => this.render());
+		button("复制摘要", () => void this.plugin.copyRuntimeSummary());
+		button("导出报告", () => void this.plugin.writeReport(), { cta: true });
+
+		const failedRows = snap.rows.filter((r) => r.state === "failed");
+		button(
+			failedRows.length ? `重载异常模块（${failedRows.length}）` : "重载异常模块",
+			() => {
+				if (!failedRows.length) {
+					new Notice("没有启动失败的模块");
+					return;
+				}
+				if (
+					typeof window.confirm === "function" &&
+					!window.confirm(`重载 ${failedRows.length} 个启动失败的模块？会先卸载再执行 onload，未保存的编辑可能丢失。`)
+				)
+					return;
+				void (async () => {
+					let ok = 0;
+					for (const row of failedRows) {
+						try {
+							await host.reloadModule(row.id);
+							ok++;
+						} catch (error) {
+							console.error(`[diagnostics] 重载 ${row.id} 失败`, error);
+						}
+					}
+					new Notice(`已重载 ${ok}/${failedRows.length} 个异常模块`);
+					this.render();
+				})();
+			},
+			{
+				disabled: failedRows.length === 0,
+				title: failedRows.length
+					? failedRows.map((r) => r.name).join(" / ")
+					: "当前没有启动失败的模块",
+			},
+		);
+
+		button("打开插件设置", () => {
+			const setting = (this.app as unknown as {
+				setting?: { open?: () => void; openTabById?: (id: string) => void };
+			}).setting;
+			setting?.open?.();
+			setting?.openTabById?.(this.plugin.manifest.id);
+		});
+
+		button(
+			"开发者工具",
+			() => {
+				const opened = host.openDeveloperTools?.() === true;
+				if (!opened) new Notice("当前 Obsidian 未暴露 Electron remote，无法打开开发者工具");
+			},
+			{
+				disabled: !host.openDeveloperTools,
+				title: host.openDeveloperTools ? "在独立窗口打开 DevTools" : "宿主未提供该接口",
+			},
+		);
+
+		button(
+			runtime.safeMode ? "退出安全模式" : "进入安全模式",
+			() => {
+				const next = !runtime.safeMode;
+				if (
+					typeof window.confirm === "function" &&
+					!window.confirm(
+						next
+							? "进入安全模式并重载？只会加载核心模块，未保存的编辑会丢失。"
+							: "退出安全模式并重载？所有模块会重新加载，未保存的编辑会丢失。",
+					)
+				)
+					return;
+				void host.setSafeMode?.(next);
+			},
+			{ warning: runtime.safeMode },
+		);
+
+		const hint = box.createDiv({ cls: "myobs-diagnostics__hint" });
+		hint.setText(
+			`状态采样于 ${new Date(runtime.at).toLocaleTimeString()} · 状态栏常驻显示运行模块数与 RSS，点击状态栏可回到本面板。`,
+		);
 	}
 
 	/**

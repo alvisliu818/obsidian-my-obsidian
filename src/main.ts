@@ -39,9 +39,16 @@ import type {
 	DiagnosticsConflict,
 	DiagnosticsSnapshot,
 	ModuleDiagnosticRow,
+	RuntimeSnapshot,
 	SettingsSnapshotInfo,
 } from "./diagnosticsTypes";
 import { COMMUNITY_PREBUILT_MODULES } from "./communityPrebuilt";
+import {
+	formatRuntimeBytes,
+	formatRuntimeCount,
+	formatRuntimeDuration,
+	formatRuntimePercent,
+} from "./runtimeStatus";
 
 import VirtualTreePlugin from "../modules/virtual-tree/src/main";
 import CodeEditorPlugin from "../modules/code-editor/src/main";
@@ -665,6 +672,12 @@ export default class MyObsidianPlugin extends Plugin {
 	 * 预算。因此 onload 不再同步启动任何模块，避免把模块耗时算进核心计时。
 	 */
 	private bootStartedAt = 0;
+	/** 状态栏运行时采样：CPU 用 Electron 的增量口径，库规模 30 秒缓存一次。 */
+	private runtimeVaultCache = { at: 0, files: 0, markdown: 0 };
+	private runtimeCpuSample: { at: number; user: number; system: number } | null = null;
+	private runtimeCpuPercent: number | null = null;
+	/** 状态栏常驻项（宿主级，模块启动前就可显示；模块卸载不受影响）。 */
+	private runtimeStatusBarEl: HTMLElement | null = null;
 	private bootRemaining: ModuleDescriptor[] = [];
 	private bootDraining = false;
 	private bootFinished = false;
@@ -1674,14 +1687,16 @@ export default class MyObsidianPlugin extends Plugin {
 			cls: FindOrphanedFilesPlugin as unknown as ModuleDescriptor["cls"],
 		},
 		{
-			// 模块体检与数据中心（2026-12-04 自建）：把宿主的模块表、启动错误、
-			// 视图/命令注册冲突和数据片暴露成一个面板，并提供逐模块的导出/导入/
-			// 预演/重置/重载。宿主侧取数 API 见类里的 diagnosticsSnapshot 等。
+			// 模块体检与数据中心（2026-12-04 自建，2026-12-13 加运行情况）：
+			// 把宿主的模块表、启动错误、视图/命令注册冲突、数据片和实时内存/CPU
+			// 暴露成一个面板；状态栏常驻显示运行模块数与 RSS，点击回到面板。
+			// 并提供逐模块的导出/导入/预演/重置/重载。宿主侧取数 API 见类里的
+			// diagnosticsSnapshot / runtimeSnapshot 等。
 			id: "diagnostics",
-			name: "Module Diagnostics",
+			name: "Runtime & Module Diagnostics",
 			manifest: { version: "0.1.0" },
 			summary:
-				"模块体检与数据中心：一屏看全部模块的启动状态、耗时、视图/命令注册冲突与数据体积；支持按模块导出/导入 JSON（带键级预演）、重置数据、单独重载模块，并能生成体检报告写进库。",
+				"运行情况与模块体检：状态栏常驻显示已运行模块数与 RSS，面板展示内存、CPU、启动耗时、库规模、模块启动状态、注册冲突与数据体积；支持复制摘要、导出报告、重载异常模块、打开设置/开发者工具、安全模式，以及按模块导出/导入 JSON（带键级预演）、重置数据、单独重载模块。",
 			desktopOnly: false,
 			cls: DiagnosticsPlugin as unknown as ModuleDescriptor["cls"],
 		},
@@ -1947,6 +1962,9 @@ export default class MyObsidianPlugin extends Plugin {
 		}
 		// ===== 临时内存插桩结束 =====
 		await this.loadSettings();
+		// 状态栏不依赖 diagnostics 模块：模块排在后台队列末尾，等它 onload
+		// 才挂状态栏会让用户长时间看不到运行状态。
+		this.setupRuntimeStatusBar();
 		// Native Obsidian "new note" and other plugins that use
 		// fileManager.createAndOpenMarkdownFile get the same template.
 		installCreateAndOpenMarkdownHook(this.app);
@@ -2674,6 +2692,239 @@ export default class MyObsidianPlugin extends Plugin {
 			})),		};
 	}
 
+	/**
+	 * 宿主级状态栏（2026-12-13）。
+	 *
+	 * 在模块启动前就挂上，避免「诊断模块排在 88 个模块最后、状态栏要等
+	 * 一分钟才出现」。3 秒轮询只读 runtimeSnapshot，不碰模块数据片。
+	 */
+	private setupRuntimeStatusBar(): void {
+		if (!Platform.isDesktopApp) return;
+		const el = this.addStatusBarItem();
+		el.addClass("myobs-runtime-status");
+		el.setAttribute("role", "button");
+		el.setAttribute("tabindex", "0");
+		el.setAttribute("aria-label", "插件运行情况");
+		el.setText("插件 启动中");
+		this.runtimeStatusBarEl = el;
+		this.registerDomEvent(el, "click", () => this.openRuntimePanel());
+		this.registerDomEvent(el, "keydown", (ev: KeyboardEvent) => {
+			if (ev.key !== "Enter" && ev.key !== " ") return;
+			ev.preventDefault();
+			this.openRuntimePanel();
+		});
+		this.registerInterval(window.setInterval(() => this.refreshRuntimeStatusBar(), 3000));
+		this.app.workspace.onLayoutReady(() => this.refreshRuntimeStatusBar());
+		this.refreshRuntimeStatusBar();
+	}
+
+	private openRuntimePanel(): void {
+		const commandId = `${this.manifest.id}:open-module-diagnostics`;
+		const commands = (this.app as unknown as {
+			commands?: {
+				commands?: Record<string, unknown>;
+				executeCommandById?: (id: string) => unknown;
+			};
+		}).commands;
+		if (commands?.commands?.[commandId] && typeof commands.executeCommandById === "function") {
+			commands.executeCommandById(commandId);
+			return;
+		}
+		new Notice("运行面板正在加载，请稍后再试");
+	}
+
+	private refreshRuntimeStatusBar(): void {
+		const el = this.runtimeStatusBarEl;
+		if (!el) return;
+		let snapshot: RuntimeSnapshot;
+		try {
+			snapshot = this.runtimeSnapshot();
+		} catch (error) {
+			el.removeClass("is-ok", "is-warn", "is-bad");
+			el.addClass("is-warn");
+			el.setText("插件 状态读取失败");
+			el.title = error instanceof Error ? error.message : String(error);
+			return;
+		}
+		const level =
+			snapshot.failed > 0 || snapshot.memory.rssBytes >= 4 * 1024 ** 3
+				? "bad"
+				: snapshot.safeMode || !snapshot.bootFinished || snapshot.memory.rssBytes >= 2.5 * 1024 ** 3
+					? "warn"
+					: "ok";
+		el.removeClass("is-ok", "is-warn", "is-bad");
+		el.addClass(`is-${level}`);
+		const parts: string[] = [];
+		if (!snapshot.bootFinished && snapshot.live < snapshot.enabled) {
+			parts.push(`启动中 ${snapshot.live}/${snapshot.enabled}`);
+		} else {
+			parts.push(`插件 ${snapshot.live}/${snapshot.enabled}`);
+		}
+		if (snapshot.failed > 0) parts.push(`${snapshot.failed} 异常`);
+		if (snapshot.safeMode) parts.push("安全模式");
+		if (snapshot.memory.rssBytes > 0) parts.push(formatRuntimeBytes(snapshot.memory.rssBytes));
+		el.setText(parts.join(" · "));
+		el.title = [
+			`运行 ${snapshot.live}/${snapshot.enabled}（共 ${snapshot.total}） · 失败 ${snapshot.failed}`,
+			`内存 RSS ${formatRuntimeBytes(snapshot.memory.rssBytes)} · JS 堆 ${formatRuntimeBytes(snapshot.memory.jsHeapUsedBytes ?? 0)}`,
+			`CPU ${formatRuntimePercent(snapshot.cpuPercent)}`,
+			`宿主 onload ${snapshot.hostOnloadMs === null ? "—" : `${snapshot.hostOnloadMs} ms`} · 已运行 ${formatRuntimeDuration(snapshot.uptimeMs)}`,
+			`库 ${formatRuntimeCount(snapshot.vaultFiles)} 文件 · ${formatRuntimeCount(snapshot.vaultMarkdown)} Markdown`,
+			"点击打开运行情况面板",
+		].join("\n");
+	}
+
+	/**
+	 * 状态栏的轻量运行时快照（2026-12-13）。
+	 *
+	 * 不遍历模块数据片，不 JSON.stringify data.json；只读宿主计数、进程内存
+	 * 和每 30 秒缓存一次的库规模。状态栏 3 秒轮询、面板打开时共用。
+	 */
+	runtimeSnapshot(): RuntimeSnapshot {
+		const now = Date.now();
+		const proc = (() => {
+			const g = globalThis as unknown as {
+				process?: {
+					memoryUsage?: () => {
+						rss: number;
+						heapTotal: number;
+						heapUsed: number;
+						external: number;
+						arrayBuffers?: number;
+					};
+					getCPUUsage?: () => { percentCPUUsage: number };
+					cpuUsage?: () => { user: number; system: number };
+				};
+			};
+			if (g.process) return g.process;
+			try {
+				return (window as unknown as {
+					require?: (name: string) => unknown;
+				}).require?.("node:process") as typeof g.process;
+			} catch {
+				return undefined;
+			}
+		})();
+		const perfMem = (performance as unknown as {
+			memory?: { usedJSHeapSize: number; totalJSHeapSize: number };
+		}).memory;
+		let memory: RuntimeSnapshot["memory"] = {
+			rssBytes: 0,
+			heapTotalBytes: 0,
+			heapUsedBytes: 0,
+			externalBytes: 0,
+			arrayBuffersBytes: 0,
+			jsHeapUsedBytes: perfMem?.usedJSHeapSize,
+			jsHeapTotalBytes: perfMem?.totalJSHeapSize,
+		};
+		try {
+			const usage = proc?.memoryUsage?.();
+			if (usage) {
+				memory = {
+					rssBytes: usage.rss,
+					heapTotalBytes: usage.heapTotal,
+					heapUsedBytes: usage.heapUsed,
+					externalBytes: usage.external,
+					arrayBuffersBytes: usage.arrayBuffers ?? 0,
+					jsHeapUsedBytes: perfMem?.usedJSHeapSize,
+					jsHeapTotalBytes: perfMem?.totalJSHeapSize,
+				};
+			}
+		} catch {
+			/* 进程接口不可用：保留 0，面板显示「—」 */
+		}
+
+		let cpuPercent: number | null = null;
+		try {
+			if (typeof proc?.getCPUUsage === "function") {
+				const usage = proc.getCPUUsage();
+				if (Number.isFinite(usage.percentCPUUsage)) {
+					cpuPercent = Math.max(0, usage.percentCPUUsage);
+					this.runtimeCpuPercent = cpuPercent;
+				}
+			} else if (typeof proc?.cpuUsage === "function") {
+				const usage = proc.cpuUsage();
+				const at = performance.now();
+				const prev = this.runtimeCpuSample;
+				if (prev) {
+					const elapsedMs = at - prev.at;
+					const deltaUs = usage.user - prev.user + (usage.system - prev.system);
+					if (elapsedMs >= 100) {
+						cpuPercent = Math.max(0, (deltaUs / 1000 / elapsedMs) * 100);
+						this.runtimeCpuPercent = cpuPercent;
+					}
+				}
+				this.runtimeCpuSample = { at, user: usage.user, system: usage.system };
+			} else {
+				cpuPercent = this.runtimeCpuPercent;
+			}
+		} catch {
+			cpuPercent = this.runtimeCpuPercent;
+		}
+
+		if (this.layoutReady && now - this.runtimeVaultCache.at >= 30_000) {
+			try {
+				const files = this.app.vault.getFiles();
+				let markdown = 0;
+				for (const file of files) if (file.extension === "md") markdown++;
+				this.runtimeVaultCache = { at: now, files: files.length, markdown };
+			} catch {
+				/* 库尚未就绪：沿用上一次的值 */
+			}
+		}
+
+		let live = 0;
+		let enabled = 0;
+		let failed = 0;
+		for (const descriptor of this.descriptors) {
+			if (this.settings.modules[descriptor.id]?.enabled !== true) continue;
+			enabled++;
+			if (this.live.has(descriptor.id)) live++;
+			else if (this.moduleBootErrors.has(descriptor.id)) failed++;
+		}
+		return {
+			at: now,
+			version: this.manifest.version,
+			uptimeMs: this.bootStartedAt ? Math.max(0, performance.now() - this.bootStartedAt) : 0,
+			hostOnloadMs: (window as unknown as { __hostOnloadMs?: number }).__hostOnloadMs ?? null,
+			live,
+			enabled,
+			total: this.descriptors.length,
+			failed,
+			pending: Math.max(0, enabled - live - failed),
+			safeMode: this.safeMode,
+			bootFinished: this.bootFinished,
+			cpuPercent,
+			memory,
+			vaultFiles: this.runtimeVaultCache.files,
+			vaultMarkdown: this.runtimeVaultCache.markdown,
+			vaultScannedAt: this.runtimeVaultCache.at,
+		};
+	}
+
+	/** 诊断面板的「开发者工具」按钮：Obsidian 未暴露 remote 时返回 false。 */
+	openDeveloperTools(): boolean {
+		try {
+			const electron = (window as unknown as {
+				require?: (name: string) => {
+					remote?: {
+						getCurrentWindow?: () => {
+							webContents?: { openDevTools?: (options?: { mode?: string }) => void };
+						};
+					};
+				};
+			}).require?.("electron");
+			const win = electron?.remote?.getCurrentWindow?.();
+			if (typeof win?.webContents?.openDevTools === "function") {
+				win.webContents.openDevTools({ mode: "detach" });
+				return true;
+			}
+		} catch {
+			/* 无 remote 或调用失败 */
+		}
+		return false;
+	}
+
 	/** 孤儿数据片：没有 descriptor，但 data.json 里还有整块数据。 */
 	orphanSlices(): Array<{ id: string; data: unknown; bytes: number; keys: number }> {
 		return Object.entries(this.orphanData).map(([id, data]) => ({
@@ -2979,6 +3230,9 @@ export default class MyObsidianPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		// 状态栏先摘掉，避免卸载过程中 3 秒定时器继续写 DOM。
+		this.runtimeStatusBarEl?.remove();
+		this.runtimeStatusBarEl = null;
 		// 正常退出/重载：给启动标记补 clean。崩溃/强杀不会走到这里，下次启动
 		// 的 boot-attempt 仍是无 clean 的脏标记，initBootGuard 据此熔断。
 		this.markCleanExit();
