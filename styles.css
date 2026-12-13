@@ -14943,9 +14943,9 @@ body.is-tablet.scrolling-overlay-buttons-top .scrolling-overlay-button-container
 /* ---- view.css ---- */
 /* Abstract Folder View Container */
 .abstract-folder-view {
-	/* 虚拟树底部要预留横向滚动条的高度，否则滚到最底时最后一行会被
-	   滚动条压住（用户 2026-12-13：左下 Abstract Folder 底部内容被遮）。 */
-	--abstract-folder-hscroll-size: 12px;
+	/* 用户 2026-12-13：跟虚拟文档树一致，使用 8px 细滚动条；
+	   底部仍预留同等高度，避免最后一行被滚动条压住。 */
+	--abstract-folder-hscroll-size: 8px;
 	padding: 0;
 	margin: 0;
 	height: 100%;
@@ -14974,14 +14974,14 @@ body.is-tablet.scrolling-overlay-buttons-top .scrolling-overlay-button-container
 	   能完整露出、不被滚动条覆盖。 */
 	overflow-x: scroll;
 	box-sizing: border-box;
-	padding-bottom: var(--abstract-folder-hscroll-size, 12px);
+	padding-bottom: var(--abstract-folder-hscroll-size, 8px);
 	scrollbar-gutter: stable;
 }
 
 /* 固定横向滚动条外观：不跟随“滚动时隐藏滚动条”的全局设置变透明。 */
 .abstract-folder-virtual-wrapper::-webkit-scrollbar {
-	width: var(--abstract-folder-hscroll-size, 12px) !important;
-	height: var(--abstract-folder-hscroll-size, 12px) !important;
+	width: var(--abstract-folder-hscroll-size, 8px) !important;
+	height: var(--abstract-folder-hscroll-size, 8px) !important;
 	display: block !important;
 }
 
@@ -15505,8 +15505,8 @@ body.is-tablet.scrolling-overlay-buttons-top .scrolling-overlay-button-container
 
 /* ---- tree-structure.css ---- */
 .abstract-folder-tree {
-	/* 非虚拟树同样预留横向滚动条高度，避免最后一行贴底被压住。 */
-	padding-bottom: var(--abstract-folder-hscroll-size, 12px);
+	/* 非虚拟树同样预留 8px 横向滚动条高度，避免最后一行贴底被压住。 */
+	padding-bottom: var(--abstract-folder-hscroll-size, 8px);
 }
 
 /* Children Container */
@@ -16026,7 +16026,8 @@ body.is-tablet.scrolling-overlay-buttons-top .scrolling-overlay-button-container
 }
 
 .workspace-leaf-content[data-type="abstract-folder-view"] .view-content {
-	padding: 0 12px 12px 12px !important;
+	/* 用户 2026-12-13：底部不留白，横向滚动条直接贴住面板底部。 */
+	padding: 0 12px !important;
 }
 
 /* ==================== Momentum Life (modules/momentum) ==================== */

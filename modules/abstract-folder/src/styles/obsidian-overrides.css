@@ -8,5 +8,6 @@
 }
 
 .workspace-leaf-content[data-type="abstract-folder-view"] .view-content {
-	padding: 0 12px 12px 12px !important;
+	/* 底部不留白：横向滚动条直接贴住面板底部。 */
+	padding: 0 12px !important;
 }

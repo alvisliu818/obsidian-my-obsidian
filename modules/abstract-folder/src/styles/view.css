@@ -1,7 +1,7 @@
 /* Abstract Folder View Container */
 .abstract-folder-view {
-	/* 虚拟树底部预留横向滚动条高度，避免最后一行被滚动条压住。 */
-	--abstract-folder-hscroll-size: 12px;
+	/* 与虚拟文档树一致：8px 细滚动条；底部留出同等高度，避免最后一行被压住。 */
+	--abstract-folder-hscroll-size: 8px;
 	padding: 0;
 	margin: 0;
 	height: 100%;
@@ -28,13 +28,13 @@
 	/* 横向滚动条常驻显示，并预留自身高度，避免遮住最后一行。 */
 	overflow-x: scroll;
 	box-sizing: border-box;
-	padding-bottom: var(--abstract-folder-hscroll-size, 12px);
+	padding-bottom: var(--abstract-folder-hscroll-size, 8px);
 	scrollbar-gutter: stable;
 }
 
 .abstract-folder-virtual-wrapper::-webkit-scrollbar {
-	width: var(--abstract-folder-hscroll-size, 12px) !important;
-	height: var(--abstract-folder-hscroll-size, 12px) !important;
+	width: var(--abstract-folder-hscroll-size, 8px) !important;
+	height: var(--abstract-folder-hscroll-size, 8px) !important;
 	display: block !important;
 }
 
