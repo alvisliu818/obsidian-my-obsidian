@@ -71,8 +71,9 @@ function hasRightMeta(row: HTMLElement): boolean {
 }
 
 /**
- * Append the small right-aligned dots. `title` is the hover text the user
- * asked for; `data-sync` makes the state inspectable in tests.
+ * Append the small right-aligned dots. `aria-label` feeds Obsidian's own
+ * quick tooltip; `title` is deliberately omitted, or the OS adds a second,
+ * slower tooltip on top. `data-sync` makes the state inspectable in tests.
  */
 export function appendTreeSyncDots(
   row: HTMLElement,
@@ -101,7 +102,6 @@ export function appendTreeSyncDots(
     const dot = row.createSpan({
       cls: `vault-sync-dot is-${badge.kind}`,
       attr: {
-        title: badge.title,
         "aria-label": badge.title,
         "data-sync": badge.kind,
       },

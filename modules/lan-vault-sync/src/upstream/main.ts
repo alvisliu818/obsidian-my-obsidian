@@ -1,4 +1,4 @@
-import { Notice, Platform, Plugin, TAbstractFile, WorkspaceLeaf } from "obsidian";
+import { Notice, Platform, Plugin, TAbstractFile, TFile, WorkspaceLeaf } from "obsidian";
 import { LANSyncSettings, DEFAULT_SETTINGS } from "./types";
 import type { LanSendResult, LanSendState, SyncScopeTree } from "./types";
 import {
@@ -7,6 +7,7 @@ import {
   SYNC_LOG_VIEW_TYPE,
   SYNC_HISTORY_VIEW_TYPE,
   SYNC_SCOPE_VIEW_TYPE,
+  SYNC_UNSYNCED_VIEW_TYPE,
   WS_PORT_MIN,
   WS_PORT_MAX,
   FILE_INDEX_FILE,
@@ -26,6 +27,13 @@ import { StatusBar } from "./ui/status-bar";
 import { LANSyncSettingTab } from "./ui/settings-tab";
 import { SyncView } from "./ui/sync-view";
 import type { SyncViewStatus } from "./ui/sync-view";
+import { UnsyncedFileModal } from "./ui/unsynced-file-modal";
+import type { UnsyncedActionResult } from "./ui/unsynced-file-modal";
+import type { UnsyncedActionOutcome } from "./sync/sync-coordinator";
+import { openDiffInVSCode, openTextDiffInVSCode } from "./ui/vscode-diff";
+import { BinaryCompareModal } from "./ui/binary-compare-modal";
+import { UnsyncedView } from "./ui/unsynced-view";
+import type { UnsyncedBatchAction, UnsyncedPeerGroup, UnsyncedViewItem } from "./ui/unsynced-view";
 import { SyncLogView } from "./ui/sync-log-view";
 import { SyncHistoryView } from "./ui/sync-history-view";
 import { SyncScopeView } from "./ui/sync-scope-view";
@@ -38,7 +46,7 @@ import { t } from "./i18n";
 import { openRecoveryCenter, registerRecoveryCenter } from "./history/recovery-view";
 import { EventLog } from "./diagnostics/event-log";
 import { buildDiagnostics, diagnosticsFileName, DIAGNOSTICS_DIR } from "./diagnostics/export";
-import { alertText } from "./diagnostics/health";
+import { alertText, peerName } from "./diagnostics/health";
 import { ensureDirectory } from "./utils/path-utils";
 import { effectiveVaultId, isValidVaultId } from "./utils/vault-id";
 
@@ -150,6 +158,9 @@ export default class LANSyncPlugin extends Plugin {
         openScope: () => void this.activateSyncScopeView(),
         pauseSync: () => this.pauseSync(),
         resumeSync: () => this.resumeSync(),
+        openUnsynced: (peerId, path, tooLarge) =>
+          this.openUnsyncedFile(peerId, path, tooLarge),
+        openUnsyncedList: () => void this.activateUnsyncedView(),
       });
     });
     // A visible entry point: commands alone hid the panel from anyone who did
@@ -180,6 +191,25 @@ export default class LANSyncPlugin extends Plugin {
     this.registerView(
       SYNC_SCOPE_VIEW_TYPE,
       (leaf: WorkspaceLeaf) => new SyncScopeView(leaf, () => this.getSyncScopeTree()),
+    );
+    this.registerView(
+      SYNC_UNSYNCED_VIEW_TYPE,
+      (leaf: WorkspaceLeaf) =>
+        new UnsyncedView(
+          leaf,
+          () => this.getUnsyncedGroups(),
+          {
+            process: (item) =>
+              this.openUnsyncedFile(item.peerId, item.path, {
+                here: item.tooLargeHere === true,
+                there: item.tooLargeThere === true,
+              }),
+            compare: (item) => this.compareUnsynced(item),
+            open: (item) => this._openUnsyncedLocal(item.path),
+            batch: (peerId, folder, action, items) =>
+              this.batchUnsynced(peerId, folder, action, items),
+          },
+        ),
     );
 
     // Status bar
@@ -225,6 +255,12 @@ export default class LANSyncPlugin extends Plugin {
       id: "open-sync-scope",
       name: t("cmd.openScope"),
       callback: () => void this.activateSyncScopeView(),
+    });
+
+    this.addCommand({
+      id: "open-unsynced",
+      name: t("cmd.openUnsynced"),
+      callback: () => void this.activateUnsyncedView(),
     });
 
     this.addCommand({
@@ -711,6 +747,31 @@ export default class LANSyncPlugin extends Plugin {
     };
   }
 
+  /** Files still unresolved, grouped by peer, for the resolution tab. */
+  getUnsyncedGroups(): UnsyncedPeerGroup[] {
+    const status = this.getSyncStatus();
+    const groups: UnsyncedPeerGroup[] = [];
+    for (const peer of status.health) {
+      const paths =
+        peer.unsynced.length > 0 ? peer.unsynced : (peer.differingPaths ?? []);
+      if (paths.length === 0) continue;
+      const tooLargeHere = new Set(peer.tooLargeHere);
+      const tooLargeThere = new Set(peer.tooLargeThere);
+      groups.push({
+        id: peer.id,
+        name: peerName(peer.name),
+        items: paths.map((path) => ({
+          path,
+          peerId: peer.id,
+          peerName: peerName(peer.name),
+          tooLargeHere: tooLargeHere.has(path),
+          tooLargeThere: tooLargeThere.has(path),
+        })),
+      });
+    }
+    return groups;
+  }
+
   /**
    * Right-click send state for a vault path: whether realtime sync is running
    * and which connected devices can take this exact file or folder.
@@ -734,6 +795,289 @@ export default class LANSyncPlugin extends Plugin {
       };
     }
     return this.coordinator.sendPathToPeer(deviceId, path);
+  }
+
+  /** Open the per-file workflow behind a path the health panel lists. */
+  private async openUnsyncedFile(
+    peerId: string,
+    path: string,
+    tooLarge?: { here: boolean; there: boolean },
+  ): Promise<void> {
+    const coordinator = this.coordinator;
+    if (!coordinator) {
+      new Notice(t("unsynced.notConnected", { peer: peerId }));
+      return;
+    }
+    const status = this.getSyncStatus();
+    const device = status.devices.find((item) => item.deviceId === peerId);
+    const health = status.health?.find((item) => item.id === peerId);
+    const name = device?.deviceName || health?.name || peerId;
+    const local = await this._localFileState(path);
+    const isText = coordinator.isTextSyncPath(path);
+    const historyItem = this.historyService?.findLatest(path);
+
+    const modal = new UnsyncedFileModal(this.app, {
+      path,
+      peerName: name,
+      localExists: local.exists,
+      localSize: local.size,
+      localMtime: local.mtime,
+      isText,
+      tooLargeHere: tooLarge?.here,
+      tooLargeThere: tooLarge?.there,
+      canCompare: isText && !!historyItem,
+      canOpenHistory: !!this.historyService,
+      onRetry: async () =>
+        this._unsyncedResult(
+          await coordinator.retryUnsyncedPath(peerId, path),
+          name,
+        ),
+      onPush: async () =>
+        this._unsyncedResult(
+          await coordinator.pushUnsyncedPath(peerId, path),
+          name,
+        ),
+      onPull: async () =>
+        this._unsyncedResult(
+          await coordinator.pullUnsyncedPath(peerId, path),
+          name,
+        ),
+      onCompare: async () => this._compareUnsyncedWithHistory(path),
+      onOpen: () => this._openUnsyncedLocal(path),
+      onOpenHistory: () => void this.activateSyncHistoryView(),
+      onOpenSettings: () => this._openSyncSettings(),
+    });
+    modal.open();
+  }
+
+  /** Local existence, size and modified time, for the unsynced-file modal. */
+  private async _localFileState(
+    path: string,
+  ): Promise<{ exists: boolean; size?: number; mtime?: number }> {
+    if (this.external?.isExternal(path)) {
+      const stat = await this.external.stat(path).catch(() => null);
+      return stat ? { exists: true, size: stat.size, mtime: stat.mtime } : { exists: false };
+    }
+    const file = this.app.vault.getAbstractFileByPath(path);
+    return file instanceof TFile
+      ? { exists: true, size: file.stat.size, mtime: file.stat.mtime }
+      : { exists: false };
+  }
+
+  private _unsyncedResult(
+    result: UnsyncedActionOutcome,
+    peer: string,
+  ): UnsyncedActionResult {
+    switch (result) {
+      case "sent":
+        return { ok: true, message: t("unsynced.sent", { peer }) };
+      case "requested":
+        return { ok: true, message: t("unsynced.requested", { peer }) };
+      case "missing-local":
+        return { ok: false, message: t("unsynced.missingLocal") };
+      case "text-existing":
+        return { ok: false, message: t("unsynced.textExisting") };
+      case "not-in-scope":
+        return { ok: false, message: t("unsynced.notInScope") };
+      case "not-connected":
+        return { ok: false, message: t("unsynced.notConnected", { peer }) };
+      case "failed":
+        return { ok: false, message: t("unsynced.failedGeneric") };
+    }
+    return { ok: false, message: t("unsynced.failedGeneric") };
+  }
+
+  /**
+   * The newest history entry for this path is the closest thing to "the last
+   * version both devices had"; open it beside the current file in VS Code.
+   */
+  private async _compareUnsyncedWithHistory(
+    path: string,
+  ): Promise<UnsyncedActionResult> {
+    const history = this.historyService;
+    const item = history?.findLatest(path);
+    if (!history || !item) {
+      return { ok: false, message: t("unsynced.noHistory") };
+    }
+    const before = item.beforePath ? history.absolutePath(item.beforePath) : null;
+    const after = history.absolutePath(item.afterPath ?? item.path);
+    const result = await openDiffInVSCode(before, after);
+    if (result.ok) return { ok: true, message: t("unsynced.diffOpened") };
+    const message =
+      result.reason === "unsupported"
+        ? t("history.vscodeUnsupported")
+        : result.reason === "missing"
+          ? t("history.vscodeMissing")
+          : t("history.vscodeLaunchFailed");
+    return { ok: false, message };
+  }
+
+  /**
+   * Compare this device's copy against the peer's current copy. Text goes to
+   * VS Code's diff; other types get a side-by-side preview. If the peer's bytes
+   * cannot be fetched, fall back to the newest history entry.
+   */
+  private async compareUnsynced(item: UnsyncedViewItem): Promise<void> {
+    const coordinator = this.coordinator;
+    if (!coordinator) {
+      new Notice(t("unsynced.noCoordinator"));
+      return;
+    }
+    const remote = await coordinator.previewPeerFile(item.peerId, item.path);
+    if (coordinator.isTextSyncPath(item.path)) {
+      if (remote) {
+        const local = await this._readLocalBytes(item.path);
+        const localText = local ? new TextDecoder().decode(local) : "";
+        const remoteText = new TextDecoder().decode(remote);
+        const name = item.path.split("/").pop() ?? item.path;
+        const result = await openTextDiffInVSCode(remoteText, localText, name);
+        new Notice(
+          result.ok
+            ? t("unsynced.diffOpened")
+            : t("unsynced.diffUnavailable"),
+        );
+        return;
+      }
+      const fallback = await this._compareUnsyncedWithHistory(item.path);
+      new Notice(fallback.message);
+      return;
+    }
+    const localState = await this._localFileState(item.path);
+    const localBytes = await this._readLocalBytes(item.path);
+    new BinaryCompareModal(this.app, {
+      path: item.path,
+      local: {
+        label: t("compare.local"),
+        bytes: localBytes,
+        size: localState.size,
+        mtime: localState.mtime,
+        error: localBytes ? undefined : t("compare.unavailable"),
+      },
+      peer: {
+        label: `${t("compare.peer")} · ${item.peerName}`,
+        bytes: remote,
+        size: remote?.byteLength,
+        error: remote ? undefined : t("compare.unavailable"),
+      },
+    }).open();
+  }
+
+  /** Read a vault or external file as bytes, without creating a copy. */
+  private async _readLocalBytes(path: string): Promise<Uint8Array | null> {
+    if (this.external?.isExternal(path)) {
+      const data = await this.external.read(path).catch(() => null);
+      return data?.bytes ?? null;
+    }
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return null;
+    return this.app.vault.readBinary(file);
+  }
+
+  /**
+   * Apply one action to every file under a folder. Pulling replaces local
+   * files, so it confirms first; text notes are skipped because they merge
+   * instead of being overwritten.
+   */
+  private async batchUnsynced(
+    peerId: string,
+    folderPath: string,
+    action: UnsyncedBatchAction,
+    items: UnsyncedViewItem[],
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<string> {
+    const coordinator = this.coordinator;
+    if (!coordinator) return t("unsynced.noCoordinator");
+    if (items.length === 0) return t("unsyncedView.nothingToDo");
+    const peer = items[0]?.peerName ?? peerId;
+    const label = folderPath || t("unsyncedView.wholeVault");
+    if (action === "pull") {
+      const ok = await confirmDialog(
+        this.app,
+        t("unsyncedView.pullTitle"),
+        [
+          t("unsyncedView.pullConfirm", {
+            count: items.length,
+            folder: label,
+            peer,
+          }),
+        ],
+        t("unsyncedView.pullAction"),
+      );
+      if (!ok) return t("unsyncedView.cancelled");
+    }
+
+    let sent = 0;
+    let requested = 0;
+    let skipped = 0;
+    let failed = 0;
+    let done = 0;
+    const run = async (item: UnsyncedViewItem): Promise<UnsyncedActionOutcome> => {
+      if (action === "push") return coordinator.pushUnsyncedPath(peerId, item.path);
+      if (action === "pull") return coordinator.pullUnsyncedPath(peerId, item.path);
+      return coordinator.retryUnsyncedPath(peerId, item.path);
+    };
+
+    const size = action === "pull" ? 4 : 8;
+    for (let start = 0; start < items.length; start += size) {
+      const chunk = items.slice(start, start + size);
+      const results = await Promise.all(
+        chunk.map(async (item) => {
+          try {
+            return await run(item);
+          } catch {
+            return "failed" as const;
+          }
+        }),
+      );
+      for (const result of results) {
+        if (result === "sent") sent += 1;
+        else if (result === "requested") requested += 1;
+        else if (result === "text-existing" || result === "not-in-scope") skipped += 1;
+        else failed += 1;
+      }
+      done += chunk.length;
+      onProgress?.(done, items.length);
+    }
+    return t("unsyncedView.batchDone", {
+      folder: label,
+      peer,
+      sent,
+      requested,
+      skipped,
+      failed,
+    });
+  }
+
+  private _openUnsyncedLocal(path: string): void {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (file instanceof TFile) {
+      void this.app.workspace.getLeaf(false).openFile(file);
+      return;
+    }
+    if (this.external?.isExternal(path)) {
+      const abs = this.external.absolutePath(path);
+      try {
+        const req = eval("require") as (name: string) => { shell?: { openPath(p: string): Promise<string> } };
+        const electron = req("electron");
+        if (abs && electron.shell) void electron.shell.openPath(abs);
+      } catch {
+        new Notice(t("history.fileMissing", { path }));
+      }
+    }
+  }
+
+  private _openSyncSettings(): void {
+    const setting = (
+      this.app as unknown as {
+        setting?: { open(): void; openTabById(id: string): void };
+      }
+    ).setting;
+    if (!setting) {
+      new Notice(t("unsynced.openSettings"));
+      return;
+    }
+    setting.open();
+    setting.openTabById(this.manifest.id);
   }
 
   /**
@@ -887,6 +1231,20 @@ export default class LANSyncPlugin extends Plugin {
       }
     }
     if (leaf) await workspace.revealLeaf(leaf);
+  }
+
+  /** The resolution tab opens in the main area, not the narrow side panel. */
+  async activateUnsyncedView(): Promise<void> {
+    const { workspace } = this.app;
+    let leaf = workspace.getLeavesOfType(SYNC_UNSYNCED_VIEW_TYPE)[0];
+    if (!leaf) {
+      leaf = workspace.getLeaf("tab");
+      await leaf.setViewState({ type: SYNC_UNSYNCED_VIEW_TYPE, active: true });
+    }
+    if (leaf) {
+      await workspace.revealLeaf(leaf);
+      if (leaf.view instanceof UnsyncedView) leaf.view.refresh();
+    }
   }
 
   /** Overridden by the merged module to open the manual task panel. */

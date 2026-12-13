@@ -9,6 +9,7 @@ export const DISCOVERY_INTERVAL_MS = 5000;
 export const DEVICE_TIMEOUT_MS = 15000;
 
 export const SYNC_VIEW_TYPE = "lan-vault-sync-view";
+export const SYNC_UNSYNCED_VIEW_TYPE = "lan-vault-sync-unsynced-view";
 
 export const TEXT_EXTENSIONS = new Set([
   "md",

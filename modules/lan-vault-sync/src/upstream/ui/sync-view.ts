@@ -43,6 +43,10 @@ export interface SyncViewActions {
   pauseSync?(): Promise<void>;
   /** Start it again after a pause, or when it is stopped. */
   resumeSync?(): Promise<void>;
+  /** Open the per-file workflow for one path that is still different. */
+  openUnsynced?(peerId: string, path: string, tooLarge?: { here: boolean; there: boolean }): Promise<void>;
+  /** Open the tab that lists every file still to resolve, with a folder tree. */
+  openUnsyncedList?(): void;
 }
 
 /** How long new log lines wait to be shown, so that they are drawn together. */
@@ -53,6 +57,8 @@ export class SyncView extends ItemView {
   private renderTimer: number | null = null;
   /** Detailed log mode shows per-file lines; normal mode hides them. */
   private detailed = false;
+  /** How many of a peer's unsynced files are listed; the rest wait behind a button. */
+  private healthShown = new Map<string, number>();
 
   /**
    * The status is read when the view renders rather than kept from events:
@@ -252,7 +258,15 @@ export class SyncView extends ItemView {
   /** Plan 5.3/5.4: per-peer comparison and the alerts still standing. */
   private _renderHealth(container: HTMLElement, devices: DeviceInfo[], health: PeerHealth[], alerts: Alert[]): void {
     const section = container.createDiv({ cls: 'lan-sync-section' });
-    section.createEl('h4', { text: t('health.title') });
+    const head = section.createDiv({ cls: 'lan-sync-section-head' });
+    head.createEl('h4', { text: t('health.title') });
+    if (this.actions?.openUnsyncedList) {
+      const all = head.createEl('button', {
+        text: t('health.openUnsyncedTab'),
+        cls: 'lan-sync-section-action',
+      });
+      all.onclick = () => this.actions?.openUnsyncedList?.();
+    }
     const connected = new Set(devices.map((d) => d.deviceId));
     // A device that is away stays listed as disconnected, with when its
     // files last all matched (see HealthMonitor.forgetPeerAfterMs), without
@@ -296,8 +310,37 @@ export class SyncView extends ItemView {
         const item = list.createEl('li', { text: parts.join(' · ') });
         if (p.unsynced.length > 0) {
           item.addClass('lan-sync-state-error');
-          const files = item.createEl('ul');
-          for (const f of p.unsynced.slice(0, 5)) files.createEl('li', { text: f });
+          const files = item.createEl('ul', { cls: 'lan-sync-unsynced-list' });
+          const shownCount = Math.max(5, this.healthShown.get(p.id) ?? 5);
+          for (const path of p.unsynced.slice(0, shownCount)) {
+            const row = files.createEl('li', { cls: 'lan-sync-unsynced-row' });
+            row.createSpan({ text: path, cls: 'lan-sync-unsynced-path' });
+            if (this.actions?.openUnsynced) {
+              const resolve = row.createEl('button', {
+                text: t('health.process'),
+                cls: 'lan-sync-section-action lan-sync-unsynced-action',
+              });
+              resolve.onclick = () =>
+                void this.actions?.openUnsynced?.(p.id, path, {
+                  here: (p.tooLargeHere ?? []).includes(path),
+                  there: (p.tooLargeThere ?? []).includes(path),
+                });
+            }
+          }
+          if (shownCount < p.unsynced.length) {
+            const more = item.createEl('button', {
+              text: t('health.showMore', {
+                count: Math.min(50, p.unsynced.length - shownCount),
+                shown: shownCount,
+                total: p.unsynced.length,
+              }),
+              cls: 'lan-sync-section-action lan-sync-unsynced-more',
+            });
+            more.onclick = () => {
+              this.healthShown.set(p.id, shownCount + 50);
+              this.render();
+            };
+          }
         }
         if (here.length + there.length > 0) {
           const files = item.createEl('ul', { cls: 'lan-sync-muted' });

@@ -60,6 +60,19 @@ export class SyncHistoryService {
     return this.sessions;
   }
 
+  /** The newest history entry for a path, or one of its earlier copies. */
+  findLatest(path: string): SyncHistoryItem | undefined {
+    for (const session of this.sessions) {
+      for (let i = session.items.length - 1; i >= 0; i--) {
+        const item = session.items[i];
+        if (item.path === path || item.beforePath === path || item.afterPath === path) {
+          return item;
+        }
+      }
+    }
+    return undefined;
+  }
+
   /** A vault or external history path as a real path for desktop apps. */
   absolutePath(path: string): string | null {
     if (this.deps.external.isExternal(path)) {

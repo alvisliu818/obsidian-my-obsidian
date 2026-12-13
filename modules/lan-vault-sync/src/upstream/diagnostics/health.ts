@@ -119,6 +119,8 @@ export interface PeerHealth {
   differing: number;
   /** Files that differed at two exchanges in a row or more. */
   unsynced: string[];
+  /** Every file that differed at the last exchange, including the first sighting. */
+  differingPaths?: string[];
   /** Whether the peer's digest of its files matched ours at the last exchange. */
   digestMatch?: boolean;
   /** Files asked of this peer that have not arrived. */
@@ -622,6 +624,7 @@ export class HealthMonitor {
       lastConsistent: p.lastConsistent,
       differing: p.differing,
       unsynced: [...p.rounds].filter(([, r]) => r.n >= 2).map(([path]) => path),
+      differingPaths: [...p.rounds.keys()],
       digestMatch: p.digestMatch,
       waiting: p.waiting,
       clockOffsetMs: p.clockOffsetMs,
@@ -854,6 +857,10 @@ addStrings("en", {
   "health.tooLargeThere": "{count} file(s) not sent: larger than {name}'s limit",
   "health.dismiss": "Dismiss",
   "health.export": "Export diagnostics",
+  "health.process": "Resolve",
+  "health.showMore": "Show {count} more ({shown} of {total})",
+  "health.openUnsyncedTab": "Open all in a tab",
+  "cmd.openUnsynced": "Open files to resolve",
   "cmd.exportDiagnostics": "Export diagnostics (sync key masked)",
   "notice.diagnostics": "Diagnostics saved to {path}. The sync key is masked.",
   "notice.diagnosticsCopied": "Diagnostics saved to {path} and copied. The sync key is masked.",
@@ -892,6 +899,10 @@ addStrings("zh", {
   "health.tooLargeThere": "{count} 个文件未发送：超过 {name} 的接收大小上限",
   "health.dismiss": "知道了",
   "health.export": "导出诊断信息",
+  "health.process": "处理",
+  "health.showMore": "再显示 {count} 个（已显示 {shown} / 共 {total} 个）",
+  "health.openUnsyncedTab": "在标签页打开全部",
+  "cmd.openUnsynced": "打开待处理文件",
   "cmd.exportDiagnostics": "导出诊断信息（同步密钥已遮盖）",
   "notice.diagnostics": "诊断信息已保存到 {path}，同步密钥已遮盖。",
   "notice.diagnosticsCopied": "诊断信息已保存到 {path} 并已复制，同步密钥已遮盖。",

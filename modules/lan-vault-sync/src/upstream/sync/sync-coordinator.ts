@@ -73,6 +73,16 @@ import {
 /** Hash recorded in deletion records of folders. */
 const FOLDER_HASH = "folder";
 
+/** Result of one file-level action in the unsynced-file workflow. */
+export type UnsyncedActionOutcome =
+  | "sent"
+  | "requested"
+  | "missing-local"
+  | "text-existing"
+  | "not-connected"
+  | "not-in-scope"
+  | "failed";
+
 /** How long to wait before reading a note again that read as empty. */
 const EMPTY_REREAD_MS = 500;
 
@@ -493,6 +503,100 @@ export class SyncCoordinator {
         (item) => item.reason === "local-limit" || item.reason === "peer-limit",
       ).length,
     };
+  }
+
+  /**
+   * Handle one file the health panel says is still different. The local side
+   * is sent when it exists; otherwise the peer is asked for its copy. Notes
+   * go through their CRDT document, so this is a merge, not an overwrite.
+   */
+  async retryUnsyncedPath(
+    deviceId: string,
+    path: string,
+  ): Promise<UnsyncedActionOutcome> {
+    if (!this.connectionManager.getConnectedPeerIds().includes(deviceId)) {
+      return "not-connected";
+    }
+    const local = await this._localFileBytes(path);
+    if (local) {
+      await this.pushUnsyncedPath(deviceId, path);
+      return "sent";
+    }
+    this.binarySync.requestFile(deviceId, path, null);
+    return "requested";
+  }
+
+  /** Send this device's current copy of one unsynced file. */
+  async pushUnsyncedPath(
+    deviceId: string,
+    path: string,
+  ): Promise<UnsyncedActionOutcome> {
+    if (!this.connectionManager.getConnectedPeerIds().includes(deviceId)) {
+      return "not-connected";
+    }
+    if (!this._isAllowedPath(path)) return "not-in-scope";
+    const local = await this._localFileBytes(path);
+    if (!local) return "missing-local";
+    try {
+      if (this._isVaultText(path)) {
+        await this._takeMissedLocalEdit(path);
+        await this._sendFullTextState(deviceId, path, "event.sending-text");
+      } else {
+        await this.binarySync.sendFileToPeer(deviceId, path);
+      }
+      return "sent";
+    } catch (err) {
+      logger.warn(`Could not push unsynced file ${path} to ${deviceId}:`, err);
+      return "failed";
+    }
+  }
+
+  /**
+   * Ask the peer for its copy of one unsynced file. An existing note cannot
+   * be replaced through the binary path: its text is merged through the CRDT
+   * document, so the caller is told to use the difference view instead.
+   */
+  async pullUnsyncedPath(
+    deviceId: string,
+    path: string,
+  ): Promise<UnsyncedActionOutcome> {
+    if (!this.connectionManager.getConnectedPeerIds().includes(deviceId)) {
+      return "not-connected";
+    }
+    if (!this._isAllowedPath(path)) return "not-in-scope";
+    const local = await this._localFileBytes(path);
+    if (local && this._isVaultText(path)) return "text-existing";
+    const expect = local
+      ? await computeFileHash(toArrayBuffer(local))
+      : null;
+    this.binarySync.requestFile(deviceId, path, expect);
+    return "requested";
+  }
+
+  /** A peer's copy of one file, for a diff only; never written to the vault. */
+  async previewPeerFile(deviceId: string, path: string): Promise<Uint8Array | null> {
+    if (!this.connectionManager.getConnectedPeerIds().includes(deviceId)) return null;
+    return this.binarySync.requestFilePreview(deviceId, path);
+  }
+
+  /** Whether a path is one whose content is merged as text, for the UI. */
+  isTextSyncPath(path: string): boolean {
+    return this._isVaultText(path);
+  }
+
+  /** Bytes of a local file (vault or external), or null when it is absent. */
+  private async _localFileBytes(path: string): Promise<Uint8Array | null> {
+    if (this.external.isExternal(path)) {
+      const data = await this.external.read(path).catch(() => null);
+      return data ? data.bytes : null;
+    }
+    const file = this.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return null;
+    try {
+      return new Uint8Array(await this.vault.readBinary(file));
+    } catch {
+      return null;
+    }
   }
 
   private emptySendResult(error: NonNullable<LanSendResult["error"]>): LanSendResult {

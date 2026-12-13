@@ -4369,8 +4369,8 @@ body.lgp-table-editor-cw-cursor * {
   color: var(--text-normal);
 }
 
-/* 虚拟文档树：参与同步的右对齐小圆点。局域网为绿色，OneDrive 为蓝色；
-   title 里是用户要求的中文悬浮提示。 */
+/* 虚拟文档树：参与同步的右对齐小圆点。局域网为绿色，OneDrive 为蓝色。
+   悬浮提示只由 aria-label 提供；透明伪元素扩大命中区域，圆点本身大小不变。 */
 .vault-sync-dot {
   width: 6px;
   height: 6px;
@@ -4379,6 +4379,13 @@ body.lgp-table-editor-cw-cursor * {
   align-self: center;
   display: inline-block;
   opacity: 0.9;
+  position: relative;
+}
+.vault-sync-dot::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
 }
 .vault-sync-dot.is-lan {
   background: #3fb950;
@@ -92214,6 +92221,251 @@ body.auto-hide-header .workspace-tab-header-container + .workspace-tab-container
 .lan-sync-section-action:hover {
   color: var(--text-normal);
   background: var(--background-modifier-hover);
+}
+
+.lan-sync-unsynced-list {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
+.lan-sync-unsynced-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0;
+}
+
+.lan-sync-unsynced-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.lan-sync-unsynced-action {
+  flex: none;
+}
+
+.lan-sync-unsynced-more {
+  margin-top: 4px;
+}
+
+.lan-unsynced-modal .lan-unsynced-path {
+  margin-bottom: 10px;
+  word-break: break-all;
+}
+
+.lan-unsynced-modal .lan-unsynced-path code {
+  font-size: 12px;
+}
+
+.lan-unsynced-state {
+  margin-bottom: 14px;
+  line-height: 1.5;
+}
+
+.lan-unsynced-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lan-unsynced-result {
+  min-height: 18px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.lan-unsynced-result.is-ok {
+  color: var(--text-success);
+}
+
+.lan-unsynced-result.is-error {
+  color: var(--text-error);
+}
+
+/* Full-page resolution tab: folder tree plus per-file and per-folder actions. */
+.lan-unsynced-view {
+  padding: 12px 16px 24px;
+  overflow-y: auto;
+}
+
+.lan-unsynced-view-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lan-unsynced-view-head h4 {
+  margin: 0;
+  flex: 1;
+}
+
+.lan-unsynced-view-head button {
+  font-size: 12px;
+  padding: 3px 9px;
+}
+
+.lan-unsynced-view-search {
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+.lan-unsynced-view-summary {
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.lan-unsynced-view-status {
+  margin-top: 2px;
+  font-style: normal;
+}
+
+.lan-unsynced-view-peer {
+  margin-bottom: 14px;
+  border-top: 1px solid var(--background-modifier-border);
+  padding-top: 8px;
+}
+
+.lan-unsynced-view-peer h5 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.lan-unsynced-view-tree {
+  font-size: 13px;
+}
+
+.lan-unsynced-view-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  min-width: 0;
+}
+
+.lan-unsynced-view-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+.lan-unsynced-view-row.is-folder {
+  cursor: pointer;
+}
+
+.lan-unsynced-view-chevron {
+  flex: none;
+  width: 14px;
+  display: flex;
+  align-items: center;
+  color: var(--text-faint);
+}
+
+.lan-unsynced-view-chevron svg {
+  width: 14px;
+  height: 14px;
+}
+
+.lan-unsynced-view-icon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.lan-unsynced-view-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.lan-unsynced-view-name {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lan-unsynced-view-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.lan-unsynced-view-count {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.lan-unsynced-view-actions {
+  flex: none;
+  display: flex;
+  gap: 4px;
+}
+
+.lan-unsynced-view-actions button {
+  font-size: 11px;
+  padding: 1px 6px;
+  line-height: 1.6;
+}
+
+.lan-unsynced-view-children {
+  margin-left: 20px;
+  border-left: 1px solid var(--background-modifier-border-hover);
+  padding-left: 6px;
+}
+
+.lan-unsynced-view-badge {
+  flex: none;
+  font-size: 10px;
+  padding: 0 4px;
+  border: 1px solid var(--text-warning);
+  border-radius: 3px;
+  color: var(--text-warning);
+}
+
+.lan-binary-compare-modal .lan-binary-compare-path {
+  display: block;
+  margin-bottom: 10px;
+  word-break: break-all;
+  font-size: 12px;
+}
+
+.lan-binary-compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.lan-binary-compare-side {
+  min-width: 0;
+}
+
+.lan-binary-compare-side h5 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.lan-binary-compare-image {
+  max-width: 100%;
+  max-height: 50vh;
+  object-fit: contain;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  display: block;
 }
 
 .lan-sync-status-badge {

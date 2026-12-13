@@ -45,6 +45,20 @@ interface IncomingFile extends FileVersionInfo {
   data: Uint8Array | null;
 }
 
+/** The largest peer copy fetched just to compare; larger files show metadata only. */
+const PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
+
+/** A one-off copy of a peer's file used only for a comparison, never written to the vault. */
+interface PreviewRequest {
+  deviceId: string;
+  path: string;
+  totalSize?: number;
+  received: number;
+  data: Uint8Array | null;
+  resolve: (bytes: Uint8Array | null) => void;
+  timer: number;
+}
+
 /** The part of Obsidian's DataAdapter that receiving into a temporary file needs. */
 interface TempAdapter {
   exists(path: string): Promise<boolean>;
@@ -66,6 +80,8 @@ interface OutgoingFile {
 export class BinaryFileSyncService {
   /** Chunked files being received, keyed by `${deviceId}\n${path}`. */
   private incoming = new Map<string, IncomingFile>();
+  /** Peer copies requested only for a diff, keyed the same way. */
+  private previews = new Map<string, PreviewRequest>();
   /** Temporary files left by an earlier run are removed before new ones are made. */
   private incomingCleaned: Promise<void>;
   private tempSeq = 0;
@@ -272,6 +288,7 @@ export class BinaryFileSyncService {
       case MessageType.FILE_DATA: {
         const data = decodeFileData(payload);
         if (!this.isAllowedPath(data.path)) break;
+        if (this._acceptPreviewData(deviceId, data.path, data.content, data.content.byteLength)) break;
         if (this._refuseTooLarge(deviceId, data.path, data.content.byteLength, data.hash)) break;
         await this._receiveFile(data.path, data.content, data.mtime, deviceId, data);
         break;
@@ -279,6 +296,7 @@ export class BinaryFileSyncService {
       case MessageType.FILE_CHUNK: {
         const chunk = decodeFileChunk(payload);
         if (!this.isAllowedPath(chunk.path)) break;
+        if (this._acceptPreviewChunk(deviceId, chunk)) break;
         await this._receiveChunk(deviceId, chunk);
         break;
       }
@@ -363,7 +381,97 @@ export class BinaryFileSyncService {
     this.connectionManager.sendTo(deviceId, msg);
   }
 
-  /** Files asked of this peer that have not arrived yet. */
+  /**
+   * Ask a peer for its copy of a file without writing it into the vault.
+   * Used by the diff view: the bytes are handed back to the caller, and an
+   * ordinary incoming transfer of the same path is left alone.
+   */
+  async requestFilePreview(
+    deviceId: string,
+    path: string,
+    timeoutMs = 15000,
+  ): Promise<Uint8Array | null> {
+    const key = `${deviceId}\n${path}`;
+    if (!this.isAllowedPath(path)) return null;
+    this._clearPreview(key);
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        this._clearPreview(key, null);
+      }, timeoutMs);
+      this.previews.set(key, {
+        deviceId,
+        path,
+        received: 0,
+        data: null,
+        resolve,
+        timer,
+      });
+      this.connectionManager.sendTo(deviceId, encodeFileRequest(path));
+    });
+  }
+
+  private _clearPreview(key: string, bytes: Uint8Array | null = null): void {
+    const preview = this.previews.get(key);
+    if (!preview) return;
+    this.previews.delete(key);
+    window.clearTimeout(preview.timer);
+    preview.resolve(bytes);
+  }
+
+  /** Take a preview's whole-file answer; false when a real transfer owns it. */
+  private _acceptPreviewData(
+    deviceId: string,
+    path: string,
+    content: Uint8Array,
+    totalSize: number,
+  ): boolean {
+    const key = `${deviceId}\n${path}`;
+    if (!this.previews.has(key)) return false;
+    if (this.expected.has(path)) return false;
+    if (totalSize > PREVIEW_MAX_BYTES) {
+      this._clearPreview(key);
+      return true;
+    }
+    this._clearPreview(key, content);
+    return true;
+  }
+
+  /** Take a preview's chunk; false when a real transfer owns it. */
+  private _acceptPreviewChunk(
+    deviceId: string,
+    chunk: { path: string; totalSize: number; offset: number; content: Uint8Array },
+  ): boolean {
+    const key = `${deviceId}\n${chunk.path}`;
+    const preview = this.previews.get(key);
+    if (!preview) return false;
+    if (this.incoming.has(key)) return false;
+    if (
+      !Number.isSafeInteger(chunk.totalSize) ||
+      chunk.totalSize <= 0 ||
+      chunk.totalSize > PREVIEW_MAX_BYTES ||
+      !Number.isSafeInteger(chunk.offset) ||
+      chunk.offset < 0 ||
+      chunk.offset + chunk.content.byteLength > chunk.totalSize
+    ) {
+      this._clearPreview(key);
+      return true;
+    }
+    if (chunk.offset === 0 || preview.totalSize !== chunk.totalSize) {
+      preview.totalSize = chunk.totalSize;
+      preview.received = 0;
+      preview.data = new Uint8Array(chunk.totalSize);
+    }
+    if (!preview.data || chunk.offset !== preview.received) {
+      this._clearPreview(key);
+      return true;
+    }
+    preview.data.set(chunk.content, chunk.offset);
+    preview.received += chunk.content.byteLength;
+    if (preview.received >= chunk.totalSize) {
+      this._clearPreview(key, preview.data);
+    }
+    return true;
+  }  /** Files asked of this peer that have not arrived yet. */
   waitingFrom(deviceId: string): number {
     const now = Date.now();
     let n = 0;

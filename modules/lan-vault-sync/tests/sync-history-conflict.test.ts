@@ -149,6 +149,31 @@ describe('SyncHistoryService conflict archive', () => {
     expect([...writes.keys()].some((path) => path.includes('/history/archive/'))).toBe(true);
   });
 
+  it('finds the newest history entry for a path', async () => {
+    const { service, files } = makeHarness();
+    files.set('notes/a.md', { path: 'notes/a.md', bytes: new TextEncoder().encode('current') });
+    service.record({
+      id: 'old',
+      timestamp: 4000,
+      type: 'local-send',
+      path: 'notes/a.md',
+      hasSnapshot: false,
+      details: { isText: true },
+    } as Entry as never);
+    service.record({
+      id: 'new',
+      timestamp: 5000,
+      type: 'remote-overwrite',
+      path: 'notes/a.md',
+      hasSnapshot: false,
+      details: { isText: true },
+    } as Entry as never);
+    await tick();
+
+    expect(service.findLatest('notes/a.md')?.timestamp).toBe(5000);
+    expect(service.findLatest('notes/missing.md')).toBeUndefined();
+  });
+
   it('folds existing sync-log entries into an empty history once', async () => {
     const { service, writes } = makeHarness();
     await service.loadFromDisk();

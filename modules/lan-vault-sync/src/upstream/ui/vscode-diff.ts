@@ -137,6 +137,35 @@ function emptySide(fs: NodeFs, os: NodeOs, path: NodePath): string {
 }
 
 /**
+ * Show two in-memory text versions in VS Code. Used for a peer's copy,
+ * which is not written into the vault just to be compared.
+ */
+export async function openTextDiffInVSCode(
+  beforeText: string,
+  afterText: string,
+  fileName: string,
+): Promise<VSCodeDiffResult> {
+  if (!Platform.isDesktopApp) return { ok: false, reason: "unsupported" };
+  const fs = nodeRequire<NodeFs>("fs");
+  const os = nodeRequire<NodeOs>("os");
+  const path = nodeRequire<NodePath>("path");
+  if (!fs || !os || !path) return { ok: false, reason: "unsupported" };
+  const dir = path.join(os.tmpdir(), "obsidian-lan-sync-diff", String(Date.now()));
+  fs.mkdirSync(dir, { recursive: true });
+  const dot = fileName.lastIndexOf(".");
+  const ext = dot >= 0 ? fileName.slice(dot) : ".txt";
+  const beforePath = path.join(dir, `peer${ext}`);
+  const afterPath = path.join(dir, `local${ext}`);
+  try {
+    fs.writeFileSync(beforePath, beforeText);
+    fs.writeFileSync(afterPath, afterText);
+  } catch {
+    return { ok: false, reason: "missing" };
+  }
+  return openDiffInVSCode(beforePath, afterPath);
+}
+
+/**
  * `beforePath`/`afterPath` are real local paths; a missing side is shown as an
  * empty file, as git does for an added or deleted file.
  */
