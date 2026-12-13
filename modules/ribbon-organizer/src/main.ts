@@ -792,6 +792,16 @@ export default class RibbonOrganizerPlugin extends Plugin {
       this.scheduleRibbonOrderSave();
     }
     const liveById = new Map(liveItems.map((i) => [i.id, i]));
+    // 原生 addRibbonItemButton 对同一个 id 只复用 item 对象，不会移除上一次的
+    // buttonEl：模块重载/重复注册时旧按钮会留在 DOM 里，新按钮再追加一次，
+    // 侧栏就出现两个一模一样的图标。只保留当前 item 引用的那个按钮。
+    const liveButtons = new Set<HTMLElement>();
+    for (const item of internals.items) if (item.buttonEl !== null) liveButtons.add(item.buttonEl);
+    for (const el of Array.from(
+      internals.ribbonItemsEl.querySelectorAll<HTMLElement>(":scope > .side-dock-ribbon-action")
+    )) {
+      if (!liveButtons.has(el)) el.remove();
+    }
     const orderedLive = stableOrder.map((id) => liveById.get(id)).filter((i): i is (typeof liveItems)[number] => i !== undefined);
     const layout = computeRibbonLayout(this.settings.groups, orderedLive);
     for (const item of internals.items) {

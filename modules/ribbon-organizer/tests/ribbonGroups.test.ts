@@ -264,8 +264,16 @@ describe("stable ribbon order", () => {
     expect(normalizeRibbonOrder(undefined)).toEqual([]);
   });
 
-  it("keeps saved ids, appends new ones, and drops missing ones", () => {
-    expect(stabilizeRibbonOrder(["b", "gone", "a"], ["a", "b", "new"])).toEqual(["b", "a", "new"]);
+  it("keeps saved ids that are not live yet, appends new ones", () => {
+    // 宿主分多秒启动模块；晚注册的图标必须回到原槽位，而不是按启动顺序排队。
+    expect(stabilizeRibbonOrder(["b", "gone", "a"], ["a", "b", "new"])).toEqual([
+      "b",
+      "gone",
+      "a",
+      "new",
+    ]);
+    const afterLateBoot = stabilizeRibbonOrder(["b", "gone", "a"], ["a", "b", "new", "gone"]);
+    expect(afterLateBoot).toEqual(["b", "gone", "a", "new"]);
   });
 
   it("uses live registration order for a fresh install", () => {

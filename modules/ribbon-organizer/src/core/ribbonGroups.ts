@@ -128,11 +128,13 @@ export function normalizeRibbonOrder(raw: unknown): string[] {
 }
 
 export function stabilizeRibbonOrder(order: string[], liveIds: string[]): string[] {
-  const live = new Set(liveIds);
   const seen = new Set<string>();
   const out: string[] = [];
+  // Keep ids that are not live *right now*: the host boots modules over several
+  // seconds, so an icon that has not registered yet must not lose its slot —
+  // otherwise every restart appends late modules at the end in boot-timing order.
   for (const id of order) {
-    if (!live.has(id) || seen.has(id)) continue;
+    if (typeof id !== "string" || seen.has(id)) continue;
     seen.add(id);
     out.push(id);
   }
