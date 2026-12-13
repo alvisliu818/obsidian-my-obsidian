@@ -72,6 +72,8 @@ export class VirtualLinkIndex {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private rebuilding = false;
   private dirty = false;
+  /** clear() 后作废在途构建，防止关闭功能时又把快照装回来。 */
+  private generation = 0;
 
   constructor(private readonly host: VirtualLinkIndexHost) {}
 
@@ -82,6 +84,7 @@ export class VirtualLinkIndex {
 
   /** 关闭虚拟链接时立即释放 5 万级词条与 Trie，不等下一次重建覆盖。 */
   clear(): void {
+    this.generation++;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
@@ -107,14 +110,16 @@ export class VirtualLinkIndex {
       return;
     }
     this.rebuilding = true;
+    const gen = this.generation;
     try {
       const snapshot = this.buildNow();
+      if (gen !== this.generation) return;
       this.snapshot_ = snapshot;
       if (this.dirty) {
         this.dirty = false;
         // 建库期间又有变更:立即再补一轮(不防抖)。
         const again = this.buildNow();
-        this.snapshot_ = again;
+        if (gen === this.generation) this.snapshot_ = again;
       }
     } finally {
       this.rebuilding = false;
