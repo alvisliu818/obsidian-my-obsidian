@@ -14975,12 +14975,13 @@ body.is-tablet.scrolling-overlay-buttons-top .scrolling-overlay-button-container
 	overflow-x: scroll;
 	box-sizing: border-box;
 	padding-bottom: var(--abstract-folder-hscroll-size, 8px);
-	scrollbar-gutter: stable;
 }
 
 /* 固定横向滚动条外观：不跟随“滚动时隐藏滚动条”的全局设置变透明。 */
 .abstract-folder-virtual-wrapper::-webkit-scrollbar {
-	width: var(--abstract-folder-hscroll-size, 8px) !important;
+	/* 用户 2026-12-13：竖向滚动条隐藏，横向保持 8px 常驻；
+	   滚轮仍可正常纵向滚动。 */
+	width: 0 !important;
 	height: var(--abstract-folder-hscroll-size, 8px) !important;
 	display: block !important;
 }

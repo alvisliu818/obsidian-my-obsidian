@@ -29,11 +29,11 @@
 	overflow-x: scroll;
 	box-sizing: border-box;
 	padding-bottom: var(--abstract-folder-hscroll-size, 8px);
-	scrollbar-gutter: stable;
 }
 
 .abstract-folder-virtual-wrapper::-webkit-scrollbar {
-	width: var(--abstract-folder-hscroll-size, 8px) !important;
+	/* 竖向滚动条隐藏，横向保持 8px 常驻；滚轮仍可正常纵向滚动。 */
+	width: 0 !important;
 	height: var(--abstract-folder-hscroll-size, 8px) !important;
 	display: block !important;
 }
