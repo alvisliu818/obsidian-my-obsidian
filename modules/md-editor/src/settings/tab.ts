@@ -1086,6 +1086,33 @@ export class LogseqEditorSettingTab extends PluginSettingTab {
         );
 
       new Setting(containerEl)
+        .setName('惰性索引')
+        .setDesc(
+          '默认开启：启动不再全库扫描，只把 Markdown 排进低优先级队列分批补索引；' +
+            '打开文件、虚拟文档树右键「索引当前文件/文件夹」会立即插队。' +
+            '大库（数万文件）建议保持开启；面板在「运行情况 → 索引管理」。',
+        )
+        .addToggle((t) =>
+          t.setValue(this.plugin.settings.lazyIndexEnabled).onChange(async (v) => {
+            await this.plugin.setLazyIndexEnabled(v);
+            this.display();
+          }),
+        );
+
+      new Setting(containerEl)
+        .setName('惰性索引每批文件数')
+        .setDesc('每批 upsert 到内核的文件数；越大越快，越小越不抢磁盘。范围 10–500。')
+        .addSlider((s) =>
+          s
+            .setLimits(10, 200, 10)
+            .setValue(this.plugin.settings.lazyIndexBatchSize)
+            .onChange(async (v) => {
+              this.plugin.settings.lazyIndexBatchSize = v;
+              await this.plugin.saveSettings();
+            }),
+        );
+
+      new Setting(containerEl)
         .setName('常驻内核')
         .setDesc(
           '索引守护进程脱离 Obsidian 常驻（独立进程，重开秒连、崩溃不丢索引态）。' +

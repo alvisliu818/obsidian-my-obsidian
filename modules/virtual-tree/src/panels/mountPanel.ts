@@ -3190,6 +3190,30 @@ export class MountPanelView extends ItemView {
         isDir: node.isDir,
         name: node.name,
       });
+      // 惰性索引（2026-12-13）：就地把这个库内文件/文件夹补进本地索引。
+      const indexer = this.hostModule('md-editor') as
+        | {
+            settings?: { sqliteIndexEnabled?: boolean };
+            indexTargetsNow?: (paths: string[], recursive?: boolean, silent?: boolean) => Promise<{ files: number; ms: number }>;
+          }
+        | undefined;
+      if (node && indexer?.settings?.sqliteIndexEnabled !== false && typeof indexer?.indexTargetsNow === 'function') {
+        const targetPath = vaultJoinPath(mount, node.rel);
+        const indexTargets = indexer.indexTargetsNow;
+        menu.addItem((item) =>
+          item
+            .setTitle(node.isDir ? '索引当前文件夹（含子目录）' : '索引当前文件')
+            .setIcon('database' as never)
+            .onClick(async () => {
+              try {
+                const r = await indexTargets([targetPath], node.isDir);
+                new Notice(`索引完成：${r.files} 个文件 · ${r.ms}ms`);
+              } catch (error) {
+                new Notice(`索引失败：${error instanceof Error ? error.message : String(error)}`);
+              }
+            }),
+        );
+      }
       menu.addSeparator();
       this.addVaultFileMenuItems(menu, mount, node);
       // EasySync：把该库内路径纳入 OneDrive 同步范围（已在范围内则显示只读态）。

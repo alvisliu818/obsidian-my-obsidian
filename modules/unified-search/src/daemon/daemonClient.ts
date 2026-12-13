@@ -45,6 +45,11 @@ export interface DaemonClientOptions {
   /** 库外文件内容倒排索引开关（ext_fts，2026-11-19 round2）。getter 支持热改，
    *  连接时与热改后都经 setConfig 推送内核（内核侧关=清空 ext_fts+syncExt 跳过）。 */
   extFtsEnabled?: () => boolean;
+  /**
+   * 惰性索引（2026-12-13）：启动时不跑全库 turboSync。文件由宿主按需 upsert
+   * 或分批补索引，避免 9 万文件/300GB 大库在启动阶段逐个 stat。
+   */
+  lazyIndex?: () => boolean;
   /** 触发 BlockIndex 消费方刷新（onRebuild 监听器的同一条线）。 */
   onChange: () => void;
   /** 内核广播 quitApp（托盘「退出内核并退出 Obsidian」，2026-11-28）→ 宿主
@@ -53,6 +58,19 @@ export interface DaemonClientOptions {
 }
 
 const RESTART_BACKOFF_MS = [500, 2000, 10000];
+
+/** 内核 upsert 的返回（Rust WriteOutcome.data，字段见 index_write.rs）。 */
+export interface IndexUpsertOutcome {
+  /** 写入 + 从索引里移除的文件总数 */
+  files: number;
+  /** 真正写入的文件路径 */
+  written?: string[];
+  /** 文件已不存在 / 读不到而被移除的路径 */
+  forgotten?: string[];
+  /** 超过大小上限被跳过的路径 */
+  skipped?: string[];
+  ms?: number;
+}
 
 export class BlockIndexDaemonClient {
   version = 0;
@@ -108,7 +126,10 @@ export class BlockIndexDaemonClient {
     this.http = http;
     await this.call('ping');
     void this.pushRuntimeConfig().catch(() => {});
-    void this.turboSync().catch(() => {});
+    // 惰性索引：启动不扫全库；md-editor 自己排 Markdown 队列、打开文件时插队。
+    if (this.opts.lazyIndex?.() !== true) {
+      void this.turboSync().catch(() => {});
+    }
   }
 
   private async onDaemonExit(): Promise<void> {
@@ -525,9 +546,25 @@ export class BlockIndexDaemonClient {
   // ------------------------------------------------------------------
 
   /** 文件修改/新建（防抖由调用方做,与旧 sqlitePending 同语义）。 */
-  async upsertFiles(paths: string[]): Promise<void> {
-    if (!paths.length) return;
-    await this.call('upsert', { paths });
+  async upsertFiles(paths: string[]): Promise<IndexUpsertOutcome> {
+    if (!paths.length) return { files: 0 };
+    return this.call<IndexUpsertOutcome>('upsert', { paths });
+  }
+
+  /** 索引库计数（files / blocks / tags / links / refs / cards…）。 */
+  stats(): Promise<{
+    files: number;
+    blocks: number;
+    tags?: number;
+    links?: number;
+    refs?: number;
+    cards?: number;
+    effRefs?: number;
+    extFiles?: number;
+    ftsEnabled?: boolean;
+    freelistMB?: number;
+  }> {
+    return this.call('stats');
   }
 
   async deleteFiles(paths: string[]): Promise<void> {

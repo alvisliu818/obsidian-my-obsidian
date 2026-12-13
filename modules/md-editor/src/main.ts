@@ -3,7 +3,7 @@
  * vault-wide block-id index, and clean uninstall (restore native views).
  */
 
-import { Menu, MarkdownView, Notice, Platform, Plugin, TAbstractFile, TFile, WorkspaceLeaf, type CachedMetadata, type PaneType, type ViewState } from 'obsidian';
+import { Menu, MarkdownView, Notice, Platform, Plugin, TAbstractFile, TFile, TFolder, WorkspaceLeaf, type CachedMetadata, type EventRef, type PaneType, type ViewState } from 'obsidian';
 import { clipboard as electronClipboard } from 'electron';
 import { BlockEditorView, VIEW_TYPE_BLOCK_EDITOR } from './view/BlockEditorView';
 import { FragmentHost, type FragmentOptions } from './blocks/fragmentEditor';
@@ -35,6 +35,7 @@ import { initEditorSettingsStore, loadEditorSettings, saveEditorSettings } from 
 import { BlockIndex } from './index/blockIndex';
 import { kernelDbPath } from '../../shared/kernelPaths';
 import { BlockIndexDaemonClient, forwardVaultEvents } from '../../unified-search/src/daemon/daemonClient';
+import type { IndexJobResult, IndexRuntimeSnapshot } from '../../shared/indexRuntime';
 import { discoveryPath } from '../../unified-search/src/daemon/kernelApi';
 import { PrologQueryBuilderModal } from './features/prologBuilder';
 import { prologTemplate } from './features/prologQuery';
@@ -132,6 +133,28 @@ export default class LogseqEditorPlugin extends Plugin {
   private blockIndexFacadeFor: BlockIndexDaemonClient | null = null;
   /** 守护进程索引客户端(档位 2):桌面 + sqliteIndexEnabled 时取代内存 blockIndex。 */
   daemonIndex: BlockIndexDaemonClient | null = null;
+  /**
+   * 惰性索引队列（2026-12-13）。
+   *
+   * 启动不再全库 sync：把 Markdown 全放进 queue，每批 lazyIndexBatchSize 个
+   * upsert 到内核，批间留 250ms 给 UI/磁盘。打开文件与右键「索引当前文件/
+   * 文件夹」走 `indexTargetsNow`，不进队列也不等前面排队。
+   */
+  private lazyIndex = {
+    queue: [] as string[],
+    queued: new Set<string>(),
+    processed: 0,
+    total: 0,
+    active: false,
+    paused: false,
+    timer: null as number | null,
+    currentLabel: '',
+    lastFinishedAt: null as number | null,
+    lastError: '',
+  };
+  private lazyOpenTimer: number | null = null;
+  private readonly lazyOpenPending = new Set<string>();
+  private lazyIndexStarting = false;
   /** daemon 模式下的索引变更监听器(等价 blockIndex.onRebuild 的 listener 集)。 */
   private readonly daemonIndexListeners = new Set<() => void>();
   slashSuggest: NativeSlashSuggest | null = null;
@@ -387,11 +410,47 @@ export default class LogseqEditorPlugin extends Plugin {
           .then((client) => {
             this.daemonIndex = client; // 赋值不能丢——丢了消费方全断(2026-11-07 实测)
             phase('daemon');
-            if (client) void client.upsertFiles([]); // 触发一次 changed→缓存预热
+            if (client) {
+              this.onIndexClientReady();
+              void client.upsertFiles([]); // 触发一次 changed→缓存预热
+            }
           })
           .catch(() => {});
       });
     }
+    // 惰性索引（2026-12-13）：打开 Markdown 就把该文件插队索引；虚拟文档树 /
+    // 原生文件管理器的 files-menu 右键补「索引当前文件/文件夹」。
+    this.registerEvent(
+      this.app.workspace.on('file-open', (file) => {
+        if (file instanceof TFile) this.queueOpenFileIndex(file);
+      }),
+    );
+    this.registerEvent(
+      (this.app.workspace as unknown as {
+        on(name: string, cb: (menu: Menu, files: TAbstractFile[]) => void): EventRef;
+      }).on('files-menu', (menu, files) => {
+        if (!Platform.isDesktopApp || this.settings.sqliteIndexEnabled === false) return;
+        if (!Array.isArray(files) || files.length === 0) return;
+        const first = files[0];
+        const isFolder = first instanceof TFolder;
+        const title =
+          files.length > 1
+            ? `索引所选 ${files.length} 项`
+            : isFolder
+              ? '索引当前文件夹（含子目录）'
+              : '索引当前文件';
+        menu.addItem((item) =>
+          item
+            .setTitle(title)
+            .setIcon('database')
+            .onClick(() => {
+              void this.indexTargetsNow(files.map((f) => f.path), isFolder)
+                .then((r) => new Notice(`索引完成：${r.files} 个文件 · ${r.ms}ms`))
+                .catch((error) => new Notice(`索引失败：${error instanceof Error ? error.message : String(error)}`));
+            }),
+        );
+      }),
+    );
     // daemon-only(2026-10-25 用户指定「daemon 起不来时就不要索引」):内存
     // blockIndex 与渲染内 sqliteIndex 两层回落全部退役——索引要么在独立
     // 守护进程里,要么没有(旧兜底正是双启动 OOM 白屏的半个根源)。
@@ -641,6 +700,35 @@ export default class LogseqEditorPlugin extends Plugin {
       checkCallback: (checking) => {
         if (!this.daemonIndex) return false;
         if (!checking) void this.daemonIndex.sync();
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: 'index-active-file',
+      name: '索引当前文件（补本地索引）',
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!this.daemonIndex || !file || file.extension !== 'md') return false;
+        if (!checking) {
+          void this.indexTargetsNow([file.path], false)
+            .then((r) => new Notice(`索引完成：${r.files} 个文件 · ${r.ms}ms`))
+            .catch((error) => new Notice(`索引失败：${error instanceof Error ? error.message : String(error)}`));
+        }
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: 'index-all-markdown',
+      name: '索引全部 Markdown（补本地索引）',
+      checkCallback: (checking) => {
+        if (!this.daemonIndex) return false;
+        if (!checking) {
+          void this.indexAllMarkdownNow()
+            .then((r) => new Notice(`索引完成：${r.files} 个文件 · ${r.ms}ms`))
+            .catch((error) => new Notice(`索引失败：${error instanceof Error ? error.message : String(error)}`));
+        }
         return true;
       },
     });
@@ -1038,6 +1126,13 @@ export default class LogseqEditorPlugin extends Plugin {
   }
 
   onunload(): void {
+    // 惰性索引队列：先停定时器，避免卸载后还去 upsert 已断连的内核。
+    if (this.lazyIndex.timer !== null) window.clearTimeout(this.lazyIndex.timer);
+    this.lazyIndex.timer = null;
+    if (this.lazyOpenTimer !== null) window.clearTimeout(this.lazyOpenTimer);
+    this.lazyOpenTimer = null;
+    this.lazyOpenPending.clear();
+
     // 守护进程收尾:先停事件再 dispose(退出流会把 in-flight 请求全 reject)。
     this.daemonIndex?.dispose();
     this.daemonIndex = null;
@@ -1202,6 +1297,13 @@ export default class LogseqEditorPlugin extends Plugin {
     this.settings.sqliteIndexEnabled = this.settings.sqliteIndexEnabled !== false;
     this.settings.sqlitePersist = this.settings.sqlitePersist !== false;
     this.settings.sqliteAutoSync = this.settings.sqliteAutoSync !== false;
+    // 惰性索引（2026-12-13）：默认开（types.ts DEFAULT_SETTINGS）；只有显式
+    // false 的老配置才关闭。批大小 10~500，坏值回默认 40。
+    this.settings.lazyIndexEnabled = this.settings.lazyIndexEnabled !== false;
+    const lazyBatch = Number(this.settings.lazyIndexBatchSize);
+    this.settings.lazyIndexBatchSize = Number.isFinite(lazyBatch)
+      ? Math.min(500, Math.max(10, Math.round(lazyBatch)))
+      : DEFAULT_SETTINGS.lazyIndexBatchSize;
     this.settings.externalCodeWrap = this.settings.externalCodeWrap !== false;
     // 编辑器设置:settings.json 是唯一存储(<configDir>/plugins/<dir>/settings.json),
     // 缺失即按默认创建。旧「代码编辑器自动换行」开关迁移:首次创建 settings.json
@@ -1307,6 +1409,8 @@ export default class LogseqEditorPlugin extends Plugin {
       kernelTray: this.settings.kernelTray === true,
       // 库外内容倒排索引开关(getter:热改后 pushRuntimeConfig 即时推送内核)
       extFtsEnabled: () => this.settings.contentSearch.extFtsEnabled !== false,
+      // 惰性索引（2026-12-13）：true 时客户端不跑启动全库 turboSync。
+      lazyIndex: () => this.settings.lazyIndexEnabled === true,
       obsidianExe: process.execPath,
       // 内核托盘「退出内核并退出 Obsidian」（2026-11-28）：内核广播 quitApp
       // → 这里走宿主自己的 Quit 流程（保存拦截/提示照常）。
@@ -1491,6 +1595,232 @@ export default class LogseqEditorPlugin extends Plugin {
   /** 索引排除（独立于编辑器排除）：命中黑名单/白名单判定的文件不进块索引。 */
   isIndexExcluded(file: string): boolean {
     return isIndexIgnored(file, compileIndexIgnore(this.indexIgnoreConfig()));
+  }
+
+  // ------------------------------------------------------------------
+  // 惰性索引 + 索引管理（2026-12-13 用户）
+  // ------------------------------------------------------------------
+
+  /** 内核起来后：惰性模式排 Markdown 队列；普通模式仍由客户端启动全量 sync。 */
+  private onIndexClientReady(): void {
+    if (this.settings.lazyIndexEnabled === true && this.daemonIndex) {
+      this.startLazyIndexQueue(true);
+    }
+  }
+
+  /** 全库 Markdown 的惰性/手动索引路径（排除索引忽略名单）。 */
+  private allMarkdownPaths(): string[] {
+    return this.app.vault
+      .getMarkdownFiles()
+      .map((f) => f.path)
+      .filter((p) => !this.isIndexExcluded(p));
+  }
+
+  /** 把文件/文件夹展开成可索引的 Markdown 路径；文件夹递归。 */
+  private collectMarkdownPaths(paths: string[], recursive = true): string[] {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const add = (p: string): void => {
+      if (this.isIndexExcluded(p) || seen.has(p)) return;
+      seen.add(p);
+      out.push(p);
+    };
+    // 只遍历 Obsidian 的 Markdown 清单（主库 7.9k），不要递归 9 万文件 /
+    // 300GB 的目录树——右键一个课程目录也不该卡住主线程。
+    const allMarkdown = this.app.vault.getMarkdownFiles();
+    for (const p of paths) {
+      const f = this.app.vault.getAbstractFileByPath(p);
+      if (f instanceof TFile) {
+        if (f.extension === 'md') add(f.path);
+        continue;
+      }
+      if (!(f instanceof TFolder) || !recursive) continue;
+      const prefix = f.path === '/' || f.path === '' ? '' : `${f.path.replace(/\/+$/, '')}/`;
+      for (const md of allMarkdown) {
+        if (md.path.startsWith(prefix)) add(md.path);
+      }
+    }
+    return out;
+  }
+
+  /** 运行情况面板 / 状态栏查询用快照。内核统计失败时仍返回配置与队列状态。 */
+  async indexRuntimeSnapshot(): Promise<IndexRuntimeSnapshot> {
+    const d = this.daemonIndex;
+    const supported = Platform.isDesktopApp && this.settings.sqliteIndexEnabled !== false;
+    let indexedFiles = 0;
+    let indexedBlocks = 0;
+    let kernelVersion = 0;
+    if (d) {
+      try {
+        const stats = await d.stats();
+        indexedFiles = Number(stats.files) || 0;
+        indexedBlocks = Number(stats.blocks) || 0;
+        kernelVersion = d.version;
+      } catch {
+        /* 内核忙/刚重启：保留 0，面板继续显示队列 */
+      }
+    }
+    const st = this.lazyIndex;
+    return {
+      supported,
+      enabled: this.settings.sqliteIndexEnabled !== false,
+      lazy: this.settings.lazyIndexEnabled === true,
+      kernelRunning: d !== null,
+      kernelVersion,
+      indexedFiles,
+      indexedBlocks,
+      vaultMarkdown: this.app.vault.getMarkdownFiles().length,
+      queuePending: st.queue.length,
+      queueProcessed: st.processed,
+      queueTotal: st.total,
+      active: st.active,
+      paused: st.paused,
+      currentLabel: st.currentLabel,
+      lastFinishedAt: st.lastFinishedAt,
+      ...(st.lastError ? { lastError: st.lastError } : {}),
+    };
+  }
+
+  /** 开关惰性索引；立即生效（开=排队列，关=清队列，下次启动回到全量 sync）。 */
+  async setLazyIndexEnabled(enabled: boolean): Promise<void> {
+    this.settings.lazyIndexEnabled = enabled === true;
+    await this.saveSettings();
+    if (enabled) {
+      this.startLazyIndexQueue(true);
+    } else {
+      this.clearLazyIndexQueue();
+    }
+  }
+
+  /** 暂停 / 继续后台补索引队列（不影响打开文件、右键等手动索引）。 */
+  setLazyIndexPaused(paused: boolean): void {
+    this.lazyIndex.paused = paused === true;
+    if (!this.lazyIndex.paused) this.scheduleLazyPump(0);
+  }
+
+  clearLazyIndexQueue(): void {
+    if (this.lazyIndex.timer !== null) {
+      window.clearTimeout(this.lazyIndex.timer);
+      this.lazyIndex.timer = null;
+    }
+    this.lazyIndex.queue = [];
+    this.lazyIndex.queued.clear();
+    this.lazyIndex.processed = 0;
+    this.lazyIndex.total = 0;
+    this.lazyIndex.currentLabel = '';
+  }
+
+  /** 建队列：默认全库 Markdown；force=false 时已有队列不重建。 */
+  startLazyIndexQueue(force: boolean): void {
+    if (!this.daemonIndex || this.settings.lazyIndexEnabled !== true) return;
+    if (this.lazyIndexStarting) return;
+    if (!force && (this.lazyIndex.queue.length > 0 || this.lazyIndex.active)) {
+      this.scheduleLazyPump(0);
+      return;
+    }
+    this.lazyIndexStarting = true;
+    try {
+      const files = this.allMarkdownPaths();
+      this.lazyIndex.queue = files.slice();
+      this.lazyIndex.queued = new Set(files);
+      this.lazyIndex.total = files.length;
+      this.lazyIndex.processed = 0;
+      this.lazyIndex.paused = false;
+      this.lazyIndex.lastError = '';
+      this.lazyIndex.currentLabel = '';
+      this.scheduleLazyPump(300);
+    } finally {
+      this.lazyIndexStarting = false;
+    }
+  }
+
+  private scheduleLazyPump(delay: number): void {
+    if (this.lazyIndex.timer !== null) window.clearTimeout(this.lazyIndex.timer);
+    this.lazyIndex.timer = window.setTimeout(() => {
+      this.lazyIndex.timer = null;
+      void this.pumpLazyIndexQueue();
+    }, Math.max(0, delay));
+  }
+
+  private async pumpLazyIndexQueue(): Promise<void> {
+    const st = this.lazyIndex;
+    const d = this.daemonIndex;
+    if (!d || st.active || st.paused || st.queue.length === 0) return;
+    const size = this.settings.lazyIndexBatchSize;
+    const batch = st.queue.splice(0, size);
+    st.active = true;
+    st.currentLabel =
+      batch.length === 1 ? batch[0] : `${batch[0]} 等 ${batch.length} 个文件`;
+    try {
+      const outcome = await d.upsertFiles(batch);
+      st.processed += batch.length;
+      st.lastFinishedAt = Date.now();
+      st.lastError = '';
+      void outcome;
+    } catch (error) {
+      // 内核忙/挂：批次放回队首并暂停，交给面板「继续」或下次启动。
+      st.queue.unshift(...batch);
+      st.paused = true;
+      st.lastError = error instanceof Error ? error.message : String(error);
+    } finally {
+      st.active = false;
+      st.currentLabel = '';
+      if (!st.paused && st.queue.length > 0) this.scheduleLazyPump(250);
+    }
+  }
+
+  /**
+   * 立即索引指定路径（打开文件自动调用 / 虚拟树右键 / 面板按钮）。
+   * 文件夹递归；返回实际写入与跳过数。silent=true 时不弹进度 Notice。
+   */
+  async indexTargetsNow(paths: string[], recursive = true, silent = false): Promise<IndexJobResult> {
+    const d = this.daemonIndex;
+    if (!d) throw new Error('索引内核未运行');
+    const files = this.collectMarkdownPaths(paths, recursive);
+    if (files.length === 0) return { files: 0, skipped: 0, ms: 0, queued: 0 };
+    const started = Date.now();
+    let written = 0;
+    let skipped = 0;
+    const notice = silent ? null : new Notice(`正在索引 ${files.length} 个文件…`, 0);
+    try {
+      const size = Math.max(10, this.settings.lazyIndexBatchSize);
+      for (let i = 0; i < files.length; i += size) {
+        const batch = files.slice(i, i + size);
+        const outcome = await d.upsertFiles(batch);
+        written += Array.isArray(outcome.written) ? outcome.written.length : Number(outcome.files) || 0;
+        skipped += Array.isArray(outcome.skipped) ? outcome.skipped.length : 0;
+        if (notice) notice.setMessage(`正在索引 ${Math.min(i + size, files.length)}/${files.length}…`);
+      }
+      this.lazyIndex.lastFinishedAt = Date.now();
+      this.lazyIndex.lastError = '';
+      this.notifyBlockIndexConsumers();
+      return { files: written, skipped, ms: Date.now() - started, queued: 0 };
+    } finally {
+      notice?.hide();
+    }
+  }
+
+  /** 面板「补索引全部 Markdown」；返回实际写入统计。 */
+  async indexAllMarkdownNow(): Promise<IndexJobResult> {
+    const files = this.allMarkdownPaths();
+    return this.indexTargetsNow(files, false);
+  }
+
+  /** 打开文件时低延迟插队索引（同一次事件循环里的多文件合并成一拍）。 */
+  private queueOpenFileIndex(file: TFile): void {
+    if (!this.daemonIndex || this.settings.lazyIndexEnabled !== true) return;
+    if (file.extension !== 'md' || this.isIndexExcluded(file.path)) return;
+    this.lazyOpenPending.add(file.path);
+    if (this.lazyOpenTimer !== null) window.clearTimeout(this.lazyOpenTimer);
+    this.lazyOpenTimer = window.setTimeout(() => {
+      this.lazyOpenTimer = null;
+      const paths = [...this.lazyOpenPending];
+      this.lazyOpenPending.clear();
+      if (!paths.length || !this.daemonIndex) return;
+      void this.indexTargetsNow(paths, false, true).catch((error) => {
+        this.lazyIndex.lastError = error instanceof Error ? error.message : String(error);
+      });
+    }, 150);
   }
 
   /**
@@ -1691,7 +2021,10 @@ export default class LogseqEditorPlugin extends Plugin {
         // 赋值不能丢（2026-11-28）：漏写 this.daemonIndex 时开关打开后门面恒 null
         // ——索引其实在跑，但所有消费方都拿不到（重启才恢复）。
         this.daemonIndex = c;
-        if (c) void c.upsertFiles([]); // 触发 changed→缓存预热
+        if (c) {
+          this.onIndexClientReady();
+          void c.upsertFiles([]); // 触发 changed→缓存预热
+        }
         this.notifyBlockIndexConsumers();
       });
     }
@@ -1721,7 +2054,10 @@ export default class LogseqEditorPlugin extends Plugin {
         }
         const c = await this.startDaemonIndex();
         this.daemonIndex = c;
-        if (c) void c.upsertFiles([]); // 触发 changed→缓存预热（同 applySqliteSettings）
+        if (c) {
+          this.onIndexClientReady();
+          void c.upsertFiles([]); // 触发 changed→缓存预热（同 applySqliteSettings）
+        }
         this.notifyBlockIndexConsumers();
       } catch (e) {
         console.warn('[logseq] sqlite index restart failed:', e);

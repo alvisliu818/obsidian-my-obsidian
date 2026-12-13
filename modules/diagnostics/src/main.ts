@@ -22,6 +22,7 @@ import type {
 	RuntimeSnapshot,
 	SettingsSnapshotInfo,
 } from "../../../src/diagnosticsTypes";
+import { emptyIndexSnapshot, type IndexJobResult, type IndexRuntimeSnapshot } from "../../shared/indexRuntime";
 import {
 	formatRuntimeBytes as formatBytes,
 	formatRuntimeCount as formatCount,
@@ -54,6 +55,13 @@ interface DiagnosticsHost {
 	rollbackLatestMaintenanceBackup?(): Promise<string | null>;
 	/** 打开 Obsidian 开发者工具；未暴露 Electron remote 时返回 false。 */
 	openDeveloperTools?(): boolean;
+	// 2026-12-13 惰性索引管理（宿主转发到 md-editor 模块）
+	indexRuntime?(): Promise<IndexRuntimeSnapshot>;
+	indexSetLazy?(enabled: boolean): Promise<boolean>;
+	indexSetPaused?(paused: boolean): Promise<boolean>;
+	indexClearQueue?(): Promise<boolean>;
+	indexPaths?(paths: string[], recursive?: boolean): Promise<IndexJobResult>;
+	indexAllMarkdown?(): Promise<IndexJobResult>;
 }
 
 /** 启动预算：单模块 onload 超过 150ms、宿主 onload 超过 3000ms 视为异常。 */
@@ -314,6 +322,10 @@ class DiagnosticsView extends ItemView {
 
 		// ---- 运行操作 ----
 		this.renderRuntimeOps(contentEl, snap, runtime, host);
+
+		// ---- 索引管理（惰性索引 + 手动补索引） ----
+		const indexBox = contentEl.createDiv({ cls: "myobs-diagnostics__indexmgr" });
+		void this.renderIndexManager(indexBox, host);
 
 		// ---- 启动瀑布 ----
 		this.renderBootWaterfall(contentEl, snap, host);
@@ -753,6 +765,147 @@ class DiagnosticsView extends ItemView {
 		const hint = box.createDiv({ cls: "myobs-diagnostics__hint" });
 		hint.setText(
 			`状态采样于 ${new Date(runtime.at).toLocaleTimeString()} · 状态栏常驻显示运行模块数与 RSS，点击状态栏可回到本面板。`,
+		);
+	}
+
+	/**
+	 * 索引管理（2026-12-13 用户）：惰性索引开关、进度、队列控制，以及
+	 * 「索引当前文件 / 补索引全部 Markdown」。状态来自宿主转发的 md-editor
+	 * 快照；本面板不直接读内核。
+	 */
+	private async renderIndexManager(box: HTMLElement, host: DiagnosticsHost): Promise<void> {
+		box.empty();
+		let snapshot = emptyIndexSnapshot();
+		try {
+			snapshot = (await host.indexRuntime?.()) ?? snapshot;
+		} catch {
+			/* 内核忙：保留空快照，面板仍可操作 */
+		}
+		if (!box.isConnected) return;
+		const head = box.createDiv({ cls: "myobs-diagnostics__indexmgr-head" });
+		head.createEl("h3", { text: "索引管理" });
+		head.createSpan({
+			cls: "myobs-diagnostics__hint",
+			text: "惰性索引：启动不扫全库，Markdown 分批补；打开文件与右键菜单可插队",
+		});
+
+		const toggle = box.createEl("label", { cls: "myobs-diagnostics__indextoggle" });
+		const cb = toggle.createEl("input", { type: "checkbox" });
+		cb.checked = snapshot.lazy;
+		cb.disabled = !snapshot.supported || !host.indexSetLazy;
+		cb.addEventListener("change", () => {
+			const want = cb.checked;
+			cb.disabled = true;
+			void (async () => {
+				try {
+					await host.indexSetLazy?.(want);
+					new Notice(want ? "已开启惰性索引：Markdown 开始分批补索引" : "已关闭惰性索引：下次启动恢复全量同步");
+				} catch (error) {
+					new Notice(`切换惰性索引失败：${(error as Error).message}`);
+				}
+				await this.renderIndexManager(box, host);
+			})();
+		});
+		const label = toggle.createSpan();
+		label.createEl("strong", { text: "惰性索引" });
+		label.createSpan({
+			text: snapshot.supported
+				? "（启动只排 Markdown 队列，不再逐个 stat 整个库）"
+				: "（桌面端且开启 SQLite 索引后可用）",
+		});
+
+		const stats = box.createDiv({ cls: "myobs-diagnostics__indexstats" });
+		const card = (labelText: string, value: string, meta: string) => {
+			const el = stats.createDiv({ cls: "myobs-diagnostics__indexcard" });
+			el.createDiv({ cls: "myobs-diagnostics__indexlabel", text: labelText });
+			el.createDiv({ cls: "myobs-diagnostics__indexvalue", text: value });
+			el.createDiv({ cls: "myobs-diagnostics__indexmeta", text: meta });
+		};
+		card("内核", snapshot.kernelRunning ? "运行中" : "未运行", snapshot.enabled ? "SQLite 索引已启用" : "SQLite 索引已关闭");
+		card("已索引文件", formatCount(snapshot.indexedFiles), `库内 Markdown ${formatCount(snapshot.vaultMarkdown)}`);
+		card("索引块", formatCount(snapshot.indexedBlocks), snapshot.lazy ? "惰性模式" : "全量模式");
+		card(
+			"待补队列",
+			formatCount(snapshot.queuePending),
+			snapshot.active ? "正在写入内核…" : snapshot.paused ? "已暂停" : "空闲",
+		);
+
+		if (snapshot.queueTotal > 0 || snapshot.active) {
+			const progress = box.createDiv({ cls: "myobs-diagnostics__indexprogress" });
+			const track = progress.createDiv({ cls: "myobs-diagnostics__indextrack" });
+			const total = Math.max(1, snapshot.queueTotal);
+			const done = Math.min(total, snapshot.queueProcessed);
+			const fill = track.createDiv({ cls: "myobs-diagnostics__indexfill" });
+			fill.style.width = `${Math.round((done / total) * 100)}%`;
+			progress.createSpan({
+				text: `本轮 ${formatCount(done)} / ${formatCount(snapshot.queueTotal)} · 待处理 ${formatCount(snapshot.queuePending)}`,
+			});
+			if (snapshot.currentLabel) {
+				progress.createSpan({ cls: "myobs-diagnostics__indexcurrent", text: snapshot.currentLabel });
+			}
+		}
+
+		const actions = box.createDiv({ cls: "myobs-diagnostics__runops-actions" });
+		const button = (labelText: string, cb: () => void, opts: { disabled?: boolean; title?: string; cta?: boolean } = {}) => {
+			const el = actions.createEl("button", { text: labelText, cls: opts.cta ? "mod-cta" : undefined });
+			el.type = "button";
+			el.disabled = opts.disabled === true;
+			if (opts.title) el.title = opts.title;
+			el.addEventListener("click", cb);
+		};
+		button("刷新", () => void this.renderIndexManager(box, host));
+		button(
+			"索引当前文件",
+			() => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || file.extension !== "md") {
+					new Notice("当前没有打开 Markdown 文件");
+					return;
+				}
+				const job = host.indexPaths?.([file.path], false);
+				if (!job) {
+					new Notice("索引模块未运行");
+					return;
+				}
+				void job
+					.then((r) => new Notice(`索引完成：${r?.files ?? 0} 个文件 · ${r?.ms ?? 0}ms`))
+					.catch((error) => new Notice(`索引失败：${(error as Error).message}`));
+			},
+			{ disabled: !snapshot.kernelRunning || !host.indexPaths, title: "立即索引当前打开的 Markdown" },
+		);
+		button(
+			"补索引全部 Markdown",
+			() => {
+				const job = host.indexAllMarkdown?.();
+				if (!job) {
+					new Notice("索引模块未运行");
+					return;
+				}
+				void job
+					.then((r) => {
+						new Notice(`补索引完成：${r?.files ?? 0} 个文件 · ${r?.ms ?? 0}ms`);
+						void this.renderIndexManager(box, host);
+					})
+					.catch((error) => new Notice(`补索引失败：${(error as Error).message}`));
+			},
+			{ disabled: !snapshot.kernelRunning || !host.indexAllMarkdown, cta: true },
+		);
+		button(snapshot.paused ? "继续队列" : "暂停队列", () => {
+			const job = host.indexSetPaused?.(!snapshot.paused);
+			if (job) void job.then(() => this.renderIndexManager(box, host));
+		}, { disabled: !snapshot.lazy || !host.indexSetPaused });
+		button("清空队列", () => {
+			const job = host.indexClearQueue?.();
+			if (job) void job.then(() => this.renderIndexManager(box, host));
+		}, { disabled: !snapshot.lazy || snapshot.queuePending === 0 || !host.indexClearQueue });
+
+		const meta = box.createDiv({ cls: "myobs-diagnostics__hint" });
+		meta.setText(
+			snapshot.lastFinishedAt
+				? `最近完成 ${new Date(snapshot.lastFinishedAt).toLocaleTimeString()}${snapshot.lastError ? ` · 最近错误：${snapshot.lastError}` : ""}`
+				: snapshot.lastError
+					? `最近错误：${snapshot.lastError}`
+					: "尚未执行索引任务",
 		);
 	}
 

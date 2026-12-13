@@ -88254,6 +88254,83 @@ li.CodeMirror-hint-active {
 	flex-wrap: wrap;
 }
 .myobs-diagnostics__runops .myobs-diagnostics__hint { margin-top: 6px; }
+/* ---- 索引管理（惰性索引） ---- */
+.myobs-diagnostics__indexmgr {
+	margin: 0 0 12px;
+	padding: 10px 12px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-primary-alt);
+}
+.myobs-diagnostics__indexmgr-head {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	flex-wrap: wrap;
+	margin-bottom: 8px;
+}
+.myobs-diagnostics__indexmgr-head h3 { margin: 0; font-size: var(--font-ui-medium); }
+.myobs-diagnostics__indextoggle {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 8px;
+	margin-bottom: 8px;
+	border-radius: var(--radius-s);
+	background: var(--background-secondary);
+	cursor: pointer;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+.myobs-diagnostics__indextoggle strong { color: var(--text-normal); }
+.myobs-diagnostics__indexstats {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+	gap: 8px;
+	margin-bottom: 8px;
+}
+.myobs-diagnostics__indexcard {
+	padding: 8px 10px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background: var(--background-primary);
+	min-width: 0;
+}
+.myobs-diagnostics__indexlabel { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.myobs-diagnostics__indexvalue { font-size: var(--font-ui-large); font-weight: 600; color: var(--text-normal); }
+.myobs-diagnostics__indexmeta {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.myobs-diagnostics__indexprogress {
+	margin-bottom: 8px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+.myobs-diagnostics__indextrack {
+	height: 6px;
+	margin-bottom: 4px;
+	border-radius: 999px;
+	background: var(--background-modifier-border);
+	overflow: hidden;
+}
+.myobs-diagnostics__indexfill {
+	height: 100%;
+	border-radius: 999px;
+	background: var(--interactive-accent);
+	transition: width .25s ease;
+}
+.myobs-diagnostics__indexcurrent {
+	display: block;
+	margin-top: 2px;
+	color: var(--text-faint);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
 /* ---- 库巡检 ---- */
 .myobs-lint__chips {
 	display: flex;

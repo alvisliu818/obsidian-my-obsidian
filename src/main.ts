@@ -42,6 +42,7 @@ import type {
 	RuntimeSnapshot,
 	SettingsSnapshotInfo,
 } from "./diagnosticsTypes";
+import { emptyIndexSnapshot, type IndexJobResult, type IndexRuntimeSnapshot } from "../modules/shared/indexRuntime";
 import { COMMUNITY_PREBUILT_MODULES } from "./communityPrebuilt";
 import {
 	formatRuntimeBytes,
@@ -2583,6 +2584,70 @@ export default class MyObsidianPlugin extends Plugin {
 	 */
 	moduleInstance(id: string): SubPluginLike | undefined {
 		return this.live.get(id);
+	}
+
+	// ---------------------------------------------------------------- 索引管理
+	// 运行情况面板属于 diagnostics 模块，索引实现在 md-editor 模块；宿主做
+	// 一层窄接口转发，避免 diagnostics 直接依赖 md-editor 的私有字段。
+
+	private indexModule(): {
+		indexRuntimeSnapshot?: () => Promise<IndexRuntimeSnapshot>;
+		setLazyIndexEnabled?: (enabled: boolean) => Promise<void>;
+		setLazyIndexPaused?: (paused: boolean) => void;
+		clearLazyIndexQueue?: () => void;
+		indexTargetsNow?: (paths: string[], recursive?: boolean, silent?: boolean) => Promise<IndexJobResult>;
+		indexAllMarkdownNow?: () => Promise<IndexJobResult>;
+	} | null {
+		const module = this.live.get("md-editor") as
+			| {
+					indexRuntimeSnapshot?: () => Promise<IndexRuntimeSnapshot>;
+					setLazyIndexEnabled?: (enabled: boolean) => Promise<void>;
+					setLazyIndexPaused?: (paused: boolean) => void;
+					clearLazyIndexQueue?: () => void;
+					indexTargetsNow?: (paths: string[], recursive?: boolean, silent?: boolean) => Promise<IndexJobResult>;
+					indexAllMarkdownNow?: () => Promise<IndexJobResult>;
+			  }
+			| undefined;
+		return module && typeof module.indexRuntimeSnapshot === "function" ? module : null;
+	}
+
+	async indexRuntime(): Promise<IndexRuntimeSnapshot> {
+		const module = this.indexModule();
+		if (!module?.indexRuntimeSnapshot) return emptyIndexSnapshot();
+		return module.indexRuntimeSnapshot();
+	}
+
+	async indexSetLazy(enabled: boolean): Promise<boolean> {
+		const module = this.indexModule();
+		if (!module?.setLazyIndexEnabled) return false;
+		await module.setLazyIndexEnabled(enabled);
+		return true;
+	}
+
+	async indexSetPaused(paused: boolean): Promise<boolean> {
+		const module = this.indexModule();
+		if (!module?.setLazyIndexPaused) return false;
+		module.setLazyIndexPaused(paused);
+		return true;
+	}
+
+	async indexClearQueue(): Promise<boolean> {
+		const module = this.indexModule();
+		if (!module?.clearLazyIndexQueue) return false;
+		module.clearLazyIndexQueue();
+		return true;
+	}
+
+	async indexPaths(paths: string[], recursive = true): Promise<IndexJobResult> {
+		const module = this.indexModule();
+		if (!module?.indexTargetsNow) throw new Error("索引模块未运行");
+		return module.indexTargetsNow(paths, recursive);
+	}
+
+	async indexAllMarkdown(): Promise<IndexJobResult> {
+		const module = this.indexModule();
+		if (!module?.indexAllMarkdownNow) throw new Error("索引模块未运行");
+		return module.indexAllMarkdownNow();
 	}
 
 	// ---------------------------------------------------------------- 模块体检

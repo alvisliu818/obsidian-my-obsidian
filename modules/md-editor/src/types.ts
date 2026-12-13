@@ -268,6 +268,17 @@ export interface BlockEditorSettings {
   /** Re-index files when they change on disk (including edits from outside). */
   sqliteAutoSync: boolean;
   /**
+   * 惰性索引（2026-12-13 用户）：启动不再全库扫描，只把 Markdown 文件排进
+   * 低优先级队列分批补索引；打开文件 / 右键「索引当前文件或文件夹」立即插队。
+   * 适合 9 万文件 / 300GB 级大库——全量 sync 会逐个 stat 整个库。
+   *
+   * 默认开启：主库规模下全量启动扫描本身就是卡顿来源；想回到「启动即全量
+   * 可搜」可在设置或运行情况面板关掉。
+   */
+  lazyIndexEnabled: boolean;
+  /** 惰性索引每批文件数；默认 40，越小越不抢内核/磁盘。 */
+  lazyIndexBatchSize: number;
+  /**
    * Directory for the SQLite index file (logseq-index.sqlite). Empty = the
    * built-in default `E:\HOME\Runtime`. Node-fs absolute path — vault.adapter
    * resolves every path against the vault root and cannot reach it.
@@ -543,6 +554,8 @@ export const DEFAULT_SETTINGS: BlockEditorSettings = {
   sqlitePersist: true,
   sqliteAutoSync: true,
   sqliteDbDir: '',
+  lazyIndexEnabled: true,
+  lazyIndexBatchSize: 40,
   kernelResident: true,
   kernelTray: false,
   foldEnabled: true,
