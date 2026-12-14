@@ -17,6 +17,7 @@ import {
 	BLOCK_LINK_KEY,
 	BLOCK_LINK_UPDATED_KEY,
 	formatLinkStamp,
+	isBlockLinkPath,
 	mergeLinkLocations,
 	normalizeLocator,
 	normalizeVaultPath,
@@ -196,6 +197,28 @@ export async function migrateBlockLinkPaths(app: App): Promise<string[]> {
 			changed.push(file.path);
 		} catch {
 			// 单篇写失败不影响其它笔记；下次启动会再试。
+		}
+	}
+	return changed;
+}
+
+/** 给旧 `.tinelink` 补上 `editor=tine`；返回改过的文件数。 */
+export async function migrateBlockLinkEditors(app: App): Promise<number> {
+	let changed = 0;
+	for (const file of app.vault.getFiles()) {
+		if (!isBlockLinkPath(file.path)) continue;
+		try {
+			const text = await app.vault.read(file);
+			if (/^[ \t]*editor[ \t]*=/im.test(text)) continue;
+			const nl = text.includes("\r\n") ? "\r\n" : "\n";
+			const header = /^([ \t]*\[TineBlockLink\][ \t]*)(\r?\n)/im;
+			const next = header.test(text)
+				? text.replace(header, `$1$2editor=tine${nl}`)
+				: `[TineBlockLink]${nl}editor=tine${nl}${text}`;
+			await app.vault.modify(file, next);
+			changed += 1;
+		} catch {
+			// 单个文件读写失败不影响其它链接文件。
 		}
 	}
 	return changed;

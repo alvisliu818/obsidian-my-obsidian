@@ -3596,6 +3596,16 @@ export default class MyObsidianPlugin extends Plugin {
 				`"${iconWin}"`,
 				"/f",
 			]);
+			// 部分 Windows 版本只读扩展名自己的 DefaultIcon，不跟 ProgID；
+			// 两处都写，库外旧文件也能拿到橙色链环图标。
+			run([
+				"ADD",
+				"HKCU\\Software\\Classes\\.tinelink\\DefaultIcon",
+				"/ve",
+				"/d",
+				`"${iconWin}"`,
+				"/f",
+			]);
 			run([
 				"ADD",
 				"HKCU\\Software\\Classes\\TineBlockLink\\shell\\open\\command",
@@ -3604,17 +3614,35 @@ export default class MyObsidianPlugin extends Plugin {
 				`"${exeWin}" "%1"`,
 				"/f",
 			]);
-			// 资源管理器按扩展名缓存图标；只在图标路径变化时重建一次，
-			// 避免每次启动都拉一个 ie4uinit 进程。该命令不弹窗、不抢焦点。
-			try {
-				const flag = "my-obsidian:tinelink-icon";
-				if (window.localStorage.getItem(flag) !== iconWin) {
-					window.localStorage.setItem(flag, iconWin);
-					execFile("ie4uinit.exe", ["-show"], { windowsHide: true }, () => {});
-				}
-			} catch {
-				/* 图标缓存刷新失败不影响关联 */
+			// 资源管理器右键「新建」：用插件目录里的空白模板生成 `.tinelink`
+			// （模板里带 `editor=tine`，方便其它工具识别）。
+			const templateWin = `${dir}/tinelink-template.tinelink`.replace(/\//g, "\\");
+			if (fs.existsSync(`${dir}/tinelink-template.tinelink`)) {
+				run([
+					"ADD",
+					"HKCU\\Software\\Classes\\.tinelink\\ShellNew",
+					"/v",
+					"FileName",
+					"/d",
+					templateWin,
+					"/f",
+				]);
+				run([
+					"ADD",
+					"HKCU\\Software\\Classes\\.tinelink\\ShellNew",
+					"/v",
+					"ItemName",
+					"/d",
+					"Tine 块链接",
+					"/f",
+				]);
 			}
+			// 启动器内用 SHChangeNotify 广播关联变化：已经存在的库外文件
+			// （例如 Pictures 里的）也会重新向 shell 要图标，不必重启资源管理器。
+			// 等上面的 reg.exe 写完再广播，避免首次安装时读到旧关联。
+			window.setTimeout(() => {
+				execFile(exe, ["--refresh-icon"], { windowsHide: true }, () => {});
+			}, 800);
 		} catch {
 			/* 关联失败不影响插件本身 */
 		}

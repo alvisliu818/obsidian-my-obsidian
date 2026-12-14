@@ -61,6 +61,7 @@ import {
 	linkBaseName,
 	linkParentPath,
 	migrateBlockLinkPaths,
+	migrateBlockLinkEditors,
 	missingBlockLinksFor,
 	parseBlockLinkContent,
 	recordBlockLinkAt,
@@ -581,13 +582,19 @@ export default class TineOutlinePlugin extends Plugin {
 			// 老版本的 `tine-link-paths` 记的是库内相对路径；统一迁成绝对路径，
 			// 让页面属性里的圆点动作和资源管理器/虚拟树使用同一个地址。
 			window.setTimeout(() => {
+				// 补 editor 是独立的磁盘迁移，不能被页面属性同步（可能等待 Tine 就绪）
+				// 挡住；两件事分开跑，任何一件失败都不影响另一件。
+				void migrateBlockLinkEditors(this.app)
+					.then((editors) => {
+						if (editors) this.kernelLog(`migrated block link editor=${editors}`);
+					})
+					.catch((error) => this.kernelLog(`migrate block link editor failed ${String(error)}`));
 				void migrateBlockLinkPaths(this.app)
 					.then(async (pages) => {
-						if (!pages.length) return;
 						// Tine 里已经打开的页还拿着旧头部：让它们接管迁移后的磁盘头，
 						// 否则下一次落盘会把相对路径写回来。
 						for (const page of pages) await this.adoptBlockLinkProps(page);
-						this.kernelLog(`migrated block link paths files=${pages.length}`);
+						if (pages.length) this.kernelLog(`migrated block link paths=${pages.length}`);
 					})
 					.catch((error) => this.kernelLog(`migrate block link paths failed ${String(error)}`));
 			}, 1_500);

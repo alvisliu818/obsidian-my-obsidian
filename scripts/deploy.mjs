@@ -446,6 +446,14 @@ if (!only || only.includes("tinelink-ico")) {
 	} else {
 		console.warn("  ! 缺少 assets/tinelink.ico（.tinelink 将没有专属图标）");
 	}
+	// 资源管理器「新建」菜单用的空白 `.tinelink` 模板。
+	const linkTemplate = path.join(ROOT, "assets", "tinelink-template.tinelink");
+	if (existsSync(linkTemplate)) {
+		copyFileSync(linkTemplate, path.join(TARGET, "tinelink-template.tinelink"));
+		console.log("  tinelink-template.tinelink");
+	} else {
+		console.warn("  ! 缺少 assets/tinelink-template.tinelink（没有新建模板）");
+	}
 }
 
 // ---- Sync Engine 运行时模块（s3/encryption/webdav/...）----

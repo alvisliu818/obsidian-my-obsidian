@@ -14,6 +14,8 @@ const MARKDOWN = /\.(md|markdown)$/i;
 export const ABSOLUTE_LOCATOR = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/;
 
 export interface BlockLinkContent {
+	/** 打开这个文件的编辑器：固定 `tine`，外部工具据此识别文件用途。 */
+	editor?: string;
 	/** 目标页：库内相对路径，或 `[[笔记]]` 里那种文件名。 */
 	page: string;
 	/** 目标块 id（可选，暂时只登记、用于面板说明）。 */
@@ -76,6 +78,7 @@ export function buildBlockLinkContent(link: BlockLinkContent, created = Date.now
 	if (block) query.push(`block=${encodeURIComponent(block)}`);
 	const lines = [
 		"[TineBlockLink]",
+		`editor=${String(link.editor ?? "tine").replace(/[\r\n]+/g, " ").trim() || "tine"}`,
 		`page=${page}`,
 		`block=${block}`,
 	];
@@ -86,6 +89,23 @@ export function buildBlockLinkContent(link: BlockLinkContent, created = Date.now
 		`created=${created}`,
 	);
 	return `${lines.join("\r\n")}\r\n`;
+}
+
+/**
+ * `.tinelink` 的空白模板：给资源管理器「新建」菜单和手工复制用。
+ * `page` 由使用者改成目标笔记的库内路径；其余字段可以留空。
+ */
+export function buildBlockLinkTemplateContent(): string {
+	return [
+		"[TineBlockLink]",
+		"editor=tine",
+		"page=",
+		"block=",
+		"blocktext=",
+		"title=",
+		"url=",
+		"created=0",
+	].join("\r\n") + "\r\n";
 }
 
 /** 块 id 里只留文件名安全的字符：`^blk-1` → `blk-1`。 */
@@ -170,6 +190,7 @@ export function parseBlockLinkContent(text: string): BlockLinkContent {
 		return "";
 	};
 	out.page = normalizeVaultPath(pick("page", "file", "path"));
+	out.editor = pick("editor") || "tine";
 	const block = pick("block", "blockid", "block-id", "anchor");
 	if (block) out.block = block;
 	const blockText = pick("blocktext", "block-text");

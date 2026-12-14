@@ -5,6 +5,7 @@ import {
 	blockLinkFileNameForBlock,
 	blockLinkPathForBlock,
 	buildBlockLinkContent,
+	buildBlockLinkTemplateContent,
 	formatLinkStamp,
 	isBlockLinkPath,
 	linkBaseName,
@@ -20,9 +21,11 @@ describe("块链接文件内容", () => {
 	it("生成的 INI 能被自己解析回来", () => {
 		const text = buildBlockLinkContent({ page: "260817/00/索引.md", title: "索引", block: "b7" }, 1_765_000_000_000);
 		expect(text.startsWith("[TineBlockLink]\r\n")).toBe(true);
+		expect(text.startsWith("[TineBlockLink]\r\neditor=tine\r\n")).toBe(true);
 		expect(text).toContain("page=260817/00/索引.md");
 		expect(text).toContain("url=obsidian://tine-block?file=");
 		const parsed = parseBlockLinkContent(text);
+		expect(parsed.editor).toBe("tine");
 		expect(parsed.page).toBe("260817/00/索引.md");
 		expect(parsed.block).toBe("b7");
 		expect(parsed.title).toBe("索引");
@@ -52,6 +55,14 @@ describe("块链接文件内容", () => {
 	it("空内容不炸，page 为空串", () => {
 		expect(parseBlockLinkContent("").page).toBe("");
 		expect(parseBlockLinkContent("[TineBlockLink]\r\n").page).toBe("");
+	});
+
+	it("空白模板固定声明 editor=tine，可直接复制新建", () => {
+		const text = buildBlockLinkTemplateContent();
+		expect(text).toBe(
+			"[TineBlockLink]\r\neditor=tine\r\npage=\r\nblock=\r\nblocktext=\r\ntitle=\r\nurl=\r\ncreated=0\r\n",
+		);
+		expect(parseBlockLinkContent(text).editor).toBe("tine");
 	});
 
 	it("块摘要 blocktext 能写能读", () => {

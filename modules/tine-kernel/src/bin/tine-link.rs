@@ -19,8 +19,16 @@ fn main() {}
 
 #[cfg(windows)]
 fn run() {
-    let Some(file) = std::env::args()
-        .skip(1)
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // 资源管理器按扩展名/文件缓存图标；注册表换图后广播一次，已有文件
+    // （包括库外的 Pictures 等目录）才会重新取图标。带上路径时再单独
+    // 刷新那一项，避免用户还要关掉重开资源管理器。
+    if args.first().map(|arg| arg == "--refresh-icon").unwrap_or(false) {
+        refresh_shell_icons(args.get(1).map(std::path::Path::new));
+        return;
+    }
+    let Some(file) = args
+        .into_iter()
         .find(|arg| !arg.starts_with("--"))
         .map(std::path::PathBuf::from)
     else {
@@ -106,6 +114,32 @@ fn last_vault() -> Option<std::path::PathBuf> {
         })
         .max_by_key(|(ts, open, _)| (*open, *ts))
         .map(|(_, _, path)| path)
+}
+
+#[cfg(windows)]
+fn refresh_shell_icons(file: Option<&std::path::Path>) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::UI::Shell::{
+        SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNE_UPDATEITEM, SHCNF_IDLIST, SHCNF_PATHW,
+    };
+
+    unsafe {
+        // 扩展名关联变了：让所有 .tinelink 重新取 DefaultIcon。
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+        if let Some(path) = file {
+            let wide: Vec<u16> = path
+                .as_os_str()
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            SHChangeNotify(
+                SHCNE_UPDATEITEM,
+                SHCNF_PATHW,
+                Some(wide.as_ptr().cast()),
+                None,
+            );
+        }
+    }
 }
 
 #[cfg(windows)]
