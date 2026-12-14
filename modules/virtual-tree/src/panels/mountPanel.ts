@@ -2308,8 +2308,8 @@ export class MountPanelView extends ItemView {
         fallback: isFileRoot ? '📄' : '📁',
       }),
     );
-    row.setAttribute('title', mountDisplayName(mount));
-    row.createSpan({ cls: 'logseq-mount-name', text: mountDisplayName(mount) });
+    const headNameEl = row.createSpan({ cls: 'logseq-mount-name', text: mountDisplayName(mount) });
+    headNameEl.setAttribute('title', mountDisplayName(mount));
     row.addEventListener('click', (ev) => {
       this.markSelected(row);
       // 同顶层头行：文件挂载的名字一律 = 打开文件（有无子项都一样），
@@ -2639,9 +2639,10 @@ export class MountPanelView extends ItemView {
           fallback: '📁',
         }),
       );
-      // 悬浮显示完整名称（横向滚动之外的第二通道，2026-11-18）
-      row.setAttribute('title', node.name);
-      row.createSpan({ cls: 'logseq-mount-name', text: node.name });
+      // 悬浮显示完整名称放在名字上，不放整行：右侧同步圆点自带提示，
+      // 整行 title 会和圆点提示叠成两层。
+      const nameEl = row.createSpan({ cls: 'logseq-mount-name', text: node.name });
+      nameEl.setAttribute('title', node.name);
       if (node.mergeRoots && node.mergeRoots.length > 1) {
         const badge = row.createSpan({ cls: 'logseq-mount-flag is-merged', text: `合并 ${node.mergeRoots.length}` });
         badge.setAttribute('title', node.mergeRoots.join('\n'));
@@ -2719,8 +2720,8 @@ export class MountPanelView extends ItemView {
         fallback: text ? '📄' : '🔒',
       }),
     );
-    row.setAttribute('title', node.name);
-    row.createSpan({ cls: 'logseq-mount-name', text: node.name });
+    const nameEl = row.createSpan({ cls: 'logseq-mount-name', text: node.name });
+    nameEl.setAttribute('title', node.name);
     if (node.sourceKind === 'remote') {
       const sourceBadge = remoteSourceBadge(node);
       const badge = row.createSpan({ cls: 'logseq-mount-flag is-cloud', text: sourceBadge.text });

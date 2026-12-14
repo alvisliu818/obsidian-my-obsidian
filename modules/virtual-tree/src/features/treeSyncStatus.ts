@@ -87,6 +87,15 @@ export function appendTreeSyncDots(
   if (status.lan) badges.push({ kind: "lan", title: "已在局域网同步" });
   if (status.onedrive) badges.push({ kind: "onedrive", title: "已在onedrive同步" });
   if (badges.length === 0) return;
+  // 同步圆点自带 `aria-label` 提示；行级的文件名 title 会让浏览器在
+  // 圆点上再弹一层“external”。名字的完整提示只留在名字本身上。
+  const nameEl = row.querySelector<HTMLElement>(".logseq-mount-name");
+  if (nameEl && row.hasAttribute("title")) {
+    if (!nameEl.hasAttribute("title")) {
+      nameEl.setAttribute("title", row.getAttribute("title") ?? "");
+    }
+    row.removeAttribute("title");
+  }
   // Providers load at different times: a row may already have the OneDrive
   // dot when the LAN module becomes ready. Skip only the dot kind that is
   // already present, not the whole row.
