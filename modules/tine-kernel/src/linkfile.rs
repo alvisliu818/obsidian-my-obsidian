@@ -216,6 +216,15 @@ fn is_key_line(line: &str, key: &str) -> bool {
     }
 }
 
+/// 属性名大小写不敏感（`editor` / `Editor` 视为同一个键），只用于 editor。
+fn is_key_line_ci(line: &str, key: &str) -> bool {
+    let text = line.trim_start();
+    let Some(head) = text.get(..key.len()) else {
+        return false;
+    };
+    head.eq_ignore_ascii_case(key) && text[key.len()..].trim_start().starts_with(':')
+}
+
 fn is_stamp_line(line: &str) -> bool {
     is_key_line(line, LINK_UPDATED_KEY)
 }
@@ -297,6 +306,9 @@ pub fn upsert_location(text: &str, link: &str, stamp: &str) -> LinkMerge {
     }
 
     let links = merge_locations(&prev, &[link]);
+    // 链接语义：目标笔记自己的页面属性 `editor: tine`，不是 `.tinelink` 的内容。
+    // 已有 `editor` 键就原地替换，保留键名大小写与位置；没有就放在最前面。
+    let editor_at = head.iter().position(|line| is_key_line_ci(line, "editor"));
     let mut block: Vec<String> = vec![format!("{LINK_PATHS_KEY}:")];
     for item in &links {
         block.push(format!("  - {}", yaml_scalar(item)));
@@ -309,6 +321,10 @@ pub fn upsert_location(text: &str, link: &str, stamp: &str) -> LinkMerge {
         if key_at == Some(index) {
             out.extend(block.iter().cloned());
             inserted = true;
+            continue;
+        }
+        if editor_at == Some(index) {
+            out.push("editor: tine".to_string());
             continue;
         }
         if item_lines.contains(&index) {
@@ -328,6 +344,9 @@ pub fn upsert_location(text: &str, link: &str, stamp: &str) -> LinkMerge {
     }
     if !stamped {
         out.push(format!("{LINK_UPDATED_KEY}: {stamp}"));
+    }
+    if editor_at.is_none() {
+        out.insert(0, "editor: tine".to_string());
     }
 
     let mut rebuilt: Vec<String> = Vec::with_capacity(out.len() + tail.len() + 2);
@@ -533,7 +552,9 @@ mod tests {
     #[test]
     fn upsert_creates_frontmatter() {
         let merged = upsert_location("# 标题\n正文\n", "a/索引.tinelink", "2026-12-14 10:00:00");
-        assert!(merged.text.starts_with("---\ntine-link-paths:\n  - a/索引.tinelink\n"));
+        assert!(merged
+            .text
+            .starts_with("---\neditor: tine\ntine-link-paths:\n  - a/索引.tinelink\n"));
         assert!(merged.text.contains("tine-link-updated: 2026-12-14 10:00:00"));
         assert!(merged.text.ends_with("---\n# 标题\n正文\n"));
     }
@@ -567,12 +588,26 @@ mod tests {
         let text = "---\ntitle: 原样保留\n# 手写注释\ntags: [a, b]\n---\n正文\n";
         let merged = upsert_location(text, "a/带属性.tinelink", "2026-12-14 16:36:04");
         assert_eq!(merged.text.matches("---").count(), 2);
-        let expected = "---\ntitle: 原样保留\n# 手写注释\ntags: [a, b]\ntine-link-paths:\n  - a/带属性.tinelink\ntine-link-updated: 2026-12-14 16:36:04\n---\n正文\n";
+        let expected = "---\neditor: tine\ntitle: 原样保留\n# 手写注释\ntags: [a, b]\ntine-link-paths:\n  - a/带属性.tinelink\ntine-link-updated: 2026-12-14 16:36:04\n---\n正文\n";
         assert_eq!(merged.text, expected);
-        // 再登记一次也不该多出围栏。
+        // 再登记一次也不该多出围栏或重复 editor。
         let again = upsert_location(&merged.text, "a/另一个.tinelink", "2026-12-14 16:37:00");
         assert_eq!(again.text.matches("---").count(), 2);
+        assert_eq!(again.text.matches("editor: tine").count(), 1);
         assert!(again.text.ends_with("---\n正文\n"));
+    }
+
+    #[test]
+    fn upsert_replaces_existing_editor_property() {
+        let text = "---\ntitle: 旧属性\neditor: native\n---\n正文\n";
+        let merged = upsert_location(text, "a/链接.tinelink", "2026-12-14 16:36:04");
+        assert_eq!(merged.text.matches("editor:").count(), 1);
+        assert!(merged.text.contains("editor: tine"));
+        assert!(!merged.text.contains("native"));
+        // 大小写不同也认作同一个键，不新增第二行。
+        let upper = "---\nEditor: tine\n---\n";
+        let merged_upper = upsert_location(upper, "a/链接.tinelink", "2026-12-14 16:36:05");
+        assert_eq!(merged_upper.text.matches("ditor:").count(), 1);
     }
 
     #[test]

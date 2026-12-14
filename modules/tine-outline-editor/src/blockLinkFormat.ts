@@ -14,8 +14,6 @@ const MARKDOWN = /\.(md|markdown)$/i;
 export const ABSOLUTE_LOCATOR = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/;
 
 export interface BlockLinkContent {
-	/** 打开这个文件的编辑器：固定 `tine`，外部工具据此识别文件用途。 */
-	editor?: string;
 	/** 目标页：库内相对路径，或 `[[笔记]]` 里那种文件名。 */
 	page: string;
 	/** 目标块 id（可选，暂时只登记、用于面板说明）。 */
@@ -56,6 +54,21 @@ export function isBlockLinkPath(path: string): boolean {
 	return new RegExp(`\\.${BLOCK_LINK_EXT}$`, "i").test(String(path ?? "").trim());
 }
 
+/**
+ * 把「链接指向的目标笔记」的页面属性 `editor` 设为 `tine`（大小写不敏感）。
+ * 返回是否真的改了；已有 `editor: tine` 时保持原键名不动，避免重复属性。
+ */
+export function ensureTineEditorProperty(frontmatter: Record<string, unknown>): boolean {
+	const key = Object.keys(frontmatter).find((name) => name.toLowerCase() === "editor");
+	if (key) {
+		if (String(frontmatter[key] ?? "").trim().toLowerCase() === "tine") return false;
+		frontmatter[key] = "tine";
+		return true;
+	}
+	frontmatter.editor = "tine";
+	return true;
+}
+
 export function blockLinkFileName(pagePath: string): string {
 	const base = String(pagePath ?? "").split("/").pop() || "link.md";
 	return `${base.replace(MARKDOWN, "")}.${BLOCK_LINK_EXT}`;
@@ -78,7 +91,6 @@ export function buildBlockLinkContent(link: BlockLinkContent, created = Date.now
 	if (block) query.push(`block=${encodeURIComponent(block)}`);
 	const lines = [
 		"[TineBlockLink]",
-		`editor=${String(link.editor ?? "tine").replace(/[\r\n]+/g, " ").trim() || "tine"}`,
 		`page=${page}`,
 		`block=${block}`,
 	];
@@ -98,7 +110,6 @@ export function buildBlockLinkContent(link: BlockLinkContent, created = Date.now
 export function buildBlockLinkTemplateContent(): string {
 	return [
 		"[TineBlockLink]",
-		"editor=tine",
 		"page=",
 		"block=",
 		"blocktext=",
@@ -190,7 +201,6 @@ export function parseBlockLinkContent(text: string): BlockLinkContent {
 		return "";
 	};
 	out.page = normalizeVaultPath(pick("page", "file", "path"));
-	out.editor = pick("editor") || "tine";
 	const block = pick("block", "blockid", "block-id", "anchor");
 	if (block) out.block = block;
 	const blockText = pick("blocktext", "block-text");

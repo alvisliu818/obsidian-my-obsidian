@@ -16,11 +16,13 @@ import {
 	ABSOLUTE_LOCATOR,
 	BLOCK_LINK_KEY,
 	BLOCK_LINK_UPDATED_KEY,
+	ensureTineEditorProperty,
 	formatLinkStamp,
 	isBlockLinkPath,
 	mergeLinkLocations,
 	normalizeLocator,
 	normalizeVaultPath,
+	parseBlockLinkContent,
 	splitLinkLocations,
 	type BlockLinkItem,
 	type BlockLinkRow,
@@ -141,6 +143,20 @@ export function linkLocationState(app: App, locator: string): LinkLocationState 
 
 // ------------------------------------------------------------------ 读 / 写
 
+/**
+ * 确保「链接指向的目标笔记」带页面属性 `editor: tine`。
+ * 这是链接文件的语义落点：`.tinelink` 只记录坐标，编辑器路由归目标页自己。
+ */
+export async function markBlockLinkPageEditor(app: App, pagePath: string): Promise<boolean> {
+	const page = app.vault.getAbstractFileByPath(normalizePath(String(pagePath ?? "")));
+	if (!(page instanceof TFile) || !MARKDOWN.test(page.path)) return false;
+	let changed = false;
+	await app.fileManager.processFrontMatter(page, (frontmatter: Record<string, unknown>) => {
+		changed = ensureTineEditorProperty(frontmatter);
+	});
+	return changed;
+}
+
 export async function recordBlockLinkAt(app: App, pagePath: string, linkPath: string): Promise<boolean> {
 	const page = app.vault.getAbstractFileByPath(normalizePath(String(pagePath ?? "")));
 	const link = absoluteLinkPath(app, String(linkPath ?? ""));
@@ -152,6 +168,7 @@ export async function recordBlockLinkAt(app: App, pagePath: string, linkPath: st
 		if (merged[0] !== prev[0] || merged.length !== prev.length) changed = true;
 		frontmatter[BLOCK_LINK_KEY] = merged;
 		frontmatter[BLOCK_LINK_UPDATED_KEY] = formatLinkStamp();
+		if (ensureTineEditorProperty(frontmatter)) changed = true;
 	});
 	return changed;
 }
@@ -202,23 +219,28 @@ export async function migrateBlockLinkPaths(app: App): Promise<string[]> {
 	return changed;
 }
 
-/** 给旧 `.tinelink` 补上 `editor=tine`；返回改过的文件数。 */
-export async function migrateBlockLinkEditors(app: App): Promise<number> {
-	let changed = 0;
+/**
+ * 全库旧链接文件：把每个 `.tinelink` 指向的目标笔记补上 `editor: tine`。
+ * 返回改过的笔记路径；已有属性、模板空 `page=`、目标缺失的都跳过。
+ */
+export async function ensureBlockLinkPageEditors(app: App): Promise<string[]> {
+	const pages = new Map<string, TFile>();
 	for (const file of app.vault.getFiles()) {
 		if (!isBlockLinkPath(file.path)) continue;
 		try {
-			const text = await app.vault.read(file);
-			if (/^[ \t]*editor[ \t]*=/im.test(text)) continue;
-			const nl = text.includes("\r\n") ? "\r\n" : "\n";
-			const header = /^([ \t]*\[TineBlockLink\][ \t]*)(\r?\n)/im;
-			const next = header.test(text)
-				? text.replace(header, `$1$2editor=tine${nl}`)
-				: `[TineBlockLink]${nl}editor=tine${nl}${text}`;
-			await app.vault.modify(file, next);
-			changed += 1;
+			const parsed = parseBlockLinkContent(await app.vault.read(file));
+			const page = resolveBlockLinkPage(app, parsed.page);
+			if (page instanceof TFile && MARKDOWN.test(page.path)) pages.set(page.path, page);
 		} catch {
-			// 单个文件读写失败不影响其它链接文件。
+			// 单个链接文件读失败不影响其它链接。
+		}
+	}
+	const changed: string[] = [];
+	for (const page of pages.values()) {
+		try {
+			if (await markBlockLinkPageEditor(app, page.path)) changed.push(page.path);
+		} catch {
+			// 单篇写失败下次启动再试。
 		}
 	}
 	return changed;

@@ -6,6 +6,7 @@ import {
 	blockLinkPathForBlock,
 	buildBlockLinkContent,
 	buildBlockLinkTemplateContent,
+	ensureTineEditorProperty,
 	formatLinkStamp,
 	isBlockLinkPath,
 	linkBaseName,
@@ -21,11 +22,11 @@ describe("块链接文件内容", () => {
 	it("生成的 INI 能被自己解析回来", () => {
 		const text = buildBlockLinkContent({ page: "260817/00/索引.md", title: "索引", block: "b7" }, 1_765_000_000_000);
 		expect(text.startsWith("[TineBlockLink]\r\n")).toBe(true);
-		expect(text.startsWith("[TineBlockLink]\r\neditor=tine\r\n")).toBe(true);
+		expect(text.startsWith("[TineBlockLink]\r\npage=")).toBe(true);
+		expect(text).not.toContain("editor=");
 		expect(text).toContain("page=260817/00/索引.md");
 		expect(text).toContain("url=obsidian://tine-block?file=");
 		const parsed = parseBlockLinkContent(text);
-		expect(parsed.editor).toBe("tine");
 		expect(parsed.page).toBe("260817/00/索引.md");
 		expect(parsed.block).toBe("b7");
 		expect(parsed.title).toBe("索引");
@@ -57,12 +58,27 @@ describe("块链接文件内容", () => {
 		expect(parseBlockLinkContent("[TineBlockLink]\r\n").page).toBe("");
 	});
 
-	it("空白模板固定声明 editor=tine，可直接复制新建", () => {
+	it("空白模板只留坐标字段，不带 editor", () => {
 		const text = buildBlockLinkTemplateContent();
 		expect(text).toBe(
-			"[TineBlockLink]\r\neditor=tine\r\npage=\r\nblock=\r\nblocktext=\r\ntitle=\r\nurl=\r\ncreated=0\r\n",
+			"[TineBlockLink]\r\npage=\r\nblock=\r\nblocktext=\r\ntitle=\r\nurl=\r\ncreated=0\r\n",
 		);
-		expect(parseBlockLinkContent(text).editor).toBe("tine");
+		expect(text).not.toContain("editor");
+	});
+
+	it("目标页的 editor 属性写成 tine，已有键名不改", () => {
+		const empty: Record<string, unknown> = {};
+		expect(ensureTineEditorProperty(empty)).toBe(true);
+		expect(empty.editor).toBe("tine");
+
+		const native: Record<string, unknown> = { editor: "native", title: "x" };
+		expect(ensureTineEditorProperty(native)).toBe(true);
+		expect(native.editor).toBe("tine");
+		expect(native.title).toBe("x");
+
+		const already: Record<string, unknown> = { Editor: "Tine" };
+		expect(ensureTineEditorProperty(already)).toBe(false);
+		expect(already).toEqual({ Editor: "Tine" });
 	});
 
 	it("块摘要 blocktext 能写能读", () => {

@@ -3614,8 +3614,8 @@ export default class MyObsidianPlugin extends Plugin {
 				`"${exeWin}" "%1"`,
 				"/f",
 			]);
-			// 资源管理器右键「新建」：用插件目录里的空白模板生成 `.tinelink`
-			// （模板里带 `editor=tine`，方便其它工具识别）。
+			// 资源管理器右键「新建」：用插件目录里的空白模板生成 `.tinelink`。
+			// 模板只留坐标字段；`editor: tine` 属于目标笔记的页面属性。
 			const templateWin = `${dir}/tinelink-template.tinelink`.replace(/\//g, "\\");
 			if (fs.existsSync(`${dir}/tinelink-template.tinelink`)) {
 				run([

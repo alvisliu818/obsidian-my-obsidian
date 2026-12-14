@@ -58,10 +58,11 @@ import {
 	blockLinkPathStates,
 	buildBlockLinkContent,
 	collectBlockLinkRows,
+	ensureBlockLinkPageEditors,
 	linkBaseName,
 	linkParentPath,
+	markBlockLinkPageEditor,
 	migrateBlockLinkPaths,
-	migrateBlockLinkEditors,
 	missingBlockLinksFor,
 	parseBlockLinkContent,
 	recordBlockLinkAt,
@@ -582,13 +583,15 @@ export default class TineOutlinePlugin extends Plugin {
 			// 老版本的 `tine-link-paths` 记的是库内相对路径；统一迁成绝对路径，
 			// 让页面属性里的圆点动作和资源管理器/虚拟树使用同一个地址。
 			window.setTimeout(() => {
-				// 补 editor 是独立的磁盘迁移，不能被页面属性同步（可能等待 Tine 就绪）
-				// 挡住；两件事分开跑，任何一件失败都不影响另一件。
-				void migrateBlockLinkEditors(this.app)
-					.then((editors) => {
-						if (editors) this.kernelLog(`migrated block link editor=${editors}`);
+				// 链接语义落在目标笔记：旧 `.tinelink` 指向的页面补 `editor: tine`。
+				// 独立的磁盘迁移，不能被页面属性同步（可能等待 Tine 就绪）挡住。
+				void ensureBlockLinkPageEditors(this.app)
+					.then(async (pages) => {
+						// Tine 里已经打开的页还拿着旧头部：让它们接管写入后的属性。
+						for (const page of pages) await this.adoptBlockLinkProps(page);
+						if (pages.length) this.kernelLog(`ensured block link page editor=${pages.length}`);
 					})
-					.catch((error) => this.kernelLog(`migrate block link editor failed ${String(error)}`));
+					.catch((error) => this.kernelLog(`ensure block link page editor failed ${String(error)}`));
 				void migrateBlockLinkPaths(this.app)
 					.then(async (pages) => {
 						// Tine 里已经打开的页还拿着旧头部：让它们接管迁移后的磁盘头，
@@ -1596,6 +1599,14 @@ export default class TineOutlinePlugin extends Plugin {
 			if (!(file instanceof TFile)) {
 				new Notice(`块链接文件指向的页面不存在：${page || "（内容为空）"}`, 8000);
 				return;
+			}
+			// 从资源管理器/启动器打开也要把路由属性写回目标页，而不只是这一次强制进 Tine。
+			try {
+				if (await markBlockLinkPageEditor(this.app, file.path)) {
+					await this.adoptBlockLinkProps(file.path);
+				}
+			} catch {
+				// 属性写失败不挡打开；下次插件内打开还会补。
 			}
 			const leaf = this.app.workspace.getLeaf("tab");
 			await this.openFileIn(leaf, file);
