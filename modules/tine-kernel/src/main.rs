@@ -15,6 +15,7 @@ mod dataview;
 mod http_index;
 mod index_db;
 mod index_write;
+mod linkfile;
 mod markdown_facts;
 mod tine_runtime;
 

@@ -1350,17 +1350,41 @@ export default class TineOutlinePlugin extends Plugin {
 			return;
 		}
 		const linkPath = siblingBlockLinkPath(file.path);
-		const content = buildBlockLinkContent({ page: file.path, title: file.basename });
-		try {
-			const existing = this.app.vault.getAbstractFileByPath(linkPath);
-			if (existing instanceof TFile) await this.app.vault.modify(existing, content);
-			else await this.app.vault.create(linkPath, content);
-		} catch (error) {
-			new Notice(`生成块链接文件失败：${(error as Error)?.message ?? String(error)}`, 6000);
-			return;
+		if (!(await this.createBlockLinkViaKernel(file.path, linkPath, file.basename))) {
+			const content = buildBlockLinkContent({ page: file.path, title: file.basename });
+			try {
+				const existing = this.app.vault.getAbstractFileByPath(linkPath);
+				if (existing instanceof TFile) await this.app.vault.modify(existing, content);
+				else await this.app.vault.create(linkPath, content);
+			} catch (error) {
+				new Notice(`生成块链接文件失败：${(error as Error)?.message ?? String(error)}`, 6000);
+				return;
+			}
 		}
 		await this.recordBlockLink(file.path, linkPath);
 		new Notice(`已生成块链接文件：${linkPath}`, 4000);
+	}
+
+	/**
+	 * 生成交给后台服务：内核在跑就走 `linkfile.create`，和思源托盘脚本同一条路；
+	 * 内核不在（移动端、还没开过 Tine）返回 false，由前端写库兜底。
+	 */
+	private async createBlockLinkViaKernel(pagePath: string, linkPath: string, title: string): Promise<boolean> {
+		if (!this.kernelHost) return false;
+		try {
+			const reply = await kernelCall(
+				"linkfile.create",
+				{ page: pagePath, path: linkPath, title, record: false },
+				8000,
+			);
+			this.kernelLog(
+				`linkfile.create via kernel path=${String(reply.path ?? linkPath)} created=${String(reply.created === true)}`,
+			);
+			return reply.ok !== false;
+		} catch (error) {
+			this.kernelLog(`linkfile.create failed ${String(error)}`);
+			return false;
+		}
 	}
 
 	/**

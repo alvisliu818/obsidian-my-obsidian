@@ -169,6 +169,8 @@ impl TineRuntime {
             "backlinks" => self.backlinks(body),
             "unlinked" => self.unlinked(body),
             "inventory" => self.inventory(),
+            "linkfile.create" => self.linkfile_create(body),
+            "linkfile.verify" => self.linkfile_verify(body),
             "journalFeed" => self.journal_feed(body),
             "journalContentDays" => self.journal_content_days(),
             "warm" => self.warm(),
@@ -724,6 +726,49 @@ impl TineRuntime {
             .unwrap_or_default();
         host.save_now(session, &keys);
         json!({"ok": true})
+    }
+
+    /// 生成一枚 `.tinelink`：`{page, path?, block?, title?, record?}`。
+    ///
+    /// 生成逻辑放在内核里，后台服务（托盘、索引面调用方、将来的自愈任务）不依赖
+    /// 前端也能造链接文件；`record` 让调用方顺手把位置写回页面属性。
+    fn linkfile_create(&self, body: &Value) -> Value {
+        let page = body.get("page").and_then(Value::as_str).unwrap_or("");
+        let path = body.get("path").and_then(Value::as_str);
+        let block = body.get("block").and_then(Value::as_str).unwrap_or("");
+        let title = body.get("title").and_then(Value::as_str).unwrap_or("");
+        let record = body
+            .get("record")
+            .map(|value| value.as_bool().unwrap_or(false))
+            .unwrap_or(false);
+        crate::linkfile::create_reply(
+            Path::new(&self.vault),
+            page,
+            path,
+            block,
+            title,
+            record,
+        )
+    }
+
+    /// 批量核对位置是否还在：`{paths: [...]}` → `{checked, missing}`。
+    fn linkfile_verify(&self, body: &Value) -> Value {
+        let vault = Path::new(&self.vault);
+        let items: Vec<String> = body
+            .get("paths")
+            .and_then(Value::as_array)
+            .map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default();
+        if items.is_empty() {
+            return json!({"ok": false, "error": "paths missing"});
+        }
+        let mut missing: Vec<String> = Vec::new();
+        for item in &items {
+            if !crate::linkfile::location_exists(vault, item) {
+                missing.push(item.clone());
+            }
+        }
+        json!({"ok": true, "checked": items.len(), "missing": missing})
     }
 
     fn host_owed(&self, body: &Value) -> Value {

@@ -87,6 +87,8 @@ Tine 客户端使用 `tine.` 前缀：
 | `tine.host.wait` | `session`,`needs`,`boundMs`,`departure` | 等待发布/离开，返回 revisions、`false`、`{refused}` 或 `null` |
 | `tine.host.saveNow` / `tine.host.owed` / `tine.host.draftsRetry` | 见宿主 RPC | 立即保存、欠账查询、草稿重试 |
 | `tine.close` | — | 释放图与 PageHost |
+| `tine.linkfile.create` | `page`，可选 `path`/`block`/`title`/`record` | 后台侧生成 `.tinelink`（默认落点是目标页旁边的同名文件）；`record:true` 顺手把位置写进页面属性 `tine-link-paths`（保留其它键与注释） |
+| `tine.linkfile.verify` | `paths`（库内相对路径或绝对路径） | 批量核对位置是否还在，返回 `{checked, missing}` |
 
 索引面 op（`sync`、`rebuild`、`turbo`、`upsert`、`delete`、`query`、`stats`、`props*`、`extSearch` 等）见 `docs/kernel-rust-migration.md`。
 
