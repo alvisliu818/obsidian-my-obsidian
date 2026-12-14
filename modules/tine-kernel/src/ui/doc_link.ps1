@@ -9,7 +9,7 @@ param(
     [string]$Token = "",
     [string]$Vault = "",
     [ValidateSet("doc", "block")][string]$Mode = "doc",
-    [int]$Tab = 0,
+    [int]$Tab = 1,
     [string]$Snapshot = ""
 )
 
@@ -32,6 +32,10 @@ $script:Query = ""
 $script:Typing = $false
 $script:SelectedPage = $null
 $script:SelectedBlock = $null
+# 默认停在「新建笔记」：笔记清单要解析整个库，首次拉取有明显卡顿，
+# 只有用户真的切到「链接已有笔记」时才加载（见 Ensure-Pages）。
+$script:PagesLoaded = $false
+$script:DirBoxRef = $null
 
 # 窗口没有控制台，出问题时只能靠这份日志（放在 %LOCALAPPDATA%\TineKernelUi）。
 $script:LogPath = Join-Path $env:LOCALAPPDATA "TineKernelUi\doc-link.log"
@@ -95,7 +99,7 @@ $status.AutoSize = $false
 $status.Dock = "Fill"
 $status.TextAlign = "MiddleLeft"
 $status.ForeColor = [System.Drawing.Color]::FromArgb(90, 90, 90)
-$status.Text = "正在读取库内笔记…"
+$status.Text = if ($Mode -eq "block") { "正在读取库内笔记…" } else { "填标题后点「创建并复制链接」" }
 $bottom.Controls.Add($status)
 
 $close = New-Object System.Windows.Forms.Button
@@ -106,7 +110,7 @@ $close.Dock = "Right"
 $bottom.Controls.Add($close)
 
 $primary = New-Object System.Windows.Forms.Button
-$primary.Text = if ($Mode -eq "block") { "生成块链接文件" } else { "生成链接文件" }
+$primary.Text = if ($Mode -eq "block") { "生成块链接文件" } else { "复制链接文件" }
 $primary.Width = 132
 $primary.Height = 30
 $primary.Dock = "Right"
@@ -164,12 +168,25 @@ function Load-Pages {
     Set-Status "正在读取库内笔记…"
     $data = Invoke-Kernel "tine.linkfile.pages" @{ query = $script:Query; limit = 500 }
     $script:Pages = @($data.pages)
+    $script:PagesLoaded = $true
     if ($null -ne $data.dirs) { $script:Dirs = @($data.dirs) }
+    if ($script:DirBoxRef -and $script:DirBoxRef.Items.Count -eq 0) {
+        foreach ($dir in $script:Dirs) { $null = $script:DirBoxRef.Items.Add([string]$dir) }
+    }
     if ($script:Query) {
         Set-Status ("共 {0} 篇笔记（按 {1} 筛选）" -f $script:Pages.Count, $script:Query)
     } else {
         Set-Status ("共 {0} 篇笔记" -f $script:Pages.Count)
     }
+}
+
+# 惰性加载：只有切到「链接已有笔记」时才拉清单，避免打开窗口就卡住。
+# 用户在同一窗口内反复切页签只加载一次；新建笔记后清空 PagesLoaded 让它下次刷新。
+function Ensure-Pages {
+    param($View)
+    if ($script:PagesLoaded) { return }
+    Load-Pages
+    Fill-Pages $View
 }
 
 function Load-Blocks {
@@ -200,6 +217,21 @@ function Load-Blocks {
     Set-Status ("{0}：{1} 个块" -f (Split-Path $PagePath -Leaf), $script:Blocks.Count)
 }
 
+# 复制的是「文件」而不是路径文本：粘贴到资源管理器/思源笔记附件目录会落一个
+# .tinelink 文件（CF_HDROP），与思源 tray-doc-link.ps1 的 Set-Clipboard -Path 一致。
+function Copy-FileToClipboard {
+    param([string]$File)
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        try {
+            Set-Clipboard -Path $File
+            return $true
+        } catch {
+            Start-Sleep -Milliseconds 220
+        }
+    }
+    return $false
+}
+
 function New-LinkFile {
     param([string]$Page, [string]$Block = "", [string]$BlockText = "")
     if (-not $Page) { Set-Status "先选一篇笔记" "warn"; return }
@@ -212,10 +244,15 @@ function New-LinkFile {
     try {
         Set-Status "正在生成链接文件…"
         $data = Invoke-Kernel "tine.linkfile.create" $payload
-        $message = "已生成：{0}" -f $data.path
+        $file = [string]$data.path
+        $copied = Copy-FileToClipboard $file
+        $message = if ($copied) {
+            "已生成并复制链接文件：{0}（到目标文件夹 Ctrl+V 粘贴）" -f $file
+        } else {
+            "已生成：{0}（复制文件失败，可手动拖出）" -f $file
+        }
         if ($data.recordError) { $message += "（页面只读，属性未更新）" }
-        Set-Status ($message + "（路径已复制）") $(if ($data.recordError) { "warn" } else { "ok" })
-        try { [System.Windows.Forms.Clipboard]::SetText([string]$data.path) } catch { }
+        Set-Status $message $(if ($data.recordError -or -not $copied) { "warn" } else { "ok" })
     } catch {
         Set-Status $_.Exception.Message "error"
     } finally {
@@ -273,6 +310,7 @@ if ($Mode -ne "block") {
     $dirBox.DropDownStyle = "DropDown"
     $dirBox.Sorted = $true
     $tabNew.Controls.Add($dirBox)
+    $script:DirBoxRef = $dirBox
 
     $titleLabel = New-Object System.Windows.Forms.Label
     $titleLabel.Text = "笔记标题"
@@ -291,11 +329,11 @@ if ($Mode -ne "block") {
     $hint.Location = New-Object System.Drawing.Point(18, 152)
     $hint.Font = $fontSmall
     $hint.ForeColor = [System.Drawing.Color]::FromArgb(110, 110, 110)
-    $hint.Text = "先建一篇空白 Markdown，再在它旁边生成同名的 .tinelink 链接文件。"
+    $hint.Text = "先建一篇空白 Markdown，再在它旁边生成同名的 .tinelink 链接文件，并把这个链接文件复制到剪贴板；到目标文件夹 Ctrl+V 粘贴即可。"
     $tabNew.Controls.Add($hint)
 
     $createBtn = New-Object System.Windows.Forms.Button
-    $createBtn.Text = "创建并生成链接"
+    $createBtn.Text = "创建并复制链接"
     $createBtn.Width = 146
     $createBtn.Height = 30
     $createBtn.Location = New-Object System.Drawing.Point(18, 216)
@@ -342,12 +380,25 @@ if ($Mode -ne "block") {
                 Set-Status "正在新建笔记…"
                 $made = Invoke-Kernel "tine.linkfile.newPage" @{ folder = $folder; title = $title }
                 $titleBox.Text = ""
-                $script:Query = ""
-                $search.Text = ""
-                Load-Pages
-                Fill-Pages $pageView
+                # 清单里现在多了一篇新笔记；等用户切到「链接已有笔记」时再刷新，
+                # 不在创建这一步同步整库清单（那会卡住窗口）。
+                $script:PagesLoaded = $false
                 New-LinkFile ([string]$made.path)
             } catch { Set-Status $_.Exception.Message "error" }
+        })
+    $tabs.Add_SelectedIndexChanged({
+            if ($tabs.SelectedIndex -eq 0) {
+                try {
+                    Ensure-Pages $pageView
+                    if ($pageView.Items.Count -gt 0 -and -not $script:SelectedPage) {
+                        $script:SelectedPage = $pageView.Items[0].Tag
+                    }
+                    $primary.Enabled = ($null -ne $script:SelectedPage)
+                } catch { Set-Status $_.Exception.Message "error" }
+            } else {
+                $primary.Enabled = $false
+                Set-Status "填标题后点「创建并复制链接」"
+            }
         })
 } else {
     # ── block 模式：左笔记、右块 ───────────────────────────────────────
@@ -436,23 +487,26 @@ $form.Add_Shown({
             $split.SplitterDistance = 300
         }
         try {
-            Load-Pages
-            Fill-Pages $pageView
             if ($Mode -eq "block") {
+                Load-Pages
+                Fill-Pages $pageView
                 if ($blockView.Items.Count -eq 0 -and $pageView.Items.Count -gt 0) {
                     $script:SelectedPage = $pageView.Items[0].Tag
                     Load-Blocks ([string]$script:SelectedPage.path)
                 }
                 $search.Focus() | Out-Null
+            } elseif ($Tab -eq 0) {
+                # 只有明确要求「链接已有笔记」时才在打开窗口时拉清单。
+                $tabs.SelectedIndex = 0
+                Ensure-Pages $pageView
+                $primary.Enabled = ($null -ne $script:SelectedPage)
+                $search.Focus() | Out-Null
             } else {
-                foreach ($dir in $script:Dirs) { $null = $dirBox.Items.Add([string]$dir) }
-                $primary.Enabled = ($pageView.Items.Count -gt 0)
-                if ($Tab -eq 1) {
-                    $tabs.SelectedIndex = 1
-                    $titleBox.Focus() | Out-Null
-                } else {
-                    $search.Focus() | Out-Null
-                }
+                # 默认「新建笔记」：不碰整库清单，窗口立刻可用。
+                $tabs.SelectedIndex = 1
+                $primary.Enabled = $false
+                Set-Status "填标题后点「创建并复制链接」"
+                $titleBox.Focus() | Out-Null
             }
         } catch {
             Write-Log ("shown error: {0}" -f $_.Exception.Message)
