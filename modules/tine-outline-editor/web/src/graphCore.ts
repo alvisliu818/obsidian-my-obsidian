@@ -110,16 +110,24 @@ export function installGraphCore(): void {
     return dto;
   };
   // A path-pinned route reads by file; the browser mock has no vault files.
+  // 必须按物理路径查：同名 basename（根目录 test.md 与
+  // resources/.../test.md）在本地图/按 name 查询里会串到另一篇，
+  // 而 Tine 会因此判定“physical page no longer available”并拒绝打开。
   core.getPageByPath = async (path: string) => {
+    const matches = (dto: { id?: string } | null | undefined) =>
+      !!dto && String(dto.id).toLowerCase() === path.toLowerCase();
+    let dto = await rpc<{ id?: string } | null>("graph.pageByPath", { path });
+    if (!matches(dto)) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      dto = await rpc<{ id?: string } | null>("graph.pageByPath", { path });
+    }
+    if (matches(dto)) return dto;
+    // 老宿主没有 graph.pageByPath 时退回按 name 查，但仍然校验 id。
     const fileName = path.replace(/\\/g, "/").split("/").pop() ?? "";
     const name = fileName.replace(/\.md$/i, "");
     const kind: "journal" | "page" = /\/journals\//i.test(path) ? "journal" : "page";
-    let dto = await rpc("graph.page", { name, kind });
-    if (!dto) {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      dto = await rpc("graph.page", { name, kind });
-    }
-    return dto;
+    const named = await rpc<{ id?: string } | null>("graph.page", { name, kind });
+    return matches(named) ? named : null;
   };
   // Same member names the frontend calls (`changeGraphSetting` → these).
   core.setLogicalOutdenting = (enabled: boolean) => writeFlag("logical_outdenting", enabled);

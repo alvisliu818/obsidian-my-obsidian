@@ -435,6 +435,19 @@ if (!only) {
 	}
 }
 
+// ---- `.tinelink` 文件图标 ----
+// 宿主 ensureTinelinkAssociation 从 <插件目录>/tinelink.ico 注册 DefaultIcon；
+// 缺它时回落到 tine-link.exe,0（资源管理器显示通用图标）。
+if (!only || only.includes("tinelink-ico")) {
+	const linkIcon = path.join(ROOT, "assets", "tinelink.ico");
+	if (existsSync(linkIcon)) {
+		copyFileSync(linkIcon, path.join(TARGET, "tinelink.ico"));
+		console.log("  tinelink.ico");
+	} else {
+		console.warn("  ! 缺少 assets/tinelink.ico（.tinelink 将没有专属图标）");
+	}
+}
+
 // ---- Sync Engine 运行时模块（s3/encryption/webdav/...）----
 // Sync Engine 的后端不是宿主 bundle 的一部分：它按 magic bytes 扫描
 // `<插件目录>/modules/*.js` 发现并加载。dist/modules 里是上游发布的、带

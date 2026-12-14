@@ -1093,6 +1093,17 @@ export class TineBridge {
         );
         return reply.found ? reply.json : null;
       }
+      case "graph.pageByPath": {
+        // 精确物理路径读取：同名文件（根目录 test.md 与 resources/.../test.md）
+        // 不能按 basename 猜，否则 Tine 的 path-pinned 路由会拿到另一篇而拒绝打开。
+        const path = (payload as { path?: string })?.path ?? "";
+        const started = Date.now();
+        const reply = await kernelCall("pageByPath", { path });
+        this.timing(
+          `graph.pageByPath path=${path} found=${String(reply.found)} ${Date.now() - started}ms`,
+        );
+        return reply.found ? reply.json : null;
+      }
       case "graph.unlinked":
         return kernelCall("unlinked", { name: (payload as { name?: string })?.name ?? "" }).then(
           (reply) => reply.json ?? [],

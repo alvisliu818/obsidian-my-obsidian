@@ -179,10 +179,28 @@ function openSession(session: number) {
             } catch {
               local = null;
             }
-            if (local?.page) return JSON.stringify(local);
+            // 本地 WASM 图按 basename 索引：同名文件（例如根目录 test.md 与
+            // resources/.../test.md）会返回另一篇。只有 id 与请求路径完全
+            // 一致才采信，否则交给常驻内核按精确路径查。
+            if (local?.page && String(local.page.id).toLowerCase() === path.toLowerCase()) {
+              return JSON.stringify(local);
+            }
             const fileName = path.replace(/\\/g, "/").split("/").pop() ?? "";
             const name = fileName.replace(/\.md$/i, "");
             const kind: "journal" | "page" = /\/journals\//i.test(path) ? "journal" : "page";
+            try {
+              const dto = await rpc<PageDto | null>("graph.pageByPath", { path }, 60_000);
+              if (dto && String(dto.id).toLowerCase() === path.toLowerCase()) {
+                void rpc("page.diag", {
+                  line: `kernel page by path hit path=${path}`,
+                }).catch(() => undefined);
+                return JSON.stringify({ page: dto, source: null });
+              }
+            } catch (error) {
+              void rpc("page.diag", {
+                line: `kernel page by path failed ${String((error as Error)?.message ?? error)}`,
+              }).catch(() => undefined);
+            }
             try {
               const dto = await rpc<PageDto | null>("graph.page", { name, kind }, 60_000);
               if (dto && String(dto.id).toLowerCase() === path.toLowerCase()) {
@@ -193,10 +211,10 @@ function openSession(session: number) {
               }
             } catch (error) {
               void rpc("page.diag", {
-                line: `kernel page by path failed ${String((error as Error)?.message ?? error)}`,
+                line: `kernel page by name failed name=${name} ${String((error as Error)?.message ?? error)}`,
               }).catch(() => undefined);
             }
-            return JSON.stringify(local ?? { page: null, source: null });
+            return JSON.stringify({ page: null, source: null });
           }
           if (method === "journal_feed_page_json") {
             try {

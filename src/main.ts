@@ -3581,6 +3581,8 @@ export default class MyObsidianPlugin extends Plugin {
 			const exe = `${dir}/tine-link.exe`;
 			if (!fs.existsSync(exe)) return;
 			const exeWin = exe.replace(/\//g, "\\");
+			const icoPath = `${dir}/tinelink.ico`;
+			const iconWin = fs.existsSync(icoPath) ? icoPath.replace(/\//g, "\\") : `${exeWin},0`;
 			const run = (args: string[]): void => {
 				execFile("reg.exe", args, { windowsHide: true }, () => {});
 			};
@@ -3591,7 +3593,7 @@ export default class MyObsidianPlugin extends Plugin {
 				"HKCU\\Software\\Classes\\TineBlockLink\\DefaultIcon",
 				"/ve",
 				"/d",
-				`"${exeWin}",0`,
+				`"${iconWin}"`,
 				"/f",
 			]);
 			run([
@@ -3602,6 +3604,17 @@ export default class MyObsidianPlugin extends Plugin {
 				`"${exeWin}" "%1"`,
 				"/f",
 			]);
+			// 资源管理器按扩展名缓存图标；只在图标路径变化时重建一次，
+			// 避免每次启动都拉一个 ie4uinit 进程。该命令不弹窗、不抢焦点。
+			try {
+				const flag = "my-obsidian:tinelink-icon";
+				if (window.localStorage.getItem(flag) !== iconWin) {
+					window.localStorage.setItem(flag, iconWin);
+					execFile("ie4uinit.exe", ["-show"], { windowsHide: true }, () => {});
+				}
+			} catch {
+				/* 图标缓存刷新失败不影响关联 */
+			}
 		} catch {
 			/* 关联失败不影响插件本身 */
 		}
