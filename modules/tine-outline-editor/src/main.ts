@@ -419,7 +419,11 @@ export default class TineOutlinePlugin extends Plugin {
 			checkCallback: (checking) => {
 				const file = this.activeMarkdownFile();
 				if (!file) return false;
-				if (!checking) void this.createBlockLinkFile(file);
+				if (!checking) {
+					void this.openKernelLinkWindow("doc").then((opened) => {
+						if (!opened) void this.createBlockLinkFile(file);
+					});
+				}
 				return true;
 			},
 		});
@@ -431,7 +435,11 @@ export default class TineOutlinePlugin extends Plugin {
 			checkCallback: (checking) => {
 				const file = this.activeMarkdownFile();
 				if (!file) return false;
-				if (!checking) void this.pickBlockForLink(file);
+				if (!checking) {
+					void this.openKernelLinkWindow("block").then((opened) => {
+						if (!opened) void this.pickBlockForLink(file);
+					});
+				}
 				return true;
 			},
 		});
@@ -1457,10 +1465,15 @@ export default class TineOutlinePlugin extends Plugin {
 			await this.openFile(target, true);
 		}
 		if (parsed.block) {
-			// Tine 前端跑在跨源 iframe 里，宿主没法替它滚动；把要找的块写在提示里，
-			// 用户一眼知道落在哪一段（块文本来自 `blocktext=`）。
-			const where = parsed.blockText ? `「${blockPreview(parsed.blockText, 40)}」` : parsed.block;
-			new Notice(`已打开「${target.basename}」；链接指向块 ${where}`, 6000);
+			// 跨块定位走宿主 RPC：iframe 自己知道 DOM 里哪一块对应 `data-block-id`，
+			// 宿主只把 `.tinelink` 里记的块 id 和原文送进去，由它滚动并高亮。
+			const hit = await this.editor.revealBlock(parsed.block, parsed.blockText).catch(
+				(error: unknown) => ({ ok: false, reason: String(error) }),
+			);
+			if (!hit.ok) {
+				const where = parsed.blockText ? `「${blockPreview(parsed.blockText, 40)}」` : parsed.block;
+				new Notice(`已打开「${target.basename}」；没能在页内定位到块 ${where}`, 6000);
+			}
 		}
 	}
 
@@ -1526,12 +1539,29 @@ export default class TineOutlinePlugin extends Plugin {
 	}
 
 	/**
+	 * 优先用内核自带的窗口（`linkWindow.open`）：它扫的是整个库，且和托盘/热键
+	 * 是同一个界面。内核没跑或不是 Windows 时返回 false，调用方再退回本地弹窗。
+	 */
+	async openKernelLinkWindow(mode: "doc" | "block"): Promise<boolean> {
+		const host = this.kernelHost;
+		if (!host) return false;
+		try {
+			const reply = (await host.call("linkWindow.open", { mode }, 8000)) as { ok?: boolean } | null;
+			return reply?.ok !== false;
+		} catch {
+			return false;
+		}
+	}
+
+	/**
 	 * 内核托盘菜单与全局热键的落点：`obsidian://tine-block-link?action=create|pick-block`
 	 * 带上 `page` 时按该页生成，不带就用当前活动页。
 	 */
 	async handleBlockLinkProtocol(params: Record<string, string>): Promise<void> {
 		const action = String(params.action ?? "create").toLowerCase();
+		const isBlock = action === "pick-block" || action === "block" || action === "pick";
 		const page = String(params.page ?? "").trim();
+		if (!page && (await this.openKernelLinkWindow(isBlock ? "block" : "doc"))) return;
 		let file: TFile | null = null;
 		if (page) {
 			file = resolveBlockLinkPage(this.app, page);
@@ -1542,7 +1572,7 @@ export default class TineOutlinePlugin extends Plugin {
 			new Notice("Tine：没有可用的 Markdown 页面（先打开一篇笔记再按快捷键）", 6000);
 			return;
 		}
-		if (action === "pick-block" || action === "block" || action === "pick") {
+		if (isBlock) {
 			await this.pickBlockForLink(file);
 			return;
 		}

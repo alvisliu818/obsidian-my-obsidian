@@ -185,6 +185,10 @@ impl TineRuntime {
             "inventory" => self.inventory(),
             "linkfile.create" => self.linkfile_create(body),
             "linkfile.verify" => self.linkfile_verify(body),
+            "linkfile.pages" => self.linkfile_pages(body),
+            "linkfile.blocks" => self.linkfile_blocks(body),
+            "linkfile.newPage" => self.linkfile_new_page(body),
+            "linkWindow.open" => self.link_window_open(body),
             "journalFeed" => self.journal_feed(body),
             "journalContentDays" => self.journal_content_days(),
             "warm" => self.warm(),
@@ -765,6 +769,58 @@ impl TineRuntime {
             title,
             record,
         )
+    }
+
+    /// 窗口里的笔记清单：`{query?, limit?}` → `{ok, pages, dirs}`。
+    fn linkfile_pages(&self, body: &Value) -> Value {
+        let query = body.get("query").and_then(Value::as_str).unwrap_or("");
+        let limit = body
+            .get("limit")
+            .and_then(Value::as_u64)
+            .map(|value| value as usize)
+            .unwrap_or(400);
+        let vault = Path::new(&self.vault);
+        json!({
+            "ok": true,
+            "pages": crate::link_ui::list_pages(vault, query, limit),
+            "dirs": crate::link_ui::list_dirs(vault, 300),
+        })
+    }
+
+    /// 窗口里的块清单：`{page}` → `{ok, blocks}`。
+    fn linkfile_blocks(&self, body: &Value) -> Value {
+        let page = body.get("page").and_then(Value::as_str).unwrap_or("");
+        match crate::link_ui::page_blocks(Path::new(&self.vault), page) {
+            Ok(blocks) => json!({ "ok": true, "blocks": blocks }),
+            Err(error) => json!({ "ok": false, "error": error }),
+        }
+    }
+
+    /// 窗口里的「新建笔记」：`{folder, title}` → `{ok, path}`。
+    fn linkfile_new_page(&self, body: &Value) -> Value {
+        let folder = body.get("folder").and_then(Value::as_str).unwrap_or("");
+        let title = body.get("title").and_then(Value::as_str).unwrap_or("");
+        match crate::link_ui::create_page(Path::new(&self.vault), folder, title) {
+            Ok(path) => json!({ "ok": true, "path": path }),
+            Err(error) => json!({ "ok": false, "error": error }),
+        }
+    }
+
+    /// 插件命令也走内核窗口：`{mode}` → `{ok, opened}`。
+    fn link_window_open(&self, body: &Value) -> Value {
+        let mode = body.get("mode").and_then(Value::as_str).unwrap_or("doc");
+        #[cfg(windows)]
+        {
+            match crate::link_window::open(mode) {
+                Ok(()) => json!({ "ok": true, "opened": true }),
+                Err(error) => json!({ "ok": false, "error": error }),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = mode;
+            json!({ "ok": false, "error": "内核窗口只在 Windows 上可用" })
+        }
     }
 
     /// 批量核对位置是否还在：`{paths: [...]}` → `{checked, missing}`。

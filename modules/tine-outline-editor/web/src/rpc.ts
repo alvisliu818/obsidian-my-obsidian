@@ -1,7 +1,9 @@
 /**
  * postMessage transport between the embedded Tine runtime and the Obsidian
  * host. Requests are strictly request/response; the host may also push
- * `__tineOutline: "event"` frames for vault changes.
+ * `__tineOutline: "event"` frames for vault changes, and (new) call into the
+ * frame with `hostCall` for work only the front end can do — e.g. scrolling
+ * to a block, which the cross-origin host cannot reach.
  */
 
 const params = new URLSearchParams(window.location.search);
@@ -24,6 +26,28 @@ let seq = 0;
 const pending = new Map<number, Pending>();
 const listeners = new Set<(name: string, payload: unknown) => void>();
 
+/** 宿主 → iframe 的方法表（`hostCall`）；现在只有跨块定位在用。 */
+type HostHandler = (payload: unknown) => unknown | Promise<unknown>;
+const hostMethods = new Map<string, HostHandler>();
+
+/** 登记一个宿主可调用的方法；重名以最后一次为准。 */
+export function registerHostMethod(name: string, handler: HostHandler): void {
+  hostMethods.set(name, handler);
+}
+
+function replyHostCall(id: number, ok: boolean, value: unknown): void {
+  parent.postMessage(
+    {
+      __tineOutline: "hostReply",
+      session: sessionId,
+      id,
+      ok,
+      ...(ok ? { result: value } : { error: { code: "FrontError", message: String(value) } }),
+    },
+    "*"
+  );
+}
+
 function settle(id: number, ok: boolean, value: unknown) {
   const entry = pending.get(id);
   if (!entry) return;
@@ -41,9 +65,34 @@ function settle(id: number, ok: boolean, value: unknown) {
 window.addEventListener("message", (event) => {
   if (event.source !== parent) return;
   const data = event.data as
-    | { __tineOutline?: string; session?: string; id?: number; ok?: boolean; result?: unknown; error?: HostError }
+    | {
+        __tineOutline?: string;
+        session?: string;
+        id?: number;
+        ok?: boolean;
+        result?: unknown;
+        error?: HostError;
+        method?: string;
+        payload?: unknown;
+      }
     | null;
   if (!data || typeof data !== "object") return;
+  if (data.__tineOutline === "hostCall") {
+    if (data.session !== sessionId || typeof data.id !== "number") return;
+    const id = data.id;
+    const handler = data.method ? hostMethods.get(data.method) : undefined;
+    if (!handler) {
+      replyHostCall(id, false, `no such front-end method: ${String(data.method ?? "")}`);
+      return;
+    }
+    void Promise.resolve()
+      .then(() => handler(data.payload))
+      .then((value) => replyHostCall(id, true, value))
+      .catch((error: unknown) =>
+        replyHostCall(id, false, (error as Error)?.message ?? String(error))
+      );
+    return;
+  }
   if (data.__tineOutline === "reply") {
     if (data.session !== sessionId || typeof data.id !== "number") return;
     settle(data.id, data.ok === true, data.ok === true ? data.result : data.error);

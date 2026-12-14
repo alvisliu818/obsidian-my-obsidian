@@ -21,6 +21,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub type Handler =
     Arc<dyn Fn(&str, &Value) -> Result<(Value, Option<Value>), String> + Send + Sync>;
 
+/// 最近一次启动的服务地址与 token：内核自带窗口（PowerShell）要用它回连。
+static ENDPOINT: Mutex<Option<(u16, String)>> = Mutex::new(None);
+
+/// 给窗口用的 `(port, token)`；HTTP 还没起时返回 `None`。
+pub fn endpoint() -> Option<(u16, String)> {
+    ENDPOINT.lock().ok().and_then(|slot| slot.clone())
+}
+
 #[derive(Clone)]
 pub struct KernelInfo {
     pub vault: String,
@@ -127,6 +135,9 @@ impl HttpServer {
             });
         }
 
+        if let Ok(mut slot) = ENDPOINT.lock() {
+            *slot = Some((port, token.clone()));
+        }
         Ok(Self {
             port,
             token,

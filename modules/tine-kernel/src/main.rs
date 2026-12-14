@@ -16,9 +16,12 @@ mod http_index;
 mod index_db;
 mod index_write;
 mod linkfile;
+mod link_ui;
 mod markdown_facts;
 mod tine_runtime;
 
+#[cfg(windows)]
+mod link_window;
 #[cfg(windows)]
 mod tray;
 #[cfg(windows)]

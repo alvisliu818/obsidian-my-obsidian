@@ -98,3 +98,25 @@ html.tine-embed a.page-ref[data-vt-link][data-vt-source="external"]::after {
   margin-left: 1px;
   opacity: 0.6;
 }
+
+/* 跨块定位：`.tinelink` 打开后由宿主 `block.reveal` 落到的块。
+   只做“亮一下”，不改任何布局；颜色取 Tine 主题里的强调色。 */
+html.tine-embed [data-block-id].tine-block-reveal > .block-main {
+  animation: tine-block-reveal 1.8s ease-out;
+  border-radius: 6px;
+}
+
+@keyframes tine-block-reveal {
+  0% {
+    background: color-mix(in srgb, var(--accent, #6c8cff) 26%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #6c8cff) 45%, transparent);
+  }
+  70% {
+    background: color-mix(in srgb, var(--accent, #6c8cff) 12%, transparent);
+    box-shadow: 0 0 0 2px transparent;
+  }
+  100% {
+    background: transparent;
+    box-shadow: none;
+  }
+}

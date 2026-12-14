@@ -78,6 +78,16 @@ interface RpcRequest {
   payload?: unknown;
 }
 
+/** iframe 对宿主 `hostCall` 的应答（与 `reply` 同一套 id 空间，方向相反）。 */
+interface HostCallReply {
+  __tineOutline: "hostReply";
+  session: string;
+  id: number;
+  ok: boolean;
+  result?: unknown;
+  error?: { code?: string; message?: string } | string;
+}
+
 interface SnapshotEntry {
   path: string;
   text: string;
@@ -220,6 +230,12 @@ export class TineBridge {
   private shortcutSeq = 0;
   private shortcutWaiter: { id: number; settle: (rows: TineShortcutCatalogRow[]) => void } | null = null;
   private pingSeq = 0;
+  /** 宿主 → iframe 的调用（跨块定位等）：id → 等待中的应答。 */
+  private hostSeq = 0;
+  private readonly hostCalls = new Map<
+    number,
+    { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: number }
+  >();
   private readonly kernelEventOff: () => void;
   /** `.obsidian/types.json` 变化时把新类型推给 Tine 的页面属性行。 */
   private readonly typesWatcher: EventRef;
@@ -554,6 +570,11 @@ export class TineBridge {
     this.formatWaiter?.settle(null);
     this.formatWaiter = null;
     this.shortcutWaiter = null;
+    for (const [id, entry] of this.hostCalls) {
+      window.clearTimeout(entry.timer);
+      entry.reject(new Error("Tine bridge is disposed"));
+      this.hostCalls.delete(id);
+    }
     for (const settle of [...this.readyWaiters]) settle(false);
     this.readyWaiters.clear();
     this.hostWindow.removeEventListener("message", this.onMessage);
@@ -801,12 +822,85 @@ export class TineBridge {
     if (this.disposed) return;
     if (event.source !== this.frame.contentWindow) return;
     if (event.origin !== this.origin) return;
-    const data = event.data as RpcRequest | null;
-    if (!data || data.__tineOutline !== "request") return;
+    const data = event.data as RpcRequest | HostCallReply | null;
+    if (!data || typeof data !== "object") return;
+    if (data.__tineOutline === "hostReply") {
+      if (data.session !== this.session || typeof data.id !== "number") return;
+      this.settleHostCall(data);
+      return;
+    }
+    if (data.__tineOutline !== "request") return;
     if (data.session !== this.session || data.token !== this.token) return;
     if (typeof data.id !== "number") return;
     void this.dispatch(data);
   };
+
+  private settleHostCall(reply: HostCallReply): void {
+    const entry = this.hostCalls.get(reply.id);
+    if (!entry) return;
+    this.hostCalls.delete(reply.id);
+    window.clearTimeout(entry.timer);
+    if (reply.ok) {
+      entry.resolve(reply.result);
+      return;
+    }
+    const failure = reply.error;
+    const message =
+      typeof failure === "string" ? failure : failure?.message || "Tine front end call failed";
+    const error = new Error(message);
+    error.name = (typeof failure === "object" && failure?.code) || "TineFrontError";
+    entry.reject(error);
+  }
+
+  /**
+   * 宿主主动调用 iframe 内的方法（现在只有 `block.reveal`：跨块定位）。
+   * 跨源 iframe 里宿主拿不到 DOM，只能把「找哪个块、滚到哪里」交给前端自己
+   * 做；这条通道和前端 → 宿主的 RPC 共用 session，方向相反。
+   */
+  callFrontend<T = unknown>(method: string, payload?: unknown, timeoutMs = 8000): Promise<T> {
+    if (this.disposed) return Promise.reject(new Error("Tine bridge is disposed"));
+    const id = ++this.hostSeq;
+    return new Promise<T>((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        this.hostCalls.delete(id);
+        reject(new Error(`Tine front end did not answer ${method}`));
+      }, timeoutMs);
+      this.hostCalls.set(id, {
+        resolve: resolve as (value: unknown) => void,
+        reject,
+        timer,
+      });
+      this.frame.contentWindow?.postMessage(
+        { __tineOutline: "hostCall", session: this.session, id, method, payload },
+        this.origin
+      );
+    });
+  }
+
+  /**
+   * 跨块定位：把 Tine 滚到这一块并闪一下。块 id 先按 `data-block-id` /
+   * `data-block-ref` 找，找不到再按 `.tinelink` 里记的原文匹配。
+   */
+  async revealBlock(
+    block: string,
+    text = "",
+    timeoutMs = 12_000
+  ): Promise<{ ok: boolean; matchedBy?: string; reason?: string }> {
+    if (!block && !text.trim()) return { ok: false, reason: "empty-block" };
+    try {
+      const result = (await this.callFrontend("block.reveal", { block, text }, timeoutMs)) as
+        | { ok?: boolean; matchedBy?: string; reason?: string }
+        | null;
+      if (!result) return { ok: false, reason: "no-result" };
+      return {
+        ok: result.ok === true,
+        ...(result.matchedBy ? { matchedBy: result.matchedBy } : {}),
+        ...(result.reason ? { reason: result.reason } : {}),
+      };
+    } catch (error) {
+      return { ok: false, reason: (error as Error)?.message ?? String(error) };
+    }
+  }
 
   private reply(id: number, ok: boolean, value: unknown): void {
     if (this.disposed) return;

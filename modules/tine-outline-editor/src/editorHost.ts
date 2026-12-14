@@ -365,6 +365,26 @@ export class TineEditorHost {
     return this.bridge ? this.bridge.readCoreMeta() : null;
   }
 
+  /**
+   * 跨块定位：块链接文件打开后，让 iframe 自己滚到那一块并闪一下。
+   * 前端未就绪/找不到块时返回 `{ok:false, reason}`，调用方退回文字提示。
+   */
+  async revealBlock(
+    block: string,
+    text = "",
+    timeoutMs = 12_000
+  ): Promise<{ ok: boolean; matchedBy?: string; reason?: string }> {
+    if (this.disposed) return { ok: false, reason: "editor-disposed" };
+    const deadline = Date.now() + 20_000;
+    while (!this.bridge && Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, 100));
+    }
+    const bridge = this.bridge;
+    if (!bridge) return { ok: false, reason: "editor-not-live" };
+    if (!(await bridge.waitReady(45_000))) return { ok: false, reason: "editor-not-ready" };
+    return bridge.revealBlock(block, text, timeoutMs);
+  }
+
   /** 写内核 config.edn 里的图形开关；返回重开库后的新 meta。 */
   async writeCoreFlag(key: string, enabled: boolean): Promise<unknown> {
     return this.bridge ? this.bridge.writeCoreFlag(key, enabled) : null;

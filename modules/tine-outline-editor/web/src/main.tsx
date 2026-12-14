@@ -25,6 +25,7 @@ import "@tine/lsShimInstall";
 import { installVaultAssets } from "./vaultAssets";
 import { installTreeLinks } from "./treeLinks";
 import { installPageSwitch } from "./pageSwitch";
+import { installBlockReveal } from "./blockReveal";
 import { installEditorPrefs } from "./editorPrefs";
 import { installGraphCore } from "./graphCore";
 import { installPageHost } from "./pageHostRemote";
@@ -138,6 +139,7 @@ try {
   render(() => <App />, root);
   installTreeLinks();
   installPageSwitch(pageHostBound);
+  installBlockReveal();
   installEditorPrefs();
   installGraphCore();
   void bindPageHost();

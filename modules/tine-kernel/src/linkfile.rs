@@ -80,6 +80,44 @@ pub fn sibling_link_path(page: &str) -> Option<String> {
     }
 }
 
+/// 块 id 里只留文件名安全的字符：`^blk-1` → `blk-1`（与前端 `sanitizeBlockId` 同口径）。
+pub fn sanitize_block_id(block: &str) -> String {
+    let trimmed = block.trim().trim_start_matches('^');
+    let mut out = String::new();
+    for ch in trimmed.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            out.push(ch);
+        } else {
+            out.push('-');
+        }
+    }
+    let out = out.trim_matches('-').to_string();
+    out.chars().take(40).collect()
+}
+
+/// 链到块时的落点：同目录、文件名带 `--<块 id>`（`索引--para-1.tinelink`）。
+pub fn block_link_path(page: &str, block: &str) -> Option<String> {
+    let page = normalize_rel(page)?;
+    let stem = link_file_name(&page);
+    let stem = stem
+        .strip_suffix(&format!(".{LINK_EXT}"))
+        .unwrap_or(&stem)
+        .to_string();
+    let suffix = {
+        let safe = sanitize_block_id(block);
+        if safe.is_empty() {
+            "block".to_string()
+        } else {
+            safe
+        }
+    };
+    let name = format!("{stem}--{suffix}.{LINK_EXT}");
+    match page.rfind('/') {
+        Some(index) => Some(format!("{}/{}", &page[..index], name)),
+        None => Some(name),
+    }
+}
+
 fn encode(value: &str) -> String {
     utf8_percent_encode(value, URI_COMPONENT).to_string()
 }
@@ -389,10 +427,19 @@ pub fn create_reply(
             Some(rel) => rel,
             None => return json!({"ok": false, "error": format!("link path invalid: {value}")}),
         },
-        None => match sibling_link_path(&page) {
-            Some(rel) => rel,
-            None => return json!({"ok": false, "error": "link path unresolved"}),
-        },
+        None => {
+            if block.trim().is_empty() {
+                match sibling_link_path(&page) {
+                    Some(rel) => rel,
+                    None => return json!({"ok": false, "error": "link path unresolved"}),
+                }
+            } else {
+                match block_link_path(&page, block) {
+                    Some(rel) => rel,
+                    None => return json!({"ok": false, "error": "link path unresolved"}),
+                }
+            }
+        }
     };
     if !target.to_lowercase().ends_with(&format!(".{LINK_EXT}")) {
         return json!({"ok": false, "error": format!("link file must end with .{LINK_EXT}")});
@@ -405,27 +452,39 @@ pub fn create_reply(
     } else {
         title.to_string()
     };
-    let content = build_content(&page, block, block_text, &title, now_ms());
+    // 只给了块 id 时补上正文：前端跨块定位靠 `blocktext=` 在 Tine 的文档树里
+    // 认块（Obsidian 侧算的 id 与 Tine 内部 id 不同），缺了它长文档里就只能
+    // 干瞪眼。这里按页内块清单回填，最多留 1000 字。
+    let mut block_text = block_text.trim().to_string();
+    if block_text.is_empty() && !block.trim().is_empty() {
+        if let Ok(blocks) = crate::link_ui::page_blocks(vault, &page) {
+            if let Some(text) = blocks
+                .iter()
+                .find(|item| item.get("id").and_then(Value::as_str) == Some(block.trim()))
+                .and_then(|item| item.get("text"))
+                .and_then(Value::as_str)
+            {
+                block_text = text.chars().take(1000).collect();
+            }
+        }
+    }
+    let content = build_content(&page, block, &block_text, &title, now_ms());
     let (created, abs) = match write_link_file(vault, &target, &content) {
         Ok(answer) => answer,
         Err(error) => return json!({"ok": false, "error": error}),
     };
     let mut recorded = false;
+    let mut record_error = String::new();
     let mut links: Vec<String> = Vec::new();
     if record {
+        // 链接文件已经写成功了；页面是只读（比如同步工具打过只读属性）时不该
+        // 让整个动作报失败，只把原因带回去。
         match record_location(vault, &page, &target) {
             Ok(list) => {
                 recorded = true;
                 links = list;
             }
-            Err(error) => {
-                return json!({
-                    "ok": false,
-                    "error": error,
-                    "path": target,
-                    "created": created,
-                })
-            }
+            Err(error) => record_error = error,
         }
     }
     json!({
@@ -437,6 +496,7 @@ pub fn create_reply(
         "created": created,
         "updated": !created,
         "recorded": recorded,
+        "recordError": record_error,
         "links": links,
     })
 }

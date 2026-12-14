@@ -245,9 +245,16 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// 把「生成块链接文件」转给前台 Obsidian：内核不知道用户在哪个页面，
-/// 宿主注册的 `tine-block-link` 协议负责挑页面/挑块。
+/// 打开内核自带的链接窗口；窗口起不来时退回 Obsidian 协议，功能不至于断。
 fn trigger_link(action: &str) {
+    let mode = if action == "pick-block" { "block" } else { "doc" };
+    match crate::link_window::open(mode) {
+        Ok(()) => {
+            eprintln!("[tine-kernel] link window opened: {mode}");
+            return;
+        }
+        Err(error) => eprintln!("[tine-kernel] link window failed: {error}"),
+    }
     let url = format!("obsidian://tine-block-link?action={action}");
     let writer = INDEX_WRITER
         .get()
@@ -261,6 +268,14 @@ fn trigger_link(action: &str) {
         }
         None => eprintln!("[tine-kernel] tray link {action}: index writer not ready"),
     }
+}
+
+/// 托盘/窗口要用当前库路径，读的是同一份静态量。
+pub fn current_vault() -> Option<String> {
+    VAULT
+        .get()
+        .and_then(|slot| slot.lock().ok().map(|guard| guard.clone()))
+        .filter(|dir| !dir.is_empty())
 }
 
 /// 按当前配置注销旧键、注册新键（只能在托盘窗口线程里调）。
