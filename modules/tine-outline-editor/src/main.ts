@@ -49,17 +49,23 @@ import { TineBlockLinkView, VIEW_TYPE_TINE_BLOCK_LINK } from "./blockLinkView";
 import { BlockLinkFilesModal } from "./blockLinkPanel";
 import { TineKernelLogView, VIEW_TYPE_TINE_KERNEL_LOG } from "./kernelLogView";
 import { BlockPickerModal } from "./blockPickerModal";
+import { installBlockLinkPropertyDots } from "./propertyDots";
 import { collectPageBlocks, blockPreview } from "./pageBlocks";
 import {
 	BLOCK_LINK_EXT,
+	absoluteLinkPath,
 	blockLinkPathForBlock,
+	blockLinkPathStates,
 	buildBlockLinkContent,
 	collectBlockLinkRows,
 	linkBaseName,
+	linkParentPath,
+	migrateBlockLinkPaths,
 	missingBlockLinksFor,
 	parseBlockLinkContent,
 	recordBlockLinkAt,
 	resolveBlockLinkPage,
+	revealVaultPath,
 	siblingBlockLinkPath,
 } from "./blockLinkFiles";
 
@@ -306,6 +312,8 @@ export default class TineOutlinePlugin extends Plugin {
 		// `.tinelink` 块链接文件：打开即跳到目标页，并把文件位置登记进属性。
 		this.registerView(VIEW_TYPE_TINE_BLOCK_LINK, (leaf) => new TineBlockLinkView(leaf, this));
 		this.registerExtensions([BLOCK_LINK_EXT], VIEW_TYPE_TINE_BLOCK_LINK);
+		// 原生属性面板里的同一属性也补上两个圆点（Tine 页面由前端组件渲染）。
+		this.register(installBlockLinkPropertyDots(this));
 		// `.tinelink` 的注册表关联由宿主启动时写（模块可能还没启动）。
 		// 内核日志流：一条时间线看 page-mail 事件与 kernel-selftest.log。
 		this.registerView(VIEW_TYPE_TINE_KERNEL_LOG, (leaf) => new TineKernelLogView(leaf, this));
@@ -570,6 +578,19 @@ export default class TineOutlinePlugin extends Plugin {
 		// open Tine in its own tab — never by replacing the restored active note.
 		this.app.workspace.onLayoutReady(() => {
 			void this.startAfterLayout();
+			// 老版本的 `tine-link-paths` 记的是库内相对路径；统一迁成绝对路径，
+			// 让页面属性里的圆点动作和资源管理器/虚拟树使用同一个地址。
+			window.setTimeout(() => {
+				void migrateBlockLinkPaths(this.app)
+					.then(async (pages) => {
+						if (!pages.length) return;
+						// Tine 里已经打开的页还拿着旧头部：让它们接管迁移后的磁盘头，
+						// 否则下一次落盘会把相对路径写回来。
+						for (const page of pages) await this.adoptBlockLinkProps(page);
+						this.kernelLog(`migrated block link paths files=${pages.length}`);
+					})
+					.catch((error) => this.kernelLog(`migrate block link paths failed ${String(error)}`));
+			}, 1_500);
 			// 启动时核一遍块链接文件：被删/被搬走的那些要主动说一声。
 			window.setTimeout(() => void this.checkBlockLinks(false), 6_000);
 			// 记录用户对 Tine 标签页的去留：手动关掉后，下次启动不再补开。
@@ -1753,6 +1774,49 @@ export default class TineOutlinePlugin extends Plugin {
 			await this.editor.adoptDiskFrontmatter(pagePath);
 		} catch {
 			// 页没开在 Tine 里：下次打开自然会读磁盘。
+		}
+	}
+
+	/** 页面属性里的路径圆点：一次给出绝对路径与存在性。 */
+	blockLinkState(paths: string[]): ReturnType<typeof blockLinkPathStates> {
+		return blockLinkPathStates(
+			this.app,
+			(Array.isArray(paths) ? paths : []).map((path) => String(path ?? "")).filter(Boolean),
+		);
+	}
+
+	/** 页面属性里的资源管理器圆点。 */
+	async revealBlockLink(path: string): Promise<boolean> {
+		const absolute = absoluteLinkPath(this.app, path);
+		if (!absolute) return false;
+		const ok = revealVaultPath(this.app, absolute);
+		if (!ok) new Notice(`无法在资源管理器中打开：${absolute}`, 6000);
+		return ok;
+	}
+
+	/** 页面属性里的虚拟文档树圆点；文件没了就定位它所在的文件夹。 */
+	async locateBlockLink(path: string): Promise<boolean> {
+		const absolute = absoluteLinkPath(this.app, path);
+		if (!absolute) return false;
+		const state = blockLinkPathStates(this.app, [absolute])[0];
+		const target = state?.exists === false ? linkParentPath(absolute) : absolute;
+		if (!target) return false;
+		const host = (this.app as unknown as {
+			plugins?: { plugins?: Record<string, unknown> };
+		}).plugins?.plugins?.["obsidian-my-obsidian"] as
+			| { locatePathInVirtualTree?: (abs: string) => Promise<boolean> }
+			| undefined;
+		if (typeof host?.locatePathInVirtualTree !== "function") {
+			new Notice("虚拟文档树模块没有启用，无法定位", 6000);
+			return false;
+		}
+		try {
+			const ok = await host.locatePathInVirtualTree(target);
+			if (!ok) new Notice(`虚拟文档树里没有这个位置：${target}`, 6000);
+			return ok;
+		} catch (error) {
+			new Notice(`虚拟文档树定位失败：${(error as Error)?.message ?? String(error)}`, 6000);
+			return false;
 		}
 	}
 

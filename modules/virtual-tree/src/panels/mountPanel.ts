@@ -1175,6 +1175,7 @@ export class MountPanelView extends ItemView {
    */
   private activeFileCandidates(
     abs: string,
+    vaultRelOverride?: string | null,
   ): Array<{ mount: ExternalMount; mountId: string; rel: string; kind: 'vault' | 'external' }> {
     const all = [
       this.effectiveVaultRootMount(),
@@ -1186,7 +1187,9 @@ export class MountPanelView extends ItemView {
       rel: string;
       kind: 'vault' | 'external';
     }> = [];
-    const vaultRel = this.activeAbsView() ? this.vaultRelFromAbs(abs) : this.activeVaultRelativePath();
+    const vaultRel = vaultRelOverride !== undefined
+      ? vaultRelOverride
+      : this.activeAbsView() ? this.vaultRelFromAbs(abs) : this.activeVaultRelativePath();
     if (vaultRel) {
       for (const vm of all
         .filter(isVaultMount)
@@ -1256,6 +1259,24 @@ export class MountPanelView extends ItemView {
     for (const el of Array.from(this.contentEl.querySelectorAll<HTMLElement>(sel))) {
       el.classList.add('is-current');
     }
+  }
+
+  /**
+   * 按绝对路径在树里定位（页面属性里的 `tine-link-paths` 圆点用）。
+   * 与「定位当前文件」共用候选与展开逻辑，但目标不依赖当前打开的文档。
+   */
+  revealAbsolutePath(abs: string): boolean {
+    if (!abs) return false;
+    const candidates = this.activeFileCandidates(abs, this.vaultRelFromAbs(abs));
+    if (!candidates.length) return false;
+    const target1 = pickRevealTarget(
+      candidates,
+      (mountId) => this.states.get(mountId),
+      this.plugin.settings.revealPrefer ?? 'expanded',
+    );
+    if (!target1) return false;
+    this.revealInMount(target1.mount, target1.rel);
+    return true;
   }
 
   /**

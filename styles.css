@@ -98641,3 +98641,65 @@ body .popover.hover-editor .view-content {
   color: var(--text-muted);
   white-space: pre-wrap;
 }
+
+/* 原生属性面板：`tine-link-paths` 路径下方的两个动作圆点 */
+.metadata-property[data-property-key="tine-link-paths"] .metadata-property-value {
+  flex-wrap: wrap;
+}
+
+.tine-link-native-actions {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 8px;
+  min-height: 10px;
+  margin: 1px 0 0;
+  padding-left: 2px;
+}
+
+.tine-link-native-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 12px;
+}
+
+.tine-link-native-dot {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  position: relative;
+}
+
+.tine-link-native-dot::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--interactive-accent, #7c5cff);
+  opacity: 0.8;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.tine-link-native-dot.is-tree::after {
+  background: #3aa675;
+}
+
+.tine-link-native-dot.is-missing::after {
+  background: #d04a4a;
+  opacity: 1;
+}
+
+.tine-link-native-dot:hover::after {
+  transform: scale(1.35);
+  opacity: 1;
+}
+
+.tine-link-native-dot:focus-visible {
+  outline: 1px solid var(--interactive-accent, #7c5cff);
+  outline-offset: 1px;
+}

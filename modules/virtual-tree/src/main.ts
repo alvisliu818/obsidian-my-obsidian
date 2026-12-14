@@ -1808,6 +1808,26 @@ menu.addItem((item) =>
     new Notice(abs);
   }
 
+  /**
+   * 绝对路径定位到虚拟文档树（跨模块 API，`tine-link-paths` 的属性圆点调用）。
+   * 面板没开就先开；返回 false 表示该路径不在任何挂载里。
+   */
+  async locatePathInVirtualTree(abs: string): Promise<boolean> {
+    if (!abs) return false;
+    await this.activatePanel(VIEW_TYPE_MOUNT_PANEL);
+    const leaves = this.mountPanelLeaves();
+    // 统一面板模式下真正显示的是 file-explorer 里的那份；独立面板可能只是
+    // 之前留下的隐藏叶子，优先定位用户看得见的那棵树。
+    const leaf = (this.settings.vaultVirtualExplorer
+      ? leaves.find((candidate) => candidate.view?.getViewType?.() === 'file-explorer')
+      : undefined) ?? leaves[0];
+    const view = leaf?.view;
+    if (!(view instanceof MountPanelView)) return false;
+    const ok = view.revealAbsolutePath(abs);
+    if (!ok) new Notice(`虚拟文档树里没有这个位置：${abs}`, 6000);
+    return ok;
+  }
+
   // ------------------------------------------------------------------
   // Media viewers (out-of-vault mode) + omniscience helpers
   // ------------------------------------------------------------------

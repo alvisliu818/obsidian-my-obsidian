@@ -129,6 +129,10 @@ export function installGraphCore(): void {
     const named = await rpc<{ id?: string } | null>("graph.page", { name, kind });
     return matches(named) ? named : null;
   };
+  // `tine-link-paths` 的两个圆点：文件存在性、资源管理器、虚拟文档树。
+  core.blockLinkState = (paths: string[]) => rpc("blockLink.state", { paths });
+  core.blockLinkReveal = (path: string) => rpc<boolean>("blockLink.reveal", { path });
+  core.blockLinkLocate = (path: string) => rpc<boolean>("blockLink.locate", { path });
   // Same member names the frontend calls (`changeGraphSetting` → these).
   core.setLogicalOutdenting = (enabled: boolean) => writeFlag("logical_outdenting", enabled);
   core.setEnableTooltip = (enabled: boolean) => writeFlag("enable_tooltip", enabled);

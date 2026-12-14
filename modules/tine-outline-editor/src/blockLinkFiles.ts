@@ -65,6 +65,43 @@ export function resolveBlockLinkPage(app: App, page: string): TFile | null {
 	return null;
 }
 
+/** 库内相对路径 → 绝对路径；已经是绝对路径的原样返回。 */
+export function absoluteLinkPath(app: App, locator: string): string {
+	const value = normalizeLocator(locator);
+	if (!value) return "";
+	if (ABSOLUTE_LOCATOR.test(value)) return value;
+	const base = vaultBasePath(app).replace(/\\/g, "/").replace(/\/+$/, "");
+	return base ? `${base}/${value.replace(/^\/+/, "")}` : value;
+}
+
+/** `E:/a/b.tinelink` → `E:/a`；没有目录时返回空串。 */
+export function linkParentPath(locator: string): string {
+	const value = normalizeLocator(locator);
+	const index = value.lastIndexOf("/");
+	return index > 0 ? value.slice(0, index) : "";
+}
+
+export interface BlockLinkPathState {
+	/** 属性里原来的值（可能是旧版相对路径）。 */
+	locator: string;
+	/** 解析后的绝对路径。 */
+	absolute: string;
+	/** 桌面端能查时为布尔；移动端/查不了时为 null。 */
+	exists: boolean | null;
+}
+
+/** 属性面板一次查一批路径；绝对化与存在性都在这里统一。 */
+export function blockLinkPathStates(app: App, locators: string[]): BlockLinkPathState[] {
+	return locators.map((locator) => {
+		const absolute = absoluteLinkPath(app, locator);
+		return {
+			locator,
+			absolute,
+			exists: absolute ? absoluteLocationExists(absolute) : false,
+		};
+	});
+}
+
 // ---------------------------------------------------------------- 存在性检查
 
 function nodeFs(): { existsSync: (path: string) => boolean } | null {
@@ -105,7 +142,7 @@ export function linkLocationState(app: App, locator: string): LinkLocationState 
 
 export async function recordBlockLinkAt(app: App, pagePath: string, linkPath: string): Promise<boolean> {
 	const page = app.vault.getAbstractFileByPath(normalizePath(String(pagePath ?? "")));
-	const link = normalizeLocator(normalizePath(String(linkPath ?? "")));
+	const link = absoluteLinkPath(app, String(linkPath ?? ""));
 	if (!(page instanceof TFile) || !link) return false;
 	let changed = false;
 	await app.fileManager.processFrontMatter(page, (frontmatter: Record<string, unknown>) => {
@@ -136,6 +173,32 @@ export async function removeBlockLinkAt(app: App, pagePath: string, locator: str
 		}
 	});
 	return removed;
+}
+
+/** 老数据迁移：把属性里的库内相对路径改写成绝对路径；返回改过的笔记路径。 */
+export async function migrateBlockLinkPaths(app: App): Promise<string[]> {
+	const changed: string[] = [];
+	for (const file of app.vault.getMarkdownFiles()) {
+		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter as
+			| Record<string, unknown>
+			| undefined;
+		if (!frontmatter || !(BLOCK_LINK_KEY in frontmatter)) continue;
+		const prev = splitLinkLocations(frontmatter[BLOCK_LINK_KEY]);
+		if (!prev.length) continue;
+		const next = mergeLinkLocations([], prev.map((locator) => absoluteLinkPath(app, locator)));
+		if (next.length === prev.length && next.every((value, index) => value === prev[index])) {
+			continue;
+		}
+		try {
+			await app.fileManager.processFrontMatter(file, (matter: Record<string, unknown>) => {
+				matter[BLOCK_LINK_KEY] = next;
+			});
+			changed.push(file.path);
+		} catch {
+			// 单篇写失败不影响其它笔记；下次启动会再试。
+		}
+	}
+	return changed;
 }
 
 /** 全库扫描：哪些笔记登记了块链接文件、每条还在不在。 */
@@ -192,17 +255,25 @@ export function vaultBasePath(app: App): string {
  * `shell.showItemInFolder`，移动端没有文件管理器，直接返回 false。
  */
 export function revealVaultPath(app: App, locator: string): boolean {
-	const path = normalizeLocator(locator);
-	if (!path) return false;
-	const base = vaultBasePath(app);
-	if (!base) return false;
-	const sep = base.includes("\\") ? "\\" : "/";
-	const absolute = `${base.replace(/[\\/]+$/, "")}${sep}${path.split("/").join(sep)}`;
+	const absolute = absoluteLinkPath(app, locator);
+	if (!absolute) return false;
+	const exists = absoluteLocationExists(absolute);
+	const target = exists === false ? linkParentPath(absolute) : absolute;
+	if (!target) return false;
 	try {
 		const req = (window as unknown as { require?: (id: string) => unknown }).require;
 		if (typeof req !== "function") return false;
-		const shell = (req("electron") as { shell?: { showItemInFolder?: (target: string) => void } } | null)
-			?.shell;
+		const shell = (req("electron") as {
+			shell?: {
+				showItemInFolder?: (target: string) => void;
+				openPath?: (target: string) => Promise<string>;
+			};
+		} | null)?.shell;
+		if (exists === false) {
+			if (!shell?.openPath) return false;
+			void shell.openPath(target);
+			return true;
+		}
 		if (!shell?.showItemInFolder) return false;
 		shell.showItemInFolder(absolute);
 		return true;

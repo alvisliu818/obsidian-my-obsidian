@@ -655,6 +655,11 @@ export class TineEditorHost {
         },
         invalidate: () => this.plugin.treeLinks.invalidate(),
       },
+      blockLinks: {
+        state: (paths) => Promise.resolve(this.plugin.blockLinkState(paths)),
+        reveal: (path) => this.plugin.revealBlockLink(path),
+        locate: (path) => this.plugin.locateBlockLink(path),
+      },
     });
 
     this.loading = new Promise<boolean>((resolve) => {

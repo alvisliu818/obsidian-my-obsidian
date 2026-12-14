@@ -3638,6 +3638,24 @@ export default class MyObsidianPlugin extends Plugin {
 	}
 
 	/**
+	 * 跨模块定位：把绝对路径交给虚拟文档树展开并高亮。
+	 * 虚拟树模块按需启动；没启用/不在任何挂载里返回 false。
+	 */
+	async locatePathInVirtualTree(abs: string): Promise<boolean> {
+		const target = String(abs ?? "").trim();
+		if (!target) return false;
+		const inst = (await this.ensureModuleInstance("virtual-tree", 8_000)) as
+			| (SubPluginLike & { locatePathInVirtualTree?: (path: string) => Promise<boolean> })
+			| undefined;
+		if (typeof inst?.locatePathInVirtualTree !== "function") return false;
+		try {
+			return (await inst.locatePathInVirtualTree(target)) === true;
+		} catch {
+			return false;
+		}
+	}
+
+	/**
 	 * 按需启动并等待一个模块（后台启动队列可能还没轮到它）。
 	 * 安全模式/已停用/启动失败返回 undefined。
 	 */

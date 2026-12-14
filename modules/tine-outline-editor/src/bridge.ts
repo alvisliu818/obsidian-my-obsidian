@@ -22,6 +22,13 @@ import { kernelCall, onKernelEvent } from "./kernelRegistry";
 import { normalizeShortcutCatalog, normalizeShortcutOverrides, type TineShortcutBinding, type TineShortcutCatalogRow } from "./shortcutCatalog";
 import { renderNewNoteTemplateText } from "../../shared/newNoteTemplate";
 
+/** 页面属性 `tine-link-paths` 的两个圆点动作与存在性检查。 */
+export interface BridgeBlockLinkHost {
+	state(paths: string[]): Promise<unknown>;
+	reveal(path: string): Promise<boolean>;
+	locate(path: string): Promise<boolean>;
+}
+
 export interface BridgeOptions {
   app: App;
   session: string;
@@ -32,6 +39,8 @@ export interface BridgeOptions {
   onError?: (message: string) => void;
   /** `[[...]]` targets that live outside Tine's graph (see TreeLinkService). */
   links?: BridgeLinkHost;
+  /** `tine-link-paths` rows: existence, Explorer and virtual-tree actions. */
+  blockLinks?: BridgeBlockLinkHost;
   /** Whether frontmatter and page properties are kept in sync (default yes). */
   syncProperties?: () => boolean;
   /** Syntax the properties are written back in (default the Obsidian YAML header). */
@@ -328,6 +337,7 @@ export class TineBridge {
   private readonly journalTitleFormat?: () => string;
   private readonly initialPages?: () => string[];
   private readonly onEditorPrefsChange?: (patch: TineEditorPrefsPatch) => void;
+  private readonly blockLinks?: BridgeBlockLinkHost;
 
   constructor(options: BridgeOptions) {
     this.app = options.app;
@@ -347,6 +357,7 @@ export class TineBridge {
     this.journalTitleFormat = options.journalTitleFormat;
     this.initialPages = options.initialPages;
     this.onEditorPrefsChange = options.onEditorPrefsChange;
+    this.blockLinks = options.blockLinks;
     this.hostWindow.addEventListener("message", this.onMessage);
     // PageHost 在内核里写盘后发 page-mail；转换 pre_block 后推给 iframe。
     this.kernelEventOff = onKernelEvent((event) => this.onKernelEvent(event));
@@ -1487,6 +1498,19 @@ export class TineBridge {
       case "page.ready":
         this.pageReadySignal();
         return true;
+      case "blockLink.state": {
+        const paths = (payload as { paths?: unknown })?.paths;
+        if (!Array.isArray(paths) || !this.blockLinks) return [];
+        return this.blockLinks.state(paths.map((path) => String(path ?? "")));
+      }
+      case "blockLink.reveal": {
+        const path = String((payload as { path?: unknown })?.path ?? "");
+        return path && this.blockLinks ? this.blockLinks.reveal(path) : false;
+      }
+      case "blockLink.locate": {
+        const path = String((payload as { path?: unknown })?.path ?? "");
+        return path && this.blockLinks ? this.blockLinks.locate(path) : false;
+      }
       case "external_page_template": {
         const key = String((payload as { key?: unknown })?.key ?? "");
         const text = await this.externalTemplateText(key);
