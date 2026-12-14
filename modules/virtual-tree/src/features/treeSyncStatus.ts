@@ -71,9 +71,10 @@ function hasRightMeta(row: HTMLElement): boolean {
 }
 
 /**
- * Append the small right-aligned dots. `aria-label` feeds Obsidian's own
- * quick tooltip; `title` is deliberately omitted, or the OS adds a second,
- * slower tooltip on top. `data-sync` makes the state inspectable in tests.
+ * Append the small right-aligned dots. The tooltip text lives in
+ * `data-vt-tip` and is painted by the tree's own tooltip layer; `aria-label`
+ * is deliberately not used, or Obsidian adds its black native tooltip on top.
+ * `data-sync` makes the state inspectable in tests.
  */
 export function appendTreeSyncDots(
   row: HTMLElement,
@@ -87,12 +88,12 @@ export function appendTreeSyncDots(
   if (status.lan) badges.push({ kind: "lan", title: "已在局域网同步" });
   if (status.onedrive) badges.push({ kind: "onedrive", title: "已在onedrive同步" });
   if (badges.length === 0) return;
-  // 同步圆点自带 `aria-label` 提示；行级的文件名 title 会让浏览器在
-  // 圆点上再弹一层“external”。名字的完整提示只留在名字本身上。
+  // 同步圆点自带自绘提示；行级 title 会和圆点提示叠成两层。
+  // 名字的完整提示只留在名字本身上。
   const nameEl = row.querySelector<HTMLElement>(".logseq-mount-name");
   if (nameEl && row.hasAttribute("title")) {
-    if (!nameEl.hasAttribute("title")) {
-      nameEl.setAttribute("title", row.getAttribute("title") ?? "");
+    if (!nameEl.hasAttribute("data-vt-tip")) {
+      nameEl.setAttribute("data-vt-tip", row.getAttribute("title") ?? "");
     }
     row.removeAttribute("title");
   }
@@ -111,10 +112,13 @@ export function appendTreeSyncDots(
     const dot = row.createSpan({
       cls: `vault-sync-dot is-${badge.kind}`,
       attr: {
-        "aria-label": badge.title,
+        "data-vt-tip": badge.title,
         "data-sync": badge.kind,
+        role: "img",
       },
     });
+    // 视觉上是 6px 圆点；读屏名称放在视觉隐藏文本里，避免再挂 aria-label。
+    dot.createSpan({ cls: "vt-sr-only", text: badge.title });
     dot.style.marginLeft = !rightMeta && !hadAny && index === 0 ? "auto" : "4px";
   });
 }

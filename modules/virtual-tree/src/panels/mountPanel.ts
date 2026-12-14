@@ -39,6 +39,7 @@ import {
 } from '../features/linkMount';
 import { DestPickerModal } from '../features/moveCopy';
 import { appendTreeSyncDots } from '../features/treeSyncStatus';
+import { TreeTooltip } from '../features/treeTooltip';
 import { allTags, tagById, fileTagIds, pathMatchesTagFilter, colorForTagName, clearLegacyTags } from '../features/tagStore';
 import { normPropKey, propPathKey } from '../features/propTags';
 import { formatTagValue, TAGS_PROP_KEY } from '../../../file-props/src/tags';
@@ -248,6 +249,8 @@ export class MountPanelView extends ItemView {
   private toolbarBarEl: HTMLElement | null = null;
   /** 顶栏自动收起（Abstract Folder 同款：默认收起，鼠标到顶部再展开） */
   private toolbarAutoHide: AutoHideChrome | null = null;
+  /** 面板内统一用插件自绘提示框，避免 Obsidian 黑框与浏览器白框叠层。 */
+  private treeTooltip: TreeTooltip | null = null;
   /** 最近点击/定位的目录(工具栏「新建」的目标;null = 第一个挂载的根) */
   private currentDir: { mount: ExternalMount; abs: string; rel: string } | null = null;
   private readonly onScrollRepaint = (): void => {
@@ -273,6 +276,7 @@ export class MountPanelView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
+    this.treeTooltip = new TreeTooltip(this.contentEl);
     this.render();
     // 属性标签（tags）是异步查询：先按缓存渲染，拉到之后 refreshPropTags 自己
     // 重绘（树行徽标不闪空，daemon 未就绪时下次打开再补）。
@@ -287,6 +291,8 @@ export class MountPanelView extends ItemView {
     this.toolbarBarEl = null;
     this.rowPainters = [];
     this.states.clear();
+    this.treeTooltip?.destroy();
+    this.treeTooltip = null;
   }
 
   /**
@@ -418,7 +424,7 @@ export class MountPanelView extends ItemView {
       const mount = (this.plugin.settings.externalMounts ?? []).find((m) => m.id === fav.mountId);
       const row = listEl.createDiv({ cls: 'logseq-mount-row' });
       row.style.paddingInlineStart = '14px';
-      row.setAttribute('title', fav.name);
+      row.setAttribute('data-vt-tip', fav.name);
       row.createSpan({ cls: 'logseq-mount-name', text: `${fav.isDir ? '📁 ' : ''}${fav.name}` });
       if (!mount) row.createSpan({ cls: 'logseq-mount-flag', text: '挂载已卸载' });
       row.addEventListener('click', () => {
@@ -1660,6 +1666,9 @@ export class MountPanelView extends ItemView {
     // 完成配置加载。每次重绘后启动一个短轮询，模块就绪后自动补点，
     // 不要求用户手动点一下树。
     this.startSyncBadgePoll();
+    // 树里可能有其它模块后补的 title / aria-label（同步圆点、异步标签等）。
+    // 每轮重绘后再收口一次，保证不会漏出宿主的黑框或浏览器白框。
+    this.treeTooltip?.convert(contentEl);
     // 展开态持久化(去抖):每次渲染(含所有展开/收起切换)后序列化当前
     // states,重启后由 scan() 恢复。
     this.persistOpenStates();
@@ -2098,7 +2107,7 @@ export class MountPanelView extends ItemView {
     if (isMergedMount(mount)) {
       const srcCount = mergedSourcePaths(mount).length;
       const badge = head.createSpan({ cls: 'logseq-mount-flag is-merged', text: `合并 ${srcCount} 源` });
-      badge.setAttribute('title', mergedSourcePaths(mount).join('\n'));
+      badge.setAttribute('data-vt-tip', mergedSourcePaths(mount).join('\n'));
     }
     // 「已固定」徽标默认不展示（设置 → 外部挂载 → 显示「已固定」徽标）：
     // pinned 的语义已由"浮到顶部"的位置表达，徽标纯装饰。
@@ -2309,7 +2318,7 @@ export class MountPanelView extends ItemView {
       }),
     );
     const headNameEl = row.createSpan({ cls: 'logseq-mount-name', text: mountDisplayName(mount) });
-    headNameEl.setAttribute('title', mountDisplayName(mount));
+    headNameEl.setAttribute('data-vt-tip', mountDisplayName(mount));
     row.addEventListener('click', (ev) => {
       this.markSelected(row);
       // 同顶层头行：文件挂载的名字一律 = 打开文件（有无子项都一样），
@@ -2642,19 +2651,19 @@ export class MountPanelView extends ItemView {
       // 悬浮显示完整名称放在名字上，不放整行：右侧同步圆点自带提示，
       // 整行 title 会和圆点提示叠成两层。
       const nameEl = row.createSpan({ cls: 'logseq-mount-name', text: node.name });
-      nameEl.setAttribute('title', node.name);
+      nameEl.setAttribute('data-vt-tip', node.name);
       if (node.mergeRoots && node.mergeRoots.length > 1) {
         const badge = row.createSpan({ cls: 'logseq-mount-flag is-merged', text: `合并 ${node.mergeRoots.length}` });
-        badge.setAttribute('title', node.mergeRoots.join('\n'));
+        badge.setAttribute('data-vt-tip', node.mergeRoots.join('\n'));
       }
       if (node.sourceKind === 'remote') {
         const sourceBadge = remoteSourceBadge(node);
         const badge = row.createSpan({ cls: 'logseq-mount-flag is-cloud', text: sourceBadge.text });
-        badge.setAttribute('title', sourceBadge.title);
+        badge.setAttribute('data-vt-tip', sourceBadge.title);
       }
       if (node.shadowed?.length) {
         const badge = row.createSpan({ cls: 'logseq-mount-flag is-shadowed', text: '同名' });
-        badge.setAttribute('title', `被遮盖的同名条目：\n${node.shadowed.join('\n')}`);
+        badge.setAttribute('data-vt-tip', `被遮盖的同名条目：\n${node.shadowed.join('\n')}`);
       }
       if (node.empty) row.createSpan({ cls: 'logseq-mount-flag', text: '空' });
       this.renderTagBadges(row, mount, node);
@@ -2721,15 +2730,15 @@ export class MountPanelView extends ItemView {
       }),
     );
     const nameEl = row.createSpan({ cls: 'logseq-mount-name', text: node.name });
-    nameEl.setAttribute('title', node.name);
+    nameEl.setAttribute('data-vt-tip', node.name);
     if (node.sourceKind === 'remote') {
       const sourceBadge = remoteSourceBadge(node);
       const badge = row.createSpan({ cls: 'logseq-mount-flag is-cloud', text: sourceBadge.text });
-      badge.setAttribute('title', sourceBadge.title);
+      badge.setAttribute('data-vt-tip', sourceBadge.title);
     }
     if (node.shadowed?.length) {
       const badge = row.createSpan({ cls: 'logseq-mount-flag is-shadowed', text: '同名' });
-      badge.setAttribute('title', `被遮盖的同名条目：\n${node.shadowed.join('\n')}`);
+      badge.setAttribute('data-vt-tip', `被遮盖的同名条目：\n${node.shadowed.join('\n')}`);
     }
     // 修改时间（用户 2026-11-20：树显示状态和对应的时间——时间部分落地;
     // 状态(新增/修改)需要基线概念,下轮做）。muted 小字靠右,挤压时隐藏。

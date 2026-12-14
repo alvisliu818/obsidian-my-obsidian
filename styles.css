@@ -4370,7 +4370,8 @@ body.lgp-table-editor-cw-cursor * {
 }
 
 /* 虚拟文档树：参与同步的右对齐小圆点。局域网为绿色，OneDrive 为蓝色。
-   悬浮提示只由 aria-label 提供；透明伪元素扩大命中区域，圆点本身大小不变。 */
+   悬浮提示走插件自绘的 .vault-tree-tooltip；透明伪元素扩大命中区域，
+   圆点本身大小不变。 */
 .vault-sync-dot {
   width: 6px;
   height: 6px;
@@ -4397,6 +4398,44 @@ body.lgp-table-editor-cw-cursor * {
 }
 .tree-item-self .vault-sync-dot {
   margin-left: auto;
+}
+
+/* 虚拟文档树自绘提示框：所有 title / aria-label 都收口到这里，避免
+   Obsidian 的黑框与 Windows 浏览器原生白框同时出现。 */
+.vault-tree-tooltip {
+  position: fixed;
+  z-index: 1000;
+  display: none;
+  max-width: min(360px, calc(100vw - 16px));
+  padding: 5px 9px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+.vault-tree-tooltip.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+.vt-sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
 }
 
 /* ==== 横向滚动条（2026-11-17 用户需求）====
