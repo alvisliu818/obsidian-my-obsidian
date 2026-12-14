@@ -1,6 +1,11 @@
-import { App, Modal, Notice, PluginSettingTab, Setting } from "obsidian";
+import { App, Modal, Notice, PluginSettingTab, Setting, TextComponent } from "obsidian";
 import type TineOutlinePlugin from "./main";
-import type { TineCoreFlag } from "./main";
+import {
+	DEFAULT_GLOBAL_HOTKEY_LINK,
+	DEFAULT_GLOBAL_HOTKEY_LINK_BLOCK,
+	normalizeGlobalHotkey,
+	type TineCoreFlag,
+} from "./main";
 import { normalizeFolders } from "./routing";
 import {
 	formatShortcutInput,
@@ -36,6 +41,8 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 	private shortcutRows: TineShortcutCatalogRow[] = [];
 	private shortcutFilter = "";
 	private shortcutRequest = 0;
+	/** 全局热键状态行；推完配置就地改文字，不整页重画（重画会丢焦点）。 */
+	private hotkeyStatusEl: HTMLElement | null = null;
 
 	constructor(app: App, plugin: TineOutlinePlugin) {
 		super(app, plugin);
@@ -44,6 +51,58 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 	/** Base class types `plugin` as the generic plugin; this module knows better. */
 	private get tine(): TineOutlinePlugin {
 		return this.plugin as TineOutlinePlugin;
+	}
+
+	/**
+	 * 规范化一个组合键、落库、推给内核。
+	 *
+	 * `refresh` 为 false 时不重画设置页——正在输入的时候重画会把焦点弄丢，
+	 * 只有光标离开（或按 Enter）才回填规范写法并刷新状态行。
+	 */
+	private async applyHotkeyField(
+		key: "globalHotkeyLink" | "globalHotkeyLinkBlock",
+		fallback: string,
+		text: TextComponent | null,
+	): Promise<void> {
+		const normalized = normalizeGlobalHotkey(this.tine.settings[key], fallback);
+		this.tine.settings[key] = normalized;
+		if (text && document.activeElement !== text.inputEl) text.setValue(normalized);
+		await this.tine.saveSettings();
+		await this.tine.pushHotkeySetting();
+		this.renderHotkeyStatus();
+	}
+
+	/** 状态行文字：直接反映内核回报，没握手/被占用都写清楚。 */
+	private renderHotkeyStatus(): void {
+		const el = this.hotkeyStatusEl;
+		if (!el) return;
+		if (this.tine.settings.globalHotkeys === false) {
+			el.setText("全局热键：已关闭（内核没有占用任何组合键）。");
+			return;
+		}
+		const status = this.tine.hotkeyStatus;
+		if (!status) {
+			el.setText("全局热键：还没和内核握手，打开一次 Tine 后这里会显示生效状态。");
+			return;
+		}
+		if (status.error) {
+			el.setText(`全局热键：未生效 — ${status.error}`);
+			return;
+		}
+		const line = (
+			label: string,
+			entry?: { accel: string; registered: boolean; error?: string | null },
+		): string => {
+			if (!entry) return `${label}：未知`;
+			return entry.registered
+				? `${label}：${entry.accel} 已生效`
+				: `${label}：${entry.accel} 未生效 — ${entry.error ?? "系统未注册"}`;
+		};
+		el.setText([
+			line("生成文档链接文件", status.link),
+			line("链接到块", status.linkBlock),
+			status.trayReady === false ? "（内核托盘未就绪，热键要等托盘起来才注册）" : "",
+		].filter(Boolean).join(" · "));
 	}
 
 	display(): void {
@@ -122,19 +181,75 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("块链接文件：内核全局快捷键")
 			.setDesc(
-				"开启后常驻内核注册两个系统级热键，Obsidian 在后台也能用：" +
-					"Ctrl+Alt+L = 给当前打开的笔记生成 .tinelink 文档链接文件；" +
-					"Ctrl+Alt+K = 打开块选择器，链接到笔记里的某个块。" +
-					"和别的软件冲突或不想用时关掉，内核会立刻注销这两个热键。" +
-					"Obsidian 内的命令快捷键（Mod+Shift+L / K / J）在「设置 → 快捷键」里单独改。",
+				"开启后常驻内核注册两个系统级热键，Obsidian 在后台也能用：一个给当前页生成 .tinelink 文档链接文件，"
+					+ "一个打开块选择器。组合键可以自己改（写法 Ctrl+Alt+L，支持 Ctrl / Alt / Shift / Win 加字母、"
+					+ "数字、F1–F24、方向键）；和别的软件冲突或不想用时关掉，内核会立刻注销这两个热键。"
+					+ "Obsidian 内的命令快捷键（Mod+Shift+L / K / J）在「设置 → 快捷键」里单独改。",
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.tine.settings.globalHotkeys !== false).onChange(async (value) => {
 					this.tine.settings.globalHotkeys = value;
 					await this.tine.saveSettings();
 					await this.tine.pushHotkeySetting();
+					this.renderHotkeyStatus();
 				}),
 			);
+
+		const hotkeyField = (
+			name: string,
+			desc: string,
+			key: "globalHotkeyLink" | "globalHotkeyLinkBlock",
+			fallback: string,
+		): void => {
+			let timer: number | null = null;
+			new Setting(containerEl)
+				.setName(name)
+				.setDesc(desc)
+				.addText((text) => {
+					text
+						.setPlaceholder(fallback)
+						.setValue(this.tine.settings[key] ?? fallback)
+						.onChange((value) => {
+							this.tine.settings[key] = value;
+							// 边打字边生效：停手 800ms 就推给内核，不用等光标离开。
+							if (timer !== null) window.clearTimeout(timer);
+							timer = window.setTimeout(() => {
+								timer = null;
+								void this.applyHotkeyField(key, fallback, null);
+							}, 800);
+						});
+					const commit = async (): Promise<void> => {
+						if (timer !== null) {
+							window.clearTimeout(timer);
+							timer = null;
+						}
+						await this.applyHotkeyField(key, fallback, text);
+					};
+					text.inputEl.addEventListener("blur", () => void commit());
+					text.inputEl.addEventListener("keydown", (event: KeyboardEvent) => {
+						if (event.key === "Enter") {
+							event.preventDefault();
+							text.inputEl.blur();
+						}
+					});
+				});
+		};
+
+		hotkeyField(
+			"生成文档链接文件",
+			"默认 Ctrl+Alt+L。改完光标离开输入框就生效；被别的软件占用时下面会写明原因。",
+			"globalHotkeyLink",
+			DEFAULT_GLOBAL_HOTKEY_LINK,
+		);
+		hotkeyField(
+			"链接到笔记里的块",
+			"默认 Ctrl+Alt+K。打开块选择器，从当前笔记里挑一个块生成链接文件。",
+			"globalHotkeyLinkBlock",
+			DEFAULT_GLOBAL_HOTKEY_LINK_BLOCK,
+		);
+
+		this.hotkeyStatusEl = containerEl.createDiv({ cls: "tine-hotkey-status" });
+		this.renderHotkeyStatus();
 
 		new Setting(containerEl)
 			.setName("预加载并常驻 Tine 编辑器")

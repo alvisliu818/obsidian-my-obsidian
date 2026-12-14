@@ -158,6 +158,64 @@ export interface TinePluginData {
 	gitCommitPageProps?: boolean;
 	/** 内核托盘菜单/全局热键（Ctrl+Alt+L 生成文档链接、Ctrl+Alt+K 链接到块）是否启用。 */
 	globalHotkeys?: boolean;
+	/** 「生成文档链接文件」的系统级组合键，写法如 Ctrl+Alt+L。 */
+	globalHotkeyLink?: string;
+	/** 「链接到笔记里的块」的系统级组合键，写法如 Ctrl+Alt+K。 */
+	globalHotkeyLinkBlock?: string;
+}
+
+/** 内核回报的全局热键注册结果，设置页拿它显示「是否真的生效」。 */
+export interface TineHotkeyStatus {
+	ok?: boolean;
+	enabled: boolean;
+	trayReady?: boolean;
+	error?: string;
+	link?: { accel: string; registered: boolean; error?: string | null };
+	linkBlock?: { accel: string; registered: boolean; error?: string | null };
+}
+
+/** 两个系统级热键的默认值（和内核里的默认一致）。 */
+export const DEFAULT_GLOBAL_HOTKEY_LINK = "Ctrl+Alt+L";
+export const DEFAULT_GLOBAL_HOTKEY_LINK_BLOCK = "Ctrl+Alt+K";
+
+/** 组合键统一成 `Ctrl+Alt+L` 这种：去空格、常见别名归一；认不出就回默认值。 */
+export function normalizeGlobalHotkey(input: unknown, fallback: string): string {
+	if (typeof input !== "string") return fallback;
+	const parts = input
+		.split("+")
+		.map((part) => part.trim())
+		.filter(Boolean);
+	if (parts.length < 2) return fallback;
+	const mods: string[] = [];
+	for (const part of parts.slice(0, -1)) {
+		switch (part.toLowerCase()) {
+			case "ctrl":
+			case "control":
+			case "ctl":
+				if (!mods.includes("Ctrl")) mods.push("Ctrl");
+				break;
+			case "alt":
+				if (!mods.includes("Alt")) mods.push("Alt");
+				break;
+			case "shift":
+				if (!mods.includes("Shift")) mods.push("Shift");
+				break;
+			case "win":
+			case "meta":
+			case "cmd":
+			case "super":
+				if (!mods.includes("Win")) mods.push("Win");
+				break;
+			default:
+				return fallback;
+		}
+	}
+	if (mods.length === 0) return fallback;
+	const key = parts[parts.length - 1];
+	const keyLabel = key.length === 1
+		? key.toUpperCase()
+		: key.charAt(0).toUpperCase() + key.slice(1).toLowerCase();
+	return [...["Ctrl", "Alt", "Shift", "Win"].filter((mod) => mods.includes(mod)), keyLabel].join("+");
 }
 
 export default class TineOutlinePlugin extends Plugin {
@@ -179,7 +237,12 @@ export default class TineOutlinePlugin extends Plugin {
 		gitCommitFolders: [],
 		gitCommitPageProps: true,
 		globalHotkeys: true,
+		globalHotkeyLink: DEFAULT_GLOBAL_HOTKEY_LINK,
+		globalHotkeyLinkBlock: DEFAULT_GLOBAL_HOTKEY_LINK_BLOCK,
 	};
+
+	/** 内核最近一次回报的热键注册结果；设置页用它显示「是否真的生效」。 */
+	hotkeyStatus: TineHotkeyStatus | null = null;
 
 	/** `[[...]]` targets outside Tine's own graph (attachments, mounts). */
 	readonly treeLinks = new TreeLinkService(this);
@@ -585,6 +648,11 @@ export default class TineOutlinePlugin extends Plugin {
 			gitCommitFolders: normalizeGitFolders(raw?.gitCommitFolders),
 			gitCommitPageProps: raw?.gitCommitPageProps !== false,
 			globalHotkeys: raw?.globalHotkeys !== false,
+			globalHotkeyLink: normalizeGlobalHotkey(raw?.globalHotkeyLink, DEFAULT_GLOBAL_HOTKEY_LINK),
+			globalHotkeyLinkBlock: normalizeGlobalHotkey(
+				raw?.globalHotkeyLinkBlock,
+				DEFAULT_GLOBAL_HOTKEY_LINK_BLOCK,
+			),
 			tineEditor: {
 				spellcheck: editor.spellcheck !== false,
 				spellcheckLanguages: typeof editor.spellcheckLanguages === "string"
@@ -624,6 +692,8 @@ export default class TineOutlinePlugin extends Plugin {
 			gitCommitFolders: normalizeGitFolders(this.settings.gitCommitFolders),
 			gitCommitPageProps: this.settings.gitCommitPageProps !== false,
 			globalHotkeys: this.settings.globalHotkeys !== false,
+			globalHotkeyLink: this.settings.globalHotkeyLink ?? DEFAULT_GLOBAL_HOTKEY_LINK,
+			globalHotkeyLinkBlock: this.settings.globalHotkeyLinkBlock ?? DEFAULT_GLOBAL_HOTKEY_LINK_BLOCK,
 			tineEditor: this.editorPrefs(),
 		});
 	}
@@ -1514,13 +1584,55 @@ export default class TineOutlinePlugin extends Plugin {
 		return this.kernelHost !== null;
 	}
 
-	/** 把「全局快捷键」开关推给内核：关掉就注销 RegisterHotKey，不抢组合键。 */
-	async pushHotkeySetting(): Promise<void> {
-		if (!this.kernelHost) return;
+	/**
+	 * 把「全局快捷键」开关和两个组合键推给内核：内核在托盘窗口线程里注销旧的、
+	 * 注册新的，并把「是否真的注册上」回给我们（被别的软件占用时会带回原因）。
+	 */
+	async pushHotkeySetting(): Promise<TineHotkeyStatus | null> {
+		if (!this.kernelHost) return null;
 		try {
-			await kernelCall("hotkeys", { enabled: this.settings.globalHotkeys !== false }, 5000);
+			// 直接用宿主 call：组合键写错时内核会回 ok:false + error，这里要拿到原文，
+			// 不能走 kernelCall（它会把 ok:false 抛成异常）。
+			const reply = await this.kernelHost.call(
+				"hotkeys",
+				{
+					enabled: this.settings.globalHotkeys !== false,
+					link: this.settings.globalHotkeyLink ?? DEFAULT_GLOBAL_HOTKEY_LINK,
+					linkBlock: this.settings.globalHotkeyLinkBlock ?? DEFAULT_GLOBAL_HOTKEY_LINK_BLOCK,
+				},
+				8000,
+			);
+			const status = reply as unknown as TineHotkeyStatus;
+			this.hotkeyStatus = status;
+			this.kernelLog(
+				`hotkeys ${status.enabled ? "on" : "off"} link=${status.link?.accel ?? "?"}`
+					+ `(${status.link?.registered ? "ok" : status.link?.error ?? "off"})`
+					+ ` block=${status.linkBlock?.accel ?? "?"}`
+					+ `(${status.linkBlock?.registered ? "ok" : status.linkBlock?.error ?? "off"})`,
+			);
+			if (!status.enabled) return status;
+			if (status.error) {
+				new Notice(`全局快捷键未生效：${status.error}`);
+			} else if (status.link?.error || status.linkBlock?.error) {
+				const detail = status.link?.error
+					? `「生成文档链接文件」${status.link.error}`
+					: `「链接到块」${status.linkBlock?.error ?? ""}`;
+				new Notice(`全局快捷键未生效：${detail}`);
+			}
+			return status;
 		} catch (error) {
 			this.kernelLog(`push hotkeys failed ${String(error)}`);
+			return null;
+		}
+	}
+
+	/** 设置页开着时，热键结果变化后重画一遍，让状态行跟内核回报对齐。 */
+	refreshHotkeySettings(): void {
+		const setting = (this.app as unknown as {
+			setting?: { pluginTabs?: Array<{ plugin?: unknown; display?: () => void }> };
+		}).setting;
+		for (const tab of setting?.pluginTabs ?? []) {
+			if (tab.plugin === this && typeof tab.display === "function") tab.display();
 		}
 	}
 

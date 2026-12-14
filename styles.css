@@ -98633,3 +98633,11 @@ body .popover.hover-editor .view-content {
   color: var(--text-accent);
 }
 /* ==================== end Tine block-link picker / kernel log ==================== */
+
+/* 设置页：全局热键状态行 */
+.tine-hotkey-status {
+  margin: -4px 0 18px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  white-space: pre-wrap;
+}

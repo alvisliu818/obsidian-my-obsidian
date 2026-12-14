@@ -164,10 +164,18 @@ impl TineRuntime {
             }),
             "config.set" => self.config_set(body),
             "hotkeys" => {
-                let enabled = body.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+                let enabled = body.get("enabled").and_then(Value::as_bool);
+                let link = body.get("link").and_then(Value::as_str);
+                let link_block = body.get("linkBlock").and_then(Value::as_str);
                 #[cfg(windows)]
-                crate::tray::set_hotkeys_enabled(enabled);
-                json!({ "ok": true, "enabled": enabled })
+                {
+                    crate::tray::configure_hotkeys(enabled, link, link_block)
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = (link, link_block);
+                    json!({ "ok": true, "enabled": enabled.unwrap_or(true), "supported": false })
+                }
             }
             "page" => self.page(body),
             "pageByPath" => self.page_by_path(body),

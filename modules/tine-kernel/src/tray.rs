@@ -6,7 +6,7 @@
 
 #![cfg(windows)]
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::http_index::broadcast_raw;
@@ -27,7 +27,8 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+    RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+    MOD_SHIFT, MOD_WIN,
 };
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
@@ -48,11 +49,172 @@ static TRAY_HWND: AtomicU64 = AtomicU64::new(0);
 static TRAY_CUSTOM_ICON: AtomicU64 = AtomicU64::new(0);
 /// 托盘窗口句柄（热键注册用）；0 表示托盘线程还没建好窗口。
 static HOTKEY_HWND: AtomicU64 = AtomicU64::new(0);
-/// 全局热键开关：插件设置里可关，关掉就注销，不跟其它软件抢组合键。
-static HOTKEYS_ENABLED: AtomicBool = AtomicBool::new(true);
+/// 两个全局热键的配置与注册结果；插件设置里可改组合键、可整体关掉。
+static HOTKEYS: OnceLock<Mutex<HotkeyConfig>> = OnceLock::new();
 static INDEX_WRITER: OnceLock<Mutex<Arc<Mutex<IndexWriter>>>> = OnceLock::new();
 static INDEX_CLIENTS: OnceLock<Arc<Mutex<Vec<std::net::TcpStream>>>> = OnceLock::new();
 static VAULT: OnceLock<Mutex<String>> = OnceLock::new();
+
+/// 一个组合键：Windows 的修饰位 + 虚拟键码 + 展示用的规范写法。
+#[derive(Clone)]
+struct HotkeySpec {
+    mods: u32,
+    vk: u32,
+    label: String,
+}
+
+#[derive(Clone, Default)]
+struct HotkeyStatus {
+    registered: bool,
+    error: Option<String>,
+}
+
+struct HotkeyConfig {
+    enabled: bool,
+    link: HotkeySpec,
+    link_block: HotkeySpec,
+    link_status: HotkeyStatus,
+    link_block_status: HotkeyStatus,
+    /// 每次在托盘线程真正注册/注销后 +1，HTTP 线程靠它确认改完没有。
+    applied: u64,
+}
+
+fn hotkeys() -> &'static Mutex<HotkeyConfig> {
+    HOTKEYS.get_or_init(|| {
+        Mutex::new(HotkeyConfig {
+            enabled: true,
+            link: parse_accel(DEFAULT_LINK).unwrap_or(HotkeySpec {
+                mods: 0,
+                vk: 0,
+                label: DEFAULT_LINK.to_string(),
+            }),
+            link_block: parse_accel(DEFAULT_LINK_BLOCK).unwrap_or(HotkeySpec {
+                mods: 0,
+                vk: 0,
+                label: DEFAULT_LINK_BLOCK.to_string(),
+            }),
+            link_status: HotkeyStatus::default(),
+            link_block_status: HotkeyStatus::default(),
+            applied: 0,
+        })
+    })
+}
+
+const DEFAULT_LINK: &str = "Ctrl+Alt+L";
+const DEFAULT_LINK_BLOCK: &str = "Ctrl+Alt+K";
+
+fn virtual_key(name: &str) -> Option<u32> {
+    let lower = name.to_ascii_lowercase();
+    match lower.as_str() {
+        "space" => return Some(0x20),
+        "enter" | "return" => return Some(0x0D),
+        "tab" => return Some(0x09),
+        "esc" | "escape" => return Some(0x1B),
+        "backspace" | "back" => return Some(0x08),
+        "delete" | "del" => return Some(0x2E),
+        "insert" | "ins" => return Some(0x2D),
+        "home" => return Some(0x24),
+        "end" => return Some(0x23),
+        "pageup" | "pgup" => return Some(0x21),
+        "pagedown" | "pgdn" | "pgdown" => return Some(0x22),
+        "up" => return Some(0x26),
+        "down" => return Some(0x28),
+        "left" => return Some(0x25),
+        "right" => return Some(0x27),
+        _ => {}
+    }
+    if let Some(rest) = lower.strip_prefix('f') {
+        if let Ok(index) = rest.parse::<u32>() {
+            if (1..=24).contains(&index) {
+                return Some(0x70 + index - 1);
+            }
+        }
+    }
+    let mut chars = name.chars();
+    let first = chars.next()?;
+    if chars.next().is_some() {
+        return None;
+    }
+    if first.is_ascii_alphanumeric() {
+        return Some(first.to_ascii_uppercase() as u32);
+    }
+    None
+}
+
+fn key_name(vk: u32) -> String {
+    match vk {
+        0x20 => "Space".into(),
+        0x0D => "Enter".into(),
+        0x09 => "Tab".into(),
+        0x1B => "Esc".into(),
+        0x08 => "Backspace".into(),
+        0x2E => "Delete".into(),
+        0x2D => "Insert".into(),
+        0x24 => "Home".into(),
+        0x23 => "End".into(),
+        0x21 => "PageUp".into(),
+        0x22 => "PageDown".into(),
+        0x26 => "Up".into(),
+        0x28 => "Down".into(),
+        0x25 => "Left".into(),
+        0x27 => "Right".into(),
+        0x70..=0x87 => format!("F{}", vk - 0x70 + 1),
+        vk if (b'A' as u32..=b'Z' as u32).contains(&vk) => (vk as u8 as char).to_string(),
+        vk if (b'0' as u32..=b'9' as u32).contains(&vk) => (vk as u8 as char).to_string(),
+        other => format!("0x{other:02X}"),
+    }
+}
+
+/// 解析 `Ctrl+Alt+L` 这类写法；修饰键顺序无关，大小写不敏感。
+fn parse_accel(text: &str) -> Result<HotkeySpec, String> {
+    let raw = text.trim();
+    if raw.is_empty() {
+        return Err("快捷键不能为空".to_string());
+    }
+    let parts: Vec<&str> = raw
+        .split('+')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    let (key_part, mod_parts) = match parts.split_last() {
+        Some(split) => split,
+        None => return Err(format!("无法识别的快捷键：{raw}")),
+    };
+    let mut mods = 0u32;
+    for part in mod_parts {
+        match part.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" | "ctl" => mods |= MOD_CONTROL.0,
+            "alt" => mods |= MOD_ALT.0,
+            "shift" => mods |= MOD_SHIFT.0,
+            "win" | "meta" | "cmd" | "super" => mods |= MOD_WIN.0,
+            other => return Err(format!("不认识的修饰键：{other}")),
+        }
+    }
+    let vk =
+        virtual_key(key_part).ok_or_else(|| format!("不认识的按键：{key_part}（可用字母、数字、F1–F24 或方向键等）"))?;
+    let mut label = String::new();
+    for (bit, name) in [
+        (MOD_CONTROL.0, "Ctrl"),
+        (MOD_ALT.0, "Alt"),
+        (MOD_SHIFT.0, "Shift"),
+        (MOD_WIN.0, "Win"),
+    ] {
+        if mods & bit != 0 {
+            if !label.is_empty() {
+                label.push('+');
+            }
+            label.push_str(name);
+        }
+    }
+    if !label.is_empty() {
+        label.push('+');
+    }
+    label.push_str(&key_name(vk));
+    if mods == 0 && !(0x70..=0x87).contains(&vk) {
+        return Err(format!("{raw} 至少需要一个修饰键（Ctrl / Alt / Shift / Win）"));
+    }
+    Ok(HotkeySpec { mods, vk, label })
+}
 
 /// 打开库时记录路径；托盘提示显示库名。
 pub fn set_vault(dir: impl Into<String>) {
@@ -101,40 +263,178 @@ fn trigger_link(action: &str) {
     }
 }
 
-/// 按当前开关注册/注销两个全局热键（Ctrl+Alt+L / Ctrl+Alt+K）。
+/// 按当前配置注销旧键、注册新键（只能在托盘窗口线程里调）。
 unsafe fn apply_hotkeys(hwnd: HWND) {
     if hwnd.0.is_null() {
         return;
     }
-    if HOTKEYS_ENABLED.load(Ordering::Relaxed) {
-        for (id, key) in [(HOTKEY_LINK, b'L'), (HOTKEY_LINK_BLOCK, b'K')] {
-            if let Err(error) = RegisterHotKey(hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, key as u32) {
-                eprintln!("[tine-kernel] RegisterHotKey {id} failed: {error}");
-            }
-        }
+    let mut guard = match hotkeys().lock() {
+        Ok(guard) => guard,
+        Err(_) => return,
+    };
+    for id in [HOTKEY_LINK, HOTKEY_LINK_BLOCK] {
+        let _ = UnregisterHotKey(hwnd, id);
+    }
+    guard.link_status = HotkeyStatus::default();
+    guard.link_block_status = HotkeyStatus::default();
+    if guard.enabled {
+        let link = guard.link.clone();
+        let link_block = guard.link_block.clone();
+        guard.link_status = register_one(hwnd, HOTKEY_LINK, &link);
+        guard.link_block_status = register_one(hwnd, HOTKEY_LINK_BLOCK, &link_block);
+    }
+    guard.applied = guard.applied.wrapping_add(1);
+    eprintln!(
+        "[tine-kernel] hotkeys applied: enabled={} link={}({}) linkBlock={}({})",
+        guard.enabled,
+        guard.link.label,
+        status_text(&guard.link_status),
+        guard.link_block.label,
+        status_text(&guard.link_block_status)
+    );
+}
+
+fn status_text(status: &HotkeyStatus) -> String {
+    if status.registered {
+        "已注册".to_string()
+    } else if let Some(error) = &status.error {
+        format!("失败：{error}")
     } else {
-        for id in [HOTKEY_LINK, HOTKEY_LINK_BLOCK] {
-            let _ = UnregisterHotKey(hwnd, id);
+        "未启用".to_string()
+    }
+}
+
+unsafe fn register_one(hwnd: HWND, id: i32, spec: &HotkeySpec) -> HotkeyStatus {
+    if spec.vk == 0 {
+        return HotkeyStatus {
+            registered: false,
+            error: Some("组合键无效".to_string()),
+        };
+    }
+    match RegisterHotKey(hwnd, id, HOT_KEY_MODIFIERS(spec.mods | MOD_NOREPEAT.0), spec.vk) {
+        Ok(()) => HotkeyStatus {
+            registered: true,
+            error: None,
+        },
+        Err(error) => {
+            // 1409 = ERROR_HOTKEY_ALREADY_REGISTERED
+            let code = error.code().0 as u32;
+            let reason = if code & 0xFFFF == 1409 {
+                "已被其它程序（或本程序另一个实例）占用".to_string()
+            } else {
+                format!("系统拒绝注册（{error}）")
+            };
+            eprintln!("[tine-kernel] RegisterHotKey {id} ({}) failed: {reason}", spec.label);
+            HotkeyStatus {
+                registered: false,
+                error: Some(reason),
+            }
         }
     }
 }
 
-/// 插件设置改「全局快捷键」时调用。
+/// 插件设置改「全局快捷键」时调用：可改开关，也可改两个组合键。
 ///
-/// `RegisterHotKey/UnregisterHotKey` 都绑定注册时的线程，HTTP 线程不能直接注销；
-/// 这里只改开关，再把一条消息投给托盘窗口线程，让它在自己线程里注册/注销。
-pub fn set_hotkeys_enabled(enabled: bool) {
-    HOTKEYS_ENABLED.store(enabled, Ordering::Relaxed);
-    let hwnd = HOTKEY_HWND.load(Ordering::Relaxed);
-    if hwnd == 0 {
-        return;
+/// `RegisterHotKey/UnregisterHotKey` 都绑定注册时的线程，HTTP 线程不能直接动，
+/// 所以这里只更新配置，再把一条消息投给托盘窗口线程，让它在自己线程里重新注册。
+pub fn configure_hotkeys(
+    enabled: Option<bool>,
+    link: Option<&str>,
+    link_block: Option<&str>,
+) -> serde_json::Value {
+    let mut guard = match hotkeys().lock() {
+        Ok(guard) => guard,
+        Err(_) => return serde_json::json!({ "ok": false, "error": "热键配置不可用" }),
+    };
+    if let Some(enabled) = enabled {
+        guard.enabled = enabled;
     }
-    let handle: HWND = unsafe { std::mem::transmute::<u64, HWND>(hwnd) };
-    unsafe {
-        let flag = if enabled { 1 } else { 0 };
-        if let Err(error) = PostMessageW(handle, WM_APP + 2, WPARAM(flag), LPARAM(0)) {
-            eprintln!("[tine-kernel] post hotkey toggle failed: {error}");
+    if let Some(link) = link {
+        match parse_accel(link) {
+            Ok(spec) => guard.link = spec,
+            Err(error) => {
+                return serde_json::json!({
+                    "ok": false,
+                    "error": format!("生成文档链接文件：{error}"),
+                    "enabled": guard.enabled,
+                })
+            }
         }
+    }
+    if let Some(link_block) = link_block {
+        match parse_accel(link_block) {
+            Ok(spec) => guard.link_block = spec,
+            Err(error) => {
+                return serde_json::json!({
+                    "ok": false,
+                    "error": format!("链接到块：{error}"),
+                    "enabled": guard.enabled,
+                })
+            }
+        }
+    }
+    let before = guard.applied;
+    let enabled_now = guard.enabled;
+    drop(guard);
+
+    let hwnd = HOTKEY_HWND.load(Ordering::Relaxed);
+    if hwnd != 0 {
+        let handle: HWND = unsafe { std::mem::transmute::<u64, HWND>(hwnd) };
+        unsafe {
+            if let Err(error) = PostMessageW(handle, WM_APP + 2, WPARAM(0), LPARAM(0)) {
+                eprintln!("[tine-kernel] post hotkey apply failed: {error}");
+            }
+        }
+        // 等托盘线程真正注册完（一般几毫秒），好把「是否生效」如实回给设置页。
+        for _ in 0..20 {
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            if let Ok(guard) = hotkeys().lock() {
+                if guard.applied != before {
+                    break;
+                }
+            }
+        }
+    }
+
+    let guard = match hotkeys().lock() {
+        Ok(guard) => guard,
+        Err(_) => return serde_json::json!({ "ok": false, "error": "热键配置不可用" }),
+    };
+    let link_registered = guard.link_status.registered;
+    let block_registered = guard.link_block_status.registered;
+    let ok = if enabled_now {
+        link_registered && block_registered
+    } else {
+        true
+    };
+    serde_json::json!({
+        "ok": ok,
+        "enabled": enabled_now,
+        "trayReady": hwnd != 0,
+        "link": {
+            "accel": guard.link.label,
+            "registered": link_registered,
+            "error": guard.link_status.error,
+        },
+        "linkBlock": {
+            "accel": guard.link_block.label,
+            "registered": block_registered,
+            "error": guard.link_block_status.error,
+        },
+    })
+}
+
+/// 托盘菜单里显示的加速键文案（未启用时提示已关闭）。
+fn hotkey_hint(pick: fn(&HotkeyConfig) -> &HotkeySpec) -> String {
+    match hotkeys().lock() {
+        Ok(guard) => {
+            if guard.enabled {
+                pick(&guard).label.clone()
+            } else {
+                "未启用".to_string()
+            }
+        }
+        Err(_) => String::new(),
     }
 }
 
@@ -199,8 +499,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_OPEN, PCWSTR(wide("打开 Obsidian").as_ptr()));
                     let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_SYNC, PCWSTR(wide("增量索引").as_ptr()));
                     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-                    let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_LINK, PCWSTR(wide("生成文档链接文件\tCtrl+Alt+L").as_ptr()));
-                    let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_LINK_BLOCK, PCWSTR(wide("链接到笔记里的块…\tCtrl+Alt+K").as_ptr()));
+                    let link_label = format!("生成文档链接文件\t{}", hotkey_hint(|cfg| &cfg.link));
+                    let block_label = format!("链接到笔记里的块…\t{}", hotkey_hint(|cfg| &cfg.link_block));
+                    let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_LINK, PCWSTR(wide(&link_label).as_ptr()));
+                    let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_LINK_BLOCK, PCWSTR(wide(&block_label).as_ptr()));
                     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
                     let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_EXIT, PCWSTR(wide("退出内核").as_ptr()));
                     let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_EXIT_ALL, PCWSTR(wide("退出内核并退出 Obsidian").as_ptr()));
@@ -289,9 +591,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             }
             LRESULT(0)
         }
-        // 插件改了「全局快捷键」开关：在本线程真正注册/注销。
+        // 插件改了「全局快捷键」开关或组合键：在本线程重新注册。
         m if m == WM_APP + 2 => {
-            HOTKEYS_ENABLED.store(wparam.0 != 0, Ordering::Relaxed);
             apply_hotkeys(hwnd);
             LRESULT(0)
         }
@@ -370,4 +671,32 @@ pub fn spawn_index(
     let _ = INDEX_CLIENTS.set(clients);
     set_vault(vault);
     spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_common_accelerators() {
+        let spec = parse_accel("ctrl + alt + l").expect("parse l");
+        assert_eq!(spec.vk, b'L' as u32);
+        assert_ne!(spec.mods & MOD_CONTROL.0, 0);
+        assert_ne!(spec.mods & MOD_ALT.0, 0);
+        assert_eq!(spec.label, "Ctrl+Alt+L");
+    }
+
+    #[test]
+    fn parses_function_and_named_keys() {
+        assert_eq!(parse_accel("Shift+F5").expect("f5").vk, 0x74);
+        assert_eq!(parse_accel("Ctrl+Space").expect("space").vk, 0x20);
+        assert_eq!(parse_accel("Win+Alt+Left").expect("left").vk, 0x25);
+    }
+
+    #[test]
+    fn rejects_unknown_and_bare_keys() {
+        assert!(parse_accel("Ctrl+Foo").is_err());
+        assert!(parse_accel("L").is_err());
+        assert!(parse_accel("").is_err());
+    }
 }

@@ -115,12 +115,17 @@ Cmd/Ctrl+点击、中键会在新标签页打开。
 | --- | --- |
 | Obsidian 命令 | 见上；默认键位 `Mod+Shift+L`（整页）、`Mod+Shift+K`（选块） |
 | 文件树右键 | 「生成块链接文件」「链接到笔记里的块…」 |
-| 系统全局 | 内核托盘菜单两项；全局热键 `Ctrl+Alt+L` / `Ctrl+Alt+K`，可在设置里关掉 |
+| 系统全局 | 内核托盘菜单两项；全局热键默认 `Ctrl+Alt+L` / `Ctrl+Alt+K`，可改、可关（见下） |
 
 内核托盘这两项不写文件，只把 `obsidian://tine-block-link?action=create|pick-block[&page=…]` 交给
 Obsidian，由插件决定落点（`page` 指定的页，否则当前活动的 md 页）。全局热键注册在托盘窗口线程，插件设置
-「块链接文件：内核全局快捷键」改开关后经 `tine.hotkeys` op 投递到那个线程真正注册/注销——HTTP 线程直接
-`UnregisterHotKey` 不会生效（系统要求注销与注册同线程）。
+「块链接文件：内核全局快捷键」里的开关和两个组合键经 `tine.hotkeys` op 投递到那个线程真正注册/注销——
+HTTP 线程直接 `UnregisterHotKey` 不会生效（系统要求注销与注册同线程）。
+
+**改组合键**：设置页两个输入框，写法 `Ctrl+Alt+L`（修饰键 Ctrl / Alt / Shift / Win，按键可以是字母、数字、
+F1–F24、方向键、Space/Enter/Esc 等）；停手 800ms 或按 Enter / 光标离开就生效，写错会回退到默认并提示。
+下面那行状态直接读内核回报：`生成文档链接文件：Ctrl+Alt+L 已生效 · 链接到块：Ctrl+Alt+K 已生效`；
+被别的软件占用时显示「未生效 — 已被其它程序（或本程序另一个实例）占用」，可以立刻换个组合键。
 
 **内核日志流**：命令「Tine：打开内核日志流」（默认 `Mod+Shift+J`）开一个侧栏视图，把内核 SSE 事件
 （`page-mail` 等）和 `kernel-selftest.log` 尾部合在一列里滚动显示，可暂停/继续、清空显示、直接打开日志
