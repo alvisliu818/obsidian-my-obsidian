@@ -173,6 +173,31 @@ export default class TrashPlugin extends Plugin {
 		let removed = 0;
 		let skipped = 0;
 		for (const move of entry.manifest.moves ?? []) {
+			if (/^([A-Za-z]:[\\/]|\/)/.test(move.from)) {
+				// 库外文件（局域网同步的库外共享根）：按绝对路径原路搬回。
+				try {
+					const fs = await import("node:fs");
+					const path = await import("node:path");
+					const adapterAny = adapter as unknown as { getBasePath?: () => string; basePath?: string };
+					const base = adapterAny.getBasePath?.() ?? adapterAny.basePath ?? "";
+					const source = path.join(base, move.to);
+					if (!fs.existsSync(source)) {
+						skipped++;
+						continue;
+					}
+					if (fs.existsSync(move.from)) {
+						skipped++;
+						continue;
+					}
+					fs.mkdirSync(path.dirname(move.from), { recursive: true });
+					fs.renameSync(source, move.from);
+					restored++;
+				} catch (e) {
+					console.warn("[trash] restore external failed", move.from, e);
+					skipped++;
+				}
+				continue;
+			}
 			if (!(await adapter.exists(move.to))) {
 				skipped++;
 				continue;

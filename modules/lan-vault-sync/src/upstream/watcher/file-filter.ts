@@ -84,6 +84,8 @@ export class FileFilter {
 
   /** Ignored: in an ignored path, or outside the folder this device syncs. */
   shouldIgnore(filePath: string): boolean {
+    // 插件回收站永远不同步：删文件是搬进 `_trash`，不能再传给对端。
+    if (filePath === '_trash' || filePath.startsWith('_trash/')) return true;
     if (!inScope(filePath, this.scope)) return true;
     if (this.extraIgnored.some((prefix) => filePath === prefix || filePath.startsWith(prefix))) return true;
     return this.ignoredPaths.some(pattern => {

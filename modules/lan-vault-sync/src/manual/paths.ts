@@ -6,7 +6,7 @@
  * proved it stays under the configured share root.
  */
 
-const INTERNAL_SEGMENTS = new Set([".obsidian", ".git", ".trash", "node_modules"]);
+const INTERNAL_SEGMENTS = new Set([".obsidian", ".git", ".trash", "_trash", "node_modules"]);
 const INTERNAL_PREFIXES = [".lansync-part-", ".lansync-upload-"];
 
 export function normalizeVaultRel(value: string): string {

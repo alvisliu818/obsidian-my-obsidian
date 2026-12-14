@@ -75,5 +75,6 @@ export function sourceLabel(source: string): string {
 	if (source === "vault-lint") return "巡检修复";
 	if (source === "time-machine") return "冲突合并";
 	if (source === "plugin-data") return "孤儿数据";
+	if (source === "lan-sync") return "局域网同步";
 	return source || "其他";
 }

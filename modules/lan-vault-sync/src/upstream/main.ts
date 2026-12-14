@@ -39,6 +39,7 @@ import { chooseStrategySide } from "./sync/unsynced-strategy";
 import { SyncLogView } from "./ui/sync-log-view";
 import { SyncHistoryView } from "./ui/sync-history-view";
 import { SyncScopeView } from "./ui/sync-scope-view";
+import { archiveVaultFile } from "../trash-archive";
 import { SyncHistoryService } from "./history/sync-history-service";
 import { buildSyncScopeTree } from "./sync/scope-tree";
 import { FileFilter, normalizeAllowedExtensions } from "./watcher/file-filter";
@@ -599,7 +600,7 @@ export default class LANSyncPlugin extends Plugin {
       syncLogService: this.syncLogService!,
       workspace: this.app.workspace,
       external: this.external ?? undefined,
-      trash: (file) => this.app.fileManager.trashFile(file),
+      trash: (file) => archiveVaultFile(this.app, file, "局域网同步：对端删除"),
     });
     setLogSink(this.coordinator.eventLog);
     this.syncLogService?.setVersionStore(this.coordinator.versionStore);

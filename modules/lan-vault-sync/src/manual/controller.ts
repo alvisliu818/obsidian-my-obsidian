@@ -27,6 +27,7 @@ import {
   type LanSyncSettings,
   type LanTask,
 } from "./types";
+import { archiveAbsPath } from "../trash-archive";
 import { generateToken, messageOf, normalizeBaseUrl } from "./util";
 
 export interface LanSyncHost {
@@ -150,6 +151,10 @@ export class LanSyncController {
       port: this.settings.serverPort,
       token: this.settings.serverToken,
       getShares: () => this.currentShares(base),
+      trash: async (absPath) => {
+        await archiveAbsPath(this.host.app, absPath, "局域网同步：对端删除");
+        return true;
+      },
       log: (message) => console.info(`[easy-sync:lan] ${message}`),
     });
     await this.server.start();
@@ -291,7 +296,7 @@ export class LanSyncController {
     await this.load();
     const localRoot = normalizeRoot(task.localRoot);
     if (isInternalRel(localRoot) && localRoot) {
-      throw new Error("不能同步 .obsidian/.git/.trash 等内部目录");
+      throw new Error("不能同步 .obsidian/.git/.trash/_trash 等内部目录");
     }
     if (!task.remoteRootId) throw new Error("请先测试连接并选择对端共享根");
     const remoteUrl = normalizeBaseUrl(task.remoteUrl);

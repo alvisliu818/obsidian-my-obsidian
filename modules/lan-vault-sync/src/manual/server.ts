@@ -36,6 +36,8 @@ export interface LanSyncServerOptions {
   port: number;
   token: string;
   getShares: () => LanServerShare[];
+  /** 删除前把文件收进插件回收站；返回 false/抛错时拒绝删除，不再直接 unlink。 */
+  trash?: (absPath: string, rel: string) => Promise<boolean>;
   log?: (message: string) => void;
 }
 
@@ -365,9 +367,22 @@ export class LanSyncServer {
           return;
         }
         try {
-          fs.unlinkSync(full);
+          if (!fs.existsSync(full)) {
+            this.respond(res, 200, { ok: true });
+            return;
+          }
+          if (this.options.trash) {
+            const archived = await this.options.trash(full, rel);
+            if (!archived) throw new Error("移入回收站失败");
+          } else {
+            fs.unlinkSync(full);
+          }
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          if (!this.options.trash && (error as NodeJS.ErrnoException).code === "ENOENT") {
+            this.respond(res, 200, { ok: true });
+            return;
+          }
+          throw error;
         }
         this.respond(res, 200, { ok: true });
       } catch (error) {
