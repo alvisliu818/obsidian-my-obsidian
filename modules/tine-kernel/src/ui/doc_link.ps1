@@ -244,7 +244,8 @@ function New-LinkFile {
     try {
         Set-Status "正在生成链接文件…"
         $data = Invoke-Kernel "tine.linkfile.create" $payload
-        $file = [string]$data.path
+        # path 是库内相对路径，Set-Clipboard 需要绝对路径；内核同时回 abs。
+        $file = if ($data.abs) { [string]$data.abs } else { [string]$data.path }
         $copied = Copy-FileToClipboard $file
         $message = if ($copied) {
             "已生成并复制链接文件：{0}（到目标文件夹 Ctrl+V 粘贴）" -f $file
