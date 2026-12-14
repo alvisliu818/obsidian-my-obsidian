@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
 	MAX_BLOCK_LINKS,
 	blockLinkFileName,
+	blockLinkFileNameForBlock,
+	blockLinkPathForBlock,
 	buildBlockLinkContent,
 	formatLinkStamp,
 	isBlockLinkPath,
@@ -9,6 +11,7 @@ import {
 	linkDirName,
 	mergeLinkLocations,
 	parseBlockLinkContent,
+	sanitizeBlockId,
 	siblingBlockLinkPath,
 	splitLinkLocations,
 } from "../src/blockLinkFormat";
@@ -49,6 +52,29 @@ describe("块链接文件内容", () => {
 	it("空内容不炸，page 为空串", () => {
 		expect(parseBlockLinkContent("").page).toBe("");
 		expect(parseBlockLinkContent("[TineBlockLink]\r\n").page).toBe("");
+	});
+
+	it("块摘要 blocktext 能写能读", () => {
+		const text = buildBlockLinkContent(
+			{ page: "a/索引.md", block: "t-1a2b3c4d", blockText: "第一段正文" },
+			1_765_000_000_000,
+		);
+		expect(text).toContain("blocktext=第一段正文");
+		const parsed = parseBlockLinkContent(text);
+		expect(parsed.block).toBe("t-1a2b3c4d");
+		expect(parsed.blockText).toBe("第一段正文");
+	});
+
+	it("块文件名带块 id 后缀", () => {
+		expect(blockLinkFileNameForBlock("260817/00/索引.md", "t-1a2b3c4d")).toBe(
+			"索引--t-1a2b3c4d.tinelink",
+		);
+		expect(blockLinkFileNameForBlock("索引.md", "^blk-1")).toBe("索引--blk-1.tinelink");
+		expect(sanitizeBlockId("^a b/c")).toBe("a-b-c");
+		expect(blockLinkPathForBlock("260817/00/索引.md", "blk-1")).toBe(
+			"260817/00/索引--blk-1.tinelink",
+		);
+		expect(blockLinkFileNameForBlock("索引.md", "")).toBe("索引--block.tinelink");
 	});
 });
 

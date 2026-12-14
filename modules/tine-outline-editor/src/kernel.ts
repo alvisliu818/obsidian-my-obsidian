@@ -38,6 +38,8 @@ export interface TineKernelOptions {
   dbPath?: string | null;
   /** vault 根（discovery vault 匹配 + spawn --vault）。 */
   vault?: string | null;
+  /** 桌面端：带上 `--tray`，内核挂托盘菜单与全局热键（Ctrl+Alt+L / K）。 */
+  tray?: boolean;
 }
 
 export class TineKernel {
@@ -78,7 +80,7 @@ export class TineKernel {
       dbPath: this.opts.dbPath!,
       scriptPath: this.binaryPath,
       vault: this.opts.vault!,
-      extraArgs: ['--idle-exit-ms', '600000'],
+      extraArgs: ['--idle-exit-ms', '600000', ...(this.opts.tray ? ['--tray'] : [])],
       onEvent: (event) => this.onKernelEvent(event as Record<string, unknown>),
       onExit: () => {
         if (this.http === http) this.http = null;

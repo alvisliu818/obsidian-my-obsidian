@@ -120,6 +120,23 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName("块链接文件：内核全局快捷键")
+			.setDesc(
+				"开启后常驻内核注册两个系统级热键，Obsidian 在后台也能用：" +
+					"Ctrl+Alt+L = 给当前打开的笔记生成 .tinelink 文档链接文件；" +
+					"Ctrl+Alt+K = 打开块选择器，链接到笔记里的某个块。" +
+					"和别的软件冲突或不想用时关掉，内核会立刻注销这两个热键。" +
+					"Obsidian 内的命令快捷键（Mod+Shift+L / K / J）在「设置 → 快捷键」里单独改。",
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.tine.settings.globalHotkeys !== false).onChange(async (value) => {
+					this.tine.settings.globalHotkeys = value;
+					await this.tine.saveSettings();
+					await this.tine.pushHotkeySetting();
+				}),
+			);
+
+		new Setting(containerEl)
 			.setName("预加载并常驻 Tine 编辑器")
 			.setDesc(
 				"整个工作区只用一个 Tine 编辑器实例：启动时在后台先把它拉起来，换笔记、来回切标签页都只换页面，"

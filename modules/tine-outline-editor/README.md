@@ -103,10 +103,30 @@ Cmd/Ctrl+点击、中键会在新标签页打开。
 「这个链接文件在哪」登记到目标页属性。做法照思源的 `siyuan-virtual-tree`（那边是 `.syfe` +
 `custom-syfe-link-paths`），只是链接文件本来就在库内，不需要外部启动器。
 
-**生成**：命令「Tine：为当前页生成块链接文件（.tinelink）」，或文件树右键 →「生成块链接文件」。
-默认落在笔记旁边的同名文件（`260817/00/索引.md` → `260817/00/索引.tinelink`），已存在就覆盖。
+**生成**：命令「Tine：为当前页生成块链接文件（.tinelink）」，或文件树右键 →「生成块链接文件」；
+要链到某一页里的某个块，用命令「Tine：链接到当前页里的某个块…」或文件树右键 →「链接到笔记里的块…」，
+会弹出块列表（输入筛选、↑↓ 选择、Enter 生成、Esc 取消），标题/列表/引用/段落都算块。
+默认落在笔记旁边的同名文件（`260817/00/索引.md` → `260817/00/索引.tinelink`），已存在就覆盖；
+带块时文件名是 `<页名>--<块 id>.tinelink`（`索引--para-1.tinelink`）。
 
-生成动作在常驻内核里：内核在跑时走 `tine.linkfile.create`（`{page, path?, block?, title?, record?}`），
+**入口三条**（桌面端）：
+
+| 入口 | 位置 |
+| --- | --- |
+| Obsidian 命令 | 见上；默认键位 `Mod+Shift+L`（整页）、`Mod+Shift+K`（选块） |
+| 文件树右键 | 「生成块链接文件」「链接到笔记里的块…」 |
+| 系统全局 | 内核托盘菜单两项；全局热键 `Ctrl+Alt+L` / `Ctrl+Alt+K`，可在设置里关掉 |
+
+内核托盘这两项不写文件，只把 `obsidian://tine-block-link?action=create|pick-block[&page=…]` 交给
+Obsidian，由插件决定落点（`page` 指定的页，否则当前活动的 md 页）。全局热键注册在托盘窗口线程，插件设置
+「块链接文件：内核全局快捷键」改开关后经 `tine.hotkeys` op 投递到那个线程真正注册/注销——HTTP 线程直接
+`UnregisterHotKey` 不会生效（系统要求注销与注册同线程）。
+
+**内核日志流**：命令「Tine：打开内核日志流」（默认 `Mod+Shift+J`）开一个侧栏视图，把内核 SSE 事件
+（`page-mail` 等）和 `kernel-selftest.log` 尾部合在一列里滚动显示，可暂停/继续、清空显示、直接打开日志
+文件；状态徽标显示「内核运行中/未启动 · 已暂停」。
+
+生成动作在常驻内核里：内核在跑时走 `tine.linkfile.create`（`{page, path?, block?, text?, title?, record?}`），
 和思源托盘脚本一样属于后台服务能力，别的前端/脚本也能直接调；内核没起来（移动端、还没开过 Tine）
 时由插件用 vault API 写同样的内容，两条路产物一致。批量核对位置走 `tine.linkfile.verify`。
 
@@ -115,14 +135,16 @@ Cmd/Ctrl+点击、中键会在新标签页打开。
 ```ini
 [TineBlockLink]
 page=260817/00/索引.md
-block=
+block=para-1
+blocktext=第一段正文
 title=索引
-url=obsidian://tine-block?file=260817%2F00%2F%E7%B4%A2%E5%BC%95.md
+url=obsidian://tine-block?file=260817%2F00%2F%E7%B4%A2%E5%BC%95.md&block=para-1
 created=1797235943847
 ```
 
-`page=` 是库内相对路径，也可以是 `[[笔记]]` 那种文件名；`url=` 只在没有 `page=` 时兜底；
-整个文件直接写成 `[[笔记#^块]]` 也认。
+`page=` 是库内相对路径，也可以是 `[[笔记]]` 那种文件名；`block=` 指向页内块（优先用行尾 `^id`，没有就按
+`行号:文本` 生成稳定的 `t-xxxxxxxx`），`blocktext=` 是生成时的块文本，仅供提示用；`url=` 只在没有
+`page=` 时兜底；整个文件直接写成 `[[笔记#^块]]` 也认。
 
 **登记进属性**：打开链接文件时，把该文件在库内的相对路径写进目标页：
 
@@ -144,9 +166,11 @@ tine-link-updated: 2026-12-14 16:12:25
 里定位（桌面端），并能「移除记录」把某条从属性里删掉。
 
 实现：纯格式在 `src/blockLinkFormat.ts`（构建/解析/合并，有单测），库内读写与存在性检查在
-`src/blockLinkFiles.ts`，视图在 `src/blockLinkView.ts`，面板在 `src/blockLinkPanel.ts`。
+`src/blockLinkFiles.ts`，视图在 `src/blockLinkView.ts`，面板在 `src/blockLinkPanel.ts`，
+块收集与选择器在 `src/pageBlocks.ts` / `src/blockPickerModal.ts`，内核日志流在 `src/kernelLogView.ts`。
 
-**限制**：目标只到「页」，块 id 目前只记录不跳转（Tine 没有跨块定位的宿主 RPC）；`.tinelink` 要在
+**限制**：跳转目标到「页」+ 记录块 id；Tine 前端跑在 loopback 跨源 iframe 里，宿主既拿不到 iframe 内的
+`[data-block-id]` 也没法让它滚动，所以打开块链接文件只打开页并提示「链接指向块「…」」；`.tinelink` 要在
 局域网同步的两端都放行（`allowedExtensions` 里加 `tinelink`），否则另一端会把它当失效。
 
 ## 页面属性与 YAML frontmatter 双向同步

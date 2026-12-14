@@ -505,6 +505,40 @@ impl IndexWriter {
         json!({ "ev": "quitApp" })
     }
 
+    /// 托盘菜单/全局热键用：把一条 `obsidian://` URL 交给前台 Obsidian 处理。
+    ///
+    /// 内核不知道用户在哪个页面，所以这里只负责把「生成块链接文件」这件事
+    /// 转给宿主（插件注册了 `tine-block-link` 协议）。
+    pub fn open_url(&mut self, url: &str) -> WriteOutcome {
+        let mut exe = self.open_exe.clone();
+        let mut via = if exe.is_empty() { "" } else { "setConfig" };
+        if exe.is_empty() {
+            exe = resolve_obsidian_exe();
+            if !exe.is_empty() {
+                via = "registry";
+            }
+        }
+        if exe.is_empty() {
+            eprintln!("[tine-kernel] open url failed: no exe source");
+            return WriteOutcome {
+                data: json!({ "ok": false, "via": "none", "exe": "", "url": url }),
+                changed_paths: None,
+                version: self.version,
+            };
+        }
+        let spawned = open_detached(&exe, url);
+        WriteOutcome {
+            data: json!({
+                "ok": spawned.is_ok(),
+                "via": via,
+                "exe": exe,
+                "url": url,
+            }),
+            changed_paths: None,
+            version: self.version,
+        }
+    }
+
     pub fn set_config(&mut self, body: &Value) -> WriteOutcome {
         let exe = body
             .get("obsidianExe")

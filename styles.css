@@ -98532,3 +98532,104 @@ body .popover.hover-editor .view-content {
   opacity: 1;
 }
 /* ==================== end Tine block-link ==================== */
+/* ==================== Tine block-link picker / kernel log ==================== */
+.tine-blockpick-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0;
+}
+
+.tine-blockpick-text {
+  color: var(--text-normal);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tine-blockpick-meta {
+  color: var(--text-muted);
+  font-size: 0.78em;
+}
+
+.tine-klog {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+}
+
+.tine-klog-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  flex: none;
+}
+
+.tine-klog-title {
+  font-weight: 600;
+  color: var(--text-normal);
+}
+
+.tine-klog-status {
+  font-size: 0.82em;
+  color: var(--text-muted);
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+}
+
+.tine-klog-status.is-running {
+  color: var(--text-success, var(--color-green));
+  border-color: var(--color-green);
+}
+
+.tine-klog-status.is-paused {
+  color: var(--text-warning, var(--color-orange));
+  border-color: var(--color-orange);
+}
+
+.tine-klog-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+
+.tine-klog-actions button {
+  font-size: 0.82em;
+  padding: 2px 10px;
+}
+
+.tine-klog-list {
+  flex: 1;
+  overflow: auto;
+  padding: 6px 10px 14px;
+  font-family: var(--font-monospace);
+  font-size: 0.8em;
+  line-height: 1.55;
+}
+
+.tine-klog-row {
+  display: flex;
+  gap: 8px;
+  padding: 1px 0;
+  word-break: break-all;
+}
+
+.tine-klog-time {
+  color: var(--text-faint);
+  flex: none;
+  min-width: 66px;
+}
+
+.tine-klog-text {
+  color: var(--text-normal);
+  white-space: pre-wrap;
+}
+
+.tine-klog-row.is-kernel .tine-klog-text {
+  color: var(--text-accent);
+}
+/* ==================== end Tine block-link picker / kernel log ==================== */

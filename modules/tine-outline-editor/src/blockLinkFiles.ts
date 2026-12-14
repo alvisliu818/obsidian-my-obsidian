@@ -32,6 +32,8 @@ export {
 	BLOCK_LINK_UPDATED_KEY,
 	MAX_BLOCK_LINKS,
 	blockLinkFileName,
+	blockLinkFileNameForBlock,
+	blockLinkPathForBlock,
 	buildBlockLinkContent,
 	formatLinkStamp,
 	isBlockLinkPath,
@@ -40,6 +42,7 @@ export {
 	mergeLinkLocations,
 	normalizeLocator,
 	parseBlockLinkContent,
+	sanitizeBlockId,
 	siblingBlockLinkPath,
 	splitLinkLocations,
 } from "./blockLinkFormat";

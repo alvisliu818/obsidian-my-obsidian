@@ -18,6 +18,8 @@ export interface BlockLinkContent {
 	page: string;
 	/** 目标块 id（可选，暂时只登记、用于面板说明）。 */
 	block?: string;
+	/** 目标块的首行文本，只用于人看/打开时提示。 */
+	blockText?: string;
 	/** 目标页标题，只用于人看。 */
 	title?: string;
 	created?: number;
@@ -69,17 +71,46 @@ export function buildBlockLinkContent(link: BlockLinkContent, created = Date.now
 	const page = normalizeVaultPath(link.page);
 	const title = String(link.title ?? "").replace(/[\r\n]+/g, " ").trim();
 	const block = String(link.block ?? "").trim();
+	const blockText = String(link.blockText ?? "").replace(/[\r\n]+/g, " ").trim();
 	const query = [`file=${encodeURIComponent(page)}`];
 	if (block) query.push(`block=${encodeURIComponent(block)}`);
 	const lines = [
 		"[TineBlockLink]",
 		`page=${page}`,
 		`block=${block}`,
+	];
+	if (blockText) lines.push(`blocktext=${blockText}`);
+	lines.push(
 		`title=${title}`,
 		`url=obsidian://tine-block?${query.join("&")}`,
 		`created=${created}`,
-	];
+	);
 	return `${lines.join("\r\n")}\r\n`;
+}
+
+/** 块 id 里只留文件名安全的字符：`^blk-1` → `blk-1`。 */
+export function sanitizeBlockId(block: string): string {
+	return String(block ?? "")
+		.trim()
+		.replace(/^\^+/, "")
+		.replace(/[^A-Za-z0-9_-]+/g, "-")
+		.replace(/^-+|-+$/g, "")
+		.slice(0, 40);
+}
+
+/** 链接到块的文件名：`索引.md` + `blk-1` → `索引--blk-1.tinelink`。 */
+export function blockLinkFileNameForBlock(pagePath: string, block: string): string {
+	const stem = blockLinkFileName(pagePath).replace(new RegExp(`\\.${BLOCK_LINK_EXT}$`, "i"), "");
+	const suffix = sanitizeBlockId(block) || "block";
+	return `${stem}--${suffix}.${BLOCK_LINK_EXT}`;
+}
+
+/** 链接到块的落点：和目标页同目录。 */
+export function blockLinkPathForBlock(pagePath: string, block: string): string {
+	const parts = normalizeVaultPath(pagePath).split("/").filter(Boolean);
+	parts.pop();
+	parts.push(blockLinkFileNameForBlock(pagePath, block));
+	return parts.join("/");
 }
 
 function decode(text: string): string {
@@ -141,6 +172,8 @@ export function parseBlockLinkContent(text: string): BlockLinkContent {
 	out.page = normalizeVaultPath(pick("page", "file", "path"));
 	const block = pick("block", "blockid", "block-id", "anchor");
 	if (block) out.block = block;
+	const blockText = pick("blocktext", "block-text");
+	if (blockText) out.blockText = blockText;
 	const title = pick("title", "name");
 	if (title) out.title = title;
 	const created = pick("created");

@@ -84,17 +84,23 @@ fn encode(value: &str) -> String {
     utf8_percent_encode(value, URI_COMPONENT).to_string()
 }
 
-/// 链接文件正文（CRLF 结尾）。
-pub fn build_content(page: &str, block: &str, title: &str, created_ms: u128) -> String {
+/// 链接文件正文（CRLF 结尾）。`block_text` 只是给人看的块摘要。
+pub fn build_content(page: &str, block: &str, block_text: &str, title: &str, created_ms: u128) -> String {
     let page = normalize_rel(page).unwrap_or_default();
     let block = block.trim();
+    let block_text = block_text.replace(['\r', '\n'], " ").trim().to_string();
     let title = title.replace(['\r', '\n'], " ").trim().to_string();
     let mut query = format!("file={}", encode(&page));
     if !block.is_empty() {
         query.push_str(&format!("&block={}", encode(block)));
     }
+    let extra = if block_text.is_empty() {
+        String::new()
+    } else {
+        format!("blocktext={block_text}\r\n")
+    };
     format!(
-        "[TineBlockLink]\r\npage={page}\r\nblock={block}\r\ntitle={title}\r\nurl=obsidian://tine-block?{query}\r\ncreated={created_ms}\r\n"
+        "[TineBlockLink]\r\npage={page}\r\nblock={block}\r\n{extra}title={title}\r\nurl=obsidian://tine-block?{query}\r\ncreated={created_ms}\r\n"
     )
 }
 
@@ -367,6 +373,7 @@ pub fn create_reply(
     page_rel: &str,
     path: Option<&str>,
     block: &str,
+    block_text: &str,
     title: &str,
     record: bool,
 ) -> Value {
@@ -398,7 +405,7 @@ pub fn create_reply(
     } else {
         title.to_string()
     };
-    let content = build_content(&page, block, &title, now_ms());
+    let content = build_content(&page, block, block_text, &title, now_ms());
     let (created, abs) = match write_link_file(vault, &target, &content) {
         Ok(answer) => answer,
         Err(error) => return json!({"ok": false, "error": error}),
@@ -457,7 +464,7 @@ mod tests {
 
     #[test]
     fn content_matches_frontend_shape() {
-        let text = build_content("260817/索引.md", "", "索引", 1700000000000);
+        let text = build_content("260817/索引.md", "", "", "索引", 1700000000000);
         assert!(text.starts_with("[TineBlockLink]\r\n"));
         assert!(text.contains("\r\nurl=obsidian://tine-block?file=260817%2F%E7%B4%A2%E5%BC%95.md\r\n"));
         assert!(text.ends_with("created=1700000000000\r\n"));
@@ -518,7 +525,7 @@ mod tests {
 
     #[test]
     fn target_page_reads_page_field() {
-        let text = build_content("a/b.md", "", "", 1);
+        let text = build_content("a/b.md", "", "", "", 1);
         assert_eq!(target_page(&text).as_deref(), Some("a/b.md"));
     }
 }

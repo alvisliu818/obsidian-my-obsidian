@@ -12,6 +12,7 @@ import {
 	FileView,
 	Menu,
 	Notice,
+	Platform,
 	Plugin,
 	TFile,
 	Workspace,
@@ -46,8 +47,12 @@ import { normalizePagePropertyFormat, splitFrontmatter, type PagePropertyFormat 
 import { YamlFrontmatterModal } from "./yamlFrontmatterModal";
 import { TineBlockLinkView, VIEW_TYPE_TINE_BLOCK_LINK } from "./blockLinkView";
 import { BlockLinkFilesModal } from "./blockLinkPanel";
+import { TineKernelLogView, VIEW_TYPE_TINE_KERNEL_LOG } from "./kernelLogView";
+import { BlockPickerModal } from "./blockPickerModal";
+import { collectPageBlocks, blockPreview } from "./pageBlocks";
 import {
 	BLOCK_LINK_EXT,
+	blockLinkPathForBlock,
 	buildBlockLinkContent,
 	collectBlockLinkRows,
 	linkBaseName,
@@ -151,6 +156,8 @@ export interface TinePluginData {
 	gitCommitFolders?: string[];
 	/** 页面属性 `editor: tine` / `editor:: tine` 的文件，即使不在文件夹范围也自动提交。 */
 	gitCommitPageProps?: boolean;
+	/** 内核托盘菜单/全局热键（Ctrl+Alt+L 生成文档链接、Ctrl+Alt+K 链接到块）是否启用。 */
+	globalHotkeys?: boolean;
 }
 
 export default class TineOutlinePlugin extends Plugin {
@@ -171,6 +178,7 @@ export default class TineOutlinePlugin extends Plugin {
 		gitCommitIntervalMinutes: 10,
 		gitCommitFolders: [],
 		gitCommitPageProps: true,
+		globalHotkeys: true,
 	};
 
 	/** `[[...]]` targets outside Tine's own graph (attachments, mounts). */
@@ -235,6 +243,8 @@ export default class TineOutlinePlugin extends Plugin {
 		// `.tinelink` 块链接文件：打开即跳到目标页，并把文件位置登记进属性。
 		this.registerView(VIEW_TYPE_TINE_BLOCK_LINK, (leaf) => new TineBlockLinkView(leaf, this));
 		this.registerExtensions([BLOCK_LINK_EXT], VIEW_TYPE_TINE_BLOCK_LINK);
+		// 内核日志流：一条时间线看 page-mail 事件与 kernel-selftest.log。
+		this.registerView(VIEW_TYPE_TINE_KERNEL_LOG, (leaf) => new TineKernelLogView(leaf, this));
 
 		this.addSettingTab(new TineOutlineSettingTab(this.app, this));
 
@@ -342,12 +352,32 @@ export default class TineOutlinePlugin extends Plugin {
 		this.addCommand({
 			id: "create-block-link-file",
 			name: "Tine：为当前页生成块链接文件（.tinelink）",
+			hotkeys: [{ modifiers: ["Mod", "Shift"], key: "l" }],
 			checkCallback: (checking) => {
 				const file = this.activeMarkdownFile();
 				if (!file) return false;
 				if (!checking) void this.createBlockLinkFile(file);
 				return true;
 			},
+		});
+
+		this.addCommand({
+			id: "create-block-link-for-block",
+			name: "Tine：链接到当前页里的某个块…",
+			hotkeys: [{ modifiers: ["Mod", "Shift"], key: "k" }],
+			checkCallback: (checking) => {
+				const file = this.activeMarkdownFile();
+				if (!file) return false;
+				if (!checking) void this.pickBlockForLink(file);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "open-kernel-log-view",
+			name: "Tine：打开内核日志流",
+			hotkeys: [{ modifiers: ["Mod", "Shift"], key: "j" }],
+			callback: () => void this.openKernelLogView(),
 		});
 
 		this.addCommand({
@@ -386,8 +416,21 @@ export default class TineOutlinePlugin extends Plugin {
 						.setSection("action")
 						.onClick(() => void this.createBlockLinkFile(file)),
 				);
+				menu.addItem((item) =>
+					item
+						.setTitle("链接到笔记里的块…")
+						.setIcon("list-tree")
+						.setSection("action")
+						.onClick(() => void this.pickBlockForLink(file)),
+				);
 			}),
 		);
+
+		// 内核托盘菜单/全局热键（Ctrl+Alt+L / Ctrl+Alt+K）走这里：
+		// obsidian://tine-block-link?action=create|pick-block[&page=<库内相对路径>]
+		this.registerObsidianProtocolHandler("tine-block-link", (params) => {
+			void this.handleBlockLinkProtocol(params);
+		});
 
 		this.registerEvent(
 			this.app.vault.on("rename", (file, oldPath) => {
@@ -541,6 +584,7 @@ export default class TineOutlinePlugin extends Plugin {
 				: 10,
 			gitCommitFolders: normalizeGitFolders(raw?.gitCommitFolders),
 			gitCommitPageProps: raw?.gitCommitPageProps !== false,
+			globalHotkeys: raw?.globalHotkeys !== false,
 			tineEditor: {
 				spellcheck: editor.spellcheck !== false,
 				spellcheckLanguages: typeof editor.spellcheckLanguages === "string"
@@ -579,6 +623,7 @@ export default class TineOutlinePlugin extends Plugin {
 			gitCommitIntervalMinutes: this.settings.gitCommitIntervalMinutes ?? 10,
 			gitCommitFolders: normalizeGitFolders(this.settings.gitCommitFolders),
 			gitCommitPageProps: this.settings.gitCommitPageProps !== false,
+			globalHotkeys: this.settings.globalHotkeys !== false,
 			tineEditor: this.editorPrefs(),
 		});
 	}
@@ -1341,17 +1386,34 @@ export default class TineOutlinePlugin extends Plugin {
 			this.kernelLog(`open block link in place failed ${String(error)}`);
 			await this.openFile(target, true);
 		}
+		if (parsed.block) {
+			// Tine 前端跑在跨源 iframe 里，宿主没法替它滚动；把要找的块写在提示里，
+			// 用户一眼知道落在哪一段（块文本来自 `blocktext=`）。
+			const where = parsed.blockText ? `「${blockPreview(parsed.blockText, 40)}」` : parsed.block;
+			new Notice(`已打开「${target.basename}」；链接指向块 ${where}`, 6000);
+		}
 	}
 
 	/** 为当前页生成旁边的 `.tinelink`，并把它的位置登记进该页属性。 */
-	async createBlockLinkFile(file: TFile): Promise<void> {
+	async createBlockLinkFile(
+		file: TFile,
+		opts: { block?: string; blockText?: string } = {},
+	): Promise<void> {
 		if (!MARKDOWN.test(file.path)) {
 			new Notice("块链接文件只能指向 Markdown 笔记");
 			return;
 		}
-		const linkPath = siblingBlockLinkPath(file.path);
-		if (!(await this.createBlockLinkViaKernel(file.path, linkPath, file.basename))) {
-			const content = buildBlockLinkContent({ page: file.path, title: file.basename });
+		const block = String(opts.block ?? "").trim();
+		const linkPath = block
+			? blockLinkPathForBlock(file.path, block)
+			: siblingBlockLinkPath(file.path);
+		if (!(await this.createBlockLinkViaKernel(file.path, linkPath, file.basename, block, opts.blockText))) {
+			const content = buildBlockLinkContent({
+				page: file.path,
+				title: file.basename,
+				block,
+				blockText: opts.blockText,
+			});
 			try {
 				const existing = this.app.vault.getAbstractFileByPath(linkPath);
 				if (existing instanceof TFile) await this.app.vault.modify(existing, content);
@@ -1362,23 +1424,133 @@ export default class TineOutlinePlugin extends Plugin {
 			}
 		}
 		await this.recordBlockLink(file.path, linkPath);
-		new Notice(`已生成块链接文件：${linkPath}`, 4000);
+		new Notice(
+			block
+				? `已生成块链接文件：${linkPath}（指向「${blockPreview(opts.blockText ?? block, 24)}」）`
+				: `已生成块链接文件：${linkPath}`,
+			4000,
+		);
+	}
+
+	/** 选一个块，然后生成指向它的链接文件（文件树右键、命令、托盘热键都走这里）。 */
+	async pickBlockForLink(file: TFile): Promise<void> {
+		if (!MARKDOWN.test(file.path)) {
+			new Notice("块链接文件只能指向 Markdown 笔记");
+			return;
+		}
+		let text = "";
+		try {
+			text = await this.app.vault.cachedRead(file);
+		} catch (error) {
+			new Notice(`读不到笔记内容：${(error as Error)?.message ?? String(error)}`, 6000);
+			return;
+		}
+		const blocks = collectPageBlocks(text);
+		if (!blocks.length) {
+			new Notice(`「${file.basename}」里没有可以链接的块（标题、列表、引用、段落都算块）`, 6000);
+			return;
+		}
+		new BlockPickerModal(this.app, blocks, (picked) => {
+			void this.createBlockLinkFile(file, { block: picked.id, blockText: picked.text });
+		}).open();
+	}
+
+	/**
+	 * 内核托盘菜单与全局热键的落点：`obsidian://tine-block-link?action=create|pick-block`
+	 * 带上 `page` 时按该页生成，不带就用当前活动页。
+	 */
+	async handleBlockLinkProtocol(params: Record<string, string>): Promise<void> {
+		const action = String(params.action ?? "create").toLowerCase();
+		const page = String(params.page ?? "").trim();
+		let file: TFile | null = null;
+		if (page) {
+			file = resolveBlockLinkPage(this.app, page);
+		} else {
+			file = this.activeMarkdownFile();
+		}
+		if (!(file instanceof TFile)) {
+			new Notice("Tine：没有可用的 Markdown 页面（先打开一篇笔记再按快捷键）", 6000);
+			return;
+		}
+		if (action === "pick-block" || action === "block" || action === "pick") {
+			await this.pickBlockForLink(file);
+			return;
+		}
+		await this.createBlockLinkFile(file);
+	}
+
+	/** 打开内核日志流标签页（已有就复用）。 */
+	async openKernelLogView(): Promise<void> {
+		const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_KERNEL_LOG);
+		if (existing.length) {
+			await this.app.workspace.revealLeaf(existing[0]);
+			return;
+		}
+		const leaf = this.app.workspace.getLeaf("tab");
+		await leaf.setViewState({ type: VIEW_TYPE_TINE_KERNEL_LOG, active: true });
+		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	/** 插件写盘的日志文件（内核日志流的 `log` 一路）。 */
+	kernelLogPath(): string {
+		return `${this.kernelDir()}/kernel-selftest.log`;
+	}
+
+	/** 读日志文件尾部若干行；移动端没有 fs 就返回空数组。 */
+	readKernelLogTail(maxLines = 400): string[] {
+		try {
+			const req = (window as unknown as { require?: (id: string) => unknown }).require;
+			if (typeof req !== "function") return [];
+			const fs = req("fs") as { readFileSync?: (path: string, encoding: string) => string } | null;
+			const text = fs?.readFileSync?.(this.kernelLogPath(), "utf8") ?? "";
+			const lines = text.split(/\r?\n/).filter((line) => line.trim());
+			return lines.slice(-Math.max(1, maxLines));
+		} catch {
+			return [];
+		}
+	}
+
+	kernelRunning(): boolean {
+		return this.kernelHost !== null;
+	}
+
+	/** 把「全局快捷键」开关推给内核：关掉就注销 RegisterHotKey，不抢组合键。 */
+	async pushHotkeySetting(): Promise<void> {
+		if (!this.kernelHost) return;
+		try {
+			await kernelCall("hotkeys", { enabled: this.settings.globalHotkeys !== false }, 5000);
+		} catch (error) {
+			this.kernelLog(`push hotkeys failed ${String(error)}`);
+		}
 	}
 
 	/**
 	 * 生成交给后台服务：内核在跑就走 `linkfile.create`，和思源托盘脚本同一条路；
 	 * 内核不在（移动端、还没开过 Tine）返回 false，由前端写库兜底。
 	 */
-	private async createBlockLinkViaKernel(pagePath: string, linkPath: string, title: string): Promise<boolean> {
+	private async createBlockLinkViaKernel(
+		pagePath: string,
+		linkPath: string,
+		title: string,
+		block = "",
+		blockText = "",
+	): Promise<boolean> {
 		if (!this.kernelHost) return false;
 		try {
 			const reply = await kernelCall(
 				"linkfile.create",
-				{ page: pagePath, path: linkPath, title, record: false },
+				{
+					page: pagePath,
+					path: linkPath,
+					title,
+					block,
+					text: blockText,
+					record: false,
+				},
 				8000,
 			);
 			this.kernelLog(
-				`linkfile.create via kernel path=${String(reply.path ?? linkPath)} created=${String(reply.created === true)}`,
+				`linkfile.create via kernel path=${String(reply.path ?? linkPath)} created=${String(reply.created === true)} block=${block || "-"}`,
 			);
 			return reply.ok !== false;
 		} catch (error) {
@@ -1528,7 +1700,7 @@ export default class TineOutlinePlugin extends Plugin {
 		const vaultRoot = ((this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "").replace(/\\/g, "/");
 		const dbPath = resolveTineIndexDb(this.app);
 		this.kernelOpening = (async () => {
-			const kernel = new TineKernel(binary, { dbPath, vault: vaultRoot });
+			const kernel = new TineKernel(binary, { dbPath, vault: vaultRoot, tray: Platform.isDesktopApp });
 			const started = await kernel.start();
 			kernel.onEvent(emitKernelEvent);
 			this.kernelLog(`start=${String(started)} binary=${binary} db=${dbPath ?? "-"}`);
@@ -1562,6 +1734,7 @@ export default class TineOutlinePlugin extends Plugin {
 				)
 				.catch((error: unknown) => this.kernelLog(`warm failed ${String(error)}`));
 			this.kernelHost = kernel;
+			void this.pushHotkeySetting();
 			void this.applyDefaultJournalFormat(kernel).catch((error: unknown) =>
 				this.kernelLog(`apply journal format failed ${String(error)}`),
 			);

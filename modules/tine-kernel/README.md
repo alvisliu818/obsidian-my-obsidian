@@ -87,8 +87,9 @@ Tine 客户端使用 `tine.` 前缀：
 | `tine.host.wait` | `session`,`needs`,`boundMs`,`departure` | 等待发布/离开，返回 revisions、`false`、`{refused}` 或 `null` |
 | `tine.host.saveNow` / `tine.host.owed` / `tine.host.draftsRetry` | 见宿主 RPC | 立即保存、欠账查询、草稿重试 |
 | `tine.close` | — | 释放图与 PageHost |
-| `tine.linkfile.create` | `page`，可选 `path`/`block`/`title`/`record` | 后台侧生成 `.tinelink`（默认落点是目标页旁边的同名文件）；`record:true` 顺手把位置写进页面属性 `tine-link-paths`（保留其它键与注释） |
+| `tine.linkfile.create` | `page`，可选 `path`/`block`/`text`/`title`/`record` | 后台侧生成 `.tinelink`（默认落点是目标页旁边的同名文件）；`block` 指定块时文件名带 `--<块 id>`，`text` 写进 `blocktext=` 方便前端提示；`record:true` 顺手把位置写进页面属性 `tine-link-paths`（保留其它键与注释） |
 | `tine.linkfile.verify` | `paths`（库内相对路径或绝对路径） | 批量核对位置是否还在，返回 `{checked, missing}` |
+| `tine.hotkeys` | `enabled`（布尔，缺省 `true`） | 开关托盘窗口的全局热键；注销必须回到注册线程，因此这里只是把开关投递给托盘窗口线程执行 |
 
 索引面 op（`sync`、`rebuild`、`turbo`、`upsert`、`delete`、`query`、`stats`、`props*`、`extSearch` 等）见 `docs/kernel-rust-migration.md`。
 
@@ -117,11 +118,17 @@ Tine 客户端使用 `tine.` 前缀：
 
 ```
 打开 Obsidian | 增量索引
+生成文档链接文件        Ctrl+Alt+L
+链接到笔记里的块…       Ctrl+Alt+K
 —— 分隔线 ——
 退出内核 | 退出内核并退出 Obsidian
 ```
 
 - 动作直接在进程内锁 `IndexWriter`：打开走注册表/`obsidian://open`，增量索引 `sync()` 后广播 `changed`；
+- 两项链接动作不自己写文件，只把 `obsidian://tine-block-link?action=create|pick-block` 交给前台 Obsidian，
+  由插件决定落点（当前 md 或最近页面）并写 `.tinelink`；
+- 全局热键用 `MOD_CONTROL|MOD_ALT|MOD_NOREPEAT` 注册在托盘窗口线程上，插件设置里的开关走 `tine.hotkeys` op，
+  由托盘窗口线程自己 `RegisterHotKey`/`UnregisterHotKey`（HTTP 线程直接调用不会生效）；
 - 「退出内核」直接结束进程；「退出内核并退出 Obsidian」先广播 `quitApp`，10 秒后退出；
 - 托盘提示显示 `索引内核 · 库名`。
 

@@ -163,6 +163,12 @@ impl TineRuntime {
                 "json": self.meta_json.as_ref().map(|text| serde_json::from_str::<Value>(text).unwrap_or(Value::Null)).unwrap_or(Value::Null),
             }),
             "config.set" => self.config_set(body),
+            "hotkeys" => {
+                let enabled = body.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+                #[cfg(windows)]
+                crate::tray::set_hotkeys_enabled(enabled);
+                json!({ "ok": true, "enabled": enabled })
+            }
             "page" => self.page(body),
             "pageByPath" => self.page_by_path(body),
             "resolve" => self.resolve(body),
@@ -736,6 +742,7 @@ impl TineRuntime {
         let page = body.get("page").and_then(Value::as_str).unwrap_or("");
         let path = body.get("path").and_then(Value::as_str);
         let block = body.get("block").and_then(Value::as_str).unwrap_or("");
+        let block_text = body.get("text").and_then(Value::as_str).unwrap_or("");
         let title = body.get("title").and_then(Value::as_str).unwrap_or("");
         let record = body
             .get("record")
@@ -746,6 +753,7 @@ impl TineRuntime {
             page,
             path,
             block,
+            block_text,
             title,
             record,
         )
