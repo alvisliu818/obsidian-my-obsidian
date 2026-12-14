@@ -151,6 +151,21 @@ if (wanted("tine-kernel.exe")) {
 	}
 }
 
+// `.tinelink` 双击启动器：小体积、不锁内核，内容相同就跳过。
+if (wanted("tine-link.exe")) {
+	const linkSrc = path.join(ROOT, "modules", "tine-kernel", "target", "release", "tine-link.exe");
+	const linkDst = path.join(TARGET, "tine-link.exe");
+	if (existsSync(linkSrc)) {
+		const bytes = readFileSync(linkSrc);
+		if (existsSync(linkDst) && readFileSync(linkDst).equals(bytes)) {
+			console.log("  tine-link.exe  (unchanged)");
+		} else {
+			atomicWriteFile(linkSrc, linkDst);
+			console.log(`  tine-link.exe  (sha256 ${createHash("sha256").update(bytes).digest("hex").slice(0, 8)})`);
+		}
+	}
+}
+
 // ---- Blue Topaz 主题资源 ----
 // 主题不是插件，theme.css 不打进 main.js：模块设置页按需读取
 // <插件目录>/blue-topaz/theme.css，再写入 .obsidian/themes/Blue Topaz/。

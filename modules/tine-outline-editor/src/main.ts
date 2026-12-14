@@ -306,6 +306,7 @@ export default class TineOutlinePlugin extends Plugin {
 		// `.tinelink` 块链接文件：打开即跳到目标页，并把文件位置登记进属性。
 		this.registerView(VIEW_TYPE_TINE_BLOCK_LINK, (leaf) => new TineBlockLinkView(leaf, this));
 		this.registerExtensions([BLOCK_LINK_EXT], VIEW_TYPE_TINE_BLOCK_LINK);
+		// `.tinelink` 的注册表关联由宿主启动时写（模块可能还没启动）。
 		// 内核日志流：一条时间线看 page-mail 事件与 kernel-selftest.log。
 		this.registerView(VIEW_TYPE_TINE_KERNEL_LOG, (leaf) => new TineKernelLogView(leaf, this));
 
@@ -498,10 +499,9 @@ export default class TineOutlinePlugin extends Plugin {
 		);
 
 		// 内核托盘菜单/全局热键（Ctrl+Alt+L / Ctrl+Alt+K）走这里：
-		// obsidian://tine-block-link?action=create|pick-block[&page=<库内相对路径>]
-		this.registerObsidianProtocolHandler("tine-block-link", (params) => {
-			void this.handleBlockLinkProtocol(params);
-		});
+		// obsidian://tine-block-link?op=create|pick-block[&page=<库内相对路径>]
+		// 协议处理器由宿主在启动时注册（模块可能还在后台启动队列里），见
+		// src/main.ts 的 forwardTineBlockLink；这里不再重复注册。
 
 		this.registerEvent(
 			this.app.vault.on("rename", (file, oldPath) => {
@@ -1554,13 +1554,37 @@ export default class TineOutlinePlugin extends Plugin {
 	}
 
 	/**
-	 * 内核托盘菜单与全局热键的落点：`obsidian://tine-block-link?action=create|pick-block`
+	 * 内核托盘菜单与全局热键的落点：`obsidian://tine-block-link?op=create|pick-block`
 	 * 带上 `page` 时按该页生成，不带就用当前活动页。
 	 */
 	async handleBlockLinkProtocol(params: Record<string, string>): Promise<void> {
-		const action = String(params.action ?? "create").toLowerCase();
-		const isBlock = action === "pick-block" || action === "block" || action === "pick";
+		// Obsidian 会把自己的协议名写进 action（tine-block-link），真正的动作走 op。
+		const raw = String(params.op ?? params.action ?? "create").toLowerCase();
+		const action = raw === "tine-block-link" ? "create" : raw;
 		const page = String(params.page ?? "").trim();
+		// 资源管理器双击 .tinelink：启动器把文件里的 page/block 转成这个协议。
+		if (action === "open") {
+			const file = resolveBlockLinkPage(this.app, page);
+			if (!(file instanceof TFile)) {
+				new Notice(`块链接文件指向的页面不存在：${page || "（内容为空）"}`, 8000);
+				return;
+			}
+			const leaf = this.app.workspace.getLeaf("tab");
+			await this.openFileIn(leaf, file);
+			const block = String(params.block ?? "").trim();
+			if (block) {
+				const blockText = String(params.blocktext ?? "");
+				const hit = await this.editor
+					.revealBlock(block, blockText)
+					.catch((error: unknown) => ({ ok: false, reason: String(error) }));
+				if (!hit.ok) {
+					const where = blockText ? `「${blockPreview(blockText, 40)}」` : block;
+					new Notice(`已打开「${file.basename}」；没能在页内定位到块 ${where}`, 6000);
+				}
+			}
+			return;
+		}
+		const isBlock = action === "pick-block" || action === "block" || action === "pick";
 		if (!page && (await this.openKernelLinkWindow(isBlock ? "block" : "doc"))) return;
 		let file: TFile | null = null;
 		if (page) {

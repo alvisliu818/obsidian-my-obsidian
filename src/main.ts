@@ -1900,6 +1900,12 @@ export default class MyObsidianPlugin extends Plugin {
 	onload(): void {
 		const hostOnloadT0 = performance.now();
 		this.initBootGuard();
+		// 块链接协议必须在宿主启动时就存在：Tine 模块可能还在后台启动队列里，
+		// 而资源管理器双击 .tinelink 随时会打进来。真正的处理在模块里。
+		this.registerObsidianProtocolHandler("tine-block-link", (params) => {
+			void this.forwardTineBlockLink(params);
+		});
+		this.ensureTinelinkAssociation();
 		(window as unknown as { __hostOnloadStartMs?: number }).__hostOnloadStartMs =
 			Math.round(hostOnloadT0);
 		window.setTimeout(() => {
@@ -3547,6 +3553,82 @@ export default class MyObsidianPlugin extends Plugin {
 	 * 该模块并最多等几秒;安全模式/已停用/启动失败则返回 undefined。
 	 */
 	private async moduleForShutdown(id: string, timeoutMs = 6000): Promise<SubPluginLike | undefined> {
+		return this.ensureModuleInstance(id, timeoutMs);
+	}
+
+	/** 把 `.tinelink` 关联到插件目录里的 `tine-link.exe`（HKCU，不需要管理员）。 */
+	private ensureTinelinkAssociation(): void {
+		if (!Platform.isDesktopApp) return;
+		try {
+			const req = (window as unknown as { require?: (id: string) => unknown }).require;
+			if (typeof req !== "function") return;
+			const fs = req("fs") as { existsSync?: (path: string) => boolean };
+			const child = req("child_process") as {
+				execFile?: (
+					file: string,
+					args: string[],
+					options: { windowsHide: boolean },
+					callback: (error: Error | null) => void,
+				) => void;
+			};
+			const execFile = child.execFile;
+			if (typeof fs.existsSync !== "function" || typeof execFile !== "function") return;
+			const base = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
+			if (!base) return;
+			const dir = this.manifest.dir
+				? `${base}/${this.manifest.dir}`.replace(/\\/g, "/")
+				: `${base.replace(/\\/g, "/")}/.obsidian/plugins/${this.manifest.id}`;
+			const exe = `${dir}/tine-link.exe`;
+			if (!fs.existsSync(exe)) return;
+			const exeWin = exe.replace(/\//g, "\\");
+			const run = (args: string[]): void => {
+				execFile("reg.exe", args, { windowsHide: true }, () => {});
+			};
+			run(["ADD", "HKCU\\Software\\Classes\\.tinelink", "/ve", "/d", "TineBlockLink", "/f"]);
+			run(["ADD", "HKCU\\Software\\Classes\\TineBlockLink", "/ve", "/d", "Tine 文档链接", "/f"]);
+			run([
+				"ADD",
+				"HKCU\\Software\\Classes\\TineBlockLink\\DefaultIcon",
+				"/ve",
+				"/d",
+				`"${exeWin}",0`,
+				"/f",
+			]);
+			run([
+				"ADD",
+				"HKCU\\Software\\Classes\\TineBlockLink\\shell\\open\\command",
+				"/ve",
+				"/d",
+				`"${exeWin}" "%1"`,
+				"/f",
+			]);
+		} catch {
+			/* 关联失败不影响插件本身 */
+		}
+	}
+
+	/** 宿主级协议处理器：模块可能还在后台启动队列里，先按需把它拉起来。 */
+	private async forwardTineBlockLink(params: Record<string, string>): Promise<void> {
+		try {
+			const inst = await this.ensureModuleInstance("tine-outline-editor", 15000);
+			const handler = (inst as { handleBlockLinkProtocol?: (p: Record<string, string>) => Promise<void> })
+				?.handleBlockLinkProtocol;
+			if (!handler) {
+				new Notice("Tine 模块未启用，无法打开块链接文件", 6000);
+				return;
+			}
+			await handler.call(inst, params);
+		} catch (error) {
+			console.error("[my-obsidian] tine block link failed", error);
+			new Notice(`打开块链接文件失败：${String(error)}`, 8000);
+		}
+	}
+
+	/**
+	 * 按需启动并等待一个模块（后台启动队列可能还没轮到它）。
+	 * 安全模式/已停用/启动失败返回 undefined。
+	 */
+	private async ensureModuleInstance(id: string, timeoutMs = 6000): Promise<SubPluginLike | undefined> {
 		const live = this.moduleInstance(id);
 		if (live) return live;
 		const d = this.descriptors.find((x) => x.id === id);

@@ -255,7 +255,7 @@ fn trigger_link(action: &str) {
         }
         Err(error) => eprintln!("[tine-kernel] link window failed: {error}"),
     }
-    let url = format!("obsidian://tine-block-link?action={action}");
+    let url = format!("obsidian://tine-block-link?op={action}");
     let writer = INDEX_WRITER
         .get()
         .and_then(|slot| slot.lock().ok().map(|guard| Arc::clone(&guard)));

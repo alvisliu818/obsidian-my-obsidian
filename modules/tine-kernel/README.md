@@ -126,7 +126,7 @@ Tine 客户端使用 `tine.` 前缀：
 
 - 菜单右侧的加速键是**当前配置**（插件设置里改了就跟着变，关掉热键时显示「未启用」）；
 - 动作直接在进程内锁 `IndexWriter`：打开走注册表/`obsidian://open`，增量索引 `sync()` 后广播 `changed`；
-- 两项链接动作不自己写文件，只把 `obsidian://tine-block-link?action=create|pick-block` 交给前台 Obsidian，
+- 两项链接动作不自己写文件，只把 `obsidian://tine-block-link?op=create|pick-block` 交给前台 Obsidian，
   由插件决定落点（当前 md 或最近页面）并写 `.tinelink`；
 - 全局热键用 `MOD_CONTROL|MOD_ALT|MOD_NOREPEAT` 注册在托盘窗口线程上；组合键由插件设置决定，
   改一次就「注销旧的 + 注册新的」，格式错或组合键被别的程序占用会在返回值里说明；
