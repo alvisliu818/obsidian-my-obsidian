@@ -97,6 +97,54 @@ Cmd/Ctrl+点击、中键会在新标签页打开。
 索引实现见 `src/linkIndex.ts`（纯函数 + 挂载扫描，有单测），运行时见 `src/treeLinks.ts`，
 前端接管逻辑见 `web/src/treeLinks.ts`。
 
+## 块链接文件（`.tinelink`）
+
+磁盘上的一个小文件，内容指向某个 Tine 页/块；在 Obsidian 里打开它就跳到那一页，并把
+「这个链接文件在哪」登记到目标页属性。做法照思源的 `siyuan-virtual-tree`（那边是 `.syfe` +
+`custom-syfe-link-paths`），只是链接文件本来就在库内，不需要外部启动器。
+
+**生成**：命令「Tine：为当前页生成块链接文件（.tinelink）」，或文件树右键 →「生成块链接文件」。
+默认落在笔记旁边的同名文件（`260817/00/索引.md` → `260817/00/索引.tinelink`），已存在就覆盖。
+
+**文件内容**（INI 风格，CRLF）：
+
+```ini
+[TineBlockLink]
+page=260817/00/索引.md
+block=
+title=索引
+url=obsidian://tine-block?file=260817%2F00%2F%E7%B4%A2%E5%BC%95.md
+created=1797235943847
+```
+
+`page=` 是库内相对路径，也可以是 `[[笔记]]` 那种文件名；`url=` 只在没有 `page=` 时兜底；
+整个文件直接写成 `[[笔记#^块]]` 也认。
+
+**登记进属性**：打开链接文件时，把该文件在库内的相对路径写进目标页：
+
+```yaml
+tine-link-paths:
+  - 260817/00/索引.tinelink
+tine-link-updated: 2026-12-14 16:12:25
+```
+
+最近的在前、同值去重、最多 20 条。目标页正开在 Tine 里时会先 flush 再写，写完让前端接管新头部，
+避免 Tine 下一次落盘用旧 frontmatter 覆盖掉这条记录。
+
+**失效通知**：属性里的位置在库内查不到（链接文件被删/被搬走）就算失效——启动 6 秒后核一遍、
+打开这篇笔记时提醒一次、也可以手动跑命令「Tine：检查块链接文件是否还在」。库外绝对路径桌面端
+查磁盘，移动端标「无法检查」，不误报。
+
+**管理面板**：「Tine：块链接文件位置管理面板」列出所有登记过的笔记、状态（全部存在 / n/m 失效）、
+最近登记时间，可按「全部 / 仅失效 / 仅正常」筛选、搜索；点开一行看每条路径，悬停或点击在资源管理器
+里定位（桌面端），并能「移除记录」把某条从属性里删掉。
+
+实现：纯格式在 `src/blockLinkFormat.ts`（构建/解析/合并，有单测），库内读写与存在性检查在
+`src/blockLinkFiles.ts`，视图在 `src/blockLinkView.ts`，面板在 `src/blockLinkPanel.ts`。
+
+**限制**：目标只到「页」，块 id 目前只记录不跳转（Tine 没有跨块定位的宿主 RPC）；`.tinelink` 要在
+局域网同步的两端都放行（`allowedExtensions` 里加 `tinelink`），否则另一端会把它当失效。
+
 ## 页面属性与 YAML frontmatter 双向同步
 
 Tine 的页面属性模型是 Logseq 那种 `key:: value` 前导行，Obsidian 的属性面板、搜索、标签和

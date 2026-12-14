@@ -1,0 +1,209 @@
+/**
+ * 块链接文件（`.tinelink`）的库内读写：把「链接文件在哪」登记进目标页属性，
+ * 再按属性反过来查这些文件还在不在。
+ *
+ * 属性键：
+ *   tine-link-paths    每个元素一条库内相对路径，最近的在前，最多 20 条
+ *   tine-link-updated  最近一次登记时间（本地可读，2026-12-14 00:41:07）
+ *
+ * 参考 siyuan-virtual-tree 的 `.syfe` doc-link（`custom-syfe-link-paths`）：
+ * 那边双击启动器把落点写进块属性；这边文件本来就在库内，所以打开即登记。
+ * 纯格式（内容构建/解析、位置合并）在 `blockLinkFormat.ts`，可直接单测。
+ */
+import type { App } from "obsidian";
+import { TFile, normalizePath } from "obsidian";
+import {
+	ABSOLUTE_LOCATOR,
+	BLOCK_LINK_KEY,
+	BLOCK_LINK_UPDATED_KEY,
+	formatLinkStamp,
+	mergeLinkLocations,
+	normalizeLocator,
+	normalizeVaultPath,
+	splitLinkLocations,
+	type BlockLinkItem,
+	type BlockLinkRow,
+	type LinkLocationState,
+} from "./blockLinkFormat";
+
+export {
+	BLOCK_LINK_EXT,
+	BLOCK_LINK_KEY,
+	BLOCK_LINK_UPDATED_KEY,
+	MAX_BLOCK_LINKS,
+	blockLinkFileName,
+	buildBlockLinkContent,
+	formatLinkStamp,
+	isBlockLinkPath,
+	linkBaseName,
+	linkDirName,
+	mergeLinkLocations,
+	normalizeLocator,
+	parseBlockLinkContent,
+	siblingBlockLinkPath,
+	splitLinkLocations,
+} from "./blockLinkFormat";
+export type { BlockLinkContent, BlockLinkItem, BlockLinkRow, LinkLocationState } from "./blockLinkFormat";
+
+const MARKDOWN = /\.(md|markdown)$/i;
+
+/** 把 `page=` / `[[笔记]]` 解析成库内的 TFile。 */
+export function resolveBlockLinkPage(app: App, page: string): TFile | null {
+	const raw = normalizeVaultPath(page).trim();
+	if (!raw) return null;
+	const direct = app.vault.getAbstractFileByPath(normalizePath(raw));
+	if (direct instanceof TFile) return direct;
+	try {
+		const hit = app.metadataCache.getFirstLinkpathDest(raw.replace(MARKDOWN, ""), "");
+		if (hit instanceof TFile) return hit;
+	} catch {
+		// 索引还没建好：调用方按「找不到目标」处理。
+	}
+	return null;
+}
+
+// ---------------------------------------------------------------- 存在性检查
+
+function nodeFs(): { existsSync: (path: string) => boolean } | null {
+	try {
+		const req = (window as unknown as { require?: (id: string) => unknown }).require;
+		if (typeof req !== "function") return null;
+		const fs = req("fs") as { existsSync?: (path: string) => boolean } | null;
+		if (!fs || typeof fs.existsSync !== "function") return null;
+		return fs as { existsSync: (path: string) => boolean };
+	} catch {
+		return null;
+	}
+}
+
+/** 库外绝对路径：桌面端能查，移动端给 null（未知，不算失效）。 */
+export function absoluteLocationExists(locator: string): boolean | null {
+	const fs = nodeFs();
+	if (!fs) return null;
+	try {
+		return fs.existsSync(locator);
+	} catch {
+		return null;
+	}
+}
+
+export function linkLocationState(app: App, locator: string): LinkLocationState {
+	const path = normalizeLocator(locator);
+	if (!path) return "missing";
+	if (ABSOLUTE_LOCATOR.test(path)) {
+		const exists = absoluteLocationExists(path);
+		if (exists === null) return "unknown";
+		return exists ? "ok" : "missing";
+	}
+	return app.vault.getAbstractFileByPath(normalizePath(path)) ? "ok" : "missing";
+}
+
+// ------------------------------------------------------------------ 读 / 写
+
+export async function recordBlockLinkAt(app: App, pagePath: string, linkPath: string): Promise<boolean> {
+	const page = app.vault.getAbstractFileByPath(normalizePath(String(pagePath ?? "")));
+	const link = normalizeLocator(normalizePath(String(linkPath ?? "")));
+	if (!(page instanceof TFile) || !link) return false;
+	let changed = false;
+	await app.fileManager.processFrontMatter(page, (frontmatter: Record<string, unknown>) => {
+		const prev = splitLinkLocations(frontmatter[BLOCK_LINK_KEY]);
+		const merged = mergeLinkLocations(prev, [link]);
+		if (merged[0] !== prev[0] || merged.length !== prev.length) changed = true;
+		frontmatter[BLOCK_LINK_KEY] = merged;
+		frontmatter[BLOCK_LINK_UPDATED_KEY] = formatLinkStamp();
+	});
+	return changed;
+}
+
+export async function removeBlockLinkAt(app: App, pagePath: string, locator: string): Promise<boolean> {
+	const page = app.vault.getAbstractFileByPath(normalizePath(String(pagePath ?? "")));
+	const target = normalizeLocator(locator);
+	if (!(page instanceof TFile) || !target) return false;
+	let removed = false;
+	await app.fileManager.processFrontMatter(page, (frontmatter: Record<string, unknown>) => {
+		const prev = splitLinkLocations(frontmatter[BLOCK_LINK_KEY]);
+		const next = prev.filter((entry) => entry !== target);
+		if (next.length === prev.length) return;
+		removed = true;
+		if (next.length) {
+			frontmatter[BLOCK_LINK_KEY] = next;
+		} else {
+			delete frontmatter[BLOCK_LINK_KEY];
+			delete frontmatter[BLOCK_LINK_UPDATED_KEY];
+		}
+	});
+	return removed;
+}
+
+/** 全库扫描：哪些笔记登记了块链接文件、每条还在不在。 */
+export function collectBlockLinkRows(app: App): BlockLinkRow[] {
+	const rows: BlockLinkRow[] = [];
+	for (const file of app.vault.getMarkdownFiles()) {
+		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter as
+			| Record<string, unknown>
+			| undefined;
+		if (!frontmatter || !(BLOCK_LINK_KEY in frontmatter)) continue;
+		const locators = splitLinkLocations(frontmatter[BLOCK_LINK_KEY]);
+		if (!locators.length) continue;
+		const items: BlockLinkItem[] = locators.map((locator) => ({
+			locator,
+			state: linkLocationState(app, locator),
+		}));
+		rows.push({
+			pagePath: file.path,
+			updated: String(frontmatter[BLOCK_LINK_UPDATED_KEY] ?? "").trim(),
+			items,
+			missing: items.filter((item) => item.state === "missing").length,
+		});
+	}
+	rows.sort((a, b) => b.missing - a.missing || a.pagePath.localeCompare(b.pagePath));
+	return rows;
+}
+
+/** 单篇笔记里已经失效的链接位置（打开这篇时提醒用）。 */
+export function missingBlockLinksFor(app: App, pagePath: string): string[] {
+	const file = app.vault.getAbstractFileByPath(normalizePath(String(pagePath ?? "")));
+	if (!(file instanceof TFile)) return [];
+	const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter as
+		| Record<string, unknown>
+		| undefined;
+	if (!frontmatter || !(BLOCK_LINK_KEY in frontmatter)) return [];
+	return splitLinkLocations(frontmatter[BLOCK_LINK_KEY]).filter(
+		(locator) => linkLocationState(app, locator) === "missing",
+	);
+}
+
+// ------------------------------------------------------------------ 系统定位
+
+export function vaultBasePath(app: App): string {
+	try {
+		const adapter = app.vault.adapter as { getBasePath?: () => string };
+		return adapter.getBasePath?.() ?? "";
+	} catch {
+		return "";
+	}
+}
+
+/**
+ * 在系统资源管理器里定位（选中）库内文件；桌面端走 Electron 的
+ * `shell.showItemInFolder`，移动端没有文件管理器，直接返回 false。
+ */
+export function revealVaultPath(app: App, locator: string): boolean {
+	const path = normalizeLocator(locator);
+	if (!path) return false;
+	const base = vaultBasePath(app);
+	if (!base) return false;
+	const sep = base.includes("\\") ? "\\" : "/";
+	const absolute = `${base.replace(/[\\/]+$/, "")}${sep}${path.split("/").join(sep)}`;
+	try {
+		const req = (window as unknown as { require?: (id: string) => unknown }).require;
+		if (typeof req !== "function") return false;
+		const shell = (req("electron") as { shell?: { showItemInFolder?: (target: string) => void } } | null)
+			?.shell;
+		if (!shell?.showItemInFolder) return false;
+		shell.showItemInFolder(absolute);
+		return true;
+	} catch {
+		return false;
+	}
+}

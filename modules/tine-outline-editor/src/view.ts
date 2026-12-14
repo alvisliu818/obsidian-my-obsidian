@@ -103,6 +103,8 @@ export class TineOutlineView extends FileView {
       this.plugin.rememberLastTinePath(this.filePath);
       // 由 Tine 打开的「笔记属性」侧栏跟随当前页，不留在上一篇。
       this.plugin.followPropertiesPanel(this.filePath);
+      // 这篇笔记登记的块链接文件被删/搬走时提醒一次（每批失效只提醒一次）。
+      void this.plugin.notifyMissingBlockLinks(this.filePath);
     }
     // Never block Obsidian's state/layout pass on the iframe boot: the tab
     // title and history entry must settle before the editor finishes loading.

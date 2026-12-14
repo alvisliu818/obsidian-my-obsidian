@@ -98291,3 +98291,244 @@ body .popover.hover-editor .view-content {
 
 /* ==================== end LAN Sync scope tree ==================== */
 
+
+/* ==================== Tine 块链接文件 (modules/tine-outline-editor) ==================== */
+/* .tinelink 视图：跳转前只闪一下，样式只需要不吓人。 */
+.tine-blocklink-view {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* 面板：网格行 = 笔记名 / 状态 / 最近登记 / 操作，展开后接一整行明细。 */
+.tine-bl-modal {
+  width: min(920px, 92vw);
+}
+
+.tine-bl-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tine-bl-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tine-bl-stats {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.tine-bl-head-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tine-bl-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tine-bl-filters {
+  display: flex;
+  gap: 2px;
+}
+
+.tine-bl-filters button {
+  padding: 2px 8px;
+  font-size: 12px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+
+.tine-bl-filters button.is-active {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+  box-shadow: none;
+}
+
+.tine-bl-search {
+  flex: 1;
+  min-width: 160px;
+  height: 28px;
+}
+
+.tine-bl-list {
+  flex: 1;
+  min-height: 240px;
+  max-height: 62vh;
+  overflow: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+}
+
+.tine-bl-empty {
+  padding: 16px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.tine-bl-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 120px auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  cursor: pointer;
+}
+
+.tine-bl-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+.tine-bl-row.is-bad .tine-bl-title {
+  color: var(--text-error);
+}
+
+.tine-bl-title {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.tine-bl-caret {
+  flex: none;
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.tine-bl-meta {
+  color: var(--text-muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tine-bl-state {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tine-bl-state.is-ok {
+  color: var(--text-success);
+}
+
+.tine-bl-state.is-bad {
+  color: var(--text-error);
+  font-weight: 500;
+}
+
+.tine-bl-time {
+  color: var(--text-faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.tine-bl-ops {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.tine-bl-ops button,
+.tine-bl-link-ops button {
+  padding: 1px 6px;
+  font-size: 11px;
+  height: 22px;
+  box-shadow: none;
+}
+
+.tine-bl-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 10px 8px 24px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+
+.tine-bl-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.tine-bl-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-success);
+}
+
+.tine-bl-dot[data-state="missing"] {
+  background: var(--text-error);
+}
+
+.tine-bl-dot[data-state="unknown"] {
+  background: var(--text-faint);
+}
+
+.tine-bl-link-name {
+  flex: none;
+  color: var(--text-normal);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.tine-bl-link.is-bad .tine-bl-link-name {
+  color: var(--text-error);
+}
+
+.tine-bl-link-dir {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tine-bl-badge {
+  flex: none;
+  color: var(--text-error);
+  font-weight: 500;
+}
+
+.tine-bl-badge.is-unknown {
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
+.tine-bl-link-ops {
+  display: flex;
+  gap: 4px;
+  flex: none;
+  /* 常驻显示、淡一点：只有悬停才出现的话移动端（没有 hover）永远看不到。 */
+  opacity: 0.55;
+  transition: opacity 120ms ease;
+}
+
+.tine-bl-link:hover .tine-bl-link-ops {
+  opacity: 1;
+}
+/* ==================== end Tine block-link ==================== */

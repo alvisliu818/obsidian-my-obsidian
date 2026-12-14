@@ -44,6 +44,19 @@ import {
 } from "./routing";
 import { normalizePagePropertyFormat, splitFrontmatter, type PagePropertyFormat } from "./properties";
 import { YamlFrontmatterModal } from "./yamlFrontmatterModal";
+import { TineBlockLinkView, VIEW_TYPE_TINE_BLOCK_LINK } from "./blockLinkView";
+import { BlockLinkFilesModal } from "./blockLinkPanel";
+import {
+	BLOCK_LINK_EXT,
+	buildBlockLinkContent,
+	collectBlockLinkRows,
+	linkBaseName,
+	missingBlockLinksFor,
+	parseBlockLinkContent,
+	recordBlockLinkAt,
+	resolveBlockLinkPage,
+	siblingBlockLinkPath,
+} from "./blockLinkFiles";
 
 const MARKDOWN = /\.(md|markdown)$/i;
 
@@ -199,6 +212,8 @@ export default class TineOutlinePlugin extends Plugin {
 	private routing = false;
 	/** Last catalogue the live Tine iframe described; settings shows it without a rebuild. */
 	private shortcutCatalogRows: TineShortcutCatalogRow[] = [];
+	/** 已经提醒过失效块链接的笔记：路径 → 上次提醒的失效清单（同一批只提醒一次）。 */
+	private readonly warnedBlockLinks = new Map<string, string>();
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -216,6 +231,10 @@ export default class TineOutlinePlugin extends Plugin {
 			this.views.add(view);
 			return view;
 		});
+
+		// `.tinelink` 块链接文件：打开即跳到目标页，并把文件位置登记进属性。
+		this.registerView(VIEW_TYPE_TINE_BLOCK_LINK, (leaf) => new TineBlockLinkView(leaf, this));
+		this.registerExtensions([BLOCK_LINK_EXT], VIEW_TYPE_TINE_BLOCK_LINK);
 
 		this.addSettingTab(new TineOutlineSettingTab(this.app, this));
 
@@ -320,6 +339,29 @@ export default class TineOutlinePlugin extends Plugin {
 			callback: () => void this.toggleKernelGraph(),
 		});
 
+		this.addCommand({
+			id: "create-block-link-file",
+			name: "Tine：为当前页生成块链接文件（.tinelink）",
+			checkCallback: (checking) => {
+				const file = this.activeMarkdownFile();
+				if (!file) return false;
+				if (!checking) void this.createBlockLinkFile(file);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "open-block-link-files-panel",
+			name: "Tine：块链接文件位置管理面板",
+			callback: () => this.openBlockLinkPanel(),
+		});
+
+		this.addCommand({
+			id: "check-block-link-files",
+			name: "Tine：检查块链接文件是否还在",
+			callback: () => void this.checkBlockLinks(true),
+		});
+
 		this.registerEvent(
 			this.app.workspace.on("file-menu", (menu: Menu, file) => {
 				if (!(file instanceof TFile) || !MARKDOWN.test(file.path)) return;
@@ -336,6 +378,13 @@ export default class TineOutlinePlugin extends Plugin {
 						.setIcon("file-code")
 						.setSection("open")
 						.onClick(() => new YamlFrontmatterModal(this.app, file).open()),
+				);
+				menu.addItem((item) =>
+					item
+						.setTitle("生成块链接文件（.tinelink）")
+						.setIcon("link")
+						.setSection("action")
+						.onClick(() => void this.createBlockLinkFile(file)),
 				);
 			}),
 		);
@@ -407,6 +456,8 @@ export default class TineOutlinePlugin extends Plugin {
 		// open Tine in its own tab — never by replacing the restored active note.
 		this.app.workspace.onLayoutReady(() => {
 			void this.startAfterLayout();
+			// 启动时核一遍块链接文件：被删/被搬走的那些要主动说一声。
+			window.setTimeout(() => void this.checkBlockLinks(false), 6_000);
 			// 记录用户对 Tine 标签页的去留：手动关掉后，下次启动不再补开。
 			this.registerEvent(
 				this.app.workspace.on("layout-change", () => {
@@ -1263,6 +1314,133 @@ export default class TineOutlinePlugin extends Plugin {
 			active: true,
 		});
 		this.app.workspace.setActiveLeaf(leaf, { focus: true });
+	}
+
+	// -------------------------------------------------------- 块链接文件
+
+	/** `.tinelink` 被打开：登记位置，再把同一枚叶子跳到目标页。 */
+	async openBlockLinkFile(link: TFile, leaf?: WorkspaceLeaf | null): Promise<void> {
+		let text = "";
+		try {
+			text = await this.app.vault.read(link);
+		} catch (error) {
+			new Notice(`读不到块链接文件：${link.path}（${(error as Error)?.message ?? String(error)}）`, 6000);
+			return;
+		}
+		const parsed = parseBlockLinkContent(text);
+		const target = resolveBlockLinkPage(this.app, parsed.page);
+		if (!target) {
+			new Notice(`块链接文件指向的页面不存在：${parsed.page || "（内容为空）"}`, 8000);
+			return;
+		}
+		await this.recordBlockLink(target.path, link.path);
+		const host = leaf ?? this.app.workspace.getLeaf("tab");
+		try {
+			await this.openFileIn(host, target);
+		} catch (error) {
+			this.kernelLog(`open block link in place failed ${String(error)}`);
+			await this.openFile(target, true);
+		}
+	}
+
+	/** 为当前页生成旁边的 `.tinelink`，并把它的位置登记进该页属性。 */
+	async createBlockLinkFile(file: TFile): Promise<void> {
+		if (!MARKDOWN.test(file.path)) {
+			new Notice("块链接文件只能指向 Markdown 笔记");
+			return;
+		}
+		const linkPath = siblingBlockLinkPath(file.path);
+		const content = buildBlockLinkContent({ page: file.path, title: file.basename });
+		try {
+			const existing = this.app.vault.getAbstractFileByPath(linkPath);
+			if (existing instanceof TFile) await this.app.vault.modify(existing, content);
+			else await this.app.vault.create(linkPath, content);
+		} catch (error) {
+			new Notice(`生成块链接文件失败：${(error as Error)?.message ?? String(error)}`, 6000);
+			return;
+		}
+		await this.recordBlockLink(file.path, linkPath);
+		new Notice(`已生成块链接文件：${linkPath}`, 4000);
+	}
+
+	/**
+	 * 把链接文件的位置写进目标页属性（`tine-link-paths`）。
+	 * 目标页可能正开在 Tine 里：先 flush 它的待写正文，写完再让前端接管新头部，
+	 * 否则 Tine 下一次落盘会拿旧的 frontmatter 覆盖掉这条记录。
+	 */
+	async recordBlockLink(pagePath: string, linkPath: string): Promise<boolean> {
+		try {
+			await this.editor.flush(pagePath);
+		} catch {
+			// 这一页没开在 Tine 里，没有待写内容。
+		}
+		let changed = false;
+		try {
+			changed = await recordBlockLinkAt(this.app, pagePath, linkPath);
+		} catch (error) {
+			this.kernelLog(`record block link failed page=${pagePath} link=${linkPath} ${String(error)}`);
+			return false;
+		}
+		if (changed) await this.adoptBlockLinkProps(pagePath);
+		return changed;
+	}
+
+	/** 属性被面板改过：让同路径的 Tine 页接管磁盘上的新头部。 */
+	async adoptBlockLinkProps(pagePath: string): Promise<void> {
+		try {
+			await this.editor.adoptDiskFrontmatter(pagePath);
+		} catch {
+			// 页没开在 Tine 里：下次打开自然会读磁盘。
+		}
+	}
+
+	openBlockLinkPanel(): void {
+		new BlockLinkFilesModal(this.app, this).open();
+	}
+
+	/** 启动/命令入口：全库看一遍登记的链接文件还在不在。 */
+	async checkBlockLinks(verbose: boolean): Promise<void> {
+		let rows: ReturnType<typeof collectBlockLinkRows> = [];
+		try {
+			rows = collectBlockLinkRows(this.app);
+		} catch (error) {
+			if (verbose) new Notice(`检查失败：${(error as Error)?.message ?? String(error)}`, 5000);
+			return;
+		}
+		const missing = rows.reduce((sum, row) => sum + row.missing, 0);
+		const pages = rows.filter((row) => row.missing > 0).length;
+		if (!missing) {
+			if (verbose) new Notice(`块链接文件全部存在（${rows.length} 篇笔记）`, 3500);
+			return;
+		}
+		new Notice(
+			`Tine：${missing} 个块链接文件已不存在（涉及 ${pages} 篇笔记）。`
+				+ "用命令「Tine：块链接文件位置管理面板」查看。",
+			9000,
+		);
+	}
+
+	/** 打开某篇笔记时提醒它身上已经失效的链接文件；同一批只提醒一次。 */
+	async notifyMissingBlockLinks(pagePath: string): Promise<void> {
+		if (!pagePath) return;
+		let missing: string[] = [];
+		try {
+			missing = missingBlockLinksFor(this.app, pagePath);
+		} catch {
+			return;
+		}
+		if (!missing.length) {
+			this.warnedBlockLinks.delete(pagePath);
+			return;
+		}
+		const key = missing.join("|");
+		if (this.warnedBlockLinks.get(pagePath) === key) return;
+		this.warnedBlockLinks.set(pagePath, key);
+		const names = missing.slice(0, 3).map(linkBaseName).join("、");
+		new Notice(
+			`这篇笔记有 ${missing.length} 个块链接文件已不存在：${names}${missing.length > 3 ? " 等" : ""}`,
+			8000,
+		);
 	}
 
 	/** 插件目录（绝对）与内核可执行文件位置。manifest.dir 常是相对库根的路径。 */
