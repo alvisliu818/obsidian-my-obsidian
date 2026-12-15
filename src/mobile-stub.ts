@@ -29,6 +29,9 @@ export const DEFAULT_CODE_EXTENSIONS: string[] = [];
 export function registerNativeCodeBlockRun(): void {}
 export function langFromExt(): null { return null; }
 export function registerAtLinkSuggest(): void {}
+export function findFenceFoldRange(): null { return null; }
+export async function runCode(): Promise<void> {}
+export async function runFile(): Promise<void> {}
 
 // extensionRegistry / windowFrame / remoteBootstrap
 export function registerFreeExtensions(): void {}
