@@ -90,7 +90,7 @@ Tine 客户端使用 `tine.` 前缀：
 | `tine.close` | — | 释放图与 PageHost |
 | `tine.linkfile.create` | `page`，可选 `path`/`block`/`text`/`title`/`record` | 后台侧生成 `.tinelink`（默认落点是目标页旁边的同名文件）；`block` 指定块时文件名带 `--<块 id>`，`text` 写进 `blocktext=` 方便前端提示；`record:true` 顺手把位置写进页面属性 `tine-link-paths`（保留其它键与注释） |
 | `tine.linkfile.verify` | `paths`（库内相对路径或绝对路径） | 批量核对位置是否还在，返回 `{checked, missing}` |
-| `tine.hotkeys` | `enabled`（布尔）、`link`/`linkBlock`（`Ctrl+Alt+L` 这种写法） | 开关并改组合键：解析后存配置，再把消息投给托盘窗口线程重新注册（注销必须与注册同线程）；回 `{ok, enabled, trayReady, link:{accel,registered,error}, linkBlock:{…}}`，被占用时 `error` 写明原因 |
+| `tine.hotkeys` | `enabled`（总闸，可选）、`linkEnabled` / `linkBlockEnabled`（两个独立开关，可选）、`link`/`linkBlock`（`Ctrl+Alt+L` 这种写法） | 分别开关并改组合键：解析后存配置，再把消息投给托盘窗口线程重新注册（注销必须与注册同线程）；回 `{ok, enabled, linkEnabled, linkBlockEnabled, trayReady, link:{accel,registered,error}, linkBlock:{…}}`，被占用时 `error` 写明原因 |
 
 索引面 op（`sync`、`rebuild`、`turbo`、`upsert`、`delete`、`query`、`stats`、`props*`、`extSearch` 等）见 `docs/kernel-rust-migration.md`。
 
@@ -125,11 +125,11 @@ Tine 客户端使用 `tine.` 前缀：
 退出内核 | 退出内核并退出 Obsidian
 ```
 
-- 菜单右侧的加速键是**当前配置**（插件设置里改了就跟着变，关掉热键时显示「未启用」）；
+- 菜单右侧的加速键是**当前配置**（插件设置里改了就跟着变；某一项关掉时只把那一项显示「未启用」，另一项仍显示组合键）；
 - 动作直接在进程内锁 `IndexWriter`：打开走注册表/`obsidian://open`，增量索引 `sync()` 后广播 `changed`；
 - 两项链接动作不自己写文件，只把 `obsidian://tine-block-link?op=create|pick-block` 交给前台 Obsidian，
   由插件决定落点（当前 md 或最近页面）并写 `.tinelink`；
-- 全局热键用 `MOD_CONTROL|MOD_ALT|MOD_NOREPEAT` 注册在托盘窗口线程上；组合键由插件设置决定，
+- 全局热键用 `MOD_CONTROL|MOD_ALT|MOD_NOREPEAT` 注册在托盘窗口线程上；两个子开关分别决定是否注册对应项，组合键由插件设置决定，
   改一次就「注销旧的 + 注册新的」，格式错或组合键被别的程序占用会在返回值里说明；
 - 「退出内核」直接结束进程；「退出内核并退出 Obsidian」先广播 `quitApp`，10 秒后退出；
 - 托盘提示显示 `索引内核 · 库名`。

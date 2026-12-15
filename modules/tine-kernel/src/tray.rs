@@ -70,7 +70,12 @@ struct HotkeyStatus {
 }
 
 struct HotkeyConfig {
+    /// 总闸：旧版设置只有一个开关，留作兜底；新设置按下面两个子开关分别控制。
     enabled: bool,
+    /// 「生成文档链接文件」是否注册。
+    link_enabled: bool,
+    /// 「链接到笔记里的块」是否注册。
+    link_block_enabled: bool,
     link: HotkeySpec,
     link_block: HotkeySpec,
     link_status: HotkeyStatus,
@@ -83,6 +88,8 @@ fn hotkeys() -> &'static Mutex<HotkeyConfig> {
     HOTKEYS.get_or_init(|| {
         Mutex::new(HotkeyConfig {
             enabled: true,
+            link_enabled: true,
+            link_block_enabled: true,
             link: parse_accel(DEFAULT_LINK).unwrap_or(HotkeySpec {
                 mods: 0,
                 vk: 0,
@@ -292,20 +299,24 @@ unsafe fn apply_hotkeys(hwnd: HWND) {
     }
     guard.link_status = HotkeyStatus::default();
     guard.link_block_status = HotkeyStatus::default();
-    if guard.enabled {
+    if guard.enabled && guard.link_enabled {
         let link = guard.link.clone();
-        let link_block = guard.link_block.clone();
         guard.link_status = register_one(hwnd, HOTKEY_LINK, &link);
+    }
+    if guard.enabled && guard.link_block_enabled {
+        let link_block = guard.link_block.clone();
         guard.link_block_status = register_one(hwnd, HOTKEY_LINK_BLOCK, &link_block);
     }
     guard.applied = guard.applied.wrapping_add(1);
     eprintln!(
-        "[tine-kernel] hotkeys applied: enabled={} link={}({}) linkBlock={}({})",
+        "[tine-kernel] hotkeys applied: enabled={} link={}({} enabled={}) linkBlock={}({} enabled={})",
         guard.enabled,
         guard.link.label,
         status_text(&guard.link_status),
+        guard.link_enabled,
         guard.link_block.label,
-        status_text(&guard.link_block_status)
+        status_text(&guard.link_block_status),
+        guard.link_block_enabled
     );
 }
 
@@ -348,12 +359,14 @@ unsafe fn register_one(hwnd: HWND, id: i32, spec: &HotkeySpec) -> HotkeyStatus {
     }
 }
 
-/// 插件设置改「全局快捷键」时调用：可改开关，也可改两个组合键。
+/// 插件设置改「全局快捷键」时调用：可改总开关、两个子开关，也可改两个组合键。
 ///
 /// `RegisterHotKey/UnregisterHotKey` 都绑定注册时的线程，HTTP 线程不能直接动，
 /// 所以这里只更新配置，再把一条消息投给托盘窗口线程，让它在自己线程里重新注册。
 pub fn configure_hotkeys(
     enabled: Option<bool>,
+    link_enabled: Option<bool>,
+    link_block_enabled: Option<bool>,
     link: Option<&str>,
     link_block: Option<&str>,
 ) -> serde_json::Value {
@@ -364,6 +377,12 @@ pub fn configure_hotkeys(
     if let Some(enabled) = enabled {
         guard.enabled = enabled;
     }
+    if let Some(link_enabled) = link_enabled {
+        guard.link_enabled = link_enabled;
+    }
+    if let Some(link_block_enabled) = link_block_enabled {
+        guard.link_block_enabled = link_block_enabled;
+    }
     if let Some(link) = link {
         match parse_accel(link) {
             Ok(spec) => guard.link = spec,
@@ -372,6 +391,8 @@ pub fn configure_hotkeys(
                     "ok": false,
                     "error": format!("生成文档链接文件：{error}"),
                     "enabled": guard.enabled,
+                    "linkEnabled": guard.link_enabled,
+                    "linkBlockEnabled": guard.link_block_enabled,
                 })
             }
         }
@@ -384,12 +405,16 @@ pub fn configure_hotkeys(
                     "ok": false,
                     "error": format!("链接到块：{error}"),
                     "enabled": guard.enabled,
+                    "linkEnabled": guard.link_enabled,
+                    "linkBlockEnabled": guard.link_block_enabled,
                 })
             }
         }
     }
     let before = guard.applied;
     let enabled_now = guard.enabled;
+    let link_enabled_now = guard.link_enabled;
+    let block_enabled_now = guard.link_block_enabled;
     drop(guard);
 
     let hwnd = HOTKEY_HWND.load(Ordering::Relaxed);
@@ -417,14 +442,14 @@ pub fn configure_hotkeys(
     };
     let link_registered = guard.link_status.registered;
     let block_registered = guard.link_block_status.registered;
-    let ok = if enabled_now {
-        link_registered && block_registered
-    } else {
-        true
-    };
+    let link_ok = !enabled_now || !link_enabled_now || link_registered;
+    let block_ok = !enabled_now || !block_enabled_now || block_registered;
+    let ok = link_ok && block_ok;
     serde_json::json!({
         "ok": ok,
         "enabled": enabled_now,
+        "linkEnabled": link_enabled_now,
+        "linkBlockEnabled": block_enabled_now,
         "trayReady": hwnd != 0,
         "link": {
             "accel": guard.link.label,
@@ -439,12 +464,13 @@ pub fn configure_hotkeys(
     })
 }
 
-/// 托盘菜单里显示的加速键文案（未启用时提示已关闭）。
-fn hotkey_hint(pick: fn(&HotkeyConfig) -> &HotkeySpec) -> String {
+/// 托盘菜单里显示的加速键文案（该项未启用时提示已关闭）。
+fn hotkey_hint(pick: fn(&HotkeyConfig) -> (bool, &HotkeySpec)) -> String {
     match hotkeys().lock() {
         Ok(guard) => {
-            if guard.enabled {
-                pick(&guard).label.clone()
+            let (enabled, spec) = pick(&guard);
+            if enabled {
+                spec.label.clone()
             } else {
                 "未启用".to_string()
             }
@@ -514,8 +540,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_OPEN, PCWSTR(wide("打开 Obsidian").as_ptr()));
                     let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_SYNC, PCWSTR(wide("增量索引").as_ptr()));
                     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-                    let link_label = format!("生成文档链接文件\t{}", hotkey_hint(|cfg| &cfg.link));
-                    let block_label = format!("链接到笔记里的块…\t{}", hotkey_hint(|cfg| &cfg.link_block));
+                    let link_label = format!(
+                        "生成文档链接文件\t{}",
+                        hotkey_hint(|cfg| (cfg.enabled && cfg.link_enabled, &cfg.link))
+                    );
+                    let block_label = format!(
+                        "链接到笔记里的块…\t{}",
+                        hotkey_hint(|cfg| (cfg.enabled && cfg.link_block_enabled, &cfg.link_block))
+                    );
                     let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_LINK, PCWSTR(wide(&link_label).as_ptr()));
                     let _ = AppendMenuW(menu, MF_STRING, CMD_INDEX_LINK_BLOCK, PCWSTR(wide(&block_label).as_ptr()));
                     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());

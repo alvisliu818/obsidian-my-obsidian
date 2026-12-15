@@ -76,8 +76,10 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 	private renderHotkeyStatus(): void {
 		const el = this.hotkeyStatusEl;
 		if (!el) return;
-		if (this.tine.settings.globalHotkeys === false) {
-			el.setText("全局热键：已关闭（内核没有占用任何组合键）。");
+		const linkOn = this.tine.settings.globalHotkeyLinkEnabled !== false;
+		const blockOn = this.tine.settings.globalHotkeyLinkBlockEnabled !== false;
+		if (!linkOn && !blockOn) {
+			el.setText("全局热键：两项都已关闭（内核没有占用任何组合键）。");
 			return;
 		}
 		const status = this.tine.hotkeyStatus;
@@ -91,16 +93,18 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 		}
 		const line = (
 			label: string,
+			enabled: boolean,
 			entry?: { accel: string; registered: boolean; error?: string | null },
 		): string => {
+			if (!enabled) return `${label}：已关闭`;
 			if (!entry) return `${label}：未知`;
 			return entry.registered
 				? `${label}：${entry.accel} 已生效`
 				: `${label}：${entry.accel} 未生效 — ${entry.error ?? "系统未注册"}`;
 		};
 		el.setText([
-			line("生成文档链接文件", status.link),
-			line("链接到块", status.linkBlock),
+			line("生成文档链接文件", linkOn, status.link),
+			line("链接到块", blockOn, status.linkBlock),
 			status.trayReady === false ? "（内核托盘未就绪，热键要等托盘起来才注册）" : "",
 		].filter(Boolean).join(" · "));
 	}
@@ -178,37 +182,51 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 				}),
 			);
 
-		new Setting(containerEl)
-			.setName("块链接文件：内核全局快捷键")
-			.setDesc(
-				"开启后常驻内核注册两个系统级热键，Obsidian 在后台也能用：一个给当前页生成 .tinelink 文档链接文件，"
-					+ "一个打开块选择器。组合键可以自己改（写法 Ctrl+Alt+L，支持 Ctrl / Alt / Shift / Win 加字母、"
-					+ "数字、F1–F24、方向键）；和别的软件冲突或不想用时关掉，内核会立刻注销这两个热键。"
-					+ "Obsidian 内的命令快捷键（Mod+Shift+L / K / J）在「设置 → 快捷键」里单独改。",
-			)
-			.addToggle((toggle) =>
-				toggle.setValue(this.tine.settings.globalHotkeys !== false).onChange(async (value) => {
-					this.tine.settings.globalHotkeys = value;
-					await this.tine.saveSettings();
-					await this.tine.pushHotkeySetting();
-					this.renderHotkeyStatus();
-				}),
-			);
+		containerEl.createEl("h4", { text: "内核全局快捷键" });
+		containerEl.createEl("p", {
+			cls: "setting-item-description",
+			text:
+				"下面两个系统级热键分别开关、分别改键，Obsidian 在后台也能用；关掉其中一项只注销这一项，不影响另一项。"
+				+ "组合键写法如 Ctrl+Alt+L，支持 Ctrl / Alt / Shift / Win 加字母、数字、F1–F24、方向键。"
+				+ "Obsidian 内的命令快捷键（Mod+Shift+L / K / J）在「设置 → 快捷键」里单独改。",
+		});
 
-		const hotkeyField = (
+		const hotkeyRow = (
 			name: string,
 			desc: string,
+			enabledKey: "globalHotkeyLinkEnabled" | "globalHotkeyLinkBlockEnabled",
 			key: "globalHotkeyLink" | "globalHotkeyLinkBlock",
 			fallback: string,
 		): void => {
 			let timer: number | null = null;
+			let textCtl: TextComponent | null = null;
+			const commit = async (): Promise<void> => {
+				if (timer !== null) {
+					window.clearTimeout(timer);
+					timer = null;
+				}
+				await this.applyHotkeyField(key, fallback, textCtl);
+			};
 			new Setting(containerEl)
 				.setName(name)
 				.setDesc(desc)
+				.addToggle((toggle) =>
+					toggle
+						.setValue(this.tine.settings[enabledKey] !== false)
+						.onChange(async (value) => {
+							this.tine.settings[enabledKey] = value;
+							textCtl?.setDisabled(!value);
+							await this.tine.saveSettings();
+							await this.tine.pushHotkeySetting();
+							this.renderHotkeyStatus();
+						}),
+				)
 				.addText((text) => {
+					textCtl = text;
 					text
 						.setPlaceholder(fallback)
 						.setValue(this.tine.settings[key] ?? fallback)
+						.setDisabled(this.tine.settings[enabledKey] === false)
 						.onChange((value) => {
 							this.tine.settings[key] = value;
 							// 边打字边生效：停手 800ms 就推给内核，不用等光标离开。
@@ -218,13 +236,6 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 								void this.applyHotkeyField(key, fallback, null);
 							}, 800);
 						});
-					const commit = async (): Promise<void> => {
-						if (timer !== null) {
-							window.clearTimeout(timer);
-							timer = null;
-						}
-						await this.applyHotkeyField(key, fallback, text);
-					};
 					text.inputEl.addEventListener("blur", () => void commit());
 					text.inputEl.addEventListener("keydown", (event: KeyboardEvent) => {
 						if (event.key === "Enter") {
@@ -235,15 +246,17 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 				});
 		};
 
-		hotkeyField(
+		hotkeyRow(
 			"生成文档链接文件",
-			"默认 Ctrl+Alt+L。改完光标离开输入框就生效；被别的软件占用时下面会写明原因。",
+			"默认 Ctrl+Alt+L。关闭后只注销这一项；输入框会变灰，但保留已设置的组合键。",
+			"globalHotkeyLinkEnabled",
 			"globalHotkeyLink",
 			DEFAULT_GLOBAL_HOTKEY_LINK,
 		);
-		hotkeyField(
+		hotkeyRow(
 			"链接到笔记里的块",
-			"默认 Ctrl+Alt+K。打开块选择器，从当前笔记里挑一个块生成链接文件。",
+			"默认 Ctrl+Alt+K。打开块选择器，从当前笔记里挑一个块生成链接文件；关闭后不影响上面那一项。",
+			"globalHotkeyLinkBlockEnabled",
 			"globalHotkeyLinkBlock",
 			DEFAULT_GLOBAL_HOTKEY_LINK_BLOCK,
 		);

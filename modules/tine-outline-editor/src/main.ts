@@ -164,8 +164,12 @@ export interface TinePluginData {
 	gitCommitFolders?: string[];
 	/** 页面属性 `editor: tine` / `editor:: tine` 的文件，即使不在文件夹范围也自动提交。 */
 	gitCommitPageProps?: boolean;
-	/** 内核托盘菜单/全局热键（Ctrl+Alt+L 生成文档链接、Ctrl+Alt+K 链接到块）是否启用。 */
+	/** 旧版总开关；只在读取老数据时用来迁移到下面两个独立开关，不再写回。 */
 	globalHotkeys?: boolean;
+	/** 「生成文档链接文件」的系统级热键是否启用。 */
+	globalHotkeyLinkEnabled?: boolean;
+	/** 「链接到笔记里的块」的系统级热键是否启用。 */
+	globalHotkeyLinkBlockEnabled?: boolean;
 	/** 「生成文档链接文件」的系统级组合键，写法如 Ctrl+Alt+L。 */
 	globalHotkeyLink?: string;
 	/** 「链接到笔记里的块」的系统级组合键，写法如 Ctrl+Alt+K。 */
@@ -176,6 +180,8 @@ export interface TinePluginData {
 export interface TineHotkeyStatus {
 	ok?: boolean;
 	enabled: boolean;
+	linkEnabled?: boolean;
+	linkBlockEnabled?: boolean;
 	trayReady?: boolean;
 	error?: string;
 	link?: { accel: string; registered: boolean; error?: string | null };
@@ -244,7 +250,8 @@ export default class TineOutlinePlugin extends Plugin {
 		gitCommitIntervalMinutes: 10,
 		gitCommitFolders: [],
 		gitCommitPageProps: true,
-		globalHotkeys: true,
+		globalHotkeyLinkEnabled: true,
+		globalHotkeyLinkBlockEnabled: true,
 		globalHotkeyLink: DEFAULT_GLOBAL_HOTKEY_LINK,
 		globalHotkeyLinkBlock: DEFAULT_GLOBAL_HOTKEY_LINK_BLOCK,
 	};
@@ -698,6 +705,8 @@ export default class TineOutlinePlugin extends Plugin {
 		const editor = raw?.tineEditor ?? {};
 		const delay = Number(editor.hoverPreviewDelaySeconds);
 		const gitInterval = Number(raw?.gitCommitIntervalMinutes);
+		// 老数据只有总开关 globalHotkeys：没有新字段时，两项都继承它。
+		const legacyHotkeys = raw?.globalHotkeys !== false;
 		this.settings = {
 			folders: normalizeFolders(raw?.folders),
 			linkMounts: raw?.linkMounts !== false,
@@ -722,7 +731,12 @@ export default class TineOutlinePlugin extends Plugin {
 				: 10,
 			gitCommitFolders: normalizeGitFolders(raw?.gitCommitFolders),
 			gitCommitPageProps: raw?.gitCommitPageProps !== false,
-			globalHotkeys: raw?.globalHotkeys !== false,
+			globalHotkeyLinkEnabled: typeof raw?.globalHotkeyLinkEnabled === "boolean"
+				? raw.globalHotkeyLinkEnabled
+				: legacyHotkeys,
+			globalHotkeyLinkBlockEnabled: typeof raw?.globalHotkeyLinkBlockEnabled === "boolean"
+				? raw.globalHotkeyLinkBlockEnabled
+				: legacyHotkeys,
 			globalHotkeyLink: normalizeGlobalHotkey(raw?.globalHotkeyLink, DEFAULT_GLOBAL_HOTKEY_LINK),
 			globalHotkeyLinkBlock: normalizeGlobalHotkey(
 				raw?.globalHotkeyLinkBlock,
@@ -766,7 +780,8 @@ export default class TineOutlinePlugin extends Plugin {
 			gitCommitIntervalMinutes: this.settings.gitCommitIntervalMinutes ?? 10,
 			gitCommitFolders: normalizeGitFolders(this.settings.gitCommitFolders),
 			gitCommitPageProps: this.settings.gitCommitPageProps !== false,
-			globalHotkeys: this.settings.globalHotkeys !== false,
+			globalHotkeyLinkEnabled: this.settings.globalHotkeyLinkEnabled !== false,
+			globalHotkeyLinkBlockEnabled: this.settings.globalHotkeyLinkBlockEnabled !== false,
 			globalHotkeyLink: this.settings.globalHotkeyLink ?? DEFAULT_GLOBAL_HOTKEY_LINK,
 			globalHotkeyLinkBlock: this.settings.globalHotkeyLinkBlock ?? DEFAULT_GLOBAL_HOTKEY_LINK_BLOCK,
 			tineEditor: this.editorPrefs(),
@@ -1716,18 +1731,24 @@ export default class TineOutlinePlugin extends Plugin {
 	}
 
 	/**
-	 * 把「全局快捷键」开关和两个组合键推给内核：内核在托盘窗口线程里注销旧的、
+	 * 把两个独立的「全局快捷键」开关和组合键推给内核：内核在托盘窗口线程里注销旧的、
 	 * 注册新的，并把「是否真的注册上」回给我们（被别的软件占用时会带回原因）。
+	 * 关掉其中一项只注销这一项，另一项不受影响。
 	 */
 	async pushHotkeySetting(): Promise<TineHotkeyStatus | null> {
 		if (!this.kernelHost) return null;
 		try {
+			const linkEnabled = this.settings.globalHotkeyLinkEnabled !== false;
+			const linkBlockEnabled = this.settings.globalHotkeyLinkBlockEnabled !== false;
 			// 直接用宿主 call：组合键写错时内核会回 ok:false + error，这里要拿到原文，
 			// 不能走 kernelCall（它会把 ok:false 抛成异常）。
 			const reply = await this.kernelHost.call(
 				"hotkeys",
 				{
-					enabled: this.settings.globalHotkeys !== false,
+					// 总闸仍保留给旧版内核：两个子开关都关时不注册任何项。
+					enabled: linkEnabled || linkBlockEnabled,
+					linkEnabled,
+					linkBlockEnabled,
 					link: this.settings.globalHotkeyLink ?? DEFAULT_GLOBAL_HOTKEY_LINK,
 					linkBlock: this.settings.globalHotkeyLinkBlock ?? DEFAULT_GLOBAL_HOTKEY_LINK_BLOCK,
 				},
@@ -1736,19 +1757,22 @@ export default class TineOutlinePlugin extends Plugin {
 			const status = reply as unknown as TineHotkeyStatus;
 			this.hotkeyStatus = status;
 			this.kernelLog(
-				`hotkeys ${status.enabled ? "on" : "off"} link=${status.link?.accel ?? "?"}`
+				`hotkeys link=${status.link?.accel ?? "?"}`
 					+ `(${status.link?.registered ? "ok" : status.link?.error ?? "off"})`
 					+ ` block=${status.linkBlock?.accel ?? "?"}`
-					+ `(${status.linkBlock?.registered ? "ok" : status.linkBlock?.error ?? "off"})`,
+					+ `(${status.linkBlock?.registered ? "ok" : status.linkBlock?.error ?? "off"})`
+					+ ` flags=${linkEnabled ? "1" : "0"}/${linkBlockEnabled ? "1" : "0"}`,
 			);
-			if (!status.enabled) return status;
+			const problems: string[] = [];
+			if (linkEnabled && status.link?.error) problems.push(`「生成文档链接文件」${status.link.error}`);
+			if (linkBlockEnabled && status.linkBlock?.error) {
+				problems.push(`「链接到笔记里的块」${status.linkBlock.error}`);
+			}
 			if (status.error) {
-				new Notice(`全局快捷键未生效：${status.error}`);
-			} else if (status.link?.error || status.linkBlock?.error) {
-				const detail = status.link?.error
-					? `「生成文档链接文件」${status.link.error}`
-					: `「链接到块」${status.linkBlock?.error ?? ""}`;
-				new Notice(`全局快捷键未生效：${detail}`);
+				problems.unshift(status.error);
+			}
+			if (problems.length > 0) {
+				new Notice(`全局快捷键未生效：${problems.join("；")}`);
 			}
 			return status;
 		} catch (error) {
