@@ -1,4 +1,4 @@
-import { FileView, TFile, WorkspaceLeaf, type ViewStateResult } from "obsidian";
+import { FileView, Notice, TFile, WorkspaceLeaf, type ViewStateResult } from "obsidian";
 import type TineOutlinePlugin from "./main";
 
 export const VIEW_TYPE_TINE_OUTLINE = "tine-outline-editor-view";
@@ -34,6 +34,8 @@ export class TineOutlineView extends FileView {
   private checkingStale = false;
   /** 文件 modify 事件的短防抖：原生属性面板可能连续写多次。 */
   private staleTimer: number | null = null;
+  /** 保存按钮（标脏时加圆点类）；save-control 的保存/脏状态探针也认这个视图。 */
+  private saveActionEl: HTMLElement | null = null;
 
   constructor(leaf: WorkspaceLeaf, plugin: TineOutlinePlugin) {
     super(leaf);
@@ -70,6 +72,57 @@ export class TineOutlineView extends FileView {
 
   getIcon(): string {
     return this.journalsMode ? "calendar" : "list-tree";
+  }
+
+  // ---------------------------------------------------- save-control 探针
+
+  /** save-control 的 handle：库内文件按 vault 目标归档（含写盘版本）。 */
+  get vaultFile(): TFile | null {
+    return this.file instanceof TFile ? this.file : null;
+  }
+
+  /** asExternalSaveHandle 要求的非空绝对路径（仅用于探针识别/日志）。 */
+  get abs(): string {
+    if (!this.filePath) return "";
+    const base = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
+    const rel = this.filePath.replace(/\\/g, "/");
+    return base ? `${base.replace(/\\/g, "/").replace(/\/+$/, "")}/${rel}` : rel;
+  }
+
+  /** 当前 Tine 编辑器里是否有未落盘的编辑（实时；含同实例其它页缓冲）。 */
+  isDirty(): boolean {
+    return !this.journalsMode && this.plugin.editor.hasAnyDirty();
+  }
+
+  /** Ctrl+S / 保存按钮 / 保存并关闭：立刻把 Tine 的未落盘编辑写出去。 */
+  async save(): Promise<void> {
+    if (this.journalsMode || !this.filePath) return;
+    await this.plugin.editor.saveAll();
+    this.refreshSaveState();
+  }
+
+  /** save-control 下发自动落盘节奏（关=只标脏，Ctrl+S 才写）。 */
+  configureAutoSave(opts: { enabled: boolean; delayMs: number }): void {
+    this.plugin.editor.configureSaveControl(opts);
+  }
+
+  /** 「不保存并关闭 / 不保存并退出」：丢弃 PageHost 里的未落盘缓冲。 */
+  discardPendingChanges(): void {
+    void this.plugin.editor.discardDirty();
+    this.refreshSaveState();
+  }
+
+  /** 刷新保存按钮的未保存圆点/提示与内容区脏类。 */
+  refreshSaveState(): void {
+    const dirty = this.isDirty();
+    if (this.saveActionEl) {
+      this.saveActionEl.toggleClass("tine-outline-save-dirty", dirty);
+      this.saveActionEl.setAttribute(
+        "aria-label",
+        dirty ? "保存（有未保存更改）Ctrl+S" : "保存 Ctrl+S",
+      );
+    }
+    this.contentEl.toggleClass("tine-outline-dirty", dirty);
   }
 
   getState(): Record<string, unknown> {
@@ -112,6 +165,7 @@ export class TineOutlineView extends FileView {
       void this.showRoute().then(() => {
         (this.leaf as WorkspaceLeaf & { updateHeader?: () => void }).updateHeader?.();
         this.app.workspace.requestSaveLayout();
+        this.refreshSaveState();
       });
     }
     await super.setState(state, result);
@@ -123,6 +177,7 @@ export class TineOutlineView extends FileView {
     this.contentEl.empty();
     this.contentEl.addClass("tine-outline-root");
     this.ensureHeaderAction();
+    this.refreshSaveState();
     // setState is applied right after onOpen, so stay blank until then.
     if (this.journalsMode) await this.showJournals();
     else if (this.filePath) await this.showCurrent();
@@ -328,6 +383,7 @@ export class TineOutlineView extends FileView {
   private ensureHeaderAction(): void {
     if (this.headerActionAdded) return;
     this.headerActionAdded = true;
+    this.saveActionEl = this.addAction("save", "保存 Ctrl+S", () => void this.save());
     this.addAction("file-text", "用 Obsidian 编辑器打开", () => void this.openAsMarkdown());
     this.addAction("info", "在侧栏打开笔记属性", () => void this.openPropertiesPanel());
   }
@@ -340,6 +396,12 @@ export class TineOutlineView extends FileView {
   private async openAsMarkdown(): Promise<void> {
     if (!this.filePath) return;
     const path = this.filePath;
+    // 手动保存模式下切回原生编辑器前先把 Tine 的未落盘编辑写出去，
+    // 否则原生编辑器读到的还是旧磁盘内容。
+    if (this.isDirty() && !(await this.plugin.editor.saveAll())) {
+      new Notice("Tine 保存未完成，无法安全切换编辑器；请处理冲突后再试。");
+      return;
+    }
     this.plugin.bypassOnce(this.leaf);
     await this.leaf.setViewState({ type: "markdown", state: { file: path } });
   }

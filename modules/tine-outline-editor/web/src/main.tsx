@@ -29,6 +29,7 @@ import { installBlockReveal } from "./blockReveal";
 import { installEditorPrefs } from "./editorPrefs";
 import { installGraphCore } from "./graphCore";
 import { installPageHost } from "./pageHostRemote";
+import { installSaveBridge } from "./saveBridge";
 import { installHostCommands } from "./hostCommands";
 import { rpc } from "./rpc";
 
@@ -135,6 +136,7 @@ try {
   root.replaceChildren();
   // 先换 page host，再挂 App：App 挂载时 document host 就会订阅 page-mail。
   installPageHost();
+  installSaveBridge();
   installHostCommands();
   render(() => <App />, root);
   installTreeLinks();

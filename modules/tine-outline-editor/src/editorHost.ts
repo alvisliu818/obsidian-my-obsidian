@@ -38,11 +38,14 @@ export class TineEditorHost {
   private origin = "";
   private session = "";
   private loading: Promise<boolean> | null = null;
+  private saveControlConfig: { enabled: boolean; delayMs: number } | null = null;
   private showing: { key: string; promise: Promise<ShowResult> } | null = null;
   private carrier: HTMLElement | null = null;
   private container: HTMLElement | null = null;
   private geometryObserver: ResizeObserver | null = null;
   private readonly onWindowResize = () => this.syncGeometry();
+  /** 无视图持有（Tine 标签页全关）后的空闲释放计时器：常驻 iframe 也回收内存。 */
+  private parkedReleaseTimer: number | null = null;
   private warming = false;
   private disposed = false;
   /** 用户关掉过的页；下次重开先让前端 forget，避免旧 working set 挡住同一物理页。 */
@@ -122,6 +125,32 @@ export class TineEditorHost {
   /** Flush pending PageHost edits for `path` before a host-side read/write. */
   async flush(path: string): Promise<boolean> {
     return this.bridge ? this.bridge.flushPage(path) : true;
+  }
+
+  /** save-control 探针：当前 Tine 编辑器是否有未落盘的编辑。 */
+  isDirty(path: string): boolean {
+    return this.bridge ? this.bridge.isDirty(path) : false;
+  }
+
+  /** 整个共享 Tine 编辑器是否还有未保存的页。 */
+  hasAnyDirty(): boolean {
+    return this.bridge ? this.bridge.dirtyPaths().length > 0 : false;
+  }
+
+  /** 立刻把 Tine 里所有未落盘编辑写出去（Ctrl+S / 保存按钮 / 自动保存）。 */
+  async saveAll(): Promise<boolean> {
+    return this.bridge ? this.bridge.saveAll() : false;
+  }
+
+  /** save-control 下发自动落盘节奏（关=只标脏，Ctrl+S/保存并关闭才写）。 */
+  configureSaveControl(opts: { enabled: boolean; delayMs: number }): void {
+    this.saveControlConfig = { enabled: opts.enabled === true, delayMs: opts.delayMs };
+    this.bridge?.configureAutoSave(this.saveControlConfig);
+  }
+
+  /** 「不保存并关闭/不保存并退出」：丢弃 PageHost 里的未落盘缓冲。 */
+  async discardDirty(path?: string): Promise<void> {
+    await this.bridge?.discardDirty(path);
   }
 
   /** 磁盘版本是否已超过当前桥接的页面缓冲（外部改了 frontmatter）。 */
@@ -312,11 +341,28 @@ export class TineEditorHost {
   release(view: TineOutlineView): void {
     if (this.owner !== view) return;
     this.owner = null;
-    if (this.plugin.settings.preloadEditor === false) {
+    if (this.plugin.settings.preloadEditor !== true) {
       this.destroy();
       return;
     }
     this.park();
+    this.scheduleParkedRelease();
+  }
+
+  /** 常驻 iframe 在无视图持有 5 分钟后释放（下次打开冷启动重建）。 */
+  private scheduleParkedRelease(): void {
+    if (this.parkedReleaseTimer !== null) window.clearTimeout(this.parkedReleaseTimer);
+    this.parkedReleaseTimer = window.setTimeout(() => {
+      this.parkedReleaseTimer = null;
+      if (!this.owner && !this.disposed) this.destroy();
+    }, 5 * 60_000);
+  }
+
+  private cancelParkedRelease(): void {
+    if (this.parkedReleaseTimer !== null) {
+      window.clearTimeout(this.parkedReleaseTimer);
+      this.parkedReleaseTimer = null;
+    }
   }
 
   /** Another leaf became active: if it is a Tine view, move the editor there. */
@@ -396,6 +442,7 @@ export class TineEditorHost {
   }
 
   destroy(): void {
+    this.cancelParkedRelease();
     if (this.owner) {
       const owner = this.owner;
       this.owner = null;
@@ -416,6 +463,7 @@ export class TineEditorHost {
   // ------------------------------------------------------------- internals
 
   private adopt(view: TineOutlineView, container: HTMLElement): void {
+    this.cancelParkedRelease();
     if (this.owner && this.owner !== view) this.owner.lostEditor();
     this.owner = view;
     view.takeEditor();
@@ -640,6 +688,8 @@ export class TineEditorHost {
       kernelGraph: () => this.plugin.settings.kernelGraph === true,
       onCoreMeta: (meta) => this.plugin.rememberCoreMeta(meta),
       onFileWritten: (path) => this.plugin.gitAuto.noteChange(path),
+      onDirtyChange: () => this.plugin.tineDirtyChanged(),
+      onPagesSaved: (changes) => this.plugin.noteTinePagesSaved(changes),
       onEditorPrefsChange: (patch) => { void this.plugin.updateEditorPrefs(patch); },
       journalTitleFormat: () => this.plugin.journalTitleFormat(),
       initialPages: () => this.plugin.openTinePaths(),
@@ -662,6 +712,7 @@ export class TineEditorHost {
       },
     });
 
+    if (this.saveControlConfig) this.bridge.configureAutoSave(this.saveControlConfig);
     this.loading = new Promise<boolean>((resolve) => {
       const timer = window.setTimeout(() => resolve(false), 15_000);
       frame.addEventListener(

@@ -24,7 +24,7 @@ pub struct TineRuntime {
     graph: Option<WholeGraph>,
     graph_wait: Option<GraphWait>,
     warm_started: bool,
-    host: Option<PageHost>,
+    host: Option<Arc<PageHost>>,
     meta_json: Option<String>,
     sink: Option<EventSink>,
 }
@@ -122,7 +122,7 @@ impl TineRuntime {
             },
         );
         let (host, host_error) = match host {
-            Ok(host) => (Some(host), None),
+            Ok(host) => (Some(Arc::new(host)), None),
             Err(error) => (None, Some(error)),
         };
         self.meta_json = serde_json::to_string(&meta).ok();
@@ -203,6 +203,7 @@ impl TineRuntime {
             "host.deleteFile" => self.host_delete_file(body),
             "host.wait" => self.host_wait(body),
             "host.saveNow" => self.host_save_now(body),
+            "host.hold" => self.host_hold(body),
             "host.owed" => self.host_owed(body),
             "host.draftsRetry" => self.host_drafts_retry(),
             "close" => {
@@ -693,10 +694,32 @@ impl TineRuntime {
         }
     }
 
-    fn host_wait(&self, body: &Value) -> Value {
-        let Some(host) = self.host.as_ref() else {
+    /// A handle to the live PageHost, cloned out so a long `host.wait` can run
+    /// without holding the runtime mutex (it would stall every other op).
+    pub fn host_handle(&self) -> Option<Arc<PageHost>> {
+        self.host.clone()
+    }
+
+    /// `host.hold`: manual-save hold. While `hold` is true, dirty pages stay
+    /// in memory; `host.saveNow` (urgent) and a host stop still write them.
+    fn host_hold(&self, body: &Value) -> Value {
+        let Some(host) = self.host.as_deref() else {
             return json!({"ok": false, "error": "page host not running"});
         };
+        let hold = body.get("hold").and_then(Value::as_bool).unwrap_or(true);
+        host.set_hold_saves(hold);
+        json!({"ok": true, "hold": hold})
+    }
+
+    fn host_wait(&self, body: &Value) -> Value {
+        match self.host.as_deref() {
+            Some(host) => Self::host_wait_with(host, body),
+            None => json!({"ok": false, "error": "page host not running"}),
+        }
+    }
+
+    /// `host.wait` body, callable with a cloned host outside the runtime lock.
+    pub fn host_wait_with(host: &PageHost, body: &Value) -> Value {
         let session = body.get("session").and_then(Value::as_u64).unwrap_or(0);
         let needs: Vec<(String, u64, Option<String>)> = body
             .get("needs")

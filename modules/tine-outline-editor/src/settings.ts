@@ -254,12 +254,12 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("预加载并常驻 Tine 编辑器")
 			.setDesc(
-				"整个工作区只用一个 Tine 编辑器实例：启动时在后台先把它拉起来，换笔记、来回切标签页都只换页面，"
-					+ "不再每次重读整个库、重建一次图。代价是常驻一份 Tine 前端的内存。"
-					+ "关闭后每次打开都是全新的编辑器实例，标签页之间也互相独立。",
+				"默认关闭：只在真正打开 Tine 时启动编辑器，关掉最后一个 Tine 标签页就释放 iframe 内存。"
+					+ "开启后启动即在后台常驻一个 Tine 前端实例（共享图），换笔记/切标签不再冷启动，"
+					+ "代价是长期多占一份前端与整库图的内存。",
 			)
 			.addToggle((toggle) =>
-				toggle.setValue(this.tine.settings.preloadEditor !== false).onChange(async (value) => {
+				toggle.setValue(this.tine.settings.preloadEditor === true).onChange(async (value) => {
 					this.tine.settings.preloadEditor = value;
 					if (value) this.tine.editor.preload();
 					else if (!this.tine.editor.current) this.tine.editor.destroy();
@@ -272,7 +272,7 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 			.setDesc(
 				"启动后若上次布局里开着 Tine，就用标签页恢复上次在 Tine 里看的笔记；"
 					+ "如果上次已经手动关掉 Tine，则不会强行补开，等你再次手动打开。"
-					+ "不会替换当前笔记。关闭本项后只在后台预热，不自动打开 Tine。",
+					+ "不会替换当前笔记。",
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.tine.settings.startWithObsidian !== false).onChange(async (value) => {

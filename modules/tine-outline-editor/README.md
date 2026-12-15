@@ -289,11 +289,46 @@ Tine 的文档层接管页面后：
 
 页面正文因此只有内核 PageHost 一个写方；宿主的 `file.write` 只服务附件/非页面资源。
 
+## 保存：对接 Obsidian save-control（修改态 / Ctrl+S）
+
+默认开启内核 `PageHost` 的 **manual-save hold**（`tine.host.hold`）：Tine 里的编辑提交后只进
+PageHost 内存，不再 400ms 自动写盘。什么时候写盘由宿主 / save-control 决定：
+
+- **修改态**：`TineOutlineView` 暴露 save-control 的鸭子探针（`isDirty` / `save` / `vaultFile` /
+  `abs` / `configureAutoSave` / `discardPendingChanges`；视图类型加入 `EXTERNAL_VIEW_TYPES`）。
+  有未落盘页时，save-control 的状态栏待保存计数、标签页未保存圆点、关闭/退出三选一提示都照常生效；
+  视图标题栏的保存按钮同时亮红点，命令面板也有「Tine：保存当前笔记（Ctrl+S）」。
+- **Ctrl+S 才保存（手动模式）**：焦点在 Tine 编辑器里时 keydown 只到 iframe，前端 `saveBridge`
+  在捕获阶段拦住 Mod+S，调 `flushAll()`（立即发送 400ms 防抖里的输入 → `host.saveNow` 让
+  PageHost 跳过 hold 落盘并等发布完成）。Obsidian 热键路径走 save-control 对
+  `editor:save-file` 的包装 → `view.save()`；标题栏保存按钮、`openAsMarkdown` / 属性面板 /
+  `reopenAsMarkdown` 切换前也会先 `saveAll()`，避免新编辑器读到旧磁盘内容。
+- **自动保存节奏归 save-control**：`configureAutoSave({enabled, delayMs})` 由 save-control 的
+  `externalScheduler` 每 500ms 下发；开启时宿主按 `delayMs` 定时 `saveAll()`，关闭（手动模式）
+  就只标脏、等 Ctrl+S / 保存并关闭。没有 save-control 时默认手动保存。
+- **不保存并关闭 / 不保存并退出**：`discardPendingChanges()` 调内核 `host.discard` 丢掉 PageHost
+  内存缓冲（不写盘），但共用同一个单调请求 id（`kernelSeq`），否则会被 PageHost 的
+  `last_admitted` 拒绝。
+- **写盘后对接**：内核写盘后宿主更新自己的 mtime/size 戳并开 4s 回声抑制窗口（避免
+  vault `modify` 触发自己重载）；显式调用 save-control 的 `onVaultFileSaved(file, previous)`
+  记带「写盘前」基线的写盘版本；Obsidian 的 metadataCache 仍由 vault watcher 更新。
+- **性能 / 内存**：
+  - `preloadEditor` 默认关闭、内核按需拉起（只有 `kernelAutostart` 显式开才随启动），
+    关掉最后一个 Tine 标签页会释放 iframe；开启预加载才常驻共享帧。
+  - 不再把整库 Markdown 文本缓存进 JS（删掉 `snapshotCaches` 与快照 Promise 常驻），
+    冷启动快照用完即释放。
+  - `timing.log` 改为 1.5s/32 行批量异步追加（原来每个 RPC 同步 `appendFileSync`）；
+  - 块级 git 归因改异步 `spawn` + 文本哈希 LRU（原来每次悬停同步 `execFileSync`）；
+  - `graph.journalSections` 结果短缓存 5s；
+  - 内核 `host.wait` 不再持有 runtime 互斥锁（长等待不会阻塞 submit/saveNow/owed），
+    hold 期间也不再为 held 页反复唤醒 driver。
+
 ## 设置
 
 模块设置页（插件设置里每个模块右侧的齿轮）：
 
 - 文件夹清单文本框，输入后 0.5 秒防抖保存
+- 「预加载并常驻 Tine 编辑器」开关（默认关；关时按需创建、关标签即释放内存）
 - 「双中括号链接也指向虚拟文档树的库外文件」开关（默认开）
 - 「页面属性与 YAML frontmatter 双向同步」开关（默认开）
 - 「页面属性写入格式」下拉：Obsidian — YAML frontmatter（默认）/ Tine — `key::` 属性块
@@ -394,6 +429,8 @@ node tests/links-probe.mjs                    # 索引 / 补全 / 渲染 / 点�
 node tests/properties-probe.mjs               # 属性读、属性改、metadataCache、Abstract Folder 边
 node tests/properties-format-probe.mjs        # YAML / key:: 两种写入格式 + Tine 设置页开关
 node tests/obsidian-probe.mjs --command       # 编辑器渲染 + 真实编辑 + Ctrl+S 写回
+node tests/save-control-probe.mjs --reload    # 修改态/save-control 探针/Ctrl+S 落盘/view.save/discard（15 项）
+node tests/tine-kernel-hold-smoke.mjs         # 无头内核 hold：提交不落盘 → saveNow 落盘，host.wait 不挡 saveNow
 ```
 
 探针的 CDP 端口默认按各自脚本里的值（路由/属性/链接类 9261，格式探针 9260）；用

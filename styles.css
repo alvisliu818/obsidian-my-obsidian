@@ -98864,3 +98864,21 @@ body .popover.hover-editor .view-content {
   outline: 1px solid var(--interactive-accent, #7c5cff);
   outline-offset: 1px;
 }
+
+/* Tine 大纲编辑器视图标题栏的保存按钮：有未保存编辑时亮一个小圆点。 */
+.view-action.tine-outline-save-dirty {
+  position: relative;
+  color: var(--text-accent);
+}
+
+.view-action.tine-outline-save-dirty::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-error, #d04a4a);
+  pointer-events: none;
+}

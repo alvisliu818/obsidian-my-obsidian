@@ -84,7 +84,8 @@ Tine 客户端使用 `tine.` 前缀：
 | `tine.host.move` | `session`,`id`,`source`,`receiver`,`kinds` | 跨页移动块 |
 | `tine.host.discard` / `tine.host.close` | `session`,`id`,`key` | 丢弃/关闭页面持有 |
 | `tine.host.delete` / `tine.host.deleteFile` | 页面名或文件路径 + 期望版本 | 删除页面/文件，走 `tine_graph_features::pages` |
-| `tine.host.wait` | `session`,`needs`,`boundMs`,`departure` | 等待发布/离开，返回 revisions、`false`、`{refused}` 或 `null` |
+| `tine.host.wait` | `session`,`needs`,`boundMs`,`departure` | 等待发布/离开，返回 revisions、`false`、`{refused}` 或 `null`（在 runtime 锁外执行，长等待不阻塞其它 op） |
+| `tine.host.hold` | `hold`（布尔，默认 true） | 手动保存 hold：开启时脏页只留在 PageHost 内存不自动落盘，`host.saveNow`（显式保存/barrier）与宿主停止仍会写盘 |
 | `tine.host.saveNow` / `tine.host.owed` / `tine.host.draftsRetry` | 见宿主 RPC | 立即保存、欠账查询、草稿重试 |
 | `tine.close` | — | 释放图与 PageHost |
 | `tine.linkfile.create` | `page`，可选 `path`/`block`/`text`/`title`/`record` | 后台侧生成 `.tinelink`（默认落点是目标页旁边的同名文件）；`block` 指定块时文件名带 `--<块 id>`，`text` 写进 `blocktext=` 方便前端提示；`record:true` 顺手把位置写进页面属性 `tine-link-paths`（保留其它键与注释） |

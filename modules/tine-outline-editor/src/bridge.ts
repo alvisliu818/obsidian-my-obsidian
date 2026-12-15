@@ -53,6 +53,10 @@ export interface BridgeOptions {
   onCoreMeta?: (meta: unknown) => void;
   /** A page/asset write reached disk; Git autocommit must hear kernel writes too. */
   onFileWritten?: (path: string) => void;
+  /** 未保存状态变化：有脏页或全部落盘。视图据此刷新标签圆点/保存按钮。 */
+  onDirtyChange?: (dirty: boolean, paths: string[]) => void;
+  /** PageHost 把页面写盘后通知；save-control 等模块据此记「写盘」版本。 */
+  onPagesSaved?: (changes: { path: string; previousText: string | null }[]) => void;
   /** Journal title format, used to boot one page in kernel mode with its real name. */
   journalTitleFormat?: () => string;
   /** Pages currently open in Tine tabs; seed them so restored tabs can resolve. */
@@ -135,33 +139,19 @@ function fromBase64(value: string): Uint8Array {
   return bytes;
 }
 
-/** Read every Markdown file once, in path order, for the Tine graph open. */
+/** Read every Markdown file once, in path order, for the Tine graph open.
+ *  不再把整库正文缓存进 JS 常驻内存：那会让插件长期多持有一份全库文本。 */
 export async function readVaultSnapshot(app: App): Promise<SnapshotEntry[]> {
   const files = app.vault
     .getFiles()
     .filter((file) => isGraphFile(file.path))
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-
-  // Text of a file that has not changed since the last open is reused: the
-  // graph needs the whole vault, but re-reading it on every tab is wasted IO.
-  const cache = snapshotCacheFor(app);
   const entries: SnapshotEntry[] = new Array(files.length);
-  const stale: { index: number; file: TFile; mtime: number }[] = [];
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i];
-    const mtime = Math.floor(file.stat.mtime);
-    const hit = cache.get(file.path);
-    if (hit && hit.mtime === mtime) {
-      entries[i] = { path: hit.path, text: hit.text, time: hit.time };
-      continue;
-    }
-    stale.push({ index: i, file, mtime });
-  }
-
   let next = 0;
   const worker = async () => {
-    while (next < stale.length) {
-      const { index, file } = stale[next++];
+    while (next < files.length) {
+      const index = next++;
+      const file = files[index];
       const time = Math.floor(file.stat.mtime / 1000);
       try {
         const text = await app.vault.cachedRead(file);
@@ -171,36 +161,8 @@ export async function readVaultSnapshot(app: App): Promise<SnapshotEntry[]> {
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(8, stale.length) }, () => worker()));
-
-  const mtimeByPath = new Map(files.map((file) => [file.path, Math.floor(file.stat.mtime)]));
-  for (const path of [...cache.keys()]) if (!mtimeByPath.has(path)) cache.delete(path);
-  for (const entry of entries) {
-    if (!entry) continue;
-    cache.set(entry.path, {
-      path: entry.path,
-      text: entry.text,
-      time: entry.time,
-      mtime: mtimeByPath.get(entry.path) ?? 0,
-    });
-  }
+  await Promise.all(Array.from({ length: Math.min(8, files.length) }, () => worker()));
   return entries.filter(Boolean);
-}
-
-interface CachedSnapshotEntry extends SnapshotEntry {
-  /** Milliseconds, so an edit inside the same second still counts as stale. */
-  mtime: number;
-}
-
-const snapshotCaches = new WeakMap<App, Map<string, CachedSnapshotEntry>>();
-
-function snapshotCacheFor(app: App): Map<string, CachedSnapshotEntry> {
-  let cache = snapshotCaches.get(app);
-  if (!cache) {
-    cache = new Map();
-    snapshotCaches.set(app, cache);
-  }
-  return cache;
 }
 
 export class TineBridge {
@@ -226,9 +188,25 @@ export class TineBridge {
   private readonly stamps = new Map<string, { mtime: number; size: number }>();
   /** 正在由 Tine 写盘的路径；modify 监听据此过滤自己的回声。 */
   private readonly ownWrites = new Set<string>();
+  /** 内核直接写盘后的回声抑制窗口：path → 截止毫秒。 */
+  private readonly ownWriteUntil = new Map<string, number>();
+  /** 内核 PageHost 里还没落盘的编辑（vault 相对路径）。 */
+  private readonly dirtyKeys = new Set<string>();
+  /** 首次变脏时的磁盘内容，给 save-control 的「写盘前」版本做基线。 */
+  private readonly dirtyBaseline = new Map<string, Promise<string | null>>();
+  private dirtyRefreshTimer: number | null = null;
+  private dirtyRefreshPromise: Promise<void> | null = null;
+  private dirtyRefreshAgain = false;
+  /** save-control 接管的自动落盘节奏（enabled=false 即只标脏、Ctrl+S 才写）。 */
+  private saveControl = { enabled: false, delayMs: 10_000 };
+  private autoSaveTimer: number | null = null;
+  private flushPromise: Promise<boolean> | null = null;
+  private holdApplied: Promise<void> | null = null;
   private disposed = false;
   private snapshotPromise: Promise<SnapshotEntry[]> | null = null;
   private openSeq = 0;
+  /** 宿主侧发起的 PageHost 请求（discard/flush）要沿用 iframe 的单调 id。 */
+  private kernelSeq = 0;
   private openWaiter: { id: number; settle: (ok: boolean) => void } | null = null;
   private routeSeq = 0;
   private routeWaiter: { id: number; settle: (ok: boolean) => void } | null = null;
@@ -238,6 +216,8 @@ export class TineBridge {
   private formatWaiter: { id: number; settle: (format: string | null) => void } | null = null;
   private shortcutSeq = 0;
   private shortcutWaiter: { id: number; settle: (rows: TineShortcutCatalogRow[]) => void } | null = null;
+  /** journalSections 扫描结果短缓存，避免每次开页重扫全库。 */
+  private journalSections: { at: number; names: string[] } | null = null;
   private pingSeq = 0;
   /** 宿主 → iframe 的调用（跨块定位等）：id → 等待中的应答。 */
   private hostSeq = 0;
@@ -255,27 +235,73 @@ export class TineBridge {
   /** 已打开页面的 path → PageHost 句柄；完整 YAML 编辑器写盘后要丢弃旧缓冲。 */
   private readonly openedPages = new Map<string, { session: number; id: number; key: string }>();
 
-  /** 打开耗时的落盘证据：CDP 抓不到插件包内的 console。 */
+  private readonly timingBuffer: string[] = [];
+  private timingTimer: number | null = null;
+  private timingDirReady = false;
+  private timingWriting = false;
+
+  /** 打开耗时的落盘证据：CDP 抓不到插件包内的 console。
+   *  缓冲后异步追加，避免每次 RPC 都同步写磁盘卡住渲染线程。 */
   private timing(line: string): void {
+    if (this.disposed) return;
+    this.timingBuffer.push(`${new Date().toISOString()} ${line}\n`);
+    if (this.timingBuffer.length >= 32) {
+      this.flushTiming();
+      return;
+    }
+    if (this.timingTimer !== null) return;
+    this.timingTimer = window.setTimeout(() => {
+      this.timingTimer = null;
+      this.flushTiming();
+    }, 1500);
+  }
+
+  private timingDir(): string {
+    const base = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
+    return base ? `${base}/_tine-kernel` : "";
+  }
+
+  private flushTiming(): void {
+    if (this.timingTimer !== null) {
+      window.clearTimeout(this.timingTimer);
+      this.timingTimer = null;
+    }
+    if (this.timingWriting || this.timingBuffer.length === 0) return;
+    const dir = this.timingDir();
+    if (!dir) {
+      this.timingBuffer.length = 0;
+      return;
+    }
+    const text = this.timingBuffer.join("");
+    this.timingBuffer.length = 0;
     try {
-      const base = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
-      const dir = `${base}/_tine-kernel`;
       const fs = (window as unknown as {
         require: (id: string) => {
-          mkdirSync: (p: string, options?: { recursive?: boolean }) => void;
-          appendFileSync: (p: string, d: string) => void;
+          mkdirSync?: (p: string, options?: { recursive?: boolean }) => void;
+          appendFile?: (p: string, d: string, callback: (error: unknown) => void) => void;
         };
       }).require("fs");
-      fs.mkdirSync(dir, { recursive: true });
-      fs.appendFileSync(`${dir}/timing.log`, `${new Date().toISOString()} ${line}\n`);
+      if (!this.timingDirReady) {
+        fs.mkdirSync?.(dir, { recursive: true });
+        this.timingDirReady = true;
+      }
+      if (typeof fs.appendFile !== "function") return;
+      this.timingWriting = true;
+      fs.appendFile(`${dir}/timing.log`, text, () => {
+        this.timingWriting = false;
+        if (this.timingBuffer.length > 0) this.flushTiming();
+      });
     } catch {
-      /* 记时失败不影响主流程 */
+      this.timingWriting = false;
     }
   }
+
   private pongWaiter: { nonce: number; settle: () => void } | null = null;
   private ready = false;
   private readyWaiters = new Set<(ready: boolean) => void>();
+  /** path+文本哈希 → 块级 git 归因（LRU 上限 24，不保留正文副本）。 */
   private readonly blockDateCache = new Map<string, unknown[]>();
+  private readonly blockDateInflight = new Map<string, Promise<unknown[]>>();
   private windowReloadedResult: { session: number; nextId: number } | null = null;
 
   /**
@@ -283,50 +309,111 @@ export class TineBridge {
    * same `owner::seen` algorithm in the Tine fork. It parses each first-parent
    * snapshot, structurally aligns consecutive versions (split/merge included),
    * and attributes every current block path to the newest commit that changed
-   * its body. The child process is cached by page text; one spawn per edit.
+   * its body. Runs asynchronously (hover must never block the renderer on a
+   * child process) and caches a small LRU keyed by a text hash.
    */
-  private pageLastChanged(payload: { path?: string; currentText?: string }): unknown[] {
+  private pageLastChanged(payload: { path?: string; currentText?: string }): Promise<unknown[]> {
     const rel = String(payload.path ?? "").replace(/\\/g, "/");
     const text = String(payload.currentText ?? "");
-    if (!rel || !text) return [];
+    if (!rel || !text) return Promise.resolve([]);
     const base = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "";
-    if (!base) return [];
-    const cacheKey = `${rel}\n${text}`;
-    const cached = this.blockDateCache.get(cacheKey);
-    if (cached) return cached;
-    try {
-      const child = (window as unknown as {
-        require: (id: string) => {
-          execFileSync: (
-            file: string,
-            args: string[],
-            options: {
-              cwd: string;
-              encoding: "utf8";
-              timeout: number;
-              windowsHide: boolean;
-              input?: string;
-            },
-          ) => string;
-        };
-      }).require("child_process");
-      const configDir = (this.app.vault as unknown as { configDir?: string }).configDir ?? ".obsidian";
-      const helper = `${base}/${configDir}/plugins/obsidian-my-obsidian/tine-seen.exe`;
-      const out = child.execFileSync(helper, [base, rel], {
-        cwd: base,
-        encoding: "utf8",
-        timeout: 10_000,
-        windowsHide: true,
-        input: text,
-      });
-      const rows = JSON.parse(out) as unknown[];
-      this.blockDateCache.clear();
-      this.blockDateCache.set(cacheKey, rows);
-      return rows;
-    } catch {
-      // No helper/repo: the native UI already renders no attribution as Unknown.
-      return [];
+    if (!base) return Promise.resolve([]);
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
     }
+    const cacheKey = `${rel}\n${text.length}\n${hash >>> 0}`;
+    const cached = this.blockDateCache.get(cacheKey);
+    if (cached) {
+      this.blockDateCache.delete(cacheKey);
+      this.blockDateCache.set(cacheKey, cached);
+      return Promise.resolve(cached);
+    }
+    const inflight = this.blockDateInflight.get(cacheKey);
+    if (inflight) return inflight;
+    const run = new Promise<unknown[]>((resolve) => {
+      let settled = false;
+      const finish = (rows: unknown[]) => {
+        if (settled) return;
+        settled = true;
+        resolve(rows);
+      };
+      try {
+        const child = (window as unknown as {
+          require: (id: string) => {
+            spawn: (
+              file: string,
+              args: string[],
+              options: { cwd: string; windowsHide: boolean; stdio: ["pipe", "pipe", "ignore"] },
+            ) => {
+              stdout: { setEncoding: (enc: string) => void; on: (event: string, cb: (chunk: string) => void) => void };
+              stdin: { end: (text: string) => void };
+              kill: () => void;
+              on: (event: string, cb: (...args: unknown[]) => void) => void;
+            };
+          };
+        }).require("child_process");
+        const configDir = (this.app.vault as unknown as { configDir?: string }).configDir ?? ".obsidian";
+        const helper = `${base}/${configDir}/plugins/obsidian-my-obsidian/tine-seen.exe`;
+        const proc = child.spawn(helper, [base, rel], {
+          cwd: base,
+          windowsHide: true,
+          stdio: ["pipe", "pipe", "ignore"],
+        });
+        let out = "";
+        const timer = window.setTimeout(() => {
+          try {
+            proc.kill();
+          } catch {
+            /* already gone */
+          }
+          finish([]);
+        }, 10_000);
+        proc.stdout.setEncoding("utf8");
+        proc.stdout.on("data", (chunk) => {
+          out += chunk;
+        });
+        proc.stdout.on("end", () => {
+          window.clearTimeout(timer);
+          let rows: unknown[] = [];
+          try {
+            rows = JSON.parse(out) as unknown[];
+          } catch {
+            rows = [];
+          }
+          if (!settled && rows.length) {
+            this.blockDateCache.set(cacheKey, rows);
+            while (this.blockDateCache.size > 24) {
+              const oldest = this.blockDateCache.keys().next().value as string | undefined;
+              if (oldest === undefined) break;
+              this.blockDateCache.delete(oldest);
+            }
+          }
+          finish(rows);
+        });
+        proc.on("error", () => {
+          window.clearTimeout(timer);
+          finish([]);
+        });
+        proc.on("close", (code) => {
+          window.clearTimeout(timer);
+          if (code !== 0) finish([]);
+        });
+        try {
+          proc.stdin.end(text);
+        } catch {
+          finish([]);
+        }
+      } catch {
+        // No helper/repo: the native UI already renders no attribution as Unknown.
+        finish([]);
+      }
+    }).finally(() => {
+      this.blockDateInflight.delete(cacheKey);
+    });
+    this.blockDateInflight.set(cacheKey, run);
+    return run;
   }
 
   /** Why the last page switch was refused; read by the host for diagnostics. */
@@ -334,6 +421,8 @@ export class TineBridge {
   private readonly onOpenFailure?: (reason: string) => void;
   private readonly onCoreMeta?: (meta: unknown) => void;
   private readonly onFileWritten?: (path: string) => void;
+  private readonly onDirtyChange?: (dirty: boolean, paths: string[]) => void;
+  private readonly onPagesSaved?: (changes: { path: string; previousText: string | null }[]) => void;
   private readonly journalTitleFormat?: () => string;
   private readonly initialPages?: () => string[];
   private readonly onEditorPrefsChange?: (patch: TineEditorPrefsPatch) => void;
@@ -354,6 +443,8 @@ export class TineBridge {
     this.onOpenFailure = options.onOpenFailure;
     this.onCoreMeta = options.onCoreMeta;
     this.onFileWritten = options.onFileWritten;
+    this.onDirtyChange = options.onDirtyChange;
+    this.onPagesSaved = options.onPagesSaved;
     this.journalTitleFormat = options.journalTitleFormat;
     this.initialPages = options.initialPages;
     this.onEditorPrefsChange = options.onEditorPrefsChange;
@@ -361,6 +452,8 @@ export class TineBridge {
     this.hostWindow.addEventListener("message", this.onMessage);
     // PageHost 在内核里写盘后发 page-mail；转换 pre_block 后推给 iframe。
     this.kernelEventOff = onKernelEvent((event) => this.onKernelEvent(event));
+    // Manual-save hold: edits stay in PageHost memory until Ctrl+S / save().
+    this.applyHold();
     this.typesWatcher = this.app.vault.on("modify", (file) => {
       if (file.path !== `${this.app.vault.configDir}/types.json`) return;
       void this.readCoreMeta()
@@ -371,8 +464,305 @@ export class TineBridge {
     });
   }
 
+  // ---------------------------------------------------------- save control
+
+  /** 开启 PageHost 的 manual-save hold：编辑留在内核内存，Ctrl+S 才落盘。 */
+  private applyHold(): void {
+    if (this.holdApplied) return;
+    this.holdApplied = kernelCall("host.hold", { hold: true }, 15_000)
+      .then(
+        () => undefined,
+        (error: unknown) => {
+          this.timing(`host.hold failed ${String((error as Error)?.message ?? error)}`);
+        }
+      )
+      .finally(() => {
+        this.holdApplied = null;
+      });
+  }
+
+  /** save-control 的布局探针：这个视图当前是否有未落盘的排版。 */
+  isDirty(path: string): boolean {
+    return this.dirtyKeys.has(path.replace(/\\/g, "/"));
+  }
+
+  dirtyPaths(): string[] {
+    return [...this.dirtyKeys];
+  }
+
+  /** save-control 下发自动落盘节奏；未开启时只标脏，等 Ctrl+S/保存并关闭。 */
+  configureAutoSave(opts: { enabled: boolean; delayMs: number }): void {
+    const enabled = opts.enabled === true;
+    const delayMs = Math.max(1000, Number.isFinite(opts.delayMs) ? opts.delayMs : 10_000);
+    const changed = enabled !== this.saveControl.enabled || delayMs !== this.saveControl.delayMs;
+    this.saveControl = { enabled, delayMs };
+    if (!changed) return;
+    if (this.autoSaveTimer !== null) {
+      window.clearTimeout(this.autoSaveTimer);
+      this.autoSaveTimer = null;
+    }
+    if (enabled && this.dirtyKeys.size > 0) this.scheduleAutoSave();
+  }
+
+  private scheduleAutoSave(): void {
+    if (this.disposed || this.autoSaveTimer !== null || !this.saveControl.enabled) return;
+    if (this.dirtyKeys.size === 0) return;
+    this.autoSaveTimer = window.setTimeout(() => {
+      this.autoSaveTimer = null;
+      void this.saveAll().finally(() => {
+        if (!this.disposed && this.dirtyKeys.size > 0 && this.saveControl.enabled) {
+          this.scheduleAutoSave();
+        }
+      });
+    }, this.saveControl.delayMs);
+  }
+
+  private async readDiskText(path: string): Promise<string | null> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFileClass)) return null;
+    try {
+      return await this.app.vault.cachedRead(file);
+    } catch {
+      return null;
+    }
+  }
+
+  private markDirtyPaths(paths: string[]): void {
+    const wasEmpty = this.dirtyKeys.size === 0;
+    let changed = false;
+    for (const raw of paths) {
+      const path = raw?.replace(/\\/g, "/");
+      if (!path || this.dirtyKeys.has(path)) continue;
+      this.dirtyKeys.add(path);
+      this.dirtyBaseline.set(path, this.readDiskText(path));
+      changed = true;
+    }
+    if (!changed) return;
+    this.emitDirty();
+    if (wasEmpty) this.scheduleAutoSave();
+    this.scheduleDirtyRefresh(60);
+  }
+
+  private clearDirtyPaths(paths: string[]): void {
+    let changed = false;
+    for (const raw of paths) {
+      const path = raw?.replace(/\\/g, "/");
+      if (!path) continue;
+      if (this.dirtyKeys.delete(path)) changed = true;
+      this.dirtyBaseline.delete(path);
+    }
+    if (!changed) return;
+    if (this.dirtyKeys.size === 0 && this.autoSaveTimer !== null) {
+      window.clearTimeout(this.autoSaveTimer);
+      this.autoSaveTimer = null;
+    }
+    this.emitDirty();
+  }
+
+  private emitDirty(): void {
+    try {
+      this.onDirtyChange?.(this.dirtyKeys.size > 0, [...this.dirtyKeys]);
+    } catch (error) {
+      console.warn("Tine outline: dirty listener failed", error);
+    }
+  }
+
+  private setDirty(next: Set<string>): void {
+    const removed = [...this.dirtyKeys].filter((path) => !next.has(path));
+    const wasEmpty = this.dirtyKeys.size === 0;
+    let changed = removed.length > 0;
+    for (const path of next) {
+      if (!this.dirtyKeys.has(path)) {
+        this.dirtyKeys.add(path);
+        if (!this.dirtyBaseline.has(path)) {
+          this.dirtyBaseline.set(path, this.readDiskText(path));
+        }
+        changed = true;
+      }
+    }
+    for (const path of removed) this.dirtyKeys.delete(path);
+    if (!changed) return;
+    this.emitDirty();
+    if (wasEmpty && this.dirtyKeys.size > 0) this.scheduleAutoSave();
+    if (this.dirtyKeys.size === 0 && this.autoSaveTimer !== null) {
+      window.clearTimeout(this.autoSaveTimer);
+      this.autoSaveTimer = null;
+    }
+    if (removed.length > 0) void this.handleKernelSaved(removed);
+  }
+
+  /** 内核（手动保存或 Tine 自己的 settle）把页面写盘后同步宿主缓存/版本钩子。 */
+  private async handleKernelSaved(paths: string[]): Promise<void> {
+    const now = Date.now();
+    for (const path of paths) {
+      this.ownWriteUntil.set(path, now + 4_000);
+      this.lastOwnWrite.set(path, now);
+    }
+    const baselines = paths.map((path) => this.dirtyBaseline.get(path) ?? Promise.resolve(null));
+    const changes: { path: string; previousText: string | null }[] = [];
+    for (let i = 0; i < paths.length; i++) {
+      const path = paths[i];
+      const previousText = await baselines[i].catch(() => null);
+      this.dirtyBaseline.delete(path);
+      try {
+        const stamp = await this.currentStamp(path);
+        if (stamp) this.stamps.set(path, stamp);
+        else this.stamps.delete(path);
+        const time = await this.currentTime(path);
+        if (time !== null) this.times.set(path, time);
+      } catch {
+        /* 统计读取失败不影响保存 */
+      }
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (file instanceof TFileClass) {
+        changes.push({ path, previousText });
+        try {
+          this.onFileWritten?.(path);
+        } catch {
+          /* 旁路监听失败不影响保存 */
+        }
+      }
+    }
+    if (changes.length > 0) {
+      try {
+        this.onPagesSaved?.(changes);
+      } catch (error) {
+        console.warn("Tine outline: saved listener failed", error);
+      }
+    }
+  }
+
+  private scheduleDirtyRefresh(delay = 80): void {
+    if (this.disposed) return;
+    if (this.dirtyRefreshTimer !== null) return;
+    this.dirtyRefreshTimer = window.setTimeout(() => {
+      this.dirtyRefreshTimer = null;
+      void this.refreshDirty();
+    }, delay);
+  }
+
+  private async refreshDirty(): Promise<void> {
+    if (this.disposed) return;
+    if (this.dirtyRefreshPromise) {
+      this.dirtyRefreshAgain = true;
+      await this.dirtyRefreshPromise;
+      if (this.dirtyRefreshAgain && !this.disposed) {
+        this.dirtyRefreshAgain = false;
+        await this.refreshDirty();
+      }
+      return;
+    }
+    const run = this.doRefreshDirty();
+    this.dirtyRefreshPromise = run;
+    try {
+      await run;
+    } finally {
+      if (this.dirtyRefreshPromise === run) this.dirtyRefreshPromise = null;
+    }
+  }
+
+  private async doRefreshDirty(): Promise<void> {
+    const session = this.windowReloadedResult?.session;
+    if (session === undefined || session === null) return;
+    try {
+      const reply = await kernelCall("host.owed", { session, paths: null }, 15_000);
+      if (this.disposed) return;
+      // null：会话不匹配/宿主已停；保持现状，等下一次事件再核。
+      if (!Array.isArray(reply.json)) return;
+      const next = new Set<string>();
+      for (const row of reply.json as { key?: unknown; version?: unknown }[]) {
+        if (!row || typeof row.key !== "string" || !row.key) continue;
+        next.add(row.key.replace(/\\/g, "/"));
+      }
+      this.setDirty(next);
+    } catch (error) {
+      this.timing(`dirty refresh failed ${String((error as Error)?.message ?? error)}`);
+    }
+  }
+
   /**
-   * Resolve once the front end is mounted and can switch pages. A preloaded
+   * 立刻把 Tine 的未落盘输入写出去：先让前端 flushAll（发出未提交输入并等
+   * 内核发布），再核一次 owed 清空脏状态。Ctrl+S、保存按钮、save-control 的
+   * 保存与保存并退出都走这里。
+   */
+  async saveAll(): Promise<boolean> {
+    if (this.disposed) return false;
+    if (this.flushPromise) return this.flushPromise;
+    const run = this.doFlushAll();
+    this.flushPromise = run;
+    try {
+      return await run;
+    } finally {
+      if (this.flushPromise === run) this.flushPromise = null;
+    }
+  }
+
+  private async doFlushAll(): Promise<boolean> {
+    // 先把基线定下来（未落盘的磁盘原文）；首次标脏时已在读，这里补漏并等待。
+    const wasEmpty = this.dirtyKeys.size === 0;
+    for (const path of this.dirtyKeys) {
+      if (!this.dirtyBaseline.has(path)) this.dirtyBaseline.set(path, this.readDiskText(path));
+    }
+    if (this.dirtyBaseline.size > 0) {
+      await Promise.allSettled([...this.dirtyBaseline.values()]);
+    }
+    if (wasEmpty) await this.refreshDirty();
+    // 即使宿主侧还没看到脏页，也要让前端 flushAll 发出 400ms 防抖里尚未
+    // 提交的输入（Ctrl+S 紧跟打字时）。
+    this.applyHold();
+    this.armOwnWrite(this.dirtyKeys);
+    let flushed = false;
+    try {
+      flushed = (await this.callFrontend<boolean>("document.flush", undefined, 60_000)) === true;
+    } catch (error) {
+      this.timing(`document.flush failed ${String((error as Error)?.message ?? error)}`);
+    }
+    if (wasEmpty && this.dirtyKeys.size === 0) return flushed;
+    // 发布/索引可能比 flushAll 应答晚一点；轮询到 owed 清空（最多 1s）。
+    for (let i = 0; i < 20; i++) {
+      await this.refreshDirty();
+      if (!this.dirtyKeys.size) break;
+      await new Promise((resolve) => window.setTimeout(resolve, 50));
+    }
+    return flushed && this.dirtyKeys.size === 0;
+  }
+
+  /** 内核即将写这些页：先在 modify 监听里挂上回声抑制窗口。 */
+  private armOwnWrite(paths: Iterable<string>): void {
+    const until = Date.now() + 5_000;
+    for (const raw of paths) {
+      const path = raw?.replace(/\\/g, "/");
+      if (path) this.ownWriteUntil.set(path, until);
+    }
+  }
+
+  /** 丢弃所有（或指定）未落盘缓冲：只丢 PageHost 内存，不写盘。 */
+  async discardDirty(path?: string): Promise<void> {
+    const targets = path
+      ? [path.replace(/\\/g, "/")].filter((p) => this.dirtyKeys.has(p))
+      : [...this.dirtyKeys];
+    this.clearDirtyPaths(path ? [path.replace(/\\/g, "/")] : targets);
+    const session = this.windowReloadedResult?.session ?? 0;
+    for (const target of targets) {
+      const opened = this.openedPages.get(target);
+      const key = opened?.key ?? target;
+      try {
+        const reply = await kernelCall(
+          "host.discard",
+          { session: opened?.session ?? session, id: this.nextKernelId(), key },
+          30_000
+        );
+        if (reply.refusal) {
+          this.timing(`discard dirty refused path=${target} refusal=${JSON.stringify(reply.refusal)}`);
+        }
+      } catch (error) {
+        this.timing(`discard dirty failed path=${target} ${String((error as Error)?.message ?? error)}`);
+      }
+    }
+    this.scheduleDirtyRefresh(40);
+  }
+
+  /** Resolve once the front end is mounted and can switch pages. A preloaded
    * frame boots on its own schedule, so a page request waits for this instead
    * of racing the app and falling back to a full reload.
    */
@@ -572,6 +962,20 @@ export class TineBridge {
 
   dispose(): void {
     this.disposed = true;
+    if (this.dirtyRefreshTimer !== null) {
+      window.clearTimeout(this.dirtyRefreshTimer);
+      this.dirtyRefreshTimer = null;
+    }
+    if (this.autoSaveTimer !== null) {
+      window.clearTimeout(this.autoSaveTimer);
+      this.autoSaveTimer = null;
+    }
+    if (this.timingTimer !== null) {
+      window.clearTimeout(this.timingTimer);
+      this.timingTimer = null;
+    }
+    this.flushTiming();
+    this.dirtyBaseline.clear();
     this.openWaiter?.settle(false);
     this.openWaiter = null;
     this.routeWaiter?.settle(false);
@@ -597,6 +1001,14 @@ export class TineBridge {
    * 宿主侧改了磁盘内容（完整 YAML 编辑器）后，丢弃 PageHost 里这篇的旧缓冲。
    * 只丢内存，不写盘；随后 openPage 会按磁盘原文重新打开。
    */
+  private nextKernelId(): number {
+    return ++this.kernelSeq;
+  }
+
+  private noteKernelId(id: unknown): void {
+    if (typeof id === "number" && id > this.kernelSeq) this.kernelSeq = id;
+  }
+
   async discardPage(path: string): Promise<void> {
     const opened = this.openedPages.get(path);
     // PageHost 的页面 key 在 Obsidian 库里就是 vault 相对路径；mail 还没到
@@ -607,10 +1019,11 @@ export class TineBridge {
     this.mailVersions.delete(key);
     this.frontmatter.delete(path);
     this.baselines.delete(path);
+    this.clearDirtyPaths([path, key]);
     try {
       await kernelCall(
         "host.discard",
-        { session, id: ++this.openSeq, key },
+        { session, id: this.nextKernelId(), key },
         60_000,
       );
       this.timing(`page.discard external path=${path} key=${key}`);
@@ -636,7 +1049,12 @@ export class TineBridge {
 
   /** 最近一次落盘是否就是 Tine 自己写的；用于避免 modify 监听触发回声重载。 */
   isOwnWrite(path: string): boolean {
-    return this.ownWrites.has(path);
+    if (this.ownWrites.has(path)) return true;
+    const until = this.ownWriteUntil.get(path);
+    if (until === undefined) return false;
+    if (Date.now() <= until) return true;
+    this.ownWriteUntil.delete(path);
+    return false;
   }
 
   /**
@@ -674,11 +1092,15 @@ export class TineBridge {
           60_000,
         )) as { json?: unknown };
         if (Array.isArray(reply.json) && reply.json.length === 0) {
+          await this.refreshDirty();
           this.timing(`page.flush external path=${path} key=${key}`);
           return true;
         }
         // session 不匹配说明这个页面不属于当前窗口，没有可丢的缓冲。
-        if (reply.json === null) return true;
+        if (reply.json === null) {
+          await this.refreshDirty();
+          return true;
+        }
         await new Promise((resolve) => window.setTimeout(resolve, 50));
       }
       this.timing(`page.flush external timeout path=${path} key=${key}`);
@@ -993,6 +1415,7 @@ export class TineBridge {
     } | null;
     if (!mail || typeof mail.key !== "string") return;
     this.mailSeen.set(mail.key, Date.now());
+    this.scheduleDirtyRefresh(60);
     if (typeof mail.page?.version === "number") this.mailVersions.set(mail.key, mail.page.version);
     // page-mail 的 key 通常就是 vault 相对路径；完整 YAML 编辑器写盘后要靠它
     // 找到 PageHost 里的旧页面并丢弃缓冲。
@@ -1056,6 +1479,7 @@ export class TineBridge {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const code = (error as { code?: string })?.code ?? "host-error";
+      this.timing(`rpc error method=${request.method} code=${code} message=${message}`);
       if (this.onError && code !== "conflict" && code !== "stale") this.onError(message);
       this.reply(request.id, false, { code, message });
     }
@@ -1075,6 +1499,10 @@ export class TineBridge {
       case "graph.journalSections": {
         // Tine 的 locateSectionsPages 走的是 iframe 里的 WASM 图查询；内核图
         // 只种当前页，查不到其它页面。这里直接扫 Tine 根下的文件标记。
+        // 结果缓存几秒：每次重开页面都读一遍全库文件在大型库里太重。
+        if (this.journalSections && Date.now() - this.journalSections.at < 5_000) {
+          return this.journalSections.names;
+        }
         const root = this.tinePageRoot();
         const files = this.app.vault
           .getMarkdownFiles()
@@ -1090,6 +1518,7 @@ export class TineBridge {
             // 单个文件读失败不影响其它页面。
           }
         }
+        this.journalSections = { at: Date.now(), names };
         this.timing(`graph.journalSections files=${files.length} names=${names.length}`);
         return names;
       }
@@ -1196,6 +1625,9 @@ export class TineBridge {
         if (!this.windowReloadedResult) {
           const reply = await kernelCall("host.windowReloaded", {}, 60_000);
           this.windowReloadedResult = reply.json as { session: number; nextId: number };
+          if (typeof this.windowReloadedResult?.nextId === "number") {
+            this.kernelSeq = Math.max(this.kernelSeq, this.windowReloadedResult.nextId - 1);
+          }
           this.timing(`page.windowReloaded session=${String(this.windowReloadedResult?.session)}`);
         }
         return this.windowReloadedResult;
@@ -1216,6 +1648,7 @@ export class TineBridge {
           // when two fast clicks opened the same page twice.
           const replies: unknown[] = [];
           for (const item of p.pages) {
+            this.noteKernelId(item.id);
             const reply = await kernelCall(
               "host.open",
               { session: p.session ?? 0, id: item.id, path: item.path, name: item.name ?? "" },
@@ -1231,6 +1664,7 @@ export class TineBridge {
         }
         const name = String(p.page?.name ?? "");
         const kind = p.page?.kind === "journal" ? "journal" : "page";
+        this.noteKernelId(p.id);
         let path = p.page?.path ?? null;
         if (!path) path = await this.resolveOpenPath(name, kind);
         const reply = await kernelCall(
@@ -1244,6 +1678,7 @@ export class TineBridge {
         const key = (reply.json as { key?: unknown } | null)?.key;
         if (typeof key === "string" && path) {
           this.openedPages.set(path, { session: p.session ?? 0, id: p.id ?? 0, key });
+          this.scheduleDirtyRefresh(30);
         }
         const hasText = payload !== null && typeof payload === "object" && "text" in payload;
         if (typeof key === "string" && !hasText) {
@@ -1262,6 +1697,7 @@ export class TineBridge {
           kinds: unknown;
         };
         const kinds = Array.isArray(p.kinds) ? p.kinds : [];
+        this.noteKernelId(p.id);
         if (kinds.includes("create-page")) await this.seedExternalFrontmatter(p.key);
         const dto = await this.pageDtoForSubmit(p.key, p.dto);
         // Tine 的浏览器图从 page.open 的 text 注入页面，它自己的 version 可能
@@ -1282,7 +1718,10 @@ export class TineBridge {
           60_000,
         );
         const refusal = reply.refusal ?? null;
-        if (!refusal) this.fileWritten(p.key);
+        if (!refusal) {
+          // Hold 开后提交只进 PageHost 内存；先标脏，Ctrl+S 才写盘。
+          this.markDirtyPaths([p.key]);
+        }
         return refusal;
       }
       case "page.move": {
@@ -1294,6 +1733,7 @@ export class TineBridge {
           kinds: unknown;
         };
         const moveKinds = Array.isArray(p.kinds) ? p.kinds : [];
+        this.noteKernelId(p.id);
         if (moveKinds.includes("create-page")) await this.seedExternalFrontmatter(p.receiver[0]);
         const source = [
           p.source[0],
@@ -1310,16 +1750,20 @@ export class TineBridge {
           { session: p.session, id: p.id, source, receiver, kinds: p.kinds ?? [] },
           60_000,
         );
+        if (!reply.refusal) this.markDirtyPaths([p.source[0], p.receiver[0]]);
         return reply.refusal ?? null;
       }
       case "page.discard":
       case "page.close": {
         const p = payload as { session: number; id: number; key: string };
+        this.noteKernelId(p.id);
         const reply = await kernelCall(
           method === "page.discard" ? "host.discard" : "host.close",
           { session: p.session, id: p.id, key: p.key },
           60_000,
         );
+        if (!reply.refusal && method === "page.discard") this.clearDirtyPaths([p.key]);
+        else if (!reply.refusal) this.scheduleDirtyRefresh(30);
         return reply.refusal ?? null;
       }
       case "page.delete": {
@@ -1339,11 +1783,14 @@ export class TineBridge {
           },
           60_000,
         );
+        this.scheduleDirtyRefresh(30);
         return reply.json;
       }
       case "page.deleteFile": {
         const p = payload as { session: number; path: string; baseRev: string };
         const reply = await kernelCall("host.deleteFile", p, 60_000);
+        if (typeof p.path === "string" && p.path) this.clearDirtyPaths([p.path]);
+        this.scheduleDirtyRefresh(30);
         return reply.json;
       }
       case "page.wait": {
@@ -1358,9 +1805,15 @@ export class TineBridge {
       }
       case "page.saveNow": {
         const p = payload as { session: number; keys: string[] };
+        this.armOwnWrite(p.keys ?? []);
         await kernelCall("host.saveNow", p, 60_000);
-        for (const key of p.keys ?? []) this.fileWritten(key);
+        this.scheduleDirtyRefresh(30);
         return null;
+      }
+      case "save.commit": {
+        // 前端按住 Ctrl+S 直接 flushAll：等发布完成后刷新脏状态/宿主缓存。
+        this.scheduleDirtyRefresh(0);
+        return true;
       }
       case "page.owed": {
         const p = payload as { session: number; paths: string[] | null };
@@ -1582,8 +2035,14 @@ export class TineBridge {
       this.timing(`snapshot=seed kernelGraph paths=${paths.length} seeds=${seedPaths.size}`);
       return { paths, texts, times, root: this.app.vault.getName(), kernelGraph: true };
     }
-    this.snapshotPromise ??= readVaultSnapshot(this.app);
-    const entries = await this.snapshotPromise;
+    // 只合并并发的同一个冷启动请求；拿到结果就释放整库文本，不常驻内存。
+    const pending = (this.snapshotPromise ??= readVaultSnapshot(this.app));
+    let entries: SnapshotEntry[];
+    try {
+      entries = await pending;
+    } finally {
+      if (this.snapshotPromise === pending) this.snapshotPromise = null;
+    }
     const times: Record<string, number> = {};
     const paths: string[] = [];
     const texts: string[] = [];

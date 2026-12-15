@@ -34,11 +34,13 @@ export interface SaveTarget {
   mountLabel?: string;
 }
 
-/** 库外视图的类型常量（logseq 模块注册的三个）。 */
+/** 库外视图的类型常量（logseq 模块注册的三个）与 Tine 大纲编辑器（库内页，
+ *  但页面缓冲在内核 PageHost 里、不走 TextFileView 管线，同样按探针接入）。 */
 export const EXTERNAL_VIEW_TYPES = [
   "md-external-block",
   "md-external-code",
   "md-external-file",
+  "tine-outline-editor-view",
 ] as const;
 
 /** 库外视图暴露给本模块的保存探针（isDirty 是合并时新增的小接口）。 */

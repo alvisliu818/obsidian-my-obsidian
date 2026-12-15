@@ -26,14 +26,19 @@ The fork working tree contains the full Git-tracked source of Tine 0.10.0-beta.2
 `tests/`. Build products (`node_modules/`, `target/`, `dist/`, untracked
 `src-tauri/gen` outputs) are excluded.
 
-Five runtime files retain the integration patches required by the Obsidian
-iframe adapter; all other tracked files match the base commit byte-for-byte:
+Six runtime files retain the integration patches required by the Obsidian
+iframe adapter; all other tracked frontend files match the base commit byte-for-byte:
 
 - `src/components/Page.tsx`
 - `src/journal.ts`
 - `src/journalSections.ts`
 - `src/keybindings.ts`
 - `src/navSettings.ts`
+- `src/App.tsx` (skip Tine's background flush when `?host=obsidian`; the Obsidian save-control owns saving)
+
+The fork also carries the manual-save hold hook in
+`crates/tine-store/src/page_host/{mod,progress,binding_publication,conformance}.rs`
+(`PageHost::set_hold_saves`; dirty pages stay in memory until `save_now`).
 
 These patches add the embed hooks imported by this module
 (`displayJournalTitle`, `setExternalPaletteCommandSource`,

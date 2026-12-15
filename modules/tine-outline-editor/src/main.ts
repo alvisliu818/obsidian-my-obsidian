@@ -231,7 +231,7 @@ export default class TineOutlinePlugin extends Plugin {
 		folders: [],
 		linkMounts: true,
 		syncProperties: true,
-		preloadEditor: true,
+		preloadEditor: false,
 		startWithObsidian: true,
 		tineOpenInLastLayout: false,
 		lastTinePath: "",
@@ -397,6 +397,17 @@ export default class TineOutlinePlugin extends Plugin {
 			id: "kernel-selftest",
 			name: "Tine 内核（Rust）自检",
 			callback: () => void this.kernelSelfTest(),
+		});
+
+		this.addCommand({
+			id: "save-current-note",
+			name: "Tine：保存当前笔记（Ctrl+S）",
+			checkCallback: (checking) => {
+				const view = this.app.workspace.getActiveViewOfType(TineOutlineView);
+				if (!view) return false;
+				if (!checking) void view.save();
+				return true;
+			},
 		});
 
 		this.addCommand({
@@ -650,6 +661,30 @@ export default class TineOutlinePlugin extends Plugin {
 		this.views.delete(view);
 	}
 
+	/** Bridge 脏页变化：刷新每个 Tine 视图的保存按钮/未保存样式。 */
+	tineDirtyChanged(): void {
+		for (const view of this.views) view.refreshSaveState();
+	}
+
+	/** 内核写盘后的旁路通知：让 save-control 记带基线的「写盘」版本。 */
+	noteTinePagesSaved(changes: { path: string; previousText: string | null }[]): void {
+		if (!changes.length) return;
+		const appWithTable = this.app as unknown as {
+			plugins?: { plugins?: Record<string, unknown> | undefined };
+		};
+		const table = appWithTable.plugins?.plugins;
+		const hostInst = table?.['obsidian-my-obsidian'] as
+			| { moduleInstance?: (id: string) => unknown }
+			| undefined;
+		const sc = (hostInst?.moduleInstance?.('save-control') ?? table?.['save-control']) as
+			| { onVaultFileSaved?: (file: TFile, previousContent?: string | null) => void }
+			| undefined;
+		for (const change of changes) {
+			const file = this.app.vault.getAbstractFileByPath(change.path);
+			if (file instanceof TFile) sc?.onVaultFileSaved?.(file, change.previousText);
+		}
+	}
+
 	/** The vault's file list changed: rebuild the link index in the editor. */
 	private refreshTreeLinks(): void {
 		this.treeLinks.invalidate();
@@ -667,7 +702,8 @@ export default class TineOutlinePlugin extends Plugin {
 			folders: normalizeFolders(raw?.folders),
 			linkMounts: raw?.linkMounts !== false,
 			syncProperties: raw?.syncProperties !== false,
-			preloadEditor: raw?.preloadEditor !== false,
+			// 默认关闭后台常驻：隐藏 iframe + 整库图/快照常驻内存太大；显式开过才保留。
+			preloadEditor: raw?.preloadEditor === true,
 			startWithObsidian: raw?.startWithObsidian !== false,
 			// 老数据没有这个字段：默认视为上次没开 Tine，避免升级后又补开一次；
 			// 全新安装仍按设置页默认值自动打开。
@@ -1150,8 +1186,10 @@ export default class TineOutlinePlugin extends Plugin {
 	private async startAfterLayout(): Promise<void> {
 		const started = Date.now();
 		const autoTine = this.startWithObsidianEnabled();
-		const preload = this.settings.preloadEditor !== false;
-		if (autoTine || preload || this.settings.kernelAutostart === true) {
+		const preload = this.settings.preloadEditor === true;
+		// 内核按需拉起（真正打开 Tine / 前端预热请求时）；只有显式开启
+		// kernelAutostart 才在启动时预启动，避免没用 Tine 也常驻一个内核进程。
+		if (this.settings.kernelAutostart === true) {
 			void this.ensureKernel().catch((error: unknown) =>
 				this.kernelLog(`startup kernel failed ${String(error)}`),
 			);
@@ -2047,6 +2085,11 @@ export default class TineOutlinePlugin extends Plugin {
 	 */
 	async openPropertiesPanel(path: string): Promise<void> {
 		if (!path) return;
+		// 手动保存模式：属性面板读盘，先把这篇 Tine 里未落盘的编辑写出去。
+		if (this.editor.isDirty(path) && !(await this.editor.saveAll())) {
+			new Notice("Tine 保存未完成，暂不能打开属性面板；请先处理冲突。");
+			return;
+		}
 		let leaf = this.propertiesLeaf;
 		if (!leaf || leaf.view?.getViewType() !== "file-properties") {
 			leaf = this.app.workspace.getLeavesOfType("file-properties")[0] ?? null;
@@ -2111,6 +2154,11 @@ export default class TineOutlinePlugin extends Plugin {
 				target = leaf;
 				break;
 			}
+		}
+		// 手动保存模式：切回原生编辑器前先落盘，别让新编辑器读到旧内容。
+		if (this.editor.isDirty(path) && !(await this.editor.saveAll())) {
+			new Notice("Tine 保存未完成，无法安全切回 Obsidian 编辑器；请先处理冲突。");
+			return;
 		}
 		target ??= this.app.workspace.getLeaf(false);
 		this.skipNext.add(target);

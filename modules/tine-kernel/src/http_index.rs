@@ -225,6 +225,23 @@ fn dispatch_index(
     // Tine PageHost 的 HTTP 面：同一个进程内持有 Store/PageHost，Tine 前端
     // 不再有第二个内核。前缀隔离，避免和索引 op（open 等）撞名。
     if let Some(name) = op.strip_prefix("tine.") {
+        // `host.wait` blocks up to its bound on the PageHost driver; run it
+        // against a cloned host handle without holding the runtime mutex, so
+        // a pending publication wait never stalls submit/saveNow/owed.
+        if name == "host.wait" {
+            let host = {
+                let runtime = tine
+                    .0
+                    .lock()
+                    .map_err(|_| "tine runtime poisoned".to_string())?;
+                runtime.host_handle()
+            };
+            let value = match host {
+                Some(host) => crate::tine_runtime::TineRuntime::host_wait_with(&host, body),
+                None => json!({"ok": false, "error": "page host not running"}),
+            };
+            return Ok((value, None));
+        }
         let mut runtime = tine
             .0
             .lock()
