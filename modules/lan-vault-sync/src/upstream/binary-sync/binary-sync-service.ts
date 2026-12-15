@@ -1061,6 +1061,12 @@ export class BinaryFileSyncService {
       rule: expected ? (expected.hash ? "binary-newer" : "remote-only") : "remote-only",
     };
     if (expected) this.expected.delete(path);
+    // The first chunk made the file; appendBinary changed the bytes behind
+    // Obsidian's back, so keep the cached stat in step with what is on disk.
+    try {
+      created.stat.size = entry.totalSize;
+      created.stat.mtime = entry.madeAt ?? entry.mtime;
+    } catch { /* stat is read-only in some hosts; the next scan refreshes it */ }
     this.gate.applied(
       "overwrite",
       path,

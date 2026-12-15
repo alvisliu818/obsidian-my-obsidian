@@ -1220,6 +1220,16 @@ export class SyncCoordinator {
     this.binarySync.onRemoteFileStored(async (path, hash, content, fromDeviceId, info, created) => {
       this.knownHashes.set(path, hash);
       this.syncedHashes.set(path, hash);
+      // A file received as chunks was never read back to hash it; remember
+      // its hash against the size/mtime just written, so the next scan does
+      // not read the whole Word/PPT again.
+      if (!this._isVaultText(path)) {
+        const file = this.vault.getAbstractFileByPath(path);
+        if (file instanceof TFile) {
+          this.hashCache.set(path, { mtime: file.stat.mtime, size: file.stat.size, hash, plain: false });
+          this.hashCacheDirty = true;
+        }
+      }
       // We now share this version with the sender. Recorded now, not at the
       // next file list: a file sent live and then changed on both devices
       // before they list again would otherwise look changed on both sides.
