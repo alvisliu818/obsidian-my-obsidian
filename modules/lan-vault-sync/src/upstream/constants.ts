@@ -103,9 +103,20 @@ export const DEBOUNCE_MS = 200;
 export const RECONNECT_BASE_MS = 1000;
 export const RECONNECT_MAX_MS = 30000;
 /** Binary files larger than this are sent in FILE_CHUNK messages. A single
- *  message must stay well below the ws library's 100 MiB payload limit. */
-export const CHUNKED_FILE_THRESHOLD = 8 * 1024 * 1024; // 8 MB
+ *  message must stay well below the ws library's 100 MiB payload limit, and
+ *  well below what a phone's JSON bridge can take in one piece (a whole-file
+ *  message is base64, about 1.34× the file, decoded into a Java string). */
+export const CHUNKED_FILE_THRESHOLD = 4 * 1024 * 1024; // 4 MB
 export const CHUNK_SIZE = 1024 * 1024; // 1 MB per FILE_CHUNK message
+/**
+ * Text files larger than this are synced as bytes, in chunks, like an
+ * attachment, instead of through the CRDT text channel. A note's text goes
+ * to a peer as one message and is written through the app's JSON bridge in
+ * one piece: a 30–70 MB SVG or CSV crashed a phone's WebView with an
+ * OutOfMemoryError. Real notes stay far below this (the largest here is
+ * ~1.5 MB); anything bigger is data, not something edited as text.
+ */
+export const TEXT_CRDT_MAX_BYTES = 2 * 1024 * 1024; // 2 MB
 /** Largest binary file accepted from a peer. */
 export const MAX_SYNC_FILE_SIZE = 2 * 1024 * 1024 * 1024; // 2 GB
 /**

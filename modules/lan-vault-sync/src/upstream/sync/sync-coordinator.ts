@@ -55,7 +55,7 @@ import {
   SyncState,
 } from "../types";
 import { logger } from "../logger";
-import { FILE_INDEX_FILE, HASH_CACHE_FILE } from "../constants";
+import { FILE_INDEX_FILE, HASH_CACHE_FILE, TEXT_CRDT_MAX_BYTES } from "../constants";
 import { ensureParentDirectory, ensureVaultParentFolder, isCaseVariant, isSafeSyncPath, unportableNameChars } from "../utils/path-utils";
 import { supportsIncomingConnections } from "../utils/runtime";
 import { parsePeerAddress } from "../discovery/manual-peers";
@@ -342,7 +342,7 @@ export class SyncCoordinator {
       this.connectionManager,
       this.backupService,
       (path) => this._isAllowedPath(path),
-      (path) => !this.external.isExternal(path) && this._isVaultText(path),
+      (path, size) => !this.external.isExternal(path) && this._isVaultText(path, size),
       this.external,
     );
     this.gate = new ApplyGate({
@@ -1147,7 +1147,8 @@ export class SyncCoordinator {
       this.watcher.markRemoteWrite(path, kind);
       if (kind !== "delete") this.tombstones.clear(path);
       // A note's text written as bytes: its modify event is this write.
-      if (content && this._isVaultText(path) && isPlainUtf8(content)) {
+      // Only a small text file: a big one synced as bytes is not decoded.
+      if (content && this._isVaultText(path, content.byteLength) && isPlainUtf8(content)) {
         this._rememberRemoteWrite(path, new TextDecoder().decode(content));
       }
     });
@@ -2549,6 +2550,8 @@ export class SyncCoordinator {
    */
   private async _ensureCrdtInitialized(filePath: string): Promise<void> {
     if (this.docManager.isDocSeeded(filePath)) return;
+    // Big text files sync as bytes: never seed a doc with tens of MB of text.
+    if (!this._isVaultText(filePath)) return;
     // Missing, or not plain UTF-8: its text as a string is not its content.
     const diskContent = await this._readTextFile(filePath);
     if (diskContent === null) return;
@@ -2583,6 +2586,12 @@ export class SyncCoordinator {
     filePath: string,
     eventKey: string,
   ): Promise<void> {
+    // A text file too big for the CRDT channel (see TEXT_CRDT_MAX_BYTES) is
+    // never sent as one text state: it goes as bytes, in chunks.
+    if (!this._isVaultText(filePath)) {
+      logger.debug(`Not sending text state for ${filePath}: it syncs as bytes`);
+      return;
+    }
     await this._flushPendingLocalTextChange(filePath);
     await this._ensureCrdtInitialized(filePath);
     const update = await this.docManager.encodeFullState(filePath);
@@ -2750,6 +2759,11 @@ export class SyncCoordinator {
       this.knownHashes.set(path, meta.hash);
       // Peers could not store it; see _unportableName.
       if (this._unportableName(path)) { tree.files.delete(path); continue; }
+      // A text-ext file now too big for the text channel syncs as bytes; a
+      // doc state kept from when it was under the limit no longer applies.
+      if (!meta.isTextFile && meta.size > TEXT_CRDT_MAX_BYTES && this.filter.isTextFile(path)) {
+        await this._dropTextHistory(path);
+      }
       const revival = this.tombstones.getRevival(path);
       if (revival) {
         const revives = revival.hash ? { deletedAt: revival.deletedAt, hash: revival.hash } : { deletedAt: revival.deletedAt };
@@ -3252,10 +3266,12 @@ export class SyncCoordinator {
       if (oldPaths.length !== 1 || newPaths?.length !== 1) continue;
       const [oldPath] = oldPaths;
       const [newPath] = newPaths;
-      if (this._isVaultText(oldPath) !== this._isVaultText(newPath)) continue;
+      // The old name is gone; judge both by the new file's size.
+      const renamedSize = files.get(newPath)?.size;
+      if (this._isVaultText(oldPath, renamedSize) !== this._isVaultText(newPath, renamedSize)) continue;
       this.lastRunFiles.delete(oldPath);
       this.tombstones.add(oldPath, hash, undefined, newPath);
-      if (this._isVaultText(oldPath)) await this.docManager.renameDoc(oldPath, newPath);
+      if (this._isVaultText(newPath, renamedSize)) await this.docManager.renameDoc(oldPath, newPath);
       this._emitEvent("event.renamed-offline", { from: oldPath, to: newPath });
     }
   }
@@ -3501,9 +3517,12 @@ export class SyncCoordinator {
     newPath: string,
     record?: Tombstone,
   ): Promise<boolean> {
-    let isText = this._isVaultText(oldPath);
-    if (!this._isAllowedPath(newPath) || this._isVaultText(newPath) !== isText) return false;
     const file = this.vault.getAbstractFileByPath(oldPath);
+    // The renamed file keeps its size; the new name, not here yet, is judged
+    // by the old file's size so both sides of the rename agree on text/bytes.
+    const renamedSize = file instanceof TFile ? file.stat.size : undefined;
+    let isText = this._isVaultText(oldPath, renamedSize);
+    if (!this._isAllowedPath(newPath) || this._isVaultText(newPath, renamedSize) !== isText) return false;
     // Already followed, e.g. for another peer a moment ago.
     if (!(file instanceof TFile)) return this.tombstones.get(oldPath)?.movedTo === newPath;
     // A text file synced as bytes (see isPlainUtf8) moves like an attachment.
@@ -4408,11 +4427,21 @@ export class SyncCoordinator {
    * the user about when it is not.
    */
   /**
-   * Text paths are vault paths whose extension says text. External files
-   * never use the CRDT/text channel, even when they end in .md.
+   * Text paths are vault paths whose extension says text, and whose content
+   * is small enough to go through the CRDT text channel (TEXT_CRDT_MAX_BYTES;
+   * bigger text files sync as bytes in chunks). External files never use the
+   * CRDT/text channel, even when they end in .md.
+   *
+   * `size` is the size to judge; without it the local file's size is used,
+   * and a path that is not here (yet) counts as text.
    */
-  private _isVaultText(path: string): boolean {
-    return !this.external.isExternal(path) && this.filter.isTextFile(path);
+  private _isVaultText(path: string, size?: number): boolean {
+    if (this.external.isExternal(path) || !this.filter.isTextFile(path)) return false;
+    if (size === undefined) {
+      const file = this.vault.getAbstractFileByPath(path);
+      if (file instanceof TFile) size = file.stat.size;
+    }
+    return size === undefined || size <= TEXT_CRDT_MAX_BYTES;
   }
 
   /** Remember that the next change of this path is a real conflict. */

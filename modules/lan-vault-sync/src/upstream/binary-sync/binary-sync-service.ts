@@ -180,7 +180,8 @@ export class BinaryFileSyncService {
     private connectionManager: ConnectionManager,
     private backupService: ConflictBackupService,
     private isAllowedPath: (path: string) => boolean = isSafeSyncPath,
-    private isTextPath: (path: string) => boolean = () => false,
+    /** Whether the path is synced as text (CRDT); `size` is the size to judge by. */
+    private isTextPath: (path: string, size?: number) => boolean = () => false,
     private external: ExternalSyncService | null = null,
   ) {
     // Replaced by the coordinator's gate (setGate), which has the trash.
@@ -893,7 +894,7 @@ export class BinaryFileSyncService {
       const existing = this.vault.getAbstractFileByPath(chunk.path);
       const canStream =
         Platform.isMobile &&
-        !this.isTextPath(chunk.path) &&
+        !this.isTextPath(chunk.path, totalSize) &&
         !this.external?.isExternal(chunk.path);
       if (canStream && !existing) {
         if (this.canCreateCb && !(await this.canCreateCb(chunk.path))) return;
@@ -1127,9 +1128,17 @@ export class BinaryFileSyncService {
     if (expected) this.expected.delete(path);
     // The first chunk made the file; appendBinary changed the bytes behind
     // Obsidian's back, so keep the cached stat in step with what is on disk.
+    // The file system's own mtime is taken when it can be read: the hash
+    // remembered for this file is tied to it, and a hash look-up that misses
+    // would read a 50 MB file whole on the phone.
+    let diskStat: { size: number; mtime: number } | null = null;
     try {
-      created.stat.size = entry.totalSize;
-      created.stat.mtime = entry.madeAt ?? entry.mtime;
+      const st = await this.vault.adapter.stat?.(path);
+      if (st && typeof st.mtime === "number" && typeof st.size === "number") diskStat = st;
+    } catch { /* fall back to what the transfer said */ }
+    try {
+      created.stat.size = diskStat?.size ?? entry.totalSize;
+      created.stat.mtime = diskStat?.mtime ?? entry.madeAt ?? entry.mtime;
     } catch { /* stat is read-only in some hosts; the next scan refreshes it */ }
     if (entry.backupPath) await this._removeTemp(entry.backupPath);
     this.gate.applied(
@@ -1318,8 +1327,10 @@ export class BinaryFileSyncService {
       // Text files come this way when they are new and empty (an empty note
       // has no CRDT content to send), or when either copy is not plain UTF-8
       // (see isPlainUtf8). Otherwise an existing note's content is synced
-      // through its CRDT document, never overwritten here.
-      if (currentContent && this.isTextPath(path) && isPlainUtf8(content) && isPlainUtf8(currentContent)) return;
+      // through its CRDT document, never overwritten here. A text-ext file
+      // above TEXT_CRDT_MAX_BYTES on either side is synced as bytes.
+      const textSync = this.isTextPath(path, Math.max(content.byteLength, currentContent?.byteLength ?? 0));
+      if (currentContent && textSync && isPlainUtf8(content) && isPlainUtf8(currentContent)) return;
       const hash = knownHash ?? await computeFileHash(toExactArrayBuffer(content));
       if (info.hash && info.hash !== hash) {
         this.gate.failed("receive", path, ctx, new Error("content does not match the hash the peer sent"));
@@ -1441,14 +1452,14 @@ export class BinaryFileSyncService {
     if (admit && this.admitDeleteCb && !this.admitDeleteCb(deviceId, del)) return false;
     let ok: boolean | undefined;
     let checkDoc = true;
-    if (this.isTextPath(del.path) && isPlainUtf8(snap.bytes) && this.notePreconditionCb) {
+    if (this.isTextPath(del.path, snap.bytes.byteLength) && isPlainUtf8(snap.bytes) && this.notePreconditionCb) {
       ok = await this.notePreconditionCb(del.path, del, snap.hash);
       // Approved from the note's history, not its bytes: what the doc holds
       // beyond the disk is what the peer deleted.
       if (ok) checkDoc = false;
     }
     if (ok === undefined) {
-      const older = !this.isTextPath(del.path) && Array.isArray(del.older) && del.older.includes(snap.hash);
+      const older = !this.isTextPath(del.path, snap.bytes.byteLength) && Array.isArray(del.older) && del.older.includes(snap.hash);
       ok = !!del.hash && (del.hash === snap.hash || older || !!this.isOlderCopyCb?.(deviceId, del.path, snap.hash));
     }
     if (!ok) {
@@ -1481,7 +1492,7 @@ export class BinaryFileSyncService {
     if (deleted && !this.vault.getAbstractFileByPath(del.path)) {
       // An older copy deleted here goes with the message (see
       // Tombstone.older): a peer with the same copy deletes it too.
-      const older = !this.isTextPath(del.path) && del.hash && snap.hash !== del.hash
+      const older = !this.isTextPath(del.path, snap.bytes.byteLength) && del.hash && snap.hash !== del.hash
         ? olderHashes([...(Array.isArray(del.older) ? del.older : []), snap.hash], del.hash)
         : undefined;
       const msg = encodeFileDelete(older ? { ...del, older } : del);

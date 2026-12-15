@@ -11,7 +11,7 @@ import {
 } from "obsidian";
 import { FileChangeEvent, FolderChangeEvent } from "../types";
 import { FileFilter } from "./file-filter";
-import { DEBOUNCE_MS } from "../constants";
+import { DEBOUNCE_MS, TEXT_CRDT_MAX_BYTES } from "../constants";
 import { logger } from "../logger";
 
 export type RemoteWriteKind = "write" | "delete" | "rename";
@@ -165,6 +165,20 @@ export class VaultWatcher {
     logger.info("Vault watcher stopped");
   }
 
+  /**
+   * A text file small enough to go through the CRDT text channel. A bigger
+   * text file (an SVG or CSV of tens of MB) is synced as bytes, like an
+   * attachment; without a size it is taken as text when its extension is.
+   */
+  private _isSyncText(path: string, size?: number): boolean {
+    if (!this.filter.isTextFile(path)) return false;
+    if (size === undefined) {
+      const file = this.vault.getAbstractFileByPath(path);
+      if (file instanceof TFile) size = file.stat.size;
+    }
+    return size === undefined || size <= TEXT_CRDT_MAX_BYTES;
+  }
+
   private _onEvent(
     type: FileChangeEvent["type"],
     file: TAbstractFile,
@@ -209,7 +223,7 @@ export class VaultWatcher {
     // it is the user's, and was held back until the next file list
     // exchange. (The coordinator also checks it by content: a file that is
     // still the version peers have is not sent.)
-    const isTextModify = type === "modify" && this.filter.isTextFile(path);
+    const isTextModify = type === "modify" && this._isSyncText(path, file.stat?.size);
     const afterOwnEvent = type === "modify" && this.remoteWriteSeen.has(path);
     if (!isTextModify && !afterOwnEvent && this._isRemoteWrite(path, type)) {
       if (type === "create" || type === "modify") this.remoteWriteSeen.add(path);
@@ -284,7 +298,7 @@ export class VaultWatcher {
     if (!(file instanceof TFile)) return;
 
     const path = file.path;
-    if (this.filter.shouldIgnoreFile(path, file.stat?.size ?? 0) || !this.filter.isTextFile(path)) return;
+    if (this.filter.shouldIgnoreFile(path, file.stat?.size ?? 0) || !this._isSyncText(path, file.stat?.size)) return;
 
     this._queueModify(path, undefined, editor.getValue(), "editor");
   }
@@ -352,6 +366,10 @@ export class VaultWatcher {
     savedToDisk?: boolean,
     editedBeforeRename?: boolean,
   ): void {
+    const file = this.vault.getAbstractFileByPath(path);
+    // A rename keeps the file's size: its old name, already gone, is judged
+    // by the same size so both names fall on the same side of the limit.
+    const size = file instanceof TFile ? file.stat.size : undefined;
     const event: FileChangeEvent = {
       type,
       path,
@@ -363,8 +381,8 @@ export class VaultWatcher {
       ...(editedBeforeRename ? { editedBeforeRename } : {}),
       isTextFile:
         type === "rename" && oldPath
-          ? this.filter.isTextFile(path) || this.filter.isTextFile(oldPath)
-          : this.filter.isTextFile(path),
+          ? this._isSyncText(path, size) || this._isSyncText(oldPath, size)
+          : this._isSyncText(path, size),
       timestamp: Date.now(),
     };
     logger.debug(`File event: ${type} ${path}`);

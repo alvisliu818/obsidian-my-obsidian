@@ -4,6 +4,7 @@ import { FileFilter } from '../watcher/file-filter';
 import { computeFileHash } from '../binary-sync/file-hash';
 import { isPlainUtf8 } from '../utils/utf8';
 import type { ExternalSyncService } from '../external/external-sync-service';
+import { TEXT_CRDT_MAX_BYTES } from '../constants';
 
 export interface FileTreeSnapshot {
   files: Map<string, FileMeta>;
@@ -29,7 +30,9 @@ export async function buildFileTree(
   for (const file of allFiles) {
     if (filter.shouldIgnoreFile(file.path, file.stat.size)) continue;
 
-    let isText = filter.isTextFile(file.path);
+    // Text only up to TEXT_CRDT_MAX_BYTES: a bigger text file (an SVG or CSV
+    // of tens of MB) syncs as bytes in chunks, like an attachment.
+    let isText = filter.isTextFile(file.path) && file.stat.size <= TEXT_CRDT_MAX_BYTES;
     let hash = '';
     const cached = cache?.get(file.path);
 
