@@ -69,8 +69,62 @@ export function dedupeSingletonWorkspaceLeaves(app: App): number {
 		console.info(
 			`[my-obsidian] workspace: removed ${removed} duplicate singleton leaf(s)`,
 		);
+		// 去重只改了内存里的布局；save-control 可能把旧布局缓冲着延迟写盘，
+		// 下一次启动又会从 workspace.json 复原出重复叶。这里主动让 Obsidian
+		// 重新序列化当前布局，再把 save-control 的缓冲立刻刷掉。
+		window.setTimeout(() => {
+			void persistWorkspaceLayout(app);
+		}, 300);
 	}
 	return removed;
+}
+
+type LayoutSaveRequest = {
+	(): unknown;
+	run?: () => unknown;
+};
+
+type SaveControlLayoutHost = {
+	moduleInstance?: (id: string) => unknown;
+};
+
+type WorkspaceLayoutController = {
+	flush?: () => Promise<void>;
+};
+
+async function persistWorkspaceLayout(app: App): Promise<void> {
+	const workspace = app.workspace as unknown as {
+		requestSaveLayout?: LayoutSaveRequest;
+	};
+	try {
+		const request = workspace.requestSaveLayout;
+		if (typeof request === "function") {
+			request();
+			if (typeof request.run === "function") await request.run();
+		}
+	} catch (e) {
+		console.warn("[my-obsidian] failed to reserialize workspace layout", e);
+	}
+
+	try {
+		const host = (
+			app as unknown as {
+				plugins?: { plugins?: Record<string, unknown> };
+			}
+		).plugins?.plugins?.["obsidian-my-obsidian"] as
+			| SaveControlLayoutHost
+			| undefined;
+		const module = host?.moduleInstance?.("save-control") as
+			| {
+					autosaveController?: {
+						workspaceLayoutSaveController?: WorkspaceLayoutController;
+					};
+			  }
+			| undefined;
+		await module?.autosaveController?.workspaceLayoutSaveController?.flush?.();
+	} catch (e) {
+		console.warn("[my-obsidian] failed to flush workspace layout", e);
+	}
 }
 
 function isDeferred(leaf: WorkspaceLeaf): boolean {
