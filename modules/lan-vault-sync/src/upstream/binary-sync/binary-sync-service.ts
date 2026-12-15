@@ -53,6 +53,10 @@ interface IncomingFile extends FileVersionInfo {
    */
   directPath: string | null;
   created: TFile | null;
+  /** Direct path only: the copy that was there before, kept until the new bytes check out. */
+  backupPath: string | null;
+  /** Direct path only: true when the file already existed and is being replaced. */
+  replacing: boolean;
   /** SHA-256 of the bytes written so far; set only on the direct path. */
   hasher: ReturnType<typeof sha256.create> | null;
 }
@@ -78,6 +82,8 @@ interface TempAdapter {
   writeBinary(path: string, data: ArrayBuffer): Promise<void>;
   appendBinary(path: string, data: ArrayBuffer): Promise<void>;
   readBinary(path: string): Promise<ArrayBuffer>;
+  /** Native-side copy; used to keep the old bytes of a directly replaced file. */
+  copy?(path: string, newPath: string): Promise<void>;
   remove(path: string): Promise<void>;
   list?(path: string): Promise<{ files: string[]; folders: string[] }>;
 }
@@ -90,6 +96,8 @@ interface OutgoingFile {
 }
 
 export class BinaryFileSyncService {
+  /** From this size up, a phone replaces an existing file by streaming into it. */
+  private static readonly DIRECT_OVERWRITE_MIN_BYTES = 2 * 1024 * 1024;
   /** Chunked files being received, keyed by `${deviceId}\n${path}`. */
   private incoming = new Map<string, IncomingFile>();
   /** Peer copies requested only for a diff, keyed the same way. */
@@ -840,8 +848,10 @@ export class BinaryFileSyncService {
     this.incoming.delete(key);
     if (entry.tempPath) void this._removeTemp(entry.tempPath);
     // A direct mobile write has already made the vault file; a transfer that
-    // is dropped must not leave half a Word/PPT behind.
-    if (entry.created) void this.vault.delete(entry.created).catch(() => undefined);
+    // is dropped must not leave half a Word/PPT behind. A file that was
+    // already there gets its kept copy back instead.
+    if (entry.replacing && entry.backupPath) void this._restoreDirectBackup(entry.path, entry.backupPath);
+    else if (entry.created) void this.vault.delete(entry.created).catch(() => undefined);
     if (releaseRequest) {
       const at = key.indexOf("\n");
       if (at > 0) this._finishRequest(key.slice(0, at), entry.path);
@@ -876,16 +886,16 @@ export class BinaryFileSyncService {
       this._discardIncoming(key, false);
       if (this._refuseTooLarge(deviceId, chunk.path, totalSize, chunk.hash)) return;
 
-      // Mobile, new binary file: write each chunk straight to the final
-      // path. EasySync's mobile download does the same: a 20MB Word/PPT never
+      // Mobile binary file: write each chunk straight to the final path.
+      // EasySync's mobile download does the same: a 20MB Word/PPT never
       // becomes one ArrayBuffer or one base64 bridge message. Text files keep
       // the old path below because the CRDT side needs their bytes.
-      const direct =
+      const existing = this.vault.getAbstractFileByPath(chunk.path);
+      const canStream =
         Platform.isMobile &&
         !this.isTextPath(chunk.path) &&
-        !this.external?.isExternal(chunk.path) &&
-        !this.vault.getAbstractFileByPath(chunk.path);
-      if (direct) {
+        !this.external?.isExternal(chunk.path);
+      if (canStream && !existing) {
         if (this.canCreateCb && !(await this.canCreateCb(chunk.path))) return;
         try {
           await ensureVaultParentFolder(this.vault, chunk.path, (folder) => this.onRemoteFolderMadeCb?.(folder));
@@ -906,6 +916,8 @@ export class BinaryFileSyncService {
             data: null,
             directPath: chunk.path,
             created,
+            backupPath: null,
+            replacing: false,
             hasher: sha256.create().update(chunk.content),
             hash: chunk.hash,
             base: chunk.base,
@@ -921,6 +933,53 @@ export class BinaryFileSyncService {
           // The file may have appeared between the check and createBinary;
           // fall through to the temporary-file path, which handles conflicts.
           logger.warn(`Direct chunk write failed for ${chunk.path}; using a temporary file:`, err);
+        }
+      } else if (
+        canStream &&
+        existing instanceof TFile &&
+        totalSize >= BinaryFileSyncService.DIRECT_OVERWRITE_MIN_BYTES
+      ) {
+        // Replacing an existing big file used to read it whole, then call
+        // modifyBinary with the whole new content: on a phone that is two
+        // bridge messages of 20MB+. Keep the old bytes with a native copy,
+        // truncate and stream the new ones in, and put the copy back if the
+        // transfer or its hash check fails.
+        const adapter = this._tempAdapter();
+        // A change made here after the request went out means both sides
+        // changed it; leave the conflict to the bytes path below.
+        if (adapter?.copy && (!expected || existing.stat.mtime <= expected.at)) {
+          let backupPath: string | null = null;
+          try {
+            backupPath = await this._newTempPath(adapter, deviceId);
+            await adapter.copy(chunk.path, backupPath);
+            this.onRemoteFileWrittenCb?.(chunk.path, "write", chunk.content);
+            await adapter.writeBinary(chunk.path, toExactArrayBuffer(chunk.content));
+            entry = {
+              path: chunk.path,
+              mtime: chunk.mtime,
+              totalSize,
+              received: chunk.content.byteLength,
+              tempPath: null,
+              data: null,
+              directPath: chunk.path,
+              created: existing,
+              backupPath,
+              replacing: true,
+              hasher: sha256.create().update(chunk.content),
+              hash: chunk.hash,
+              base: chunk.base,
+              madeAt: chunk.madeAt,
+            };
+            this.incoming.set(key, entry);
+            if (entry.received >= totalSize) {
+              this.incoming.delete(key);
+              await this._finishDirectBinary(entry, deviceId);
+            }
+            return;
+          } catch (err) {
+            logger.warn(`Direct overwrite failed for ${chunk.path}; restoring the old file:`, err);
+            if (backupPath) await this._restoreDirectBackup(chunk.path, backupPath);
+          }
         }
       }
 
@@ -942,6 +1001,8 @@ export class BinaryFileSyncService {
         data: tempPath ? null : new Uint8Array(totalSize),
         directPath: null,
         created: null,
+        backupPath: null,
+        replacing: false,
         hasher: null,
         hash: chunk.hash,
         base: chunk.base,
@@ -981,7 +1042,8 @@ export class BinaryFileSyncService {
       if (this.incoming.get(key) === entry) this._discardIncoming(key);
       else {
         if (entry.tempPath) await this._removeTemp(entry.tempPath);
-        if (entry.created) await this.vault.delete(entry.created).catch(() => undefined);
+        if (entry.replacing && entry.backupPath) await this._restoreDirectBackup(entry.path, entry.backupPath);
+        else if (entry.created) await this.vault.delete(entry.created).catch(() => undefined);
       }
       return;
     }
@@ -989,7 +1051,8 @@ export class BinaryFileSyncService {
       // Dropped while the chunk was being written (the peer disconnected);
       // the write may have made the file again.
       if (entry.tempPath) await this._removeTemp(entry.tempPath);
-      if (entry.created) await this.vault.delete(entry.created).catch(() => undefined);
+      if (entry.replacing && entry.backupPath) await this._restoreDirectBackup(entry.path, entry.backupPath);
+      else if (entry.created) await this.vault.delete(entry.created).catch(() => undefined);
       return;
     }
     entry.received += content.byteLength;
@@ -1001,7 +1064,8 @@ export class BinaryFileSyncService {
         await this._finishDirectBinary(entry, deviceId);
       } catch (err) {
         logger.error(`Failed to finish directly received ${entry.path}:`, err);
-        if (entry.created) await this.vault.delete(entry.created).catch(() => undefined);
+        if (entry.replacing && entry.backupPath) await this._restoreDirectBackup(entry.path, entry.backupPath);
+        else if (entry.created) await this.vault.delete(entry.created).catch(() => undefined);
       }
       return;
     }
@@ -1047,12 +1111,12 @@ export class BinaryFileSyncService {
     if (entry.hash && entry.hash !== hash) {
       const msg = "the received file does not match the hash the peer sent; discarded";
       logger.warn(`${path}: ${msg}`);
-      await this.vault.delete(created).catch(() => undefined);
+      await this._dropDirectResult(entry);
       this.gate.log.record({ op: "skip", level: "warn", path, peer: this.peerLabelCb(deviceId), rule: "bad-hash", after: { hash, size: entry.totalSize }, msg });
       return;
     }
     if (this.isDeletedCb?.(path, hash)) {
-      await this.vault.delete(created).catch(() => undefined);
+      await this._dropDirectResult(entry);
       return;
     }
     const expected = this.expected.get(path);
@@ -1067,6 +1131,7 @@ export class BinaryFileSyncService {
       created.stat.size = entry.totalSize;
       created.stat.mtime = entry.madeAt ?? entry.mtime;
     } catch { /* stat is read-only in some hosts; the next scan refreshes it */ }
+    if (entry.backupPath) await this._removeTemp(entry.backupPath);
     this.gate.applied(
       "overwrite",
       path,
@@ -1076,8 +1141,43 @@ export class BinaryFileSyncService {
       undefined,
       "received in chunks directly to the vault",
     );
-    await this.onRemoteFileStoredCb?.(path, hash, new Uint8Array(0), deviceId, entry, true);
+    await this.onRemoteFileStoredCb?.(path, hash, new Uint8Array(0), deviceId, entry, !entry.replacing);
     logger.debug(`Received binary file in chunks: ${path}`);
+  }
+
+  /** Undo a direct write: delete a file this transfer made, or put back the one it replaced. */
+  private async _dropDirectResult(entry: IncomingFile): Promise<void> {
+    if (entry.replacing && entry.backupPath) {
+      await this._restoreDirectBackup(entry.path, entry.backupPath);
+      return;
+    }
+    if (entry.created) {
+      // Do not delete a file that was replaced under us by something else.
+      if (this.vault.getAbstractFileByPath(entry.path) === entry.created) {
+        await this.vault.delete(entry.created).catch(() => undefined);
+      }
+    }
+  }
+
+  /** Copy the kept old bytes back over a half-written direct file, then drop the copy. */
+  private async _restoreDirectBackup(path: string, backupPath: string): Promise<void> {
+    const adapter = this._tempAdapter();
+    try {
+      if (!adapter?.copy || !(await adapter.exists(backupPath))) return;
+      await adapter.copy(backupPath, path);
+    } catch (err) {
+      logger.error(`Could not put the old ${path} back from ${backupPath}:`, err);
+      try {
+        if (adapter) {
+          if (await adapter.exists(path)) await adapter.remove(path);
+          await adapter.copy(backupPath, path);
+        }
+      } catch (again) {
+        logger.error(`The old ${path} is still in ${backupPath}:`, again);
+      }
+    } finally {
+      await this._removeTemp(backupPath);
+    }
   }
 
   /** Files being written from a peer, so that two peers' copies of one file are taken in turn. */
