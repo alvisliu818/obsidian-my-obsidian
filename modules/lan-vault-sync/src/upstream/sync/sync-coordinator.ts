@@ -178,6 +178,8 @@ export class SyncCoordinator {
   private peerAgreedHashes = new Map<string, string>();
   /** 上一次文件列表核对的摘要，按 peer；完全相同的无差异结果不重复刷事件。 */
   private lastTreeSummary = new Map<string, string>();
+  /** When each connected peer's connection came up, for `disconnect.ms`. */
+  private connectedSince = new Map<string, number>();
   /**
    * The peer's files from its last file list, by peer and path. Kept so bulk
    * resolution can compare sizes and modification times without downloading
@@ -1058,9 +1060,22 @@ export class SyncCoordinator {
     });
 
     this.connectionManager.onPeerConnected((device) => {
+      this.connectedSince.set(device.deviceId, Date.now());
       void (async () => {
         this._emitEvent("event.connected", { peer: this._who(device.deviceId) });
-        this.eventLog.record({ op: "connect", peer: peerLabel(device.deviceId, device.deviceName) });
+        this.eventLog.record({
+          op: "connect",
+          peer: peerLabel(device.deviceId, device.deviceName),
+          data: {
+            address: `${device.ip}:${device.port}`,
+            ip: device.ip,
+            port: device.port,
+            name: device.deviceName,
+            syncFolder: device.syncFolder ?? "",
+            maxReceiveBytes: device.maxReceiveBytes ?? 0,
+          },
+          msg: `connected at ${device.ip}:${device.port}`,
+        });
         // The peer count shown to the user changes even when the state does not.
         this.onStateChangeCb?.(this.stateMachine.getState());
         this.pendingInitialBootstrapPeers.add(device.deviceId);
@@ -1079,7 +1094,14 @@ export class SyncCoordinator {
       this._forgetSent(deviceId);
       this._forgetApartTexts(deviceId);
       this._emitEvent("event.disconnected", { peer: this._who(deviceId) });
-      this.eventLog.record({ op: "disconnect", peer: this._peerLabel(deviceId) });
+      const since = this.connectedSince.get(deviceId);
+      this.connectedSince.delete(deviceId);
+      const connectedMs = since !== undefined ? Math.max(0, Date.now() - since) : undefined;
+      this.eventLog.record({
+        op: "disconnect",
+        peer: this._peerLabel(deviceId),
+        ...(connectedMs !== undefined ? { data: { connectedMs }, ms: connectedMs } : {}),
+      });
       this.onStateChangeCb?.(this.stateMachine.getState());
     });
 
@@ -2053,6 +2075,7 @@ export class SyncCoordinator {
     deviceId: string,
     meta: FileMetaSyncPayload,
   ): Promise<void> {
+    const scanStartedAt = Date.now();
     // What changed while sync was not running is known first.
     await this.primed;
     const localTree = await this._buildTree();
@@ -2450,6 +2473,27 @@ export class SyncCoordinator {
     if (this.lastTreeSummary.get(deviceId) !== signature) {
       this.lastTreeSummary.set(deviceId, signature);
       const hasDiff = localOnly + remoteOnly + conflicts > 0;
+      // One structured line per changed file-list check (the summary line
+      // itself is human-readable only): counts both sides, and how long the
+      // round took. Not repeated while nothing changes.
+      const scanMs = Date.now() - scanStartedAt;
+      this.eventLog.record({
+        op: "scan",
+        peer: this._peerLabel(deviceId),
+        data: {
+          checked,
+          localFiles: localFiles.size,
+          remoteFiles: remoteFiles.size,
+          localOnly,
+          remoteOnly,
+          conflicts,
+          deleted: remoteDeleted.size,
+          same: !hasDiff,
+          ms: scanMs,
+        },
+        ms: scanMs,
+        msg: hasDiff ? "file lists differ" : "file lists match",
+      });
       this._emitEvent(hasDiff ? "event.tree-sync" : "event.tree-consistent", {
         peer: this._who(deviceId),
         checked,
@@ -2604,9 +2648,17 @@ export class SyncCoordinator {
     await this._flushPendingLocalTextChange(filePath);
     await this._ensureCrdtInitialized(filePath);
     const update = await this.docManager.encodeFullState(filePath);
-    const data = encodeFullStateData(update, this._adoptedRecently(filePath));
+    const adopted = this._adoptedRecently(filePath);
+    const data = encodeFullStateData(update, adopted);
     const msg = encodeYjsSync(MessageType.YJS_FULL_STATE, filePath, data);
     this.connectionManager.sendTo(deviceId, msg);
+    this.eventLog.record({
+      op: "text:send",
+      path: filePath,
+      peer: this._peerLabel(deviceId),
+      data: { bytes: update.byteLength, full: true, adopted, event: eventKey },
+      msg: `whole note state (${update.byteLength} B)`,
+    });
     this._emitEvent(eventKey, { path: filePath });
   }
 
@@ -3812,7 +3864,21 @@ export class SyncCoordinator {
     };
     const msg = say("en");
     logger.info(msg);
-    this.eventLog.record({ op: "log", msg });
+    // Keep the structured fields (path, counts, peer name, ...) beside the
+    // sentence: the log can then be filtered by file or summed by event.
+    let path: string | undefined;
+    const data: Record<string, string | number> = {};
+    for (const [k, v] of Object.entries(vars)) {
+      if (k === "path" && typeof v === "string") path = v;
+      else if (k === "peer") data.peer = v;
+      else if (typeof v === "string" || typeof v === "number") data[k] = v;
+    }
+    this.eventLog.record({
+      op: "log",
+      ...(path ? { path } : {}),
+      msg,
+      data: { event: key, ...data },
+    });
     this.onSyncEventCb?.(say(currentLanguage()), detail);
   }
 
@@ -4102,6 +4168,7 @@ export class SyncCoordinator {
     update: Uint8Array,
     apart?: { ours: ApartText; theirs: ApartText },
   ): Promise<void> {
+    const startedAt = Date.now();
     if (await this._applyToRenamed(deviceId, filePath, update)) return;
     await this._flushPendingLocalTextChange(filePath);
     if (!this._hasConflictLoserGuard(filePath)) {
@@ -4110,7 +4177,17 @@ export class SyncCoordinator {
     const related = apart
       ? await this.docManager.applyRelatedUpdate(filePath, update, deviceId, this._settleApartEdits(deviceId, filePath, apart))
       : await this.docManager.applyRelatedUpdate(filePath, update, deviceId);
-    if (!related) {
+    if (related) {
+      const elapsed = Date.now() - startedAt;
+      this.eventLog.record({
+        op: "text:recv",
+        path: filePath,
+        peer: this._peerLabel(deviceId),
+        data: { bytes: update.byteLength, mode: apart ? "merged-apart" : "merged", ms: elapsed },
+        ms: elapsed,
+        msg: apart ? "merged the changes made while apart" : "merged into the note",
+      });
+    } else {
       // A separate history of the note: keep one of the two, never both.
       await this._applyFullState(deviceId, filePath, update);
     }
@@ -4174,7 +4251,17 @@ export class SyncCoordinator {
         decision = { localWins: false, keepCopy: decision?.keepCopy ?? !weighed };
       }
     }
+    const fullStartedAt = Date.now();
     const result = await this.docManager.applyFullState(filePath, update, deviceId, decision?.localWins);
+    const fullMs = Date.now() - fullStartedAt;
+    this.eventLog.record({
+      op: "text:recv",
+      path: filePath,
+      peer: this._peerLabel(deviceId),
+      data: { bytes: update.byteLength, mode: "full-state", result: String(result), ms: fullMs },
+      ms: fullMs,
+      msg: `whole note state: ${String(result)}`,
+    });
     if (result === "kept-local") {
       this.eventLog.record({ op: "skip", path: filePath, peer: this._peerLabel(deviceId), rule: "full-state-kept-local", msg: "the peer's unrelated history lost; ours sent back" });
       // Our doc wins; send it so the peer adopts it. Not again right away

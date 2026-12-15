@@ -46,6 +46,8 @@ interface IncomingFile extends FileVersionInfo {
   data: Uint8Array | null;
   /** SHA-256 of the chunks written so far, taken as they arrive. */
   hasher: ReturnType<typeof sha256.create> | null;
+  /** When the first chunk of this transfer came in (for `pull:done.ms`). */
+  startedAt: number;
 }
 
 /** The largest peer copy fetched just to compare; larger files show metadata only. */
@@ -381,7 +383,13 @@ export class BinaryFileSyncService {
     } else {
       this.connectionManager.broadcast(msg);
     }
-    for (const deviceId of peers) this.onFileSentCb?.(deviceId, path, hash);
+    for (const deviceId of peers) {
+      this.onFileSentCb?.(deviceId, path, hash);
+      // Broadcast drops paths outside the connection's folder; only log what went.
+      if (this._peerTakes(deviceId, path)) {
+        this._logPushDone(deviceId, path, content.byteLength, hash, "live-single", Date.now(), { base });
+      }
+    }
     return hash;
   }
 
@@ -599,6 +607,7 @@ export class BinaryFileSyncService {
     }
     this._sendMessage(deviceId, path, encodeFileData({ path, content: out.content, mtime: out.mtime, ...out.info }));
     if (out.info.hash) this.onFileSentCb?.(deviceId, path, out.info.hash);
+    this._logPushDone(deviceId, path, out.content.byteLength, out.info.hash, "single", Date.now());
   }
 
   /**
@@ -736,9 +745,87 @@ export class BinaryFileSyncService {
       if ((this.outgoingEpoch.get(deviceId) ?? 0) !== epoch || !this.connectionManager.isConnectedTo(deviceId)) return;
       const out = await load();
       if (!out) return;
+      const startedAt = Date.now();
+      const total = out.content.byteLength;
+      const peer = this.peerLabelCb(deviceId);
+      const chunkCount = Math.ceil(total / CHUNK_SIZE);
+      this.gate.log.record({
+        op: "push:start",
+        path,
+        peer,
+        after: out.info.hash ? { hash: out.info.hash, size: total } : { size: total },
+        data: {
+          size: total,
+          hash: out.info.hash,
+          base: out.info.base,
+          madeAt: out.info.madeAt,
+          chunks: chunkCount,
+          mode: "chunked",
+        },
+        msg: `${(total / (1024 * 1024)).toFixed(1)} MB in ${chunkCount} chunk(s)`,
+      });
       if (out.info.hash) this.onFileSentCb?.(deviceId, path, out.info.hash);
-      const sent = await this.connectionManager.sendToPaced(deviceId, this._chunkFrames(path, out));
-      if (!sent) logger.info(`Stopped sending ${path} to ${deviceId}: the peer disconnected`);
+      let sentBytes = 0;
+      let blocks = 0;
+      const frames = this._chunkFrames(path, out, (sent, offset, bytes) => {
+        sentBytes = sent;
+        blocks++;
+        // Per-chunk progress, like the reference's `push:block`.
+        this.gate.log.record({
+          op: "push:block",
+          path,
+          peer,
+          data: {
+            sent,
+            total,
+            offset,
+            bytes,
+            block: blocks,
+            blocks: chunkCount,
+            percent: Math.min(100, Math.round((sent / total) * 100)),
+          },
+        });
+      });
+      const sent = await this.connectionManager.sendToPaced(deviceId, frames);
+      const elapsed = Date.now() - startedAt;
+      if (sent) {
+        this.gate.log.record({
+          op: "push:done",
+          path,
+          peer,
+          after: out.info.hash ? { hash: out.info.hash, size: total } : { size: total },
+          data: {
+            mode: "chunked",
+            size: total,
+            hash: out.info.hash,
+            chunks: chunkCount,
+            blocks,
+            ms: elapsed,
+            mbps: elapsed > 0 ? Math.round((total / (1024 * 1024)) / (elapsed / 1000) * 100) / 100 : undefined,
+          },
+          ms: elapsed,
+          msg: `${blocks}/${chunkCount} chunk(s) sent`,
+        });
+      } else {
+        logger.info(`Stopped sending ${path} to ${deviceId}: the peer disconnected`);
+        this.gate.log.record({
+          op: "push:done",
+          level: "warn",
+          path,
+          peer,
+          data: {
+            mode: "chunked",
+            size: total,
+            sent: sentBytes,
+            blocks,
+            chunks: chunkCount,
+            percent: total > 0 ? Math.min(100, Math.round((sentBytes / total) * 100)) : 0,
+            ms: elapsed,
+          },
+          ms: elapsed,
+          msg: "stopped: the peer disconnected",
+        });
+      }
     });
   }
 
@@ -758,18 +845,79 @@ export class BinaryFileSyncService {
     return run;
   }
 
-  private *_chunkFrames(path: string, out: OutgoingFile): Generator<Uint8Array> {
+  private *_chunkFrames(
+    path: string,
+    out: OutgoingFile,
+    onSent?: (sentBytes: number, offset: number, bytes: number) => void,
+  ): Generator<Uint8Array> {
     const { content, mtime, info } = out;
     for (let offset = 0; offset < content.byteLength; offset += CHUNK_SIZE) {
+      const end = Math.min(offset + CHUNK_SIZE, content.byteLength);
       yield encodeFileChunk({
         path,
         mtime,
         totalSize: content.byteLength,
         offset,
-        content: content.subarray(offset, offset + CHUNK_SIZE),
+        content: content.subarray(offset, end),
         ...(offset === 0 ? info : {}),
       });
+      // Resumed once the consumer has handed this frame to the socket.
+      onSent?.(end, offset, end - offset);
     }
+  }
+
+  /** A one-frame push finished; chunked pushes log `push:start` / `push:block` / `push:done` instead. */
+  private _logPushDone(
+    deviceId: string,
+    path: string,
+    size: number,
+    hash: string | undefined,
+    mode: string,
+    startedAt: number,
+    extra: Record<string, unknown> = {},
+  ): void {
+    const elapsed = Math.max(0, Date.now() - startedAt);
+    this.gate.log.record({
+      op: "push:done",
+      path,
+      peer: this.peerLabelCb(deviceId),
+      after: hash ? { hash, size } : { size },
+      data: { mode, size, hash, ms: elapsed, ...extra },
+      ms: elapsed,
+      msg: "sent in one message",
+    });
+  }
+
+  /** Store-side completion of a received file (single message, chunked on desktop, or external root). */
+  private _logPullDone(
+    path: string,
+    deviceId: string | undefined,
+    size: number,
+    hash: string,
+    mode: string,
+    verified: boolean,
+    startedAt: number,
+    info: FileVersionInfo,
+  ): void {
+    const elapsed = Math.max(0, Date.now() - startedAt);
+    this.gate.log.record({
+      op: "pull:done",
+      path,
+      peer: deviceId ? this.peerLabelCb(deviceId) : undefined,
+      after: { hash, size },
+      data: {
+        mode,
+        size,
+        hash,
+        verified,
+        base: info.base,
+        madeAt: info.madeAt,
+        ms: elapsed,
+        mbps: elapsed > 0 ? Math.round((size / (1024 * 1024)) / (elapsed / 1000) * 100) / 100 : undefined,
+      },
+      ms: elapsed,
+      msg: verified ? "stored; hash verified" : "stored",
+    });
   }
 
   /**
@@ -906,8 +1054,26 @@ export class BinaryFileSyncService {
         hash: chunk.hash,
         base: chunk.base,
         madeAt: chunk.madeAt,
+        startedAt: Date.now(),
       };
       this.incoming.set(key, entry);
+      // The counterpart of `push:start`: what this large transfer is about to bring.
+      const chunkCount = Math.ceil(totalSize / CHUNK_SIZE);
+      this.gate.log.record({
+        op: "pull:start",
+        path: chunk.path,
+        peer: this.peerLabelCb(deviceId),
+        after: chunk.hash ? { hash: chunk.hash, size: totalSize } : { size: totalSize },
+        data: {
+          size: totalSize,
+          hash: chunk.hash,
+          base: chunk.base,
+          madeAt: chunk.madeAt,
+          chunks: chunkCount,
+          mode: tempPath ? "staged" : "memory",
+        },
+        msg: `${(totalSize / (1024 * 1024)).toFixed(1)} MB in ${chunkCount} chunk(s)`,
+      });
     } else if (!entry || entry.totalSize !== totalSize) {
       // The rest of a transfer that was dropped, refused or never started.
       return;
@@ -941,6 +1107,21 @@ export class BinaryFileSyncService {
       return;
     }
     entry.received += content.byteLength;
+    // Per-chunk progress, like the reference's `push:block`: enough to see a
+    // stalled or restarted transfer, its pace, and which chunk went wrong.
+    this.gate.log.record({
+      op: "pull:block",
+      path: chunk.path,
+      peer: this.peerLabelCb(deviceId),
+      data: {
+        received: entry.received,
+        total: totalSize,
+        bytes: content.byteLength,
+        offset,
+        percent: Math.min(100, Math.round((entry.received / totalSize) * 100)),
+        blocks: Math.floor(entry.received / CHUNK_SIZE),
+      },
+    });
     if (entry.received < totalSize) return;
 
     this.incoming.delete(key);
@@ -987,7 +1168,7 @@ export class BinaryFileSyncService {
       this.gate.log.record({ op: "skip", level: "warn", path: chunk.path, peer: this.peerLabelCb(deviceId), rule: "bad-hash", after: { hash, size: totalSize }, msg });
       return;
     }
-    await this._receiveFile(entry.path, whole, entry.mtime, deviceId, entry, hash);
+    await this._receiveFile(entry.path, whole, entry.mtime, deviceId, entry, hash, entry.startedAt);
   }
 
   /**
@@ -1157,6 +1338,24 @@ export class BinaryFileSyncService {
         undefined,
         "received in chunks into a staging file, then moved into place",
       );
+      const elapsed = Date.now() - entry.startedAt;
+      this.gate.log.record({
+        op: "pull:done",
+        path,
+        peer: this.peerLabelCb(deviceId),
+        after: { hash, size: entry.totalSize },
+        data: {
+          mode: "staged",
+          chunks: Math.ceil(entry.totalSize / CHUNK_SIZE),
+          size: entry.totalSize,
+          verified: !!entry.hash,
+          reused: !!file,
+          ms: elapsed,
+          mbps: elapsed > 0 ? Math.round((entry.totalSize / (1024 * 1024)) / (elapsed / 1000) * 100) / 100 : undefined,
+        },
+        ms: elapsed,
+        msg: entry.hash ? "stored into place; hash verified" : "stored into place",
+      });
       await this.onRemoteFileStoredCb?.(path, hash, new Uint8Array(0), deviceId, entry, !file);
       logger.debug(`Received binary file in chunks: ${path}`);
     } catch (err) {
@@ -1207,9 +1406,10 @@ export class BinaryFileSyncService {
     fromDeviceId?: string,
     info: FileVersionInfo = {},
     knownHash?: string,
+    startedAt?: number,
   ): Promise<void> {
     const previous = this.receiving.get(path) ?? Promise.resolve();
-    const run = previous.then(() => this._receiveFileNow(path, content, mtime, fromDeviceId, info, knownHash));
+    const run = previous.then(() => this._receiveFileNow(path, content, mtime, fromDeviceId, info, knownHash, startedAt));
     if (fromDeviceId) {
       // Whether it was written or refused, this request is over: the next
       // queued file may go now.
@@ -1285,6 +1485,7 @@ export class BinaryFileSyncService {
       this.onRemoteFileWrittenCb?.(path, "write", content);
       await external.write(path, content);
       this.gate.applied("overwrite", path, ctx, actual ?? undefined, { hash, size: content.byteLength }, kept?.hash ?? kept?.id);
+      this._logPullDone(path, fromDeviceId, content.byteLength, hash, "external", !!info.hash, Date.now(), info);
       await this.onRemoteFileStoredCb?.(path, hash, content, fromDeviceId, info, !existing);
       logger.debug(`Received external binary file: ${path}`);
     } catch (err) {
@@ -1301,10 +1502,13 @@ export class BinaryFileSyncService {
     info: FileVersionInfo = {},
     /** The content's hash when the caller has just computed it (a large file). */
     knownHash?: string,
+    /** When the transfer began, for `pull:done.ms` (a chunked file starts at its first chunk). */
+    startedAt?: number,
   ): Promise<void> {
     if (this.external?.isExternal(path)) {
       return this._receiveExternalFileNow(path, content, mtime, fromDeviceId, info, knownHash);
     }
+    const receivedAt = Date.now();
     const ctx: OpContext = {
       peer: fromDeviceId ? this.peerLabelCb(fromDeviceId) : undefined,
       rule: "binary-newer",
@@ -1408,6 +1612,16 @@ export class BinaryFileSyncService {
         await ensureVaultParentFolder(this.vault, path, (folder) => this.onRemoteFolderMadeCb?.(folder));
         await this.vault.createBinary(path, toExactArrayBuffer(content), mtimeOption(info.madeAt ?? mtime));
       }
+      this._logPullDone(
+        path,
+        fromDeviceId,
+        content.byteLength,
+        hash,
+        startedAt !== undefined ? "chunked" : "single",
+        !!info.hash,
+        startedAt ?? receivedAt,
+        info,
+      );
       await this.onRemoteFileStoredCb?.(path, hash, content, fromDeviceId, info, !existing);
       logger.debug(`Received binary file: ${path}`);
     } catch (err) {

@@ -21,6 +21,19 @@ export type LogOp =
   | "connect"
   | "disconnect"
   | "tree-exchange"
+  /** A file list check: checked counts and what differed, with how long the check took. */
+  | "scan"
+  /** Binary transfer of one file, phase by phase; `push:block` per chunk sent. */
+  | "push:start"
+  | "push:block"
+  | "push:done"
+  /** Binary transfer of one file coming in; `pull:block` per chunk received. */
+  | "pull:start"
+  | "pull:block"
+  | "pull:done"
+  /** Text (CRDT) sync: a full state sent, or a peer's update merged. */
+  | "text:send"
+  | "text:recv"
   | "version"
   | "restore"
   | "alert"
@@ -48,6 +61,10 @@ export interface LogRecord {
   batch?: string;
   error?: string;
   msg?: string;
+  /** Structured detail of a phase event (bytes, percent, counts, mode, ...). */
+  data?: Record<string, unknown>;
+  /** How long the phase took, in ms. */
+  ms?: number;
 }
 
 export type LogInput = Omit<LogRecord, "ts" | "seq" | "level"> & { level?: LogLevel };
