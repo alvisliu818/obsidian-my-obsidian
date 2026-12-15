@@ -142,6 +142,7 @@ import ConfigProfilesPlugin from "../modules/config-profiles/src/main";
 import VaultLintPlugin from "../modules/vault-lint/src/main";
 import TagPagesPlugin from "../modules/tag-pages/src/main";
 import NoteInsightsPlugin from "../modules/note-insights/src/main";
+import TtsReaderPlugin from "../modules/tts-reader/src/main";
 import HeadingToolsPlugin from "../modules/heading-tools/src/main";
 import TaskCenterPlugin from "../modules/task-center/src/main";
 // PDF Studio（2026-12-13 自建）：把 PDF++ 链接、PDF 标注汇总、原生批注导出和
@@ -1778,6 +1779,18 @@ export default class MyObsidianPlugin extends Plugin {
 				"笔记速览侧栏：从当前笔记、当前文件夹或全库抽取高亮、加粗、代码块、引述块和带 #标签 的行；按分类切换、搜索筛选、复制，点击回到原文行。",
 			desktopOnly: false,
 			cls: NoteInsightsPlugin as unknown as ModuleDescriptor["cls"],
+		},
+		{
+			// 语音朗读（2026-12-15 自建）：把 Edge TTS、Apkcore TTS、
+			// Text to Speech、Voice Notes 合并为一个朗读中心；Edge/系统双引擎、
+			// 队列、分段高亮、暂停继续、MP3 导出和 AI 概括后朗读。
+			id: "tts-reader",
+			name: "TTS Reader",
+			manifest: { version: "0.1.0" },
+			summary:
+				"语音朗读中心：Edge TTS 与系统语音双引擎，音色/语速、播放队列、分段高亮、暂停继续、MP3 导出；支持 OpenAI 兼容接口概括后朗读。",
+			desktopOnly: false,
+			cls: TtsReaderPlugin as unknown as ModuleDescriptor["cls"],
 		},
 		{
 			// 标题拆分与合并（2026-12-12 自建）：Advanced Note Composer、Split by
