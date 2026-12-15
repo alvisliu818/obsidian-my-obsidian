@@ -84,7 +84,13 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 		}
 		const status = this.tine.hotkeyStatus;
 		if (!status) {
-			el.setText("全局热键：还没和内核握手，打开一次 Tine 后这里会显示生效状态。");
+			const off = [
+				!linkOn ? "生成文档链接文件：已关闭" : "",
+				!blockOn ? "链接到块：已关闭" : "",
+			].filter(Boolean);
+			el.setText(off.length > 0
+				? `全局热键：${off.join(" · ")}（还没和内核握手，其余项打开一次 Tine 后显示生效状态）。`
+				: "全局热键：还没和内核握手，打开一次 Tine 后这里会显示生效状态。");
 			return;
 		}
 		if (status.error) {
