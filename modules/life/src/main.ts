@@ -107,7 +107,8 @@ export default class LifePlugin extends Plugin {
 		// 开(布局恢复可能已带 life-home 叶——已开即跳过)。
 		this.app.workspace.onLayoutReady(() => {
 			if (this.store.settings.homeOpenOnStartup === false) return;
-			if (this.app.workspace.getLeavesOfType(VIEW_LIFE_HOME).length > 0) return;
+			this.dedupeLeaves(VIEW_LIFE_HOME);
+			if (this.leavesIncludingDeferred(VIEW_LIFE_HOME).length > 0) return;
 			void this.activatePanel(VIEW_LIFE_HOME);
 		});
 		// 原生编辑器的修改装点（CM6 扩展）随库记录模块迁出，见 modules/vault-log。
@@ -186,11 +187,49 @@ export default class LifePlugin extends Plugin {
 	}
 
 	/**
+	 * 某类型的全部叶，含启动时尚未实例化的 deferred 叶。
+	 * workspace.getLeavesOfType() 不算 deferred；只用它查重会在每次启动时
+	 * 误判「没有」，再建一片 HOME/侧栏，越启越多。
+	 */
+	private leavesIncludingDeferred(type: string): WorkspaceLeaf[] {
+		const leaves: WorkspaceLeaf[] = [];
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			try {
+				const stateType = leaf.getViewState?.().type;
+				const viewType = leaf.view?.getViewType?.();
+				if (stateType === type || viewType === type) leaves.push(leaf);
+			} catch {
+				/* 半恢复状态的叶忽略 */
+			}
+		});
+		return leaves;
+	}
+
+	private leafIsActive(leaf: WorkspaceLeaf): boolean {
+		return (leaf as unknown as { active?: boolean }).active === true;
+	}
+
+	/** 单例视图只留一片；优先正在使用 / 已实例化的叶。 */
+	private dedupeLeaves(type: string, preferred?: WorkspaceLeaf | null): void {
+		const leaves = this.leavesIncludingDeferred(type);
+		if (leaves.length < 2) return;
+		const keep =
+			(preferred && leaves.includes(preferred) ? preferred : null) ??
+			leaves.find((leaf) => this.leafIsActive(leaf)) ??
+			leaves.find((leaf) => (leaf as unknown as { isDeferred?: boolean }).isDeferred !== true) ??
+			leaves[0];
+		for (const leaf of leaves) {
+			if (leaf !== keep) leaf.detach();
+		}
+	}
+
+	/**
 	 * 打开侧边导航列表（life-nav）：优先左侧栏，左侧被占就用右侧栏，
 	 * 桌面端再不行才开一个主区标签。已开则直接 reveal，不叠多个。
 	 */
 	async openNavSidebar(): Promise<void> {
-		const existing = this.app.workspace.getLeavesOfType(VIEW_LIFE_NAV)[0];
+		this.dedupeLeaves(VIEW_LIFE_NAV);
+		const existing = this.leavesIncludingDeferred(VIEW_LIFE_NAV)[0];
 		if (existing) {
 			this.app.workspace.revealLeaf(existing);
 			return;
@@ -232,8 +271,7 @@ export default class LifePlugin extends Plugin {
 	 */
 	async openPanelInTab(viewType: string, state?: Record<string, unknown>): Promise<void> {
 		const root = this.app.workspace.rootSplit;
-		const inTab = this.app.workspace
-			.getLeavesOfType(viewType)
+		const inTab = this.leavesIncludingDeferred(viewType)
 			.find((leaf) => leaf.getRoot?.() === root);
 		if (inTab) {
 			if (state) await inTab.setViewState({ type: viewType, state });
@@ -261,8 +299,12 @@ export default class LifePlugin extends Plugin {
 
 	/** 激活面板（存在即复用,否则右侧新开）。 */
 	async activatePanel(viewType: string): Promise<void> {
-		const existing = this.app.workspace.getLeavesOfType(viewType)[0];
+		if (viewType === VIEW_LIFE_HOME || viewType === VIEW_LIFE_NAV) {
+			this.dedupeLeaves(viewType);
+		}
+		const existing = this.leavesIncludingDeferred(viewType)[0];
 		if (existing) {
+			if (viewType === VIEW_LIFE_HOME) await existing.setViewState({ type: viewType, active: true });
 			this.app.workspace.revealLeaf(existing);
 			return;
 		}

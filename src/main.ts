@@ -45,6 +45,7 @@ import {
 	sweepRibbonDuplicates,
 } from "./ribbonDedupe";
 import { ScreenWakeService } from "./screenWake";
+import { dedupeSingletonWorkspaceLeaves } from "./workspaceDedupe";
 import type {
 	DataPreview,
 	DiagnosticsConflict,
@@ -1940,6 +1941,19 @@ export default class MyObsidianPlugin extends Plugin {
 		// Ribbon 去重补丁必须在任何模块 onload 之前装好：模块重复注册同一图标时
 		// 复用已有条目，而不是再 push 一条「鬼图标」。
 		installRibbonDedupe(this.app);
+		// 单例侧栏 / HOME 标签的早扫：不能等 55k 文件库全部模块启动完
+		// （bootFinished 可能几十秒），否则用户启动后先看到两个相同的
+		// Momentum 靶心、两个 HOME。视图类型在 workspace.json 里已经存在，
+		// 这里不依赖模块注册，layout-ready 就先收一遍，再补几轮晚恢复的叶。
+		this.app.workspace.onLayoutReady(() => {
+			const sweep = (): void => {
+				if (!this.unloading) dedupeSingletonWorkspaceLeaves(this.app);
+			};
+			sweep();
+			for (const delay of [1000, 3000, 8000]) {
+				window.setTimeout(sweep, delay);
+			}
+		});
 		// 启动洪峰治理（2026-11-05 内存优化）：55k 文件库启动期构建
 		// metadata/索引/模块结构的瞬时分配会把 renderer RSS 推到 ~3GB 高水位
 		// （实测峰值 3008MB@69s），V8 保留页不主动还给 OS，稳定态实测仅 ~1.4GB。
@@ -2364,6 +2378,10 @@ export default class MyObsidianPlugin extends Plugin {
 	 */
 	private async repairDeferredLeaves(): Promise<void> {
 		if (this.unloading) return;
+		// 单例叶去重先跑：Momentum 侧栏 / HOME 这类视图只该有一片。模块自己的
+		// getLeavesOfType() 看不见 deferred 叶，会在启动时再建一片；这里每轮补修
+		// 都顺手收掉，避免侧栏出现两个相同图标、主区出现两个 HOME。
+		dedupeSingletonWorkspaceLeaves(this.app);
 		const registry = (
 			this.app as unknown as {
 				viewRegistry?: { getViewCreatorByType?: (type: string) => unknown };

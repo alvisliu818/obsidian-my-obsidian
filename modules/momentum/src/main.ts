@@ -718,11 +718,19 @@ export default class MomentumPlugin extends Plugin implements PAHost {
   /** Open the nav panel in the left sidebar and the content in the main area. */
   async activateView(): Promise<void> {
     const { workspace } = this.app;
-    let navLeaf: WorkspaceLeaf | null = workspace.getLeavesOfType(VIEW_TYPE_PA_NAV)[0] ?? null;
-    if (!navLeaf) {
+    // 用 leavesIncludingDeferred：启动时侧栏叶常是 deferred，getLeavesOfType()
+    // 看不见它；再用 getLeftLeaf() 新建就会多出一个重复的 Momentum 标签。
+    const navLeaves = this.leavesIncludingDeferred(VIEW_TYPE_PA_NAV);
+    let navLeaf: WorkspaceLeaf | null =
+      navLeaves.find((leaf) => this.leafIsActive(leaf)) ?? navLeaves[0] ?? null;
+    if (navLeaf) {
+      await navLeaf.setViewState({ type: VIEW_TYPE_PA_NAV, active: true });
+    } else {
       navLeaf = workspace.getLeftLeaf(false);
       await navLeaf?.setViewState({ type: VIEW_TYPE_PA_NAV, active: true });
     }
+    // 旧布局可能已经攒了多片；顺手清掉，只留正在用的这一片。
+    this.dedupeLeaves(VIEW_TYPE_PA_NAV, navLeaf);
     if (navLeaf) void workspace.revealLeaf(navLeaf);
     await this.openPage(this.currentPage);
   }
@@ -1568,11 +1576,19 @@ export default class MomentumPlugin extends Plugin implements PAHost {
     return leaves;
   }
 
+  private leafIsActive(leaf: WorkspaceLeaf): boolean {
+    return (leaf as unknown as { active?: boolean }).active === true;
+  }
+
   /** Keep at most one leaf of a given view type; detach the extras. */
-  private dedupeLeaves(type: string): void {
+  private dedupeLeaves(type: string, preferred?: WorkspaceLeaf | null): void {
     const leaves = this.leavesIncludingDeferred(type);
     if (leaves.length < 2) return;
-    const keep = leaves.find((l) => (l as unknown as { isDeferred?: boolean }).isDeferred !== true) ?? leaves[0];
+    const keep =
+      (preferred && leaves.includes(preferred) ? preferred : null) ??
+      leaves.find((l) => this.leafIsActive(l)) ??
+      leaves.find((l) => (l as unknown as { isDeferred?: boolean }).isDeferred !== true) ??
+      leaves[0];
     leaves.slice().forEach((l) => { if (l !== keep) l.detach(); });
   }
 

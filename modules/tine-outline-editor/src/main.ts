@@ -1296,6 +1296,27 @@ export default class TineOutlinePlugin extends Plugin {
 		}
 	}
 
+	/**
+	 * 选择承载 Tine 视图的叶。
+	 *
+	 * 普通打开走 `getLeaf(false)`（当前活动叶），但用户从右侧「链接当前文件」
+	 * 等侧栏面板里点一条笔记时，活动叶就是侧栏本身——再打开会把 Tine/Markdown
+	 * 塞进侧栏，侧栏出现一个文件图标标签。这里检测到活动叶在左右侧栏时，
+	 * 改为在主区新开标签。
+	 */
+	private openFileLeaf(forceNew: boolean): WorkspaceLeaf {
+		const workspace = this.app.workspace;
+		if (forceNew) return workspace.getLeaf("tab");
+		const active = workspace.getLeaf(false);
+		const root = active?.getRoot?.();
+		const inSidebar =
+			root != null &&
+			(root === workspace.leftSplit || root === workspace.rightSplit);
+		if (!inSidebar) return active;
+		this.kernelLog("open from sidebar -> main area tab");
+		return workspace.getLeaf("tab");
+	}
+
 	private async openFileNow(file: TFile, forceNew: boolean): Promise<void> {
 		const key = this.normalizeTinePath(file.path);
 		const closeEpoch = this.tineCloseEpochFor(key);
@@ -1308,7 +1329,7 @@ export default class TineOutlinePlugin extends Plugin {
 		if (this.tineCloseEpochFor(key) !== closeEpoch) return;
 		let leaf: WorkspaceLeaf;
 		try {
-			leaf = this.app.workspace.getLeaf(forceNew ? "tab" : false);
+			leaf = this.openFileLeaf(forceNew);
 		} catch {
 			// A workspace with no tab group yet cannot make a tab leaf; let
 			// Obsidian pick one rather than throwing an unhandled rejection.
