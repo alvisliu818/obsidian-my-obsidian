@@ -1209,6 +1209,15 @@ export class SyncCoordinator {
     // sent it): made or changed here. A peer's version sent with no base
     // does not replace it (see BinaryFileSyncService._receiveFileNow).
     this.binarySync.setOwnVersionCheck((path, hash) => !this._isVaultText(path) && !this.agreed.sharedWithSomeone(path, hash));
+    // The hash of a file here, told from the scan's cache when its size and
+    // time are unchanged, so a large file is not read whole just to check it.
+    this.binarySync.setLookupHash((path) => {
+      const cached = this.hashCache.get(path);
+      const file = this.vault.getAbstractFileByPath(path);
+      if (!cached || !(file instanceof TFile)) return null;
+      if (cached.mtime !== file.stat.mtime || cached.size !== file.stat.size) return null;
+      return cached.hash;
+    });
     // An attachment still at the version we last had in common with the
     // peer, and not changed since, is older than the peer's deletion of it
     // (see TombstoneStore.covers): changed there and then deleted, it goes.

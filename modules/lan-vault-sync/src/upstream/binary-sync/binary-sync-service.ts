@@ -44,20 +44,7 @@ interface IncomingFile extends FileVersionInfo {
   /** Temporary file the chunks are written to (see INCOMING_DIR); null when they are kept in `data`. */
   tempPath: string | null;
   data: Uint8Array | null;
-  /**
-   * Mobile-only: a new binary file is written straight to its final path,
-   * one chunk at a time. Reading the whole temporary file back before writing
-   * it made a 20MB Word/PPT a 20MB ArrayBuffer plus a base64 bridge message,
-   * which the WebView could not hold. `created` is the vault file made by the
-   * first chunk, so a dropped transfer can remove it again.
-   */
-  directPath: string | null;
-  created: TFile | null;
-  /** Direct path only: the copy that was there before, kept until the new bytes check out. */
-  backupPath: string | null;
-  /** Direct path only: true when the file already existed and is being replaced. */
-  replacing: boolean;
-  /** SHA-256 of the bytes written so far; set only on the direct path. */
+  /** SHA-256 of the chunks written so far, taken as they arrive. */
   hasher: ReturnType<typeof sha256.create> | null;
 }
 
@@ -96,8 +83,6 @@ interface OutgoingFile {
 }
 
 export class BinaryFileSyncService {
-  /** From this size up, a phone replaces an existing file by streaming into it. */
-  private static readonly DIRECT_OVERWRITE_MIN_BYTES = 2 * 1024 * 1024;
   /** Chunked files being received, keyed by `${deviceId}\n${path}`. */
   private incoming = new Map<string, IncomingFile>();
   /** Peer copies requested only for a diff, keyed the same way. */
@@ -142,6 +127,8 @@ export class BinaryFileSyncService {
     | ((path: string, hash: string, content: Uint8Array, fromDeviceId?: string, info?: FileVersionInfo, created?: boolean) => void | Promise<void>)
     | null = null;
   private isOwnVersionCb: ((path: string, hash: string) => boolean) | null = null;
+  /** Hash of the file here when it can be told without reading it (the scan's cache). */
+  private lookupHashCb: ((path: string) => string | null) | null = null;
   private isOlderCopyCb: ((deviceId: string, path: string, hash: string) => boolean) | null = null;
   private onRemoteFileWrittenCb:
     | ((path: string, kind?: "write" | "delete" | "rename", content?: Uint8Array) => void)
@@ -250,6 +237,15 @@ export class BinaryFileSyncService {
    */
   setOwnVersionCheck(cb: (path: string, hash: string) => boolean): void {
     this.isOwnVersionCb = cb;
+  }
+
+  /**
+   * Tells the hash of the file at this path when it is already known (the
+   * scan keeps one per unchanged file), so a large file can be checked
+   * without reading it whole into the WebView.
+   */
+  setLookupHash(cb: (path: string) => string | null): void {
+    this.lookupHashCb = cb;
   }
 
   /**
@@ -676,7 +672,6 @@ export class BinaryFileSyncService {
       if (!key.startsWith(`${deviceId}\n`)) continue;
       this.incoming.delete(key);
       if (entry.tempPath) void this._removeTemp(entry.tempPath);
-      if (entry.created) void this.vault.delete(entry.created).catch(() => undefined);
     }
     this._clearRequests(deviceId);
     if (this.outgoing.has(deviceId)) {
@@ -848,11 +843,8 @@ export class BinaryFileSyncService {
     if (!entry) return;
     this.incoming.delete(key);
     if (entry.tempPath) void this._removeTemp(entry.tempPath);
-    // A direct mobile write has already made the vault file; a transfer that
-    // is dropped must not leave half a Word/PPT behind. A file that was
-    // already there gets its kept copy back instead.
-    if (entry.replacing && entry.backupPath) void this._restoreDirectBackup(entry.path, entry.backupPath);
-    else if (entry.created) void this.vault.delete(entry.created).catch(() => undefined);
+    // Chunks never touch the vault file until the transfer is complete, so
+    // dropping one leaves nothing behind but the temporary file removed above.
     if (releaseRequest) {
       const at = key.indexOf("\n");
       if (at > 0) this._finishRequest(key.slice(0, at), entry.path);
@@ -887,103 +879,13 @@ export class BinaryFileSyncService {
       this._discardIncoming(key, false);
       if (this._refuseTooLarge(deviceId, chunk.path, totalSize, chunk.hash)) return;
 
-      // Mobile binary file: write each chunk straight to the final path.
-      // EasySync's mobile download does the same: a 20MB Word/PPT never
-      // becomes one ArrayBuffer or one base64 bridge message. Text files keep
-      // the old path below because the CRDT side needs their bytes.
-      const existing = this.vault.getAbstractFileByPath(chunk.path);
-      const canStream =
-        Platform.isMobile &&
-        !this.isTextPath(chunk.path, totalSize) &&
-        !this.external?.isExternal(chunk.path);
-      if (canStream && !existing) {
-        if (this.canCreateCb && !(await this.canCreateCb(chunk.path))) return;
-        try {
-          await ensureVaultParentFolder(this.vault, chunk.path, (folder) => this.onRemoteFolderMadeCb?.(folder));
-          // Mark the write before creating the file, so its create event is
-          // not echoed back to the peer as a local edit.
-          this.onRemoteFileWrittenCb?.(chunk.path, "write", chunk.content);
-          const created = await this.vault.createBinary(
-            chunk.path,
-            toExactArrayBuffer(chunk.content),
-            mtimeOption(chunk.madeAt ?? chunk.mtime),
-          );
-          entry = {
-            path: chunk.path,
-            mtime: chunk.mtime,
-            totalSize,
-            received: chunk.content.byteLength,
-            tempPath: null,
-            data: null,
-            directPath: chunk.path,
-            created,
-            backupPath: null,
-            replacing: false,
-            hasher: sha256.create().update(chunk.content),
-            hash: chunk.hash,
-            base: chunk.base,
-            madeAt: chunk.madeAt,
-          };
-          this.incoming.set(key, entry);
-          if (entry.received >= totalSize) {
-            this.incoming.delete(key);
-            await this._finishDirectBinary(entry, deviceId);
-          }
-          return;
-        } catch (err) {
-          // The file may have appeared between the check and createBinary;
-          // fall through to the temporary-file path, which handles conflicts.
-          logger.warn(`Direct chunk write failed for ${chunk.path}; using a temporary file:`, err);
-        }
-      } else if (
-        canStream &&
-        existing instanceof TFile &&
-        totalSize >= BinaryFileSyncService.DIRECT_OVERWRITE_MIN_BYTES
-      ) {
-        // Replacing an existing big file used to read it whole, then call
-        // modifyBinary with the whole new content: on a phone that is two
-        // bridge messages of 20MB+. Keep the old bytes with a native copy,
-        // truncate and stream the new ones in, and put the copy back if the
-        // transfer or its hash check fails.
-        const adapter = this._tempAdapter();
-        // A change made here after the request went out means both sides
-        // changed it; leave the conflict to the bytes path below.
-        if (adapter?.copy && (!expected || existing.stat.mtime <= expected.at)) {
-          let backupPath: string | null = null;
-          try {
-            backupPath = await this._newTempPath(adapter, deviceId);
-            await adapter.copy(chunk.path, backupPath);
-            this.onRemoteFileWrittenCb?.(chunk.path, "write", chunk.content);
-            await adapter.writeBinary(chunk.path, toExactArrayBuffer(chunk.content));
-            entry = {
-              path: chunk.path,
-              mtime: chunk.mtime,
-              totalSize,
-              received: chunk.content.byteLength,
-              tempPath: null,
-              data: null,
-              directPath: chunk.path,
-              created: existing,
-              backupPath,
-              replacing: true,
-              hasher: sha256.create().update(chunk.content),
-              hash: chunk.hash,
-              base: chunk.base,
-              madeAt: chunk.madeAt,
-            };
-            this.incoming.set(key, entry);
-            if (entry.received >= totalSize) {
-              this.incoming.delete(key);
-              await this._finishDirectBinary(entry, deviceId);
-            }
-            return;
-          } catch (err) {
-            logger.warn(`Direct overwrite failed for ${chunk.path}; restoring the old file:`, err);
-            if (backupPath) await this._restoreDirectBackup(chunk.path, backupPath);
-          }
-        }
-      }
-
+      // Chunks always go to a temporary file first, on the phone as on the
+      // desktop. Writing them straight into the vault file made a
+      // half-received Word/PPT/SVG look like a new local version: a crash left
+      // it there for good, and while it was being written the file lists saw
+      // it change chunk by chunk and pulled it to the other device, which
+      // overwrote the complete copy there. The temporary file only becomes
+      // the vault file once every chunk is in and the hash matches.
       const adapter = this._tempAdapter();
       let tempPath: string | null = null;
       if (adapter) {
@@ -1000,11 +902,7 @@ export class BinaryFileSyncService {
         received: 0,
         tempPath,
         data: tempPath ? null : new Uint8Array(totalSize),
-        directPath: null,
-        created: null,
-        backupPath: null,
-        replacing: false,
-        hasher: null,
+        hasher: sha256.create(),
         hash: chunk.hash,
         base: chunk.base,
         madeAt: chunk.madeAt,
@@ -1021,15 +919,7 @@ export class BinaryFileSyncService {
     }
 
     try {
-      if (entry.directPath) {
-        const last = entry.received + content.byteLength >= totalSize;
-        await this.vault.adapter.appendBinary(
-          entry.directPath,
-          toExactArrayBuffer(content),
-          last ? mtimeOption(entry.madeAt ?? entry.mtime) : undefined,
-        );
-        entry.hasher?.update(content);
-      } else if (entry.tempPath) {
+      if (entry.tempPath) {
         const adapter = this._tempAdapter()!;
         const bytes = toExactArrayBuffer(content);
         // The first chunk replaces whatever a file of that name held.
@@ -1038,35 +928,35 @@ export class BinaryFileSyncService {
       } else {
         entry.data!.set(content, offset);
       }
+      entry.hasher?.update(content);
     } catch (err) {
       logger.warn(`Could not write a received part of ${chunk.path}; dropping transfer:`, err);
       if (this.incoming.get(key) === entry) this._discardIncoming(key);
-      else {
-        if (entry.tempPath) await this._removeTemp(entry.tempPath);
-        if (entry.replacing && entry.backupPath) await this._restoreDirectBackup(entry.path, entry.backupPath);
-        else if (entry.created) await this.vault.delete(entry.created).catch(() => undefined);
-      }
+      else if (entry.tempPath) await this._removeTemp(entry.tempPath);
       return;
     }
     if (this.incoming.get(key) !== entry) {
-      // Dropped while the chunk was being written (the peer disconnected);
-      // the write may have made the file again.
+      // Dropped while the chunk was being written (the peer disconnected).
       if (entry.tempPath) await this._removeTemp(entry.tempPath);
-      if (entry.replacing && entry.backupPath) await this._restoreDirectBackup(entry.path, entry.backupPath);
-      else if (entry.created) await this.vault.delete(entry.created).catch(() => undefined);
       return;
     }
     entry.received += content.byteLength;
     if (entry.received < totalSize) return;
 
     this.incoming.delete(key);
-    if (entry.directPath) {
+    // The phone cannot read a 60 MB temporary file back into the WebView, so
+    // there the checked file is put in place with native copies and the
+    // callback is handed no bytes. The desktop keeps reading it back whole.
+    if (entry.tempPath && Platform.isMobile) {
       try {
-        await this._finishDirectBinary(entry, deviceId);
+        const hash = bytesToHex(entry.hasher!.digest());
+        await this._commitStagedFile(entry, deviceId, hash);
       } catch (err) {
-        logger.error(`Failed to finish directly received ${entry.path}:`, err);
-        if (entry.replacing && entry.backupPath) await this._restoreDirectBackup(entry.path, entry.backupPath);
-        else if (entry.created) await this.vault.delete(entry.created).catch(() => undefined);
+        logger.error(`Failed to store the received ${entry.path}:`, err);
+        this.gate.failed("write", entry.path, { peer: this.peerLabelCb(deviceId), rule: "live-write" }, err);
+        if (entry.tempPath) await this._removeTemp(entry.tempPath);
+      } finally {
+        this._finishRequest(deviceId, entry.path);
       }
       return;
     }
@@ -1101,74 +991,187 @@ export class BinaryFileSyncService {
   }
 
   /**
-   * Finish a mobile direct write: the hash was updated as each chunk was
-   * appended, so there is nothing to read back. The vault already knows the
-   * file (the first chunk made it), and binary callbacks do not need bytes.
+   * Put a fully received temporary file in place on the phone without reading
+   * its bytes back into the WebView. The hash was taken while the chunks
+   * were written; the old copy is kept with a native copy until the new one
+   * is in, and the vault file's cached size and time are brought in line
+   * with what is on disk.
    */
-  private async _finishDirectBinary(entry: IncomingFile, deviceId: string): Promise<void> {
-    const path = entry.directPath!;
-    const created = entry.created!;
-    const hash = bytesToHex(entry.hasher!.digest());
+  private async _commitStagedFile(entry: IncomingFile, deviceId: string, hash: string): Promise<void> {
+    const path = entry.path;
+    const adapter = this._tempAdapter();
+    const temp = entry.tempPath!;
+    const ctx: OpContext = { peer: this.peerLabelCb(deviceId), rule: "live-write" };
+    const drop = (): Promise<void> => this._removeTemp(temp);
+
+    if (!adapter?.copy || this.external?.isExternal(path)) {
+      await drop();
+      return;
+    }
+    if (entry.received !== entry.totalSize) {
+      await drop();
+      return;
+    }
     if (entry.hash && entry.hash !== hash) {
       const msg = "the received file does not match the hash the peer sent; discarded";
       logger.warn(`${path}: ${msg}`);
-      await this._dropDirectResult(entry);
+      await drop();
       this.gate.log.record({ op: "skip", level: "warn", path, peer: this.peerLabelCb(deviceId), rule: "bad-hash", after: { hash, size: entry.totalSize }, msg });
       return;
     }
     if (this.isDeletedCb?.(path, hash)) {
-      await this._dropDirectResult(entry);
+      await drop();
       return;
     }
-    const expected = this.expected.get(path);
-    const ctx: OpContext = {
-      peer: this.peerLabelCb(deviceId),
-      rule: expected ? (expected.hash ? "binary-newer" : "remote-only") : "remote-only",
-    };
-    if (expected) this.expected.delete(path);
-    // The first chunk made the file; appendBinary changed the bytes behind
-    // Obsidian's back, so keep the cached stat in step with what is on disk.
-    // The file system's own mtime is taken when it can be read: the hash
-    // remembered for this file is tied to it, and a hash look-up that misses
-    // would read a 50 MB file whole on the phone.
-    let diskStat: { size: number; mtime: number } | null = null;
-    try {
-      const st = await this.vault.adapter.stat?.(path);
-      if (st && typeof st.mtime === "number" && typeof st.size === "number") diskStat = st;
-    } catch { /* fall back to what the transfer said */ }
-    try {
-      created.stat.size = diskStat?.size ?? entry.totalSize;
-      created.stat.mtime = diskStat?.mtime ?? entry.madeAt ?? entry.mtime;
-    } catch { /* stat is read-only in some hosts; the next scan refreshes it */ }
-    if (entry.backupPath) await this._removeTemp(entry.backupPath);
-    this.gate.applied(
-      "overwrite",
-      path,
-      ctx,
-      undefined,
-      { hash, size: entry.totalSize },
-      undefined,
-      "received in chunks directly to the vault",
-    );
-    await this.onRemoteFileStoredCb?.(path, hash, new Uint8Array(0), deviceId, entry, !entry.replacing);
-    logger.debug(`Received binary file in chunks: ${path}`);
-  }
 
-  /** Undo a direct write: delete a file this transfer made, or put back the one it replaced. */
-  private async _dropDirectResult(entry: IncomingFile): Promise<void> {
-    if (entry.replacing && entry.backupPath) {
-      await this._restoreDirectBackup(entry.path, entry.backupPath);
+    let expected = this.expected.get(path);
+    if (expected && Date.now() - expected.at >= BinaryFileSyncService.EXPECT_FOR_MS) {
+      this.expected.delete(path);
+      expected = undefined;
+    }
+    if (expected) ctx.rule = expected.hash ? "binary-newer" : "remote-only";
+
+    const existing = this.vault.getAbstractFileByPath(path);
+    if (existing && !(existing instanceof TFile)) {
+      await drop();
       return;
     }
-    if (entry.created) {
-      // Do not delete a file that was replaced under us by something else.
-      if (this.vault.getAbstractFileByPath(entry.path) === entry.created) {
-        await this.vault.delete(entry.created).catch(() => undefined);
+    const file: TFile | null = existing instanceof TFile ? existing : null;
+    const currentHash = file ? this.lookupHashCb?.(path) ?? null : null;
+    const actual = file ? { hash: currentHash ?? undefined, size: file.stat.size } : null;
+
+    if (expected) {
+      if (expected.hash === null) {
+        if (file) {
+          this.gate.preconditionFailed("overwrite", path, ctx, undefined, actual, "a file appeared here while the peer's version was on its way");
+          await drop();
+          return;
+        }
+      } else {
+        // The bytes were chosen to replace the version we had when the
+        // request went out; changed here since, both sides changed it.
+        const unchanged = file
+          ? (currentHash !== null ? currentHash === expected.hash : file.stat.mtime <= expected.at)
+          : false;
+        if (!unchanged) {
+          this.gate.preconditionFailed("overwrite", path, ctx, expected.hash, actual, "changed here while the peer's version was on its way");
+          await drop();
+          return;
+        }
+      }
+    } else if (file) {
+      // Sent live, not asked for: replace only a version the sender's change
+      // is known to replace. Without a known hash the change is refused; the
+      // next file list settles the two versions the usual way.
+      if (entry.base) {
+        if (currentHash === null || currentHash !== entry.base) {
+          this.gate.preconditionFailed("overwrite", path, ctx, entry.base, actual, "the peer changed a version this device had already changed");
+          await drop();
+          return;
+        }
+      } else if (currentHash === null || this.isOwnVersionCb?.(path, currentHash)) {
+        this.gate.preconditionFailed("overwrite", path, ctx, undefined, actual, "changed here, and the peer did not say which version it replaces");
+        await drop();
+        return;
+      }
+    } else if (this.canCreateCb && !(await this.canCreateCb(path))) {
+      await drop();
+      return;
+    }
+
+    // Keep the old bytes with a native copy until the new file is in place.
+    let backupPath: string | null = null;
+    if (file) {
+      try {
+        backupPath = await this._newTempPath(adapter, deviceId);
+        await adapter.copy(path, backupPath);
+      } catch (err) {
+        logger.warn(`Could not keep the old ${path} before replacing it; leaving it as it is:`, err);
+        if (backupPath) await this._removeTemp(backupPath);
+        await drop();
+        return;
       }
     }
+
+    let created: TFile | null = null;
+    try {
+      await ensureVaultParentFolder(this.vault, path, (folder) => this.onRemoteFolderMadeCb?.(folder));
+      if (file) {
+        // Marked right before the write, so its modify event is not echoed
+        // back to the peer as a local edit.
+        this.onRemoteFileWrittenCb?.(path, "write");
+        await adapter.copy(temp, path);
+      } else {
+        // Register the file with the vault first (an empty placeholder is a
+        // tiny bridge message), then put the received bytes in place natively.
+        this.onRemoteFileWrittenCb?.(path, "write");
+        created = await this.vault.createBinary(path, new ArrayBuffer(0), mtimeOption(entry.madeAt ?? entry.mtime));
+        this.onRemoteFileWrittenCb?.(path, "write");
+        try {
+          await adapter.copy(temp, path);
+        } catch (err) {
+          // An adapter that cannot copy over an existing file: move the
+          // staged file into place and let the vault pick it up from disk.
+          logger.warn(`Could not copy the staged file over the new placeholder ${path}; moving it into place:`, err);
+          await this.vault.delete(created).catch(() => undefined);
+          created = null;
+          this.onRemoteFileWrittenCb?.(path, "write");
+          await adapter.rename(temp, path);
+          for (let i = 0; i < 40; i++) {
+            const found = this.vault.getAbstractFileByPath(path);
+            if (found instanceof TFile) {
+              created = found;
+              break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+        }
+      }
+
+      const target = created ?? file;
+      // The copy changed the bytes behind Obsidian's back; keep the cached
+      // stat in step with what is on disk. The file system's own mtime is
+      // taken when it can be read: the hash remembered for this file is tied
+      // to it, and a hash look-up that misses would read the 50 MB file whole.
+      let diskStat: { size: number; mtime: number } | null = null;
+      try {
+        const st = await adapter.stat?.(path);
+        if (st && typeof st.mtime === "number" && typeof st.size === "number") diskStat = st;
+      } catch { /* fall back to what the transfer said */ }
+      if (target) {
+        try {
+          target.stat.size = diskStat?.size ?? entry.totalSize;
+          target.stat.mtime = diskStat?.mtime ?? entry.madeAt ?? entry.mtime;
+        } catch { /* stat is read-only in some hosts; the next scan refreshes it */ }
+      }
+
+      if (expected) this.expected.delete(path);
+      if (backupPath) await this._removeTemp(backupPath);
+      await drop();
+      this.gate.applied(
+        "overwrite",
+        path,
+        ctx,
+        actual ?? undefined,
+        { hash, size: entry.totalSize },
+        undefined,
+        "received in chunks into a staging file, then moved into place",
+      );
+      await this.onRemoteFileStoredCb?.(path, hash, new Uint8Array(0), deviceId, entry, !file);
+      logger.debug(`Received binary file in chunks: ${path}`);
+    } catch (err) {
+      logger.warn(`Staged write of ${path} failed:`, err);
+      if (backupPath) await this._restoreDirectBackup(path, backupPath);
+      else if (created && this.vault.getAbstractFileByPath(path) === created) {
+        await this.vault.delete(created).catch(() => undefined);
+      }
+      await drop();
+      this.gate.failed("write", path, ctx, err);
+    }
   }
 
-  /** Copy the kept old bytes back over a half-written direct file, then drop the copy. */
+
+  /** Copy the kept old bytes back when putting a received file in place failed, then drop the copy. */
   private async _restoreDirectBackup(path: string, backupPath: string): Promise<void> {
     const adapter = this._tempAdapter();
     try {
