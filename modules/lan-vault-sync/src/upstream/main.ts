@@ -164,6 +164,17 @@ export default class LANSyncPlugin extends Plugin {
         openUnsynced: (peerId, path, tooLarge) =>
           this.openUnsyncedFile(peerId, path, tooLarge),
         openUnsyncedList: () => void this.activateUnsyncedView(),
+        manualSync: async (onProgress) => {
+          if (this.manual?.isRunning()) {
+            new Notice(t("view.taskSyncBusy"));
+            return;
+          }
+          await this.manualFullSync((percent, message) => {
+            onProgress?.(message, Math.round(percent), 100);
+          });
+          new Notice(t("notice.manualDone"));
+        },
+        openTaskSync: () => this.openManualSyncPanel(),
       });
     });
     // A visible entry point: commands alone hid the panel from anyone who did

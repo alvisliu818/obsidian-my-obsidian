@@ -47,6 +47,10 @@ export interface SyncViewActions {
   openUnsynced?(peerId: string, path: string, tooLarge?: { here: boolean; there: boolean }): Promise<void>;
   /** Open the tab that lists every file still to resolve, with a folder tree. */
   openUnsyncedList?(): void;
+  /** Run one explicit full sync pass and report progress to the panel. */
+  manualSync?(onProgress?: (message: string, completed: number, total: number) => void): Promise<void>;
+  /** Open the task-based LAN sync panel. */
+  openTaskSync?(): void;
 }
 
 /** How long new log lines wait to be shown, so that they are drawn together. */
@@ -59,6 +63,8 @@ export class SyncView extends ItemView {
   private detailed = false;
   /** How many of a peer's unsynced files are listed; the rest wait behind a button. */
   private healthShown = new Map<string, number>();
+  private manualBusy = false;
+  private manualProgress: { completed: number; total: number } | null = null;
 
   /**
    * The status is read when the view renders rather than kept from events:
@@ -150,6 +156,35 @@ export class SyncView extends ItemView {
       });
       scopeBtn.addEventListener('click', () => this.actions?.openScope?.());
     }
+    if (this.actions?.manualSync) {
+      const syncBtn = statusHead.createEl('button', {
+        text: this.manualBusy ? t('view.syncing') : t('view.syncNow'),
+        cls: 'lan-sync-section-action',
+      });
+      syncBtn.disabled = this.manualBusy;
+      syncBtn.addEventListener('click', () => {
+        if (this.manualBusy) return;
+        this.manualBusy = true;
+        this.manualProgress = null;
+        this.render();
+        void this.actions?.manualSync?.((message, completed, total) => {
+          this.manualProgress = total > 0 ? { completed, total } : null;
+          if (message) this.addLog(message, true);
+          this.refresh();
+        }).finally(() => {
+          this.manualBusy = false;
+          this.manualProgress = null;
+          this.render();
+        });
+      });
+    }
+    if (this.actions?.openTaskSync) {
+      const taskBtn = statusHead.createEl('button', {
+        text: t('view.taskSync'),
+        cls: 'lan-sync-section-action',
+      });
+      taskBtn.addEventListener('click', () => this.actions?.openTaskSync?.());
+    }
     if (this.actions?.openHistory) {
       const historyBtn = statusHead.createEl('button', {
         text: t('history.title'),
@@ -162,6 +197,14 @@ export class SyncView extends ItemView {
     statusBadge.createSpan({ text: statusInfo.text, cls: `lan-sync-state-${statusInfo.cls}` });
     if (statusInfo.detail) {
       statusSection.createEl('p', { text: statusInfo.detail, cls: 'lan-sync-muted' });
+    }
+    if (this.manualBusy) {
+      statusSection.createEl('p', { text: t('view.syncing'), cls: 'lan-sync-muted' });
+      const progress = statusSection.createDiv({ cls: 'lan-sync-manual-progress' });
+      const bar = progress.createDiv({ cls: 'lan-sync-manual-progress-bar' });
+      if (this.manualProgress && this.manualProgress.total > 0) {
+        bar.style.width = `${Math.round((this.manualProgress.completed / this.manualProgress.total) * 100)}%`;
+      }
     }
     for (const address of unreachable) {
       statusSection.createEl('p', {

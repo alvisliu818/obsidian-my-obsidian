@@ -9,7 +9,14 @@ import { Modal, Notice, Setting, setIcon, type App } from "obsidian";
 import type { LanSyncController } from "./controller";
 import { messageOf, newLanId, normalizeBaseUrl } from "./util";
 import { isInternalRel, normalizeRoot, validateRules } from "./paths";
-import type { LanPlanItem, LanSyncReport, LanSyncSettings, LanTask } from "./types";
+import type {
+  LanPlanItem,
+  LanRunRecord,
+  LanRunTrigger,
+  LanSyncReport,
+  LanSyncSettings,
+  LanTask,
+} from "./types";
 import { LAN_SYNC_DEFAULT_MAX_FILE_BYTES } from "./types";
 import { formatText, lanText, type LanText } from "./text";
 
@@ -132,8 +139,28 @@ export class LanSyncModal extends LanModal {
     } else {
       for (const address of addresses) {
         const line = addr.createDiv("easy-sync-lan-address");
-        line.createEl("code", { text: `http://${address}:${this.controller.getServerPort()}` });
+        const url = `http://${address}:${this.controller.getServerPort()}`;
+        line.createEl("code", { text: url });
+        const copyAddress = line.createEl("button", {
+          text: this.t.copyAddress,
+          attr: { type: "button" },
+        });
+        copyAddress.addEventListener("click", () => void this.copyText(url, this.t.addressCopied));
       }
+    }
+    if (addresses.length > 0) {
+      const connection = this.controller.buildConnectionString(addresses[0]!);
+      const row = section.createDiv("easy-sync-lan-connection");
+      row.createSpan({ text: this.t.connectionString, cls: "easy-sync-lan-label" });
+      row.createEl("code", { text: connection });
+      const copy = row.createEl("button", {
+        text: this.t.copyConnectionString,
+        attr: { type: "button" },
+      });
+      copy.addEventListener("click", () =>
+        void this.copyText(connection, this.t.connectionStringCopied),
+      );
+      row.createEl("p", { text: this.t.connectionStringHint, cls: "easy-sync-lan-hint" });
     }
     section.createEl("p", { text: this.t.lanOnly, cls: "easy-sync-lan-hint" });
   }
@@ -171,29 +198,102 @@ export class LanSyncModal extends LanModal {
     const section = this.section(this.t.tasks);
     const header = section.createDiv("easy-sync-lan-section-head");
     header.createSpan({ text: this.t.tasks, cls: "easy-sync-lan-label" });
-    const add = header.createEl("button", { text: this.t.addTask, attr: { type: "button" } });
+    const headerActions = header.createDiv("easy-sync-lan-section-actions");
+    const add = headerActions.createEl("button", { text: this.t.addTask, attr: { type: "button" } });
     add.addEventListener("click", () => {
       new LanTaskModal(this.controller, null, () => void this.render()).open();
     });
+    if (this.settings.tasks.length > 0) {
+      const all = headerActions.createEl("button", { text: this.t.syncAll, attr: { type: "button" } });
+      all.disabled = this.controller.isRunning();
+      all.addEventListener("click", () => void this.runAllTasks());
+    }
     if (this.settings.tasks.length === 0) {
       section.createEl("p", { text: this.t.noTasks, cls: "easy-sync-lan-muted" });
       return;
     }
     for (const task of this.settings.tasks) {
+      const running = this.controller.isTaskRunning(task.id);
+      const paused = this.controller.isTaskPaused(task.id);
+      const active = this.controller.getActiveRun(task.id);
+      const latest = this.controller.getRunHistory(task.id)[0];
       const row = section.createDiv("easy-sync-lan-row");
+      if (running) row.addClass("is-running");
       const info = row.createDiv("easy-sync-lan-row-main");
-      info.createDiv({ text: task.name || task.id, cls: "easy-sync-lan-row-title" });
+      const title = info.createDiv("easy-sync-lan-row-title-line");
+      title.createSpan({ text: task.name || task.id, cls: "easy-sync-lan-row-title" });
+      if (running) {
+        title.createSpan({ text: this.t.taskRunningStatus, cls: "easy-sync-lan-chip is-ok" });
+      } else if (paused) {
+        title.createSpan({ text: this.t.taskPaused, cls: "easy-sync-lan-chip is-warn" });
+      }
       info.createDiv({
         text: `${task.localRoot || this.t.rootVault}  →  ${task.remoteUrl}  (${this.directionLabel(task.direction)})`,
+        cls: "easy-sync-lan-row-sub",
+      });
+      const autoMinutes = task.autoMinutes ?? 0;
+      if (autoMinutes > 0) {
+        const last = Math.max(task.lastAutoSyncTs ?? 0, task.lastSyncTs ?? 0);
+        const next = last > 0 ? new Date(last + autoMinutes * 60_000) : null;
+        info.createDiv({
+          text: `${formatText(this.t.autoEvery, { minutes: autoMinutes })}${
+            next ? ` · ${formatText(this.t.autoNext, { time: next.toLocaleTimeString() })}` : ""
+          }`,
+          cls: "easy-sync-lan-row-sub",
+        });
+      }
+      info.createDiv({
+        text: `${this.t.conflictPolicy}: ${this.policyLabel(task.conflictPolicy)}`,
         cls: "easy-sync-lan-row-sub",
       });
       info.createDiv({
         text: `${this.t.lastSync}: ${task.lastSyncTs ? new Date(task.lastSyncTs).toLocaleString() : this.t.never}`,
         cls: "easy-sync-lan-row-sub",
       });
+      if (latest) {
+        info.createDiv({
+          text: `${this.t.lastRun}: ${this.outcomeLabel(latest.outcome)} · ${
+            latest.counts.pushed + latest.counts.pulled + latest.counts.conflicts + latest.counts.skipped
+          } 项`,
+          cls: "easy-sync-lan-row-sub",
+        });
+      }
       const actions = row.createDiv("easy-sync-lan-row-actions");
-      const preview = actions.createEl("button", { text: this.t.preview, attr: { type: "button" } });
-      preview.addEventListener("click", () => void this.previewTask(task));
+      if (running) {
+        const pause = actions.createEl("button", { text: this.t.pause, attr: { type: "button" } });
+        pause.disabled = active?.pausing === true;
+        pause.addEventListener("click", () => {
+          this.controller.pauseTask(task.id);
+          void this.render();
+        });
+        const cancel = actions.createEl("button", { text: this.t.cancelRun, attr: { type: "button" } });
+        cancel.addEventListener("click", () => {
+          this.controller.cancelTask(task.id);
+          void this.render();
+        });
+      } else if (paused) {
+        const resume = actions.createEl("button", { text: this.t.resume, cls: "mod-cta", attr: { type: "button" } });
+        resume.addEventListener("click", () => {
+          new LanRunModal(this.controller, task, "resume").open();
+        });
+        const cancel = actions.createEl("button", { text: this.t.cancelRun, attr: { type: "button" } });
+        cancel.addEventListener("click", () => {
+          this.controller.cancelTask(task.id);
+          void this.render();
+        });
+      } else {
+        const sync = actions.createEl("button", { text: this.t.syncNow, cls: "mod-cta", attr: { type: "button" } });
+        sync.addEventListener("click", () => {
+          new LanRunModal(this.controller, task, "manual").open();
+        });
+        const preview = actions.createEl("button", { text: this.t.preview, attr: { type: "button" } });
+        preview.addEventListener("click", () => void this.previewTask(task));
+      }
+      const history = actions.createEl("button", {
+        text: this.t.runHistory,
+        attr: { type: "button" },
+      });
+      history.addEventListener("click", () => new LanRunHistoryModal(this.controller, task).open());
       const edit = actions.createEl("button", { attr: { type: "button", "aria-label": this.t.edit } });
       setIcon(edit, "pencil");
       edit.addEventListener("click", () => {
@@ -206,6 +306,48 @@ export class LanSyncModal extends LanModal {
       setIcon(remove, "trash-2");
       remove.addEventListener("click", () => void this.deleteTask(task));
     }
+  }
+
+  private async runAllTasks(): Promise<void> {
+    if (this.controller.isRunning()) return;
+    const total = this.settings.tasks.length;
+    if (!window.confirm(formatText(this.t.syncAllConfirm, { count: total }))) return;
+    try {
+      const { results, failures } = await this.controller.runAllTasks((task, index, count) => {
+        new Notice(`${index}/${count} · ${task.name || task.id}`);
+      });
+      const files = results.reduce((sum, result) => sum + result.report.pushed.length + result.report.pulled.length, 0);
+      if (failures.length > 0) {
+        const first = failures[0]!;
+        new Notice(
+          formatText(this.t.syncAllFailed, {
+            done: results.length,
+            failed: failures.length,
+            name: first.task.name || first.task.id,
+            message: first.error,
+          }),
+        );
+      } else {
+        new Notice(formatText(this.t.syncAllDone, { count: results.length, files }));
+      }
+    } catch (error) {
+      new Notice(formatText(this.t.syncFailed, { message: messageOf(error) }));
+    }
+    await this.render();
+  }
+
+  private policyLabel(policy: LanTask["conflictPolicy"]): string {
+    if (policy === "keepRemote") return this.t.policyKeepRemote;
+    if (policy === "keepBoth") return this.t.policyKeepBoth;
+    if (policy === "skip") return this.t.policySkip;
+    return this.t.policyKeepLocal;
+  }
+
+  private outcomeLabel(outcome: string): string {
+    if (outcome === "paused") return this.t.outcomePaused;
+    if (outcome === "cancelled") return this.t.outcomeCancelled;
+    if (outcome === "failed") return this.t.outcomeFailed;
+    return this.t.outcomeSuccess;
   }
 
   private renderFooter(): void {
@@ -265,17 +407,21 @@ export class LanSyncModal extends LanModal {
   private async copyToken(): Promise<void> {
     const token = this.settings.serverToken;
     if (!token) return;
+    await this.copyText(token, this.t.tokenCopied);
+  }
+
+  private async copyText(text: string, message: string): Promise<void> {
     try {
-      await navigator.clipboard.writeText(token);
-      new Notice(this.t.tokenCopied);
+      await navigator.clipboard.writeText(text);
+      new Notice(message);
     } catch {
       const input = document.createElement("textarea");
-      input.value = token;
+      input.value = text;
       document.body.appendChild(input);
       input.select();
       document.execCommand("copy");
       input.remove();
-      new Notice(this.t.tokenCopied);
+      new Notice(message);
     }
   }
 
@@ -412,9 +558,13 @@ class LanTaskModal extends LanModal {
   private includeValue: string;
   private excludeValue: string;
   private maxMbValue: number;
+  private autoMinutesValue: number;
+  private conflictPolicyValue: NonNullable<LanTask["conflictPolicy"]>;
   private testing = false;
   private rootDropdown: { selectEl: HTMLSelectElement; setValue: (value: string) => void } | null = null;
   private testButton: HTMLButtonElement | null = null;
+  private remoteUrlInput: { setValue: (value: string) => unknown } | null = null;
+  private remoteTokenInput: { setValue: (value: string) => unknown } | null = null;
 
   constructor(controller: LanSyncController, existing: LanTask | null, onSaved: () => void) {
     super(controller.host.app);
@@ -433,6 +583,8 @@ class LanTaskModal extends LanModal {
     this.maxMbValue = Math.round(
       (existing?.maxFileBytes ?? LAN_SYNC_DEFAULT_MAX_FILE_BYTES) / 1024 / 1024,
     );
+    this.autoMinutesValue = existing?.autoMinutes ?? 0;
+    this.conflictPolicyValue = existing?.conflictPolicy ?? "keepLocal";
   }
 
   onOpen(): void {
@@ -452,6 +604,7 @@ class LanTaskModal extends LanModal {
     new Setting(this.contentEl)
       .setName(this.t.remoteAddress)
       .addText((input) => {
+        this.remoteUrlInput = input;
         input.inputEl.type = "url";
         input.setPlaceholder("http://192.168.1.10:39277");
         input.setValue(this.remoteUrlValue).onChange((value) => {
@@ -461,9 +614,12 @@ class LanTaskModal extends LanModal {
     new Setting(this.contentEl)
       .setName(this.t.remoteToken)
       .setDesc(this.t.remoteTokenHint)
-      .addText((input) => input.setValue(this.remoteTokenValue).onChange((value) => {
-        this.remoteTokenValue = value;
-      }));
+      .addText((input) => {
+        this.remoteTokenInput = input;
+        input.setValue(this.remoteTokenValue).onChange((value) => {
+          this.remoteTokenValue = value;
+        });
+      });
     const testSetting = new Setting(this.contentEl)
       .setName(this.t.testConnection)
       .addButton((button) => {
@@ -481,6 +637,31 @@ class LanTaskModal extends LanModal {
           this.rootIdValue = value;
         });
       });
+    let connectionValue = "";
+    new Setting(this.contentEl)
+      .setName(this.t.importConnectionString)
+      .setDesc(this.t.connectionStringHint)
+      .addText((input) => {
+        input.setPlaceholder("obsidian-lan://connect?...");
+        input.onChange((value) => {
+          connectionValue = value;
+        });
+      })
+      .addButton((button) =>
+        button.setButtonText(this.t.importConnectionString).onClick(async () => {
+          const parsed = this.controller.parseConnectionString(connectionValue);
+          if (!parsed) {
+            new Notice(this.t.connectionStringInvalid);
+            return;
+          }
+          this.remoteUrlValue = parsed.url;
+          this.remoteTokenValue = parsed.token;
+          this.remoteUrlInput?.setValue(parsed.url);
+          this.remoteTokenInput?.setValue(parsed.token);
+          if (parsed.rootId) this.rootIdValue = parsed.rootId;
+          await this.testConnection();
+        }),
+      );
     new Setting(this.contentEl)
       .setName(this.t.direction)
       .addDropdown((dropdown) => dropdown
@@ -490,6 +671,33 @@ class LanTaskModal extends LanModal {
         .setValue(this.directionValue)
         .onChange((value) => {
           this.directionValue = value === "push" || value === "pull" ? value : "both";
+        }));
+    new Setting(this.contentEl)
+      .setName(this.t.autoSync)
+      .setDesc(this.t.autoSyncHint)
+      .addText((input) => {
+        input.inputEl.type = "number";
+        input.setValue(String(this.autoMinutesValue)).onChange((value) => {
+          const number = Number(value);
+          if (Number.isFinite(number) && number >= 0) {
+            this.autoMinutesValue = Math.min(24 * 60, Math.floor(number));
+          }
+        });
+      });
+    new Setting(this.contentEl)
+      .setName(this.t.conflictPolicy)
+      .setDesc(this.t.policyHint)
+      .addDropdown((dropdown) => dropdown
+        .addOption("keepLocal", this.t.policyKeepLocal)
+        .addOption("keepRemote", this.t.policyKeepRemote)
+        .addOption("keepBoth", this.t.policyKeepBoth)
+        .addOption("skip", this.t.policySkip)
+        .setValue(this.conflictPolicyValue)
+        .onChange((value) => {
+          this.conflictPolicyValue =
+            value === "keepRemote" || value === "keepBoth" || value === "skip"
+              ? value
+              : "keepLocal";
         }));
     new Setting(this.contentEl)
       .setName(this.t.includeRules)
@@ -622,7 +830,10 @@ class LanTaskModal extends LanModal {
       includeRules: this.includeValue,
       excludeRules: this.excludeValue,
       maxFileBytes: Math.max(1, Math.round(this.maxMbValue)) * 1024 * 1024,
+      autoMinutes: this.autoMinutesValue,
+      conflictPolicy: this.conflictPolicyValue,
       ...(this.existing?.lastSyncTs ? { lastSyncTs: this.existing.lastSyncTs } : {}),
+      ...(this.existing?.lastAutoSyncTs ? { lastAutoSyncTs: this.existing.lastAutoSyncTs } : {}),
     };
     if (this.existing) {
       settings.tasks = settings.tasks.map((item) => (item.id === task.id ? task : item));
@@ -651,8 +862,11 @@ class LanPlanModal extends LanModal {
   private statusEl: HTMLElement | null = null;
   private progressEl: HTMLElement | null = null;
   private executeButton: HTMLButtonElement | null = null;
+  private pauseButton: HTMLButtonElement | null = null;
   private selectAllEl: HTMLInputElement | null = null;
   private running = false;
+  private paused = false;
+  private policy: NonNullable<LanTask["conflictPolicy"]>;
 
   constructor(controller: LanSyncController, task: LanTask, preview: LanSyncReport) {
     super(controller.host.app);
@@ -660,6 +874,7 @@ class LanPlanModal extends LanModal {
     this.t = text(controller.host.language);
     this.task = task;
     this.preview = preview;
+    this.policy = task.conflictPolicy ?? "keepLocal";
     for (const item of preview.plan) {
       if (item.kind !== "skip" && item.kind !== "remoteDeleted") this.selected.add(item.path);
     }
@@ -670,7 +885,21 @@ class LanPlanModal extends LanModal {
     this.titleEl.setText(this.t.planTitle);
     this.contentEl.addClass("easy-sync-lan-plan");
     this.contentEl.createEl("p", { text: this.t.planIntro, cls: "easy-sync-lan-intro" });
-    this.contentEl.createEl("p", { text: this.t.conflictNote, cls: "easy-sync-lan-hint" });
+    new Setting(this.contentEl)
+      .setName(this.t.conflictPolicy)
+      .setDesc(this.t.policyHint)
+      .addDropdown((dropdown) => dropdown
+        .addOption("keepLocal", this.t.policyKeepLocal)
+        .addOption("keepRemote", this.t.policyKeepRemote)
+        .addOption("keepBoth", this.t.policyKeepBoth)
+        .addOption("skip", this.t.policySkip)
+        .setValue(this.policy)
+        .onChange((value) => {
+          this.policy =
+            value === "keepRemote" || value === "keepBoth" || value === "skip"
+              ? value
+              : "keepLocal";
+        }));
     this.statusEl = this.contentEl.createDiv("easy-sync-lan-status");
     this.progressEl = this.contentEl.createDiv("easy-sync-lan-progress");
     this.progressEl.createDiv("easy-sync-lan-progress-bar");
@@ -735,6 +964,14 @@ class LanPlanModal extends LanModal {
     const actions = footer.createDiv("easy-sync-lan-footer-actions");
     const cancel = actions.createEl("button", { text: this.t.cancel, attr: { type: "button" } });
     cancel.addEventListener("click", () => this.close());
+    this.pauseButton = actions.createEl("button", { text: this.t.pause, attr: { type: "button" } });
+    this.pauseButton.style.display = "none";
+    this.pauseButton.addEventListener("click", () => {
+      if (!this.running) return;
+      this.controller.pauseTask(this.task.id);
+      if (this.pauseButton) this.pauseButton.disabled = true;
+      if (this.statusEl) this.statusEl.setText(this.t.pause);
+    });
     this.executeButton = actions.createEl("button", {
       text: this.t.execute,
       cls: "mod-cta",
@@ -761,9 +998,14 @@ class LanPlanModal extends LanModal {
       return;
     }
     this.running = true;
+    this.paused = false;
     if (this.executeButton) {
       this.executeButton.disabled = true;
       this.executeButton.setText(this.t.executing);
+    }
+    if (this.pauseButton) {
+      this.pauseButton.style.display = "";
+      this.pauseButton.disabled = false;
     }
     if (this.statusEl) this.statusEl.setText(this.t.executing);
     const onlyPaths = new Set(this.selected);
@@ -785,18 +1027,24 @@ class LanPlanModal extends LanModal {
           }
         },
         onlyPaths,
+        { trigger: "manual", conflictPolicy: this.policy },
       );
       this.renderResult(result.report);
-      succeeded = true;
+      this.paused = result.report.cancelled;
+      succeeded = !result.report.cancelled;
     } catch (error) {
       new Notice(formatText(this.t.syncFailed, { message: messageOf(error) }));
       if (this.statusEl) this.statusEl.setText(formatText(this.t.failed, { message: messageOf(error) }));
     } finally {
       this.running = false;
+      if (this.pauseButton) this.pauseButton.style.display = "none";
       if (this.executeButton) {
         this.executeButton.disabled = succeeded;
-        this.executeButton.setText(succeeded ? this.t.done : this.t.execute);
+        this.executeButton.setText(
+          succeeded ? this.t.done : this.paused ? this.t.resume : this.t.execute,
+        );
       }
+      if (this.paused && this.statusEl) this.statusEl.setText(this.t.taskPaused);
     }
   }
 
@@ -857,4 +1105,281 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
+
+class LanRunModal extends LanModal {
+  private readonly controller: LanSyncController;
+  private readonly t: LanText;
+  private readonly task: LanTask;
+  private trigger: LanRunTrigger;
+  private statusEl: HTMLElement | null = null;
+  private progressEl: HTMLElement | null = null;
+  private detailEl: HTMLElement | null = null;
+  private pauseButton: HTMLButtonElement | null = null;
+  private running = false;
+  private paused = false;
+
+  constructor(controller: LanSyncController, task: LanTask, trigger: LanRunTrigger) {
+    super(controller.host.app);
+    this.controller = controller;
+    this.t = text(controller.host.language);
+    this.task = task;
+    this.trigger = trigger;
+  }
+
+  onOpen(): void {
+    this.modalEl.addClass("easy-sync-modal-wide");
+    this.titleEl.setText(this.task.name || this.task.id);
+    this.contentEl.addClass("easy-sync-lan-plan");
+    this.statusEl = this.contentEl.createDiv("easy-sync-lan-status");
+    this.progressEl = this.contentEl.createDiv("easy-sync-lan-progress");
+    this.progressEl.createDiv("easy-sync-lan-progress-bar");
+    this.detailEl = this.contentEl.createDiv("easy-sync-lan-plan-list");
+    const footer = this.contentEl.createDiv("easy-sync-lan-footer");
+    const actions = footer.createDiv("easy-sync-lan-footer-actions");
+    this.pauseButton = actions.createEl("button", { text: this.t.pause, attr: { type: "button" } });
+    this.pauseButton.addEventListener("click", () => {
+      if (!this.running) return;
+      this.controller.pauseTask(this.task.id);
+      if (this.pauseButton) this.pauseButton.disabled = true;
+      if (this.statusEl) this.statusEl.setText(this.t.pause);
+    });
+    const close = actions.createEl("button", { text: this.t.close, attr: { type: "button" } });
+    close.addEventListener("click", () => this.close());
+    void this.start();
+  }
+
+  onClose(): void {
+    if (this.running) this.controller.cancelTask(this.task.id);
+  }
+
+  private async start(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    this.paused = false;
+    if (this.pauseButton) {
+      this.pauseButton.style.display = "";
+      this.pauseButton.disabled = false;
+    }
+    if (this.statusEl) this.statusEl.setText(this.t.executing);
+    if (this.progressEl) {
+      const bar = this.progressEl.firstElementChild as HTMLElement | null;
+      if (bar) bar.style.width = "0%";
+    }
+    try {
+      const result = await this.controller.runTask(
+        this.task,
+        new Set(),
+        (message, completed, total) => {
+          if (this.statusEl) this.statusEl.setText(message);
+          if (this.progressEl && total > 0) {
+            const bar = this.progressEl.firstElementChild as HTMLElement | null;
+            if (bar) bar.style.width = `${Math.round((completed / total) * 100)}%`;
+          }
+        },
+        undefined,
+        { trigger: this.trigger },
+      );
+      this.paused = result.report.cancelled;
+      this.renderResult(result.report);
+    } catch (error) {
+      const message = messageOf(error);
+      new Notice(formatText(this.t.syncFailed, { message }));
+      if (this.statusEl) this.statusEl.setText(formatText(this.t.failed, { message }));
+    } finally {
+      this.running = false;
+      if (this.pauseButton) this.pauseButton.style.display = "none";
+    }
+  }
+
+  private renderResult(report: LanSyncReport): void {
+    if (!this.detailEl) return;
+    this.detailEl.empty();
+    if (report.cancelled) {
+      if (this.statusEl) this.statusEl.setText(this.t.taskPaused);
+      const resume = this.detailEl.createEl("button", {
+        text: this.t.resume,
+        cls: "mod-cta",
+        attr: { type: "button" },
+      });
+      resume.addEventListener("click", () => {
+        this.trigger = "resume";
+        void this.start();
+      });
+      return;
+    }
+    const summary = [
+      formatText(this.t.reportPushed, { count: report.pushed.length }),
+      formatText(this.t.reportPulled, { count: report.pulled.length }),
+      formatText(this.t.reportDeleted, { count: report.deletedRemote.length }),
+      formatText(this.t.reportConflicts, { count: report.conflicts.length }),
+      formatText(this.t.reportCopies, { count: report.conflictCopies.length }),
+      formatText(this.t.reportSkipped, { count: report.skipped.length }),
+    ].join(" · ");
+    if (this.statusEl) this.statusEl.setText(`${this.t.done}：${summary}`);
+    if (this.progressEl) {
+      const bar = this.progressEl.firstElementChild as HTMLElement | null;
+      if (bar) bar.style.width = "100%";
+    }
+    this.detailEl.createEl("p", { text: summary, cls: "easy-sync-lan-result" });
+    if (report.skipped.length > 0) {
+      const details = this.detailEl.createEl("details");
+      details.createEl("summary", { text: this.t.reportSkipped });
+      for (const item of report.skipped) {
+        details.createDiv({ text: item, cls: "easy-sync-lan-muted" });
+      }
+    }
+  }
+}
+
+class LanRunHistoryModal extends LanModal {
+  private readonly controller: LanSyncController;
+  private readonly t: LanText;
+  private readonly task: LanTask;
+  private listEl: HTMLElement | null = null;
+
+  constructor(controller: LanSyncController, task: LanTask) {
+    super(controller.host.app);
+    this.controller = controller;
+    this.t = text(controller.host.language);
+    this.task = task;
+  }
+
+  onOpen(): void {
+    this.modalEl.addClass("easy-sync-modal-wide");
+    this.titleEl.setText(`${this.t.runHistory} · ${this.task.name || this.task.id}`);
+    this.contentEl.addClass("easy-sync-lan-plan");
+    this.listEl = this.contentEl.createDiv("easy-sync-lan-plan-list");
+    this.render();
+    const footer = this.contentEl.createDiv("easy-sync-lan-footer");
+    const actions = footer.createDiv("easy-sync-lan-footer-actions");
+    const copy = actions.createEl("button", { text: this.t.copy, attr: { type: "button" } });
+    copy.addEventListener("click", () => void this.copyRecords());
+    const clear = actions.createEl("button", { text: this.t.runHistoryClear, attr: { type: "button" } });
+    clear.addEventListener("click", () => void this.clearRecords());
+    const close = actions.createEl("button", { text: this.t.close, attr: { type: "button" } });
+    close.addEventListener("click", () => this.close());
+  }
+
+  private render(): void {
+    if (!this.listEl) return;
+    this.listEl.empty();
+    const records = this.controller.getRunHistory(this.task.id);
+    if (records.length === 0) {
+      this.listEl.createEl("p", { text: this.t.runHistoryEmpty, cls: "easy-sync-lan-muted" });
+      return;
+    }
+    for (const record of records) {
+      const details = this.listEl.createEl("details", { cls: "easy-sync-lan-run-record" });
+      const summary = details.createEl("summary");
+      summary.createSpan({
+        text: new Date(record.startedAt).toLocaleString(),
+        cls: "easy-sync-lan-run-time",
+      });
+      summary.createSpan({
+        text: this.triggerLabel(record.trigger),
+        cls: "easy-sync-lan-run-trigger",
+      });
+      summary.createSpan({
+        text: this.outcomeLabel(record.outcome),
+        cls: `easy-sync-lan-chip ${
+          record.outcome === "success"
+            ? "is-ok"
+            : record.outcome === "failed"
+              ? "is-conflict"
+              : "is-warn"
+        }`,
+      });
+      summary.createSpan({
+        text: formatText(this.t.runDuration, { seconds: Math.max(0, Math.round(record.durationMs / 1000)) }),
+        cls: "easy-sync-lan-run-duration",
+      });
+      const body = details.createDiv("easy-sync-lan-run-body");
+      body.createDiv({
+        text: formatText(this.t.runCounts, {
+          pushed: record.counts.pushed,
+          pulled: record.counts.pulled,
+          deleted: record.counts.deletedRemote,
+          conflicts: record.counts.conflicts,
+          skipped: record.counts.skipped,
+        }),
+        cls: "easy-sync-lan-run-counts",
+      });
+      if (record.error) {
+        body.createDiv({ text: record.error, cls: "easy-sync-lan-run-error" });
+      }
+      if (record.items.length > 0) {
+        body.createDiv({
+          text: formatText(this.t.runItems, { count: record.items.length }),
+          cls: "easy-sync-lan-label",
+        });
+        for (const item of record.items) {
+          body.createDiv({
+            text: `${this.kindLabel(item)} · ${item.path}${item.reason ? ` · ${item.reason}` : ""}`,
+            cls: "easy-sync-lan-run-item",
+          });
+        }
+      }
+    }
+  }
+
+  private async copyRecords(): Promise<void> {
+    const records = this.controller.getRunHistory(this.task.id);
+    const lines: string[] = [`# ${this.task.name || this.task.id}`];
+    for (const record of records) {
+      lines.push(
+        [
+          new Date(record.startedAt).toLocaleString(),
+          this.triggerLabel(record.trigger),
+          this.outcomeLabel(record.outcome),
+          `${Math.round(record.durationMs / 1000)}s`,
+          formatText(this.t.runCounts, {
+            pushed: record.counts.pushed,
+            pulled: record.counts.pulled,
+            deleted: record.counts.deletedRemote,
+            conflicts: record.counts.conflicts,
+            skipped: record.counts.skipped,
+          }),
+        ].join(" · "),
+      );
+      for (const item of record.items) {
+        lines.push(`  - ${this.kindLabel(item)} · ${item.path}${item.reason ? ` · ${item.reason}` : ""}`);
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      new Notice(this.t.runHistoryCopied);
+    } catch {
+      new Notice(this.t.runHistoryCopied);
+    }
+  }
+
+  private async clearRecords(): Promise<void> {
+    if (!window.confirm(this.t.runHistoryClearConfirm)) return;
+    await this.controller.clearRunHistory(this.task.id);
+    this.render();
+    new Notice(this.t.runHistoryCleared);
+  }
+
+  private triggerLabel(trigger: LanRunTrigger): string {
+    if (trigger === "auto") return this.t.triggerAuto;
+    if (trigger === "resume") return this.t.triggerResume;
+    return this.t.triggerManual;
+  }
+
+  private outcomeLabel(outcome: LanRunRecord["outcome"]): string {
+    if (outcome === "paused") return this.t.outcomePaused;
+    if (outcome === "cancelled") return this.t.outcomeCancelled;
+    if (outcome === "failed") return this.t.outcomeFailed;
+    return this.t.outcomeSuccess;
+  }
+
+  private kindLabel(item: LanPlanItem): string {
+    if (item.kind === "push") return this.t.pushLabel;
+    if (item.kind === "pull") return this.t.pullLabel;
+    if (item.kind === "deleteRemote") return this.t.deleteRemoteLabel;
+    if (item.kind === "remoteDeleted") return this.t.remoteDeletedLabel;
+    if (item.kind === "conflict") return this.t.conflictLabel;
+    return this.t.skipLabel;
+  }
 }

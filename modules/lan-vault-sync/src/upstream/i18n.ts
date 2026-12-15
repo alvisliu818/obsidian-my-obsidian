@@ -31,6 +31,7 @@ const en = {
 
   // Notices from the plugin
   "notice.peerAdded": "LAN Sync: Peer {address} added",
+  "notice.manualDone": "LAN Sync: Manual sync finished",
   "notice.peerInvalid": "LAN Sync: Invalid address {address}. Use ip:port, for example 192.168.1.20:53712.",
   "notice.peerAddFailed": "LAN Sync: Failed to add peer. Invalid address: {address}",
   "notice.peerOutdated": "LAN Sync: {name} runs an older version of LAN Vault Sync. Update the plugin on that device to sync with it.",
@@ -152,6 +153,10 @@ const en = {
   "view.pauseSync": "Pause sync",
   "view.resumeSync": "Continue sync",
   "view.startSync": "Start sync",
+  "view.syncNow": "Sync now",
+  "view.syncing": "Syncing…",
+  "view.taskSync": "Task sync",
+  "view.taskSyncBusy": "A task sync is already writing files. Wait for it to finish.",
   "view.noEvents": "No events yet",
   "set.historyHeading": "Version history",
   "set.historyKeepDays": "Keep old versions for (days)",
@@ -296,6 +301,7 @@ const zh: Record<I18nKey, string> = {
   "cmd.exportDiagnostics": "导出诊断包",
 
   "notice.peerAdded": "LAN Sync：已添加设备 {address}",
+  "notice.manualDone": "LAN Sync：手动同步完成",
   "notice.peerInvalid": "LAN Sync：地址 {address} 无效。请用 ip:端口 的格式，例如 192.168.1.20:53712。",
   "notice.peerAddFailed": "LAN Sync：添加设备失败，地址无效：{address}",
   "notice.peerOutdated": "LAN Sync：{name} 上的 LAN Vault Sync 版本较旧。请在那台设备上更新插件后再同步。",
@@ -414,6 +420,10 @@ const zh: Record<I18nKey, string> = {
   "view.pauseSync": "暂停同步",
   "view.resumeSync": "继续同步",
   "view.startSync": "开始同步",
+  "view.syncNow": "立即同步",
+  "view.syncing": "同步中…",
+  "view.taskSync": "任务同步",
+  "view.taskSyncBusy": "任务同步正在写入文件，请等它结束后再立即同步",
   "view.noEvents": "暂无事件",
   "set.historyHeading": "版本历史",
   "set.historyKeepDays": "旧版本保留天数",

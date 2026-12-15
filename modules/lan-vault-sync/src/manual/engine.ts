@@ -18,6 +18,7 @@ import {
 } from "./paths";
 import type {
   LanBaselineEntry,
+  LanConflictPolicy,
   LanFileMeta,
   LanPlanItem,
   LanSyncReport,
@@ -45,6 +46,8 @@ export interface LanThreeWayOptions {
   skipPaths?: ReadonlySet<string>;
   /** When set, only these paths are considered (used by the plan modal). */
   onlyPaths?: ReadonlySet<string>;
+  /** Overrides the task's own conflict policy for this run. */
+  conflictPolicy?: LanConflictPolicy;
   signal?: AbortSignal;
   onProgress?: (message: string, completed: number, total: number) => void;
   onCommit?: (rel: string, entry: LanBaselineEntry | null) => void;
@@ -68,11 +71,13 @@ export async function runLanThreeWaySync(
     preview = false,
     skipPaths,
     onlyPaths,
+    conflictPolicy,
     signal,
     onProgress,
     onCommit,
   } = options;
   const report = emptyLanSyncReport();
+  const policy: LanConflictPolicy = conflictPolicy ?? task.conflictPolicy ?? "keepLocal";
   const cap =
     typeof task.maxFileBytes === "number" && task.maxFileBytes > 0
       ? task.maxFileBytes
@@ -208,7 +213,58 @@ export async function runLanThreeWaySync(
     if (localMeta.size > CONFLICT_MAX_INLINE || remoteMeta.size > CONFLICT_MAX_INLINE) {
       throw new Error(`冲突文件超过 ${(CONFLICT_MAX_INLINE / 1024 / 1024).toFixed(0)}MB，需手动处理`);
     }
+    if (policy === "skip") return;
+
     const remoteData = await readRemote(rel);
+
+    // Keep both originals and write one labelled copy on each side. Nothing
+    // is overwritten, so this is the safe choice when the user is unsure.
+    if (policy === "keepBoth") {
+      if (pullable) {
+        const localCopy = conflictCopyPath(rel, remoteMeta.mtimeMs, existsCandidate, "对端");
+        reserved.add(localCopy);
+        await localFs.write(
+          localRoot,
+          localCopy,
+          remoteData.dataBase64,
+          remoteData.mtimeMs || remoteMeta.mtimeMs,
+        );
+        report.conflictCopies.push(`${rel} → ${localCopy}`);
+      }
+      if (pushable) {
+        const localData = await localFs.read(localRoot, rel);
+        const remoteCopy = conflictCopyPath(rel, localMeta.mtimeMs, existsCandidate, "本机");
+        reserved.add(remoteCopy);
+        await remote.write(remoteCopy, localData.dataBase64, localMeta.mtimeMs);
+        report.conflictCopies.push(`${rel} → ${remoteCopy}`);
+      }
+      return;
+    }
+
+    if (policy === "keepRemote") {
+      if (pullable) {
+        const localData = await localFs.read(localRoot, rel);
+        const copyRel = conflictCopyPath(rel, localMeta.mtimeMs, existsCandidate, "本机");
+        reserved.add(copyRel);
+        await localFs.write(localRoot, copyRel, localData.dataBase64, localMeta.mtimeMs);
+        report.conflictCopies.push(`${rel} → ${copyRel}`);
+        await doPull(rel, remoteMeta);
+        return;
+      }
+      // Push-only cannot replace the local file with the remote one. Keep the
+      // remote original and put the local version beside it instead.
+      if (pushable) {
+        const localData = await localFs.read(localRoot, rel);
+        const copyRel = conflictCopyPath(rel, localMeta.mtimeMs, existsCandidate, "本机");
+        reserved.add(copyRel);
+        await remote.write(copyRel, localData.dataBase64, localMeta.mtimeMs);
+        report.conflictCopies.push(`${rel} → ${copyRel}`);
+      }
+      return;
+    }
+
+    // keepLocal (default): keep the remote version as a copy, then let the
+    // local version win the original path.
     if (pushable) {
       const copyRel = conflictCopyPath(rel, remoteMeta.mtimeMs, existsCandidate);
       reserved.add(copyRel);
@@ -217,13 +273,19 @@ export async function runLanThreeWaySync(
       await doPush(rel, localMeta);
       return;
     }
-    // pull-only: keep the local version as a local copy, then take remote.
-    const localData = await localFs.read(localRoot, rel);
-    const copyRel = conflictCopyPath(rel, localMeta.mtimeMs, existsCandidate);
-    reserved.add(copyRel);
-    await localFs.write(localRoot, copyRel, localData.dataBase64, localMeta.mtimeMs);
-    report.conflictCopies.push(`${rel} → ${copyRel}`);
-    await doPull(rel, remoteMeta);
+    // Pull-only cannot push the local version. Preserve the remote version as
+    // a local copy and leave the local original untouched.
+    if (pullable) {
+      const copyRel = conflictCopyPath(rel, remoteMeta.mtimeMs, existsCandidate);
+      reserved.add(copyRel);
+      await localFs.write(
+        localRoot,
+        copyRel,
+        remoteData.dataBase64,
+        remoteData.mtimeMs || remoteMeta.mtimeMs,
+      );
+      report.conflictCopies.push(`${rel} → ${copyRel}`);
+    }
   };
 
   for (let index = 0; index < rels.length; index++) {

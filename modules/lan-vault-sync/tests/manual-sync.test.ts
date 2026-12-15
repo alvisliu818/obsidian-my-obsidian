@@ -10,6 +10,7 @@ import { isAllowedByRules, conflictCopyPath, normalizeVaultRel } from "../src/ma
 import { LanSyncServer } from "../src/manual/server";
 import {
   defaultLanSyncSettings,
+  isLanTaskDue,
   parseLanSyncSettings,
   type LanBaselineEntry,
   type LanFileMeta,
@@ -128,6 +129,29 @@ describe("LAN settings and paths", () => {
     expect(parsed.serverPort).toBe(65535);
     expect(parsed.shares[0]?.root).toBe("Notes");
     expect(parsed.tasks[0]?.direction).toBe("both");
+    expect(parsed.tasks[0]?.autoMinutes).toBe(0);
+    expect(parsed.tasks[0]?.conflictPolicy).toBe("keepLocal");
+  });
+
+  it("clamps auto sync and rejects unknown conflict policies", () => {
+    const parsed = parseLanSyncSettings({
+      tasks: [
+        { id: "a", name: "a", remoteUrl: "http://127.0.0.1:1", remoteRootId: "r", autoMinutes: 9999, conflictPolicy: "strange" },
+        { id: "b", name: "b", remoteUrl: "http://127.0.0.1:1", remoteRootId: "r", autoMinutes: -3, conflictPolicy: "keepBoth" },
+      ],
+    });
+    expect(parsed.tasks[0]?.autoMinutes).toBe(24 * 60);
+    expect(parsed.tasks[0]?.conflictPolicy).toBe("keepLocal");
+    expect(parsed.tasks[1]?.autoMinutes).toBe(0);
+    expect(parsed.tasks[1]?.conflictPolicy).toBe("keepBoth");
+  });
+
+  it("only marks tasks due after their interval", () => {
+    const now = Date.UTC(2026, 11, 15, 10, 0, 0);
+    expect(isLanTaskDue(task({ autoMinutes: 0, lastSyncTs: 0 }), now)).toBe(false);
+    expect(isLanTaskDue(task({ autoMinutes: 15, lastSyncTs: now - 14 * 60_000 }), now)).toBe(false);
+    expect(isLanTaskDue(task({ autoMinutes: 15, lastSyncTs: now - 15 * 60_000 }), now)).toBe(true);
+    expect(isLanTaskDue(task({ autoMinutes: 15, lastAutoSyncTs: now - 16 * 60_000 }), now)).toBe(true);
   });
 
   it("rejects path traversal and filters internal directories", () => {
@@ -143,6 +167,8 @@ describe("LAN settings and paths", () => {
     const second = conflictCopyPath("Notes/a.md", Date.UTC(2026, 0, 2, 3, 4), (candidate) => candidate === first);
     expect(first).toContain("冲突副本");
     expect(second).not.toBe(first);
+    expect(conflictCopyPath("Notes/a.md", Date.UTC(2026, 0, 2, 3, 4), () => false, "对端"))
+      .toBe("Notes/a_对端.md");
   });
 });
 
@@ -201,6 +227,68 @@ describe("runLanThreeWaySync", () => {
     const copy = Array.from(remote.files.keys()).find((key) => key.includes("冲突副本"));
     expect(copy).toBeTruthy();
     expect(remote.text(copy!)).toBe("remote");
+  });
+
+  it("keeps the remote version and preserves the local one when asked", async () => {
+    const local = new MemoryLocal();
+    const remote = new MemoryRemote();
+    local.set("a.md", "local", 3000);
+    remote.set("a.md", "remote", 2000);
+    const result = await runLanThreeWaySync({
+      task: task(),
+      localRoot: "",
+      localFs: local,
+      remote,
+      baseline: {},
+      conflictPolicy: "keepRemote",
+    });
+    expect(result.report.conflicts).toEqual(["a.md"]);
+    const localCopy = Array.from(local.files.keys()).find((key) => key.includes("_本机"));
+    expect(localCopy).toBeTruthy();
+    expect(new TextDecoder().decode(local.files.get(localCopy!)!.bytes)).toBe("local");
+    expect(new TextDecoder().decode(local.files.get("a.md")!.bytes)).toBe("remote");
+    expect(remote.text("a.md")).toBe("remote");
+  });
+
+  it("keeps both originals and writes a labelled copy on each side", async () => {
+    const local = new MemoryLocal();
+    const remote = new MemoryRemote();
+    local.set("a.md", "local", 3000);
+    remote.set("a.md", "remote", 2000);
+    const result = await runLanThreeWaySync({
+      task: task(),
+      localRoot: "",
+      localFs: local,
+      remote,
+      baseline: {},
+      conflictPolicy: "keepBoth",
+    });
+    expect(result.report.conflicts).toEqual(["a.md"]);
+    expect(new TextDecoder().decode(local.files.get("a.md")!.bytes)).toBe("local");
+    expect(remote.text("a.md")).toBe("remote");
+    expect(new TextDecoder().decode(local.files.get("a_对端.md")!.bytes)).toBe("remote");
+    expect(remote.text("a_本机.md")).toBe("local");
+  });
+
+  it("writes nothing when conflicts are skipped", async () => {
+    const local = new MemoryLocal();
+    const remote = new MemoryRemote();
+    local.set("a.md", "local", 3000);
+    remote.set("a.md", "remote", 2000);
+    const result = await runLanThreeWaySync({
+      task: task(),
+      localRoot: "",
+      localFs: local,
+      remote,
+      baseline: {},
+      conflictPolicy: "skip",
+    });
+    expect(result.report.conflicts).toEqual(["a.md"]);
+    expect(result.report.conflictCopies).toEqual([]);
+    expect(new TextDecoder().decode(local.files.get("a.md")!.bytes)).toBe("local");
+    expect(remote.text("a.md")).toBe("remote");
+    expect(local.files.size).toBe(1);
+    expect(remote.files.size).toBe(1);
   });
 
   it("propagates a local delete only when the remote is unchanged", async () => {

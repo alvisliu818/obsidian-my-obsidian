@@ -8,10 +8,57 @@
 
 export const LAN_SYNC_DATA_KEY = "lanSync";
 export const LAN_SYNC_BASELINE_FILE = "lan-sync-baseline.json";
+export const LAN_SYNC_RUNS_FILE = "lan-sync-runs.json";
 export const LAN_SYNC_DEFAULT_PORT = 39277;
 export const LAN_SYNC_DEFAULT_MAX_FILE_BYTES = 100 * 1024 * 1024;
+export const LAN_SYNC_MAX_RUNS_PER_TASK = 100;
 
 export type LanDirection = "both" | "push" | "pull";
+
+/**
+ * What to do when both sides changed since the last agreed baseline.
+ *
+ * `keepLocal` and `keepRemote` keep the losing version as a conflict copy;
+ * `keepBoth` leaves both originals alone and writes a labelled copy on each
+ * side; `skip` writes nothing and leaves the item for a later run.
+ */
+export type LanConflictPolicy = "keepLocal" | "keepRemote" | "keepBoth" | "skip";
+
+export type LanRunTrigger = "manual" | "auto" | "resume";
+export type LanRunOutcome = "success" | "paused" | "cancelled" | "failed";
+
+export interface LanRunItem {
+  kind: LanPlanKind;
+  path: string;
+  size?: number;
+  remoteSize?: number;
+  reason?: string;
+}
+
+export interface LanRunCounts {
+  pushed: number;
+  pulled: number;
+  deletedRemote: number;
+  remoteDeleted: number;
+  conflicts: number;
+  conflictCopies: number;
+  skipped: number;
+}
+
+/** One actual run (preview is never recorded). */
+export interface LanRunRecord {
+  id: string;
+  taskId: string;
+  taskName: string;
+  trigger: LanRunTrigger;
+  outcome: LanRunOutcome;
+  startedAt: number;
+  finishedAt: number;
+  durationMs: number;
+  counts: LanRunCounts;
+  items: LanRunItem[];
+  error?: string;
+}
 
 export interface LanShare {
   id: string;
@@ -36,7 +83,13 @@ export interface LanTask {
   /** One regex per line; exclude wins over include. */
   excludeRules: string;
   maxFileBytes?: number;
+  /** Minutes between automatic runs; 0/undefined turns the scheduler off. */
+  autoMinutes?: number;
+  /** Conflict handling for this task; defaults to keeping the local version. */
+  conflictPolicy?: LanConflictPolicy;
   lastSyncTs?: number;
+  /** When the scheduler last started a run (successful or not). */
+  lastAutoSyncTs?: number;
 }
 
 export interface LanSyncSettings {
@@ -135,6 +188,17 @@ function asDirection(value: unknown): LanDirection {
   return value === "push" || value === "pull" ? value : "both";
 }
 
+function asConflictPolicy(value: unknown): LanConflictPolicy {
+  return value === "keepRemote" || value === "keepBoth" || value === "skip"
+    ? value
+    : "keepLocal";
+}
+
+function asAutoMinutes(value: unknown): number {
+  const n = typeof value === "number" && Number.isFinite(value) ? Math.floor(value) : 0;
+  return Math.max(0, Math.min(24 * 60, n));
+}
+
 /** Tolerant parser for data written by older builds or hand-edited JSON. */
 export function parseLanSyncSettings(raw: unknown): LanSyncSettings {
   const base = defaultLanSyncSettings();
@@ -170,10 +234,15 @@ export function parseLanSyncSettings(raw: unknown): LanSyncSettings {
         direction: asDirection(record.direction),
         includeRules: asString(record.includeRules),
         excludeRules: asString(record.excludeRules),
+        autoMinutes: asAutoMinutes(record.autoMinutes),
+        conflictPolicy: asConflictPolicy(record.conflictPolicy),
         ...(typeof record.maxFileBytes === "number" && record.maxFileBytes > 0
           ? { maxFileBytes: record.maxFileBytes }
           : {}),
         ...(typeof record.lastSyncTs === "number" ? { lastSyncTs: record.lastSyncTs } : {}),
+        ...(typeof record.lastAutoSyncTs === "number"
+          ? { lastAutoSyncTs: record.lastAutoSyncTs }
+          : {}),
       });
     }
   }
@@ -189,4 +258,24 @@ export function parseLanSyncSettings(raw: unknown): LanSyncSettings {
 
 export function cloneLanSyncSettings(settings: LanSyncSettings): LanSyncSettings {
   return JSON.parse(JSON.stringify(settings)) as LanSyncSettings;
+}
+
+export function emptyRunCounts(): LanRunCounts {
+  return {
+    pushed: 0,
+    pulled: 0,
+    deletedRemote: 0,
+    remoteDeleted: 0,
+    conflicts: 0,
+    conflictCopies: 0,
+    skipped: 0,
+  };
+}
+
+/** A task is due when its interval elapsed since the last run it started. */
+export function isLanTaskDue(task: LanTask, now = Date.now()): boolean {
+  const minutes = asAutoMinutes(task.autoMinutes);
+  if (minutes <= 0) return false;
+  const last = Math.max(task.lastAutoSyncTs ?? 0, task.lastSyncTs ?? 0);
+  return last <= 0 || now - last >= minutes * 60_000;
 }

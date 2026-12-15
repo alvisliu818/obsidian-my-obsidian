@@ -21,12 +21,19 @@ import {
 import {
   cloneLanSyncSettings,
   defaultLanSyncSettings,
+  emptyRunCounts,
+  isLanTaskDue,
   parseLanSyncSettings,
+  type LanConflictPolicy,
   type LanPingResult,
+  type LanRunOutcome,
+  type LanRunRecord,
+  type LanRunTrigger,
   type LanSyncReport,
   type LanSyncSettings,
   type LanTask,
 } from "./types";
+import { LanRunHistoryStore } from "./run-history";
 import { archiveAbsPath } from "../trash-archive";
 import { generateToken, messageOf, normalizeBaseUrl } from "./util";
 
@@ -52,10 +59,27 @@ export interface LanRunResult {
   task: LanTask;
 }
 
+export interface LanActiveRun {
+  taskId: string;
+  trigger: LanRunTrigger;
+  startedAt: number;
+  /** Set when the user asked to pause rather than cancel. */
+  pausing: boolean;
+}
+
+export interface LanRunOptions {
+  trigger?: LanRunTrigger;
+  signal?: AbortSignal;
+  conflictPolicy?: LanConflictPolicy;
+}
+
+const AUTO_TICK_MS = 15_000;
+
 export class LanSyncController {
   readonly host: LanSyncHost;
   private settings: LanSyncSettings = defaultLanSyncSettings();
   private baseline: LanBaselineStore | null = null;
+  private runHistory: LanRunHistoryStore | null = null;
   private server: LanSyncServer | null = null;
   private panel: { close(): void } | null = null;
   private panelOpening = false;
@@ -63,6 +87,13 @@ export class LanSyncController {
   private loadPromise: Promise<void> | null = null;
   private loaded = false;
   private readonly runningTasks = new Set<string>();
+  private readonly activeRuns = new Map<string, {
+    controller: AbortController;
+    info: LanActiveRun;
+  }>();
+  private readonly pausedTasks = new Set<string>();
+  private autoTimer: number | null = null;
+  private autoRunning = false;
 
   constructor(host: LanSyncHost) {
     this.host = host;
@@ -96,6 +127,12 @@ export class LanSyncController {
       this.host.manifest.id,
     );
     await this.baseline.load();
+    this.runHistory = new LanRunHistoryStore(
+      this.host.app.vault.adapter,
+      getConfigDir(this.host.app.vault),
+      this.host.manifest.id,
+    );
+    await this.runHistory.load();
     if (this.host.isDesktop && this.settings.serverEnabled) {
       try {
         await this.startServer();
@@ -103,6 +140,7 @@ export class LanSyncController {
         this.host.notify(`局域网同步服务启动失败：${messageOf(error)}`);
       }
     }
+    this.startAutoScheduler();
     this.loaded = true;
   }
 
@@ -174,6 +212,128 @@ export class LanSyncController {
     return this.runningTasks.size > 0;
   }
 
+  isTaskRunning(taskId: string): boolean {
+    return this.runningTasks.has(taskId);
+  }
+
+  getActiveRun(taskId: string): LanActiveRun | null {
+    return this.activeRuns.get(taskId)?.info ?? null;
+  }
+
+  isTaskPaused(taskId: string): boolean {
+    return this.pausedTasks.has(taskId);
+  }
+
+  getRunHistory(taskId: string): LanRunRecord[] {
+    return this.runHistory?.get(taskId) ?? [];
+  }
+
+  async clearRunHistory(taskId?: string): Promise<void> {
+    this.runHistory?.clear(taskId);
+    await this.runHistory?.flush();
+  }
+
+  /** Stop after the file being written, keeping what already finished. */
+  pauseTask(taskId: string): boolean {
+    const active = this.activeRuns.get(taskId);
+    if (!active) return false;
+    active.info.pausing = true;
+    this.pausedTasks.add(taskId);
+    active.controller.abort("pause");
+    return true;
+  }
+
+  /** Stop and do not offer a one-click continue. */
+  cancelTask(taskId: string): boolean {
+    const active = this.activeRuns.get(taskId);
+    this.pausedTasks.delete(taskId);
+    if (!active) return false;
+    active.info.pausing = false;
+    active.controller.abort("cancel");
+    return true;
+  }
+
+  async resumeTask(
+    taskId: string,
+    onProgress?: (message: string, completed: number, total: number) => void,
+  ): Promise<LanRunResult> {
+    const task = this.settings.tasks.find((item) => item.id === taskId);
+    if (!task) throw new Error("同步任务不存在");
+    this.pausedTasks.delete(taskId);
+    return this.runTask(task, new Set(), onProgress, undefined, { trigger: "resume" });
+  }
+
+  /** Run every task that is not already running, one after another. */
+  async runAllTasks(
+    onTask?: (task: LanTask, index: number, total: number) => void,
+  ): Promise<{ results: LanRunResult[]; failures: Array<{ task: LanTask; error: string }> }> {
+    const tasks = this.settings.tasks.filter((task) => !this.runningTasks.has(task.id));
+    const results: LanRunResult[] = [];
+    const failures: Array<{ task: LanTask; error: string }> = [];
+    for (let index = 0; index < tasks.length; index++) {
+      const task = tasks[index]!;
+      onTask?.(task, index + 1, tasks.length);
+      try {
+        results.push(await this.runTask(task, new Set(), undefined, undefined, { trigger: "manual" }));
+      } catch (error) {
+        failures.push({ task, error: messageOf(error) });
+      }
+    }
+    return { results, failures };
+  }
+
+  /**
+   * A connection string paste target for the task dialog. The token is only
+   * sent over the trusted LAN, same as the server section already shows it.
+   */
+  buildConnectionString(address: string): string {
+    const url = `http://${address}:${this.getServerPort()}`;
+    const params = new URLSearchParams({ url, token: this.settings.serverToken });
+    const root = this.settings.shares[0]?.id;
+    if (root) params.set("root", root);
+    return `obsidian-lan://connect?${params.toString()}`;
+  }
+
+  parseConnectionString(text: string): { url: string; token: string; rootId: string } | null {
+    const raw = text.trim();
+    if (!raw) return null;
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol !== "obsidian-lan:" && parsed.protocol !== "lan-sync:") return null;
+      const url = normalizeBaseUrl(parsed.searchParams.get("url") ?? "");
+      const token = parsed.searchParams.get("token") ?? "";
+      const rootId = parsed.searchParams.get("root") ?? "";
+      if (!url || !token) return null;
+      return { url, token, rootId };
+    } catch {
+      return null;
+    }
+  }
+
+  private startAutoScheduler(): void {
+    if (this.autoTimer) return;
+    const tick = (): void => {
+      void this.runDueTask();
+    };
+    this.autoTimer = window.setInterval(tick, AUTO_TICK_MS);
+    window.setTimeout(tick, 3_000);
+  }
+
+  private async runDueTask(): Promise<void> {
+    if (this.autoRunning || this.runningTasks.size > 0) return;
+    if (this.host.isOneDriveBusy?.()) return;
+    const due = this.settings.tasks.find((task) => isLanTaskDue(task));
+    if (!due) return;
+    this.autoRunning = true;
+    try {
+      await this.runTask(due, new Set(), undefined, undefined, { trigger: "auto" });
+    } catch (error) {
+      console.warn("[easy-sync:lan] auto sync failed", error);
+    } finally {
+      this.autoRunning = false;
+    }
+  }
+
   getServerAddresses(): string[] {
     return this.server?.getAddresses() ?? [];
   }
@@ -207,8 +367,14 @@ export class LanSyncController {
   }
 
   dispose(): void {
+    if (this.autoTimer) {
+      window.clearInterval(this.autoTimer);
+      this.autoTimer = null;
+    }
+    for (const active of this.activeRuns.values()) active.controller.abort("cancel");
     this.stopServer();
     void this.baseline?.flush().catch(() => undefined);
+    void this.runHistory?.flush().catch(() => undefined);
   }
 
   async ping(remoteUrl: string, token: string): Promise<LanPingResult> {
@@ -239,6 +405,7 @@ export class LanSyncController {
     skipPaths: ReadonlySet<string> = new Set(),
     onProgress?: (message: string, completed: number, total: number) => void,
     onlyPaths?: ReadonlySet<string>,
+    options: LanRunOptions = {},
   ): Promise<LanRunResult> {
     if (this.runningTasks.has(task.id)) {
       throw new Error("该局域网同步任务正在运行");
@@ -246,9 +413,26 @@ export class LanSyncController {
     if (this.host.isOneDriveBusy?.()) {
       throw new Error("另一个同步任务正在进行，请等它结束后再运行手动同步");
     }
+
+    const trigger = options.trigger ?? "manual";
+    const startedAt = Date.now();
+    const abort = new AbortController();
+    const info: LanActiveRun = { taskId: task.id, trigger, startedAt, pausing: false };
+    const abortFromOutside = (): void => abort.abort("external");
+    if (options.signal?.aborted) abort.abort("external");
+    else options.signal?.addEventListener("abort", abortFromOutside, { once: true });
+
     this.runningTasks.add(task.id);
+    this.activeRuns.set(task.id, { controller: abort, info });
+    this.pausedTasks.delete(task.id);
+    if (trigger === "auto") void this.touchAutoTask(task.id);
+
+    let preparedTask = task;
+    let report: LanSyncReport | null = null;
+    let errorMessage = "";
     try {
       const prepared = await this.prepareTask(task);
+      preparedTask = prepared.task;
       const result = await runLanThreeWaySync({
         task: prepared.task,
         localRoot: prepared.localRoot,
@@ -257,12 +441,15 @@ export class LanSyncController {
         baseline: prepared.baseline,
         skipPaths,
         ...(onlyPaths ? { onlyPaths } : {}),
+        ...(options.conflictPolicy ? { conflictPolicy: options.conflictPolicy } : {}),
+        signal: abort.signal,
         onProgress,
         onCommit: (rel, entry) => {
           if (entry) this.baseline?.setEntry(prepared.task.id, rel, entry);
           else this.baseline?.deleteEntry(prepared.task.id, rel);
         },
       });
+      report = result.report;
       try {
         await this.baseline?.flush();
       } catch (error) {
@@ -276,9 +463,58 @@ export class LanSyncController {
         }
       }
       return { report: result.report, task: prepared.task };
+    } catch (error) {
+      errorMessage = messageOf(error);
+      throw error;
     } finally {
+      options.signal?.removeEventListener("abort", abortFromOutside);
       this.runningTasks.delete(task.id);
+      this.activeRuns.delete(task.id);
+      if (report?.cancelled && !info.pausing) this.pausedTasks.delete(task.id);
+      const outcome: LanRunOutcome = errorMessage
+        ? "failed"
+        : report?.cancelled
+          ? info.pausing
+            ? "paused"
+            : "cancelled"
+          : "success";
+      this.recordRun(preparedTask, trigger, outcome, startedAt, report, errorMessage);
     }
+  }
+
+  private recordRun(
+    task: LanTask,
+    trigger: LanRunTrigger,
+    outcome: LanRunOutcome,
+    startedAt: number,
+    report: LanSyncReport | null,
+    errorMessage: string,
+  ): void {
+    if (!this.runHistory) return;
+    const finishedAt = Date.now();
+    const counts = emptyRunCounts();
+    if (report) {
+      counts.pushed = report.pushed.length;
+      counts.pulled = report.pulled.length;
+      counts.deletedRemote = report.deletedRemote.length;
+      counts.remoteDeleted = report.remoteDeleted.length;
+      counts.conflicts = report.conflicts.length;
+      counts.conflictCopies = report.conflictCopies.length;
+      counts.skipped = report.skipped.length;
+    }
+    this.runHistory.append({
+      id: `${startedAt}-${Math.random().toString(36).slice(2, 8)}`,
+      taskId: task.id,
+      taskName: task.name || task.id,
+      trigger,
+      outcome,
+      startedAt,
+      finishedAt,
+      durationMs: Math.max(0, finishedAt - startedAt),
+      counts,
+      items: report?.plan.map((item) => ({ ...item })) ?? [],
+      ...(errorMessage ? { error: errorMessage } : {}),
+    });
   }
 
   async resetBaseline(taskId: string): Promise<void> {
@@ -326,6 +562,20 @@ export class LanSyncController {
     task.lastSyncTs = Date.now();
     this.settings = next;
     await this.host.writeSettings(cloneLanSyncSettings(next));
+  }
+
+  /** Mark a scheduled run as started even if it fails before any file moves. */
+  private async touchAutoTask(taskId: string): Promise<void> {
+    const next = cloneLanSyncSettings(this.settings);
+    const task = next.tasks.find((item) => item.id === taskId);
+    if (!task) return;
+    task.lastAutoSyncTs = Date.now();
+    this.settings = next;
+    try {
+      await this.host.writeSettings(cloneLanSyncSettings(next));
+    } catch (error) {
+      console.warn("[easy-sync:lan] could not save auto-sync time", error);
+    }
   }
 
   private async applyServerLifecycle(): Promise<void> {

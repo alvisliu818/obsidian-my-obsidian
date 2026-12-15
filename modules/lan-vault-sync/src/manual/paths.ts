@@ -104,18 +104,28 @@ export function conflictCopyPath(
   rel: string,
   mtimeMs: number,
   exists: (candidate: string) => boolean,
+  label = "",
 ): string {
   const dir = parentRel(rel);
   const { stem, ext } = stripExtension(baseName(rel));
   const date = new Date(Number.isFinite(mtimeMs) && mtimeMs > 0 ? mtimeMs : Date.now());
   const pad = (value: number): string => String(value).padStart(2, "0");
   const stamp = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}${pad(date.getMinutes())}`;
+  const cleanLabel = label.replace(/[\\/:*?"<>|]/g, "").trim();
+  // A labelled copy keeps the familiar name and puts the side before the
+  // extension: `note_对端.md`. Old callers without a label keep the previous
+  // parenthesised form.
+  const base = cleanLabel ? `${stem}_${cleanLabel}` : `${stem}（冲突副本 ${stamp}`;
   for (let index = 0; index < 50; index++) {
     const suffix = index === 0 ? "" : ` ${index + 1}`;
-    const candidate = `${dir ? `${dir}/` : ""}${stem}（冲突副本 ${stamp}${suffix}）${ext}`;
+    const candidate = cleanLabel
+      ? `${dir ? `${dir}/` : ""}${base}${suffix}${ext}`
+      : `${dir ? `${dir}/` : ""}${base}${suffix}）${ext}`;
     if (!exists(candidate)) return candidate;
   }
-  return `${dir ? `${dir}/` : ""}${stem}（冲突副本 ${stamp} ${Date.now().toString(36)}）${ext}`;
+  return cleanLabel
+    ? `${dir ? `${dir}/` : ""}${base} ${Date.now().toString(36)}${ext}`
+    : `${dir ? `${dir}/` : ""}${base} ${Date.now().toString(36)}）${ext}`;
 }
 
 export function changedSince(
