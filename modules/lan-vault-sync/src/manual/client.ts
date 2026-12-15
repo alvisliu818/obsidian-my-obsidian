@@ -8,6 +8,12 @@
 
 import { requestUrl } from "obsidian";
 import { bytesToBase64, base64ToBytes } from "./bytes";
+import {
+  decryptLanJsonText,
+  encryptLanJsonText,
+  isLanEncryptedPayloadText,
+  LAN_SYNC_ENC_HEADER,
+} from "./crypto";
 import type { LanPingResult } from "./types";
 
 export interface LanRemoteClientOptions {
@@ -15,6 +21,8 @@ export interface LanRemoteClientOptions {
   token: string;
   rootId: string;
   timeoutMs?: number;
+  /** Encrypt request/response bodies with the token-derived AES-GCM key. */
+  encrypt?: boolean;
 }
 
 export interface RemoteReadResult {
@@ -49,6 +57,7 @@ export class LanRemoteClient {
   private readonly baseUrl: string;
   private readonly token: string;
   private readonly timeoutMs: number;
+  private readonly encrypt: boolean;
   rootId: string;
 
   constructor(options: LanRemoteClientOptions) {
@@ -56,10 +65,28 @@ export class LanRemoteClient {
     this.token = options.token;
     this.rootId = options.rootId;
     this.timeoutMs = options.timeoutMs ?? 120_000;
+    this.encrypt = options.encrypt === true;
   }
 
   async ping(): Promise<LanPingResult> {
     return (await this.request("/api/lan-sync/ping", "GET")) as LanPingResult;
+  }
+
+  /**
+   * Lightweight remote change detector for live sync. The fingerprint is
+   * computed by the peer without transferring the file list; a short cache
+   * there keeps several local tasks from rescanning the same root.
+   */
+  async revision(): Promise<{ revision: string; updatedAt: number; files: number }> {
+    const data = (await this.request(
+      `/api/lan-sync/revision?rootId=${encodeURIComponent(this.rootId)}`,
+      "GET",
+    )) as { revision?: unknown; updatedAt?: unknown; files?: unknown };
+    return {
+      revision: String(data.revision ?? ""),
+      updatedAt: Number(data.updatedAt) || 0,
+      files: Number(data.files) || 0,
+    };
   }
 
   async list(): Promise<Record<string, { size: number; mtimeMs: number }>> {
@@ -228,19 +255,39 @@ export class LanRemoteClient {
     const headers: Record<string, string> = {
       "x-lansync-token": this.token,
     };
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (this.encrypt) headers[LAN_SYNC_ENC_HEADER] = "1";
+    let bodyText: string | undefined;
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      const json = JSON.stringify(body);
+      bodyText = this.encrypt ? await encryptLanJsonText(json, this.token) : json;
+    }
     const response = await withTimeout(
       requestUrl({
         url,
         method,
         headers,
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        ...(bodyText !== undefined ? { body: bodyText } : {}),
         throw: false,
       }),
       this.timeoutMs,
       `请求超时: ${url}`,
     );
-    const text = response.text ?? "";
+    let text = response.text ?? "";
+    if (this.encrypt && text) {
+      if (isLanEncryptedPayloadText(text)) {
+        try {
+          text = await decryptLanJsonText(text, this.token);
+        } catch {
+          throw new LanHttpError("解密对端响应失败，请确认两端令牌一致", response.status);
+        }
+      } else if (response.status >= 200 && response.status < 300) {
+        throw new LanHttpError(
+          "对端未启用传输加密（请升级对端或关闭该任务的传输加密）",
+          response.status,
+        );
+      }
+    }
     let parsed: unknown = null;
     if (text) {
       try {

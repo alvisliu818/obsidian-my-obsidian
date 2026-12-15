@@ -92304,6 +92304,107 @@ body.auto-hide-header .workspace-tab-header-container + .workspace-tab-container
   font-size: 12px;
 }
 
+.easy-sync-lan-plan-action {
+  flex: 0 0 auto;
+  max-width: 210px;
+}
+
+.easy-sync-lan-log-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 0 8px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.easy-sync-lan-log-search {
+  flex: 1 1 220px;
+  min-width: 160px;
+}
+
+.easy-sync-lan-log-status {
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.easy-sync-lan-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 58vh;
+  overflow: auto;
+  padding: 6px 0;
+  font-size: 11px;
+}
+
+.easy-sync-lan-log-row {
+  display: grid;
+  grid-template-columns: 64px 52px minmax(100px, 150px) 1fr;
+  align-items: start;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: var(--background-secondary);
+  border-left: 2px solid transparent;
+}
+
+.easy-sync-lan-log-row.is-warn { border-left-color: var(--text-warning); }
+.easy-sync-lan-log-row.is-error { border-left-color: var(--text-error); }
+.easy-sync-lan-log-row.is-net { border-left-color: var(--interactive-accent); }
+
+.easy-sync-lan-log-time,
+.easy-sync-lan-log-event,
+.easy-sync-lan-log-path,
+.easy-sync-lan-log-data {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.easy-sync-lan-log-event {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.easy-sync-lan-log-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.easy-sync-lan-log-message {
+  color: var(--text-normal);
+  word-break: break-word;
+}
+
+.easy-sync-lan-log-path {
+  word-break: break-all;
+}
+
+.easy-sync-lan-log-data {
+  flex-basis: 100%;
+  font-size: 10px;
+  opacity: 0.8;
+  word-break: break-all;
+}
+
+.easy-sync-lan-chip.is-log-info { color: var(--text-muted); }
+.easy-sync-lan-chip.is-log-warn { color: var(--text-warning); }
+.easy-sync-lan-chip.is-log-error { color: var(--text-error); }
+.easy-sync-lan-chip.is-log-net { color: var(--interactive-accent); }
+
+@media (max-width: 700px) {
+  .easy-sync-lan-log-row {
+    grid-template-columns: 56px 44px 1fr;
+  }
+  .easy-sync-lan-log-event {
+    display: none;
+  }
+}
+
 @media (max-width: 640px) {
   .easy-sync-lan-modal { width: 96vw; }
   .easy-sync-lan-content { max-height: 78vh; }

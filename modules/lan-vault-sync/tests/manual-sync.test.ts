@@ -7,6 +7,7 @@ import { base64ToBytes, bytesToBase64 } from "../src/manual/bytes";
 import { runLanThreeWaySync, type LanRemoteFs } from "../src/manual/engine";
 import type { LanLocalFs } from "../src/manual/local-fs";
 import { isAllowedByRules, conflictCopyPath, normalizeVaultRel } from "../src/manual/paths";
+import { decryptLanJsonText, encryptLanJsonText } from "../src/manual/crypto";
 import { LanSyncServer } from "../src/manual/server";
 import {
   defaultLanSyncSettings,
@@ -116,6 +117,16 @@ class MemoryRemote implements LanRemoteFs {
 function entry(size: number, localMtime: number, remoteSize: number, remoteMtime: number): LanBaselineEntry {
   return { size, localMtime, remoteSize, remoteMtime };
 }
+
+describe("encrypted LAN transport", () => {
+  it("round-trips JSON with the token-derived key", async () => {
+    const payload = JSON.stringify({ hello: "世界", files: ["a.md", "b.png"] });
+    const envelope = await encryptLanJsonText(payload, "token-123");
+    expect(envelope).not.toContain("hello");
+    expect(await decryptLanJsonText(envelope, "token-123")).toBe(payload);
+    await expect(decryptLanJsonText(envelope, "wrong-token")).rejects.toThrow();
+  });
+});
 
 describe("LAN settings and paths", () => {
   it("parses malformed settings without throwing", () => {
@@ -291,6 +302,79 @@ describe("runLanThreeWaySync", () => {
     expect(remote.files.size).toBe(1);
   });
 
+  it("lets the newer side win without asking", async () => {
+    const local = new MemoryLocal();
+    const remote = new MemoryRemote();
+    local.set("a.md", "older local", 1000);
+    remote.set("a.md", "newer remote", 5000);
+    const result = await runLanThreeWaySync({
+      task: task(),
+      localRoot: "",
+      localFs: local,
+      remote,
+      baseline: {},
+      conflictPolicy: "newer",
+    });
+    expect(result.report.conflicts).toEqual(["a.md"]);
+    expect(new TextDecoder().decode(local.files.get("a.md")!.bytes)).toBe("newer remote");
+    expect(remote.text("a.md")).toBe("newer remote");
+  });
+
+  it("lets the larger side win without asking", async () => {
+    const local = new MemoryLocal();
+    const remote = new MemoryRemote();
+    local.set("a.md", "tiny", 5000);
+    remote.set("a.md", "a much larger remote copy", 1000);
+    const result = await runLanThreeWaySync({
+      task: task(),
+      localRoot: "",
+      localFs: local,
+      remote,
+      baseline: {},
+      conflictPolicy: "larger",
+    });
+    expect(result.report.conflicts).toEqual(["a.md"]);
+    expect(new TextDecoder().decode(local.files.get("a.md")!.bytes)).toBe("a much larger remote copy");
+    expect(remote.text("a.md")).toBe("a much larger remote copy");
+  });
+
+  it("skips a metadata policy when neither side wins", async () => {
+    const local = new MemoryLocal();
+    const remote = new MemoryRemote();
+    local.set("a.md", "same size", 1000);
+    remote.set("a.md", "other size", 1000);
+    const result = await runLanThreeWaySync({
+      task: task(),
+      localRoot: "",
+      localFs: local,
+      remote,
+      baseline: {},
+      conflictPolicy: "newer",
+    });
+    expect(result.report.conflicts).toEqual(["a.md"]);
+    expect(result.report.conflictCopies).toEqual([]);
+    expect(new TextDecoder().decode(local.files.get("a.md")!.bytes)).toBe("same size");
+    expect(remote.text("a.md")).toBe("other size");
+  });
+
+  it("can delete the local copy of a file deleted on the peer", async () => {
+    const local = new MemoryLocal();
+    const remote = new MemoryRemote();
+    local.set("a.md", "remote", 1000);
+    const result = await runLanThreeWaySync({
+      task: task(),
+      localRoot: "",
+      localFs: local,
+      remote,
+      baseline: { "a.md": entry(6, 1000, 6, 1000) },
+      onlyPaths: new Set(["a.md"]),
+      choices: { "a.md": "deleteLocal" },
+    });
+    expect(result.report.remoteDeleted).toEqual(["a.md"]);
+    expect(result.report.deletedLocal).toEqual(["a.md"]);
+    expect(local.files.has("a.md")).toBe(false);
+  });
+
   it("propagates a local delete only when the remote is unchanged", async () => {
     const local = new MemoryLocal();
     const remote = new MemoryRemote();
@@ -404,6 +488,19 @@ describe("LanSyncServer", () => {
     const unauthorized = await fetch(`${base}/api/lan-sync/ping`);
     expect(unauthorized.status).toBe(401);
 
+    const encryptedPing = await fetch(`${base}/api/lan-sync/ping`, {
+      headers: { ...headers, "x-lansync-enc": "1" },
+    });
+    expect(encryptedPing.status).toBe(200);
+    const encryptedText = await encryptedPing.text();
+    expect(encryptedText).not.toContain("roots");
+    const decrypted = JSON.parse(await decryptLanJsonText(encryptedText, "token")) as { roots: unknown[] };
+    expect(decrypted.roots).toHaveLength(1);
+
+    const revision1 = await fetch(`${base}/api/lan-sync/revision?rootId=root`, { headers });
+    const firstRevision = await revision1.json() as { revision: string; files: number };
+    expect(firstRevision.files).toBe(1);
+
     const list = await fetch(`${base}/api/lan-sync/list?rootId=root`, { headers });
     const listed = await list.json() as { files: Record<string, unknown> };
     expect(Object.keys(listed.files)).toEqual(["note.md"]);
@@ -430,6 +527,11 @@ describe("LanSyncServer", () => {
     });
     expect((await secondWrite.json() as { done: boolean }).done).toBe(true);
     expect(fs.readFileSync(path.join(dir, "chunk.md"), "utf8")).toBe("chunked hello");
+
+    const revision2 = await fetch(`${base}/api/lan-sync/revision?rootId=root`, { headers });
+    const secondRevision = await revision2.json() as { revision: string; files: number };
+    expect(secondRevision.files).toBe(2);
+    expect(secondRevision.revision).not.toBe(firstRevision.revision);
   });
 });
 

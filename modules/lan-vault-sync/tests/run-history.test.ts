@@ -50,17 +50,27 @@ describe("LanRunHistoryStore", () => {
     const store = new LanRunHistoryStore(adapter as unknown as DataAdapter, ".obsidian", "plugin");
     await store.load();
     for (let index = 0; index < 105; index++) store.append(record(index));
+    store.append({
+      ...record(200),
+      id: "live",
+      trigger: "live",
+      counts: { ...emptyRunCounts(), deletedLocal: 1 },
+      skippedDetail: [{ rel: "big.bin", reason: "超过单文件上限 50MB" }],
+    });
     await store.flush();
 
     const records = store.get("task");
     expect(records).toHaveLength(100);
-    expect(records[0]?.id).toBe("r104");
-    expect(records[99]?.id).toBe("r5");
+    expect(records[0]?.id).toBe("live");
+    expect(records[0]?.trigger).toBe("live");
+    expect(records[0]?.counts.deletedLocal).toBe(1);
+    expect(records[0]?.skippedDetail?.[0]?.rel).toBe("big.bin");
+    expect(records[99]?.id).toBe("r6");
 
     const reloaded = new LanRunHistoryStore(adapter as unknown as DataAdapter, ".obsidian", "plugin");
     await reloaded.load();
     expect(reloaded.get("task")).toHaveLength(100);
-    expect(reloaded.get("task")[0]?.id).toBe("r104");
+    expect(reloaded.get("task")[0]?.id).toBe("live");
   });
 
   it("clears one task without touching another", async () => {

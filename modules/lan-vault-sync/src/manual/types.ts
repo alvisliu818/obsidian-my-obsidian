@@ -21,10 +21,21 @@ export type LanDirection = "both" | "push" | "pull";
  * `keepLocal` and `keepRemote` keep the losing version as a conflict copy;
  * `keepBoth` leaves both originals alone and writes a labelled copy on each
  * side; `skip` writes nothing and leaves the item for a later run.
+ * `newer` / `larger` pick the winning side from the file metadata, matching
+ * the SiYuan panel's "newer wins / larger wins" bulk strategy.
  */
-export type LanConflictPolicy = "keepLocal" | "keepRemote" | "keepBoth" | "skip";
+export type LanConflictPolicy =
+  | "keepLocal"
+  | "keepRemote"
+  | "keepBoth"
+  | "skip"
+  | "newer"
+  | "larger";
 
-export type LanRunTrigger = "manual" | "auto" | "resume";
+/** One plan item's explicit override (SiYuan-style per-item choice). */
+export type LanPlanChoice = LanConflictPolicy | "deleteLocal";
+
+export type LanRunTrigger = "manual" | "auto" | "resume" | "live";
 export type LanRunOutcome = "success" | "paused" | "cancelled" | "failed";
 
 export interface LanRunItem {
@@ -40,6 +51,7 @@ export interface LanRunCounts {
   pulled: number;
   deletedRemote: number;
   remoteDeleted: number;
+  deletedLocal: number;
   conflicts: number;
   conflictCopies: number;
   skipped: number;
@@ -57,6 +69,8 @@ export interface LanRunRecord {
   durationMs: number;
   counts: LanRunCounts;
   items: LanRunItem[];
+  /** 结构化跳过明细（老记录可能没有，用 skipped 字符串反解）。 */
+  skippedDetail?: import("./skip-reason").LanSkipDetail[];
   error?: string;
 }
 
@@ -85,6 +99,10 @@ export interface LanTask {
   maxFileBytes?: number;
   /** Minutes between automatic runs; 0/undefined turns the scheduler off. */
   autoMinutes?: number;
+  /** 实时同步：监听本端库事件并轮询对端 revision，变化后增量同步。 */
+  liveSync?: boolean;
+  /** Encrypt request bodies and responses with the token-derived AES-GCM key. */
+  encryptTransport?: boolean;
   /** Conflict handling for this task; defaults to keeping the local version. */
   conflictPolicy?: LanConflictPolicy;
   lastSyncTs?: number;
@@ -118,6 +136,7 @@ export type LanPlanKind =
   | "pull"
   | "deleteRemote"
   | "remoteDeleted"
+  | "deleteLocal"
   | "conflict"
   | "skip";
 
@@ -134,9 +153,12 @@ export interface LanSyncReport {
   pulled: string[];
   deletedRemote: string[];
   remoteDeleted: string[];
+  deletedLocal: string[];
   conflicts: string[];
   conflictCopies: string[];
   skipped: string[];
+  /** 每个跳过路径一条（去重后），原因分类与展示都用它。 */
+  skippedDetail: import("./skip-reason").LanSkipDetail[];
   plan: LanPlanItem[];
   cancelled?: boolean;
 }
@@ -158,9 +180,11 @@ export function emptyLanSyncReport(): LanSyncReport {
     pulled: [],
     deletedRemote: [],
     remoteDeleted: [],
+    deletedLocal: [],
     conflicts: [],
     conflictCopies: [],
     skipped: [],
+    skippedDetail: [],
     plan: [],
   };
 }
@@ -189,7 +213,11 @@ function asDirection(value: unknown): LanDirection {
 }
 
 function asConflictPolicy(value: unknown): LanConflictPolicy {
-  return value === "keepRemote" || value === "keepBoth" || value === "skip"
+  return value === "keepRemote"
+    || value === "keepBoth"
+    || value === "skip"
+    || value === "newer"
+    || value === "larger"
     ? value
     : "keepLocal";
 }
@@ -235,6 +263,8 @@ export function parseLanSyncSettings(raw: unknown): LanSyncSettings {
         includeRules: asString(record.includeRules),
         excludeRules: asString(record.excludeRules),
         autoMinutes: asAutoMinutes(record.autoMinutes),
+        liveSync: record.liveSync === true,
+        encryptTransport: record.encryptTransport === true,
         conflictPolicy: asConflictPolicy(record.conflictPolicy),
         ...(typeof record.maxFileBytes === "number" && record.maxFileBytes > 0
           ? { maxFileBytes: record.maxFileBytes }
@@ -266,6 +296,7 @@ export function emptyRunCounts(): LanRunCounts {
     pulled: 0,
     deletedRemote: 0,
     remoteDeleted: 0,
+    deletedLocal: 0,
     conflicts: 0,
     conflictCopies: 0,
     skipped: 0,

@@ -153,12 +153,25 @@ function sanitizeRecord(raw: unknown, taskId: string): LanRunRecord | null {
         : Math.max(0, finishedAt - startedAt),
     counts: asCounts(value.counts),
     items: asItems(value.items),
+    ...(Array.isArray(value.skippedDetail) ? { skippedDetail: asSkipDetails(value.skippedDetail) } : {}),
     ...(typeof value.error === "string" && value.error ? { error: value.error } : {}),
   };
 }
 
+function asSkipDetails(value: unknown[]): Array<{ rel: string; reason: string }> {
+  const out: Array<{ rel: string; reason: string }> = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as { rel?: unknown; reason?: unknown };
+    const rel = typeof item.rel === "string" ? item.rel : "";
+    if (!rel) continue;
+    out.push({ rel, reason: typeof item.reason === "string" ? item.reason : "" });
+  }
+  return out;
+}
+
 function asTrigger(value: unknown): LanRunTrigger {
-  return value === "auto" || value === "resume" ? value : "manual";
+  return value === "auto" || value === "resume" || value === "live" ? value : "manual";
 }
 
 function asOutcome(value: unknown): LanRunOutcome {
@@ -178,6 +191,7 @@ function asCounts(value: unknown): LanRunCounts {
     pulled: numberField(source.pulled),
     deletedRemote: numberField(source.deletedRemote),
     remoteDeleted: numberField(source.remoteDeleted),
+    deletedLocal: numberField(source.deletedLocal),
     conflicts: numberField(source.conflicts),
     conflictCopies: numberField(source.conflictCopies),
     skipped: numberField(source.skipped),
@@ -207,6 +221,7 @@ function asKind(value: unknown): LanRunItem["kind"] {
     || value === "pull"
     || value === "deleteRemote"
     || value === "remoteDeleted"
+    || value === "deleteLocal"
     || value === "conflict"
     ? value
     : "skip";

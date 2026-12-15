@@ -6,13 +6,18 @@
  * slice plus `lan-sync-baseline.json`.
  */
 
-import type { App, PluginManifest } from "obsidian";
+import type { App, EventRef, PluginManifest, TAbstractFile } from "obsidian";
 import { getConfigDir } from "./compat";
 import { LanBaselineStore } from "./baseline";
 import { LanRemoteClient } from "./client";
 import { runLanThreeWaySync } from "./engine";
 import { getVaultBasePath, ObsidianLanLocalFs } from "./local-fs";
-import { isInternalRel, normalizeRoot } from "./paths";
+import {
+  isInternalRel,
+  isPathInsideRoot,
+  normalizeRoot,
+  relativeToRoot,
+} from "./paths";
 import {
   LanSyncServer,
   resolveVaultSharePath,
@@ -26,6 +31,7 @@ import {
   parseLanSyncSettings,
   type LanConflictPolicy,
   type LanPingResult,
+  type LanPlanChoice,
   type LanRunOutcome,
   type LanRunRecord,
   type LanRunTrigger,
@@ -36,6 +42,7 @@ import {
 import { LanRunHistoryStore } from "./run-history";
 import { archiveAbsPath } from "../trash-archive";
 import { generateToken, messageOf, normalizeBaseUrl } from "./util";
+import { detailLog } from "./detail-log";
 
 export interface LanSyncHost {
   app: App;
@@ -71,9 +78,16 @@ export interface LanRunOptions {
   trigger?: LanRunTrigger;
   signal?: AbortSignal;
   conflictPolicy?: LanConflictPolicy;
+  /** Per-path decisions from the plan modal. */
+  choices?: Readonly<Record<string, LanPlanChoice>>;
 }
 
 const AUTO_TICK_MS = 15_000;
+const LIVE_POLL_MS = 6_000;
+const LIVE_LOCAL_DELAY_MS = 1_800;
+const LIVE_REMOTE_DELAY_MS = 800;
+const LIVE_POST_RUN_MS = 2_500;
+const LIVE_RETRY_MS = 2_000;
 
 export class LanSyncController {
   readonly host: LanSyncHost;
@@ -94,6 +108,18 @@ export class LanSyncController {
   private readonly pausedTasks = new Set<string>();
   private autoTimer: number | null = null;
   private autoRunning = false;
+  private liveTimer: number | null = null;
+  private livePolling = false;
+  private disposed = false;
+  private readonly liveTimers = new Map<string, number>();
+  private readonly liveRevisions = new Map<
+    string,
+    { revision: string; updatedAt: number }
+  >();
+  private readonly liveLastRunAt = new Map<string, number>();
+  private readonly liveRetryAt = new Map<string, number>();
+  private readonly livePeerWarnAt = new Map<string, number>();
+  private readonly vaultRefs: EventRef[] = [];
 
   constructor(host: LanSyncHost) {
     this.host = host;
@@ -141,6 +167,7 @@ export class LanSyncController {
       }
     }
     this.startAutoScheduler();
+    this.startLiveScheduler();
     this.loaded = true;
   }
 
@@ -152,6 +179,12 @@ export class LanSyncController {
       this.settings.serverToken = generateToken();
     }
     await this.host.writeSettings(cloneLanSyncSettings(this.settings));
+    // A changed peer/root invalidates the in-memory revision snapshots; the
+    // next poll will take a fresh baseline without auto-running on the old one.
+    if (JSON.stringify(previous.tasks) !== JSON.stringify(this.settings.tasks)) {
+      this.liveRevisions.clear();
+      this.liveRetryAt.clear();
+    }
     const serverConfigChanged =
       previous.serverEnabled !== this.settings.serverEnabled
       || previous.serverPort !== this.settings.serverPort
@@ -334,6 +367,150 @@ export class LanSyncController {
     }
   }
 
+  /**
+   * Live sync has two independent triggers:
+   *  - this vault's own events (edit/create/delete/rename), debounced;
+   *  - a 6-second poll of the peer's lightweight revision fingerprint.
+   *
+   * The revision poll is deliberately not a WebSocket: it works on mobile,
+   * survives sleep/wake and needs no extra server upgrade route.
+   */
+  private startLiveScheduler(): void {
+    if (this.liveTimer) return;
+    this.registerVaultEvents();
+    this.liveTimer = window.setInterval(() => {
+      void this.pollLivePeers();
+    }, LIVE_POLL_MS);
+    window.setTimeout(() => void this.pollLivePeers(), 4_000);
+  }
+
+  private registerVaultEvents(): void {
+    if (this.vaultRefs.length > 0) return;
+    const vault = this.host.app.vault;
+    const onFile = (file: TAbstractFile): void => this.handleLocalChange(file.path);
+    this.vaultRefs.push(vault.on("create", onFile));
+    this.vaultRefs.push(vault.on("modify", onFile));
+    this.vaultRefs.push(vault.on("delete", onFile));
+    this.vaultRefs.push(vault.on("rename", (file: TAbstractFile, oldPath: string) => {
+      this.handleLocalChange(oldPath);
+      this.handleLocalChange(file.path);
+    }));
+  }
+
+  private handleLocalChange(path: string): void {
+    if (this.disposed) return;
+    const normalized = String(path ?? "").replace(/\\/g, "/");
+    if (!normalized || isInternalRel(normalized)) return;
+    for (const task of this.settings.tasks) {
+      if (!task.liveSync) continue;
+      const root = normalizeRoot(task.localRoot);
+      if (!isPathInsideRoot(normalized, root)) continue;
+      const rel = relativeToRoot(normalized, root);
+      if (rel && isInternalRel(rel)) continue;
+      this.scheduleLiveTask(task.id, LIVE_LOCAL_DELAY_MS);
+    }
+  }
+
+  private scheduleLiveTask(taskId: string, delayMs: number): void {
+    if (this.disposed) return;
+    const task = this.settings.tasks.find((item) => item.id === taskId);
+    if (!task?.liveSync || this.pausedTasks.has(taskId)) return;
+    const existing = this.liveTimers.get(taskId);
+    if (existing) window.clearTimeout(existing);
+    const timer = window.setTimeout(() => {
+      this.liveTimers.delete(taskId);
+      void this.runLiveTask(taskId);
+    }, Math.max(100, delayMs));
+    this.liveTimers.set(taskId, timer);
+  }
+
+  private async runLiveTask(taskId: string): Promise<void> {
+    if (this.disposed) return;
+    const task = this.settings.tasks.find((item) => item.id === taskId);
+    if (!task?.liveSync || this.pausedTasks.has(taskId)) return;
+    if (this.runningTasks.size > 0) {
+      this.scheduleLiveTask(taskId, LIVE_RETRY_MS);
+      return;
+    }
+    const last = this.liveLastRunAt.get(taskId) ?? 0;
+    if (Date.now() - last < LIVE_POST_RUN_MS) return;
+    const retryAt = this.liveRetryAt.get(taskId) ?? 0;
+    if (retryAt > Date.now()) {
+      this.scheduleLiveTask(taskId, retryAt - Date.now());
+      return;
+    }
+    if (this.host.isOneDriveBusy?.()) {
+      this.scheduleLiveTask(taskId, LIVE_RETRY_MS * 3);
+      return;
+    }
+    detailLog(task.id, "net", "live:trigger", "检测到变化，开始实时同步", {
+      data: { trigger: "live" },
+    });
+    try {
+      await this.runTask(task, new Set(), undefined, undefined, { trigger: "live" });
+      this.liveRetryAt.delete(taskId);
+    } catch (error) {
+      this.liveRetryAt.set(taskId, Date.now() + 60_000);
+      detailLog(task.id, "error", "live:failed", `实时同步失败：${messageOf(error)}`);
+      console.warn("[easy-sync:lan] live sync failed", error);
+    } finally {
+      this.liveLastRunAt.set(taskId, Date.now());
+    }
+  }
+
+  private async pollLivePeers(): Promise<void> {
+    if (this.disposed || this.livePolling) return;
+    const tasks = this.settings.tasks.filter((task) => task.liveSync);
+    if (tasks.length === 0) return;
+    this.livePolling = true;
+    try {
+      for (const task of tasks) {
+        if (this.runningTasks.has(task.id)) continue;
+        const client = this.revisionClient(task);
+        if (!client) continue;
+        try {
+          const revision = await client.revision();
+          const previous = this.liveRevisions.get(task.id);
+          this.liveRevisions.set(task.id, {
+            revision: revision.revision,
+            updatedAt: revision.updatedAt,
+          });
+          if (!previous) continue; // First poll only records the snapshot.
+          if (previous.revision === revision.revision) continue;
+          detailLog(task.id, "net", "revision:change", "对端版本已变化，准备实时同步", {
+            data: {
+              from: previous.revision,
+              to: revision.revision,
+              files: revision.files,
+            },
+          });
+          this.scheduleLiveTask(task.id, LIVE_REMOTE_DELAY_MS);
+        } catch (error) {
+          const now = Date.now();
+          const lastWarn = this.livePeerWarnAt.get(task.id) ?? 0;
+          if (now - lastWarn > 5 * 60_000) {
+            this.livePeerWarnAt.set(task.id, now);
+            detailLog(task.id, "error", "live:revision", `实时同步读不到对端版本：${messageOf(error)}`);
+          }
+        }
+      }
+    } finally {
+      this.livePolling = false;
+    }
+  }
+
+  private revisionClient(task: LanTask): LanRemoteClient | null {
+    const url = normalizeBaseUrl(task.remoteUrl);
+    if (!url || !task.remoteRootId) return null;
+    return new LanRemoteClient({
+      baseUrl: url,
+      token: task.remoteToken || this.settings.serverToken,
+      rootId: task.remoteRootId,
+      timeoutMs: 6_000,
+      encrypt: task.encryptTransport === true,
+    });
+  }
+
   getServerAddresses(): string[] {
     return this.server?.getAddresses() ?? [];
   }
@@ -367,22 +544,40 @@ export class LanSyncController {
   }
 
   dispose(): void {
+    this.disposed = true;
     if (this.autoTimer) {
       window.clearInterval(this.autoTimer);
       this.autoTimer = null;
     }
+    if (this.liveTimer) {
+      window.clearInterval(this.liveTimer);
+      this.liveTimer = null;
+    }
+    for (const timer of this.liveTimers.values()) window.clearTimeout(timer);
+    this.liveTimers.clear();
+    for (const ref of this.vaultRefs.splice(0)) {
+      try {
+        this.host.app.vault.offref(ref);
+      } catch {
+        // The vault may already be unloading.
+      }
+    }
+    this.liveRevisions.clear();
+    this.liveRetryAt.clear();
+    this.livePeerWarnAt.clear();
     for (const active of this.activeRuns.values()) active.controller.abort("cancel");
     this.stopServer();
     void this.baseline?.flush().catch(() => undefined);
     void this.runHistory?.flush().catch(() => undefined);
   }
 
-  async ping(remoteUrl: string, token: string): Promise<LanPingResult> {
+  async ping(remoteUrl: string, token: string, encrypt = false): Promise<LanPingResult> {
     const client = new LanRemoteClient({
       baseUrl: normalizeBaseUrl(remoteUrl),
       token,
       rootId: "",
       timeoutMs: 15_000,
+      encrypt,
     });
     return client.ping();
   }
@@ -442,6 +637,7 @@ export class LanSyncController {
         skipPaths,
         ...(onlyPaths ? { onlyPaths } : {}),
         ...(options.conflictPolicy ? { conflictPolicy: options.conflictPolicy } : {}),
+        ...(options.choices ? { choices: options.choices } : {}),
         signal: abort.signal,
         onProgress,
         onCommit: (rel, entry) => {
@@ -490,6 +686,15 @@ export class LanSyncController {
     report: LanSyncReport | null,
     errorMessage: string,
   ): void {
+    if (errorMessage) {
+      detailLog(task.id, "error", "run:failed", `同步失败：${errorMessage}`, {
+        data: { trigger, durationMs: Math.max(0, Date.now() - startedAt) },
+      });
+    } else if (outcome !== "success") {
+      detailLog(task.id, "warn", `run:${outcome}`, outcome === "paused" ? "同步已暂停" : "同步已取消", {
+        data: { trigger },
+      });
+    }
     if (!this.runHistory) return;
     const finishedAt = Date.now();
     const counts = emptyRunCounts();
@@ -498,9 +703,10 @@ export class LanSyncController {
       counts.pulled = report.pulled.length;
       counts.deletedRemote = report.deletedRemote.length;
       counts.remoteDeleted = report.remoteDeleted.length;
+      counts.deletedLocal = report.deletedLocal.length;
       counts.conflicts = report.conflicts.length;
       counts.conflictCopies = report.conflictCopies.length;
-      counts.skipped = report.skipped.length;
+      counts.skipped = report.skippedDetail.length || report.skipped.length;
     }
     this.runHistory.append({
       id: `${startedAt}-${Math.random().toString(36).slice(2, 8)}`,
@@ -513,6 +719,7 @@ export class LanSyncController {
       durationMs: Math.max(0, finishedAt - startedAt),
       counts,
       items: report?.plan.map((item) => ({ ...item })) ?? [],
+      ...(report?.skippedDetail.length ? { skippedDetail: report.skippedDetail } : {}),
       ...(errorMessage ? { error: errorMessage } : {}),
     });
   }
@@ -541,6 +748,7 @@ export class LanSyncController {
       baseUrl: remoteUrl,
       token: task.remoteToken || this.settings.serverToken,
       rootId: task.remoteRootId,
+      encrypt: task.encryptTransport === true,
     });
     const identity = `${remoteUrl}|${task.remoteRootId}`;
     const scopeOk = this.baseline?.ensureScope(task.id, { localRoot, remoteIdentity: identity });

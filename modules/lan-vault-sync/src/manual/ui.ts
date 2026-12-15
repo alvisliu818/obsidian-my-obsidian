@@ -10,6 +10,8 @@ import type { LanSyncController } from "./controller";
 import { messageOf, newLanId, normalizeBaseUrl } from "./util";
 import { isInternalRel, normalizeRoot, validateRules } from "./paths";
 import type {
+  LanConflictPolicy,
+  LanPlanChoice,
   LanPlanItem,
   LanRunRecord,
   LanRunTrigger,
@@ -19,6 +21,19 @@ import type {
 } from "./types";
 import { LAN_SYNC_DEFAULT_MAX_FILE_BYTES } from "./types";
 import { formatText, lanText, type LanText } from "./text";
+import {
+  clearDetailLog,
+  detailAsText,
+  detailEntries,
+  subscribeDetailLog,
+  type LanDetailLevel,
+} from "./detail-log";
+import {
+  lanSkipCategory,
+  lanSkipCategoryLabel,
+  lanSkipCategorySummary,
+  normalizeSkipDetails,
+} from "./skip-reason";
 
 function text(language: string): LanText {
   return lanText(language);
@@ -247,6 +262,13 @@ export class LanSyncModal extends LanModal {
         cls: "easy-sync-lan-row-sub",
       });
       info.createDiv({
+        text: [
+          task.liveSync ? this.t.liveOn : this.t.liveOff,
+          task.encryptTransport ? this.t.transportEncrypted : this.t.transportPlain,
+        ].join(" · "),
+        cls: "easy-sync-lan-row-sub",
+      });
+      info.createDiv({
         text: `${this.t.lastSync}: ${task.lastSyncTs ? new Date(task.lastSyncTs).toLocaleString() : this.t.never}`,
         cls: "easy-sync-lan-row-sub",
       });
@@ -257,6 +279,14 @@ export class LanSyncModal extends LanModal {
           } 项`,
           cls: "easy-sync-lan-row-sub",
         });
+        const skipped = normalizeSkipDetails(latest);
+        const reasonSummary = lanSkipCategorySummary(skipped.map((item) => item.reason), this.controller.host.language);
+        if (reasonSummary) {
+          info.createDiv({
+            text: `${this.t.skipReasonSummary}: ${reasonSummary}`,
+            cls: "easy-sync-lan-row-sub",
+          });
+        }
       }
       const actions = row.createDiv("easy-sync-lan-row-actions");
       if (running) {
@@ -294,6 +324,9 @@ export class LanSyncModal extends LanModal {
         attr: { type: "button" },
       });
       history.addEventListener("click", () => new LanRunHistoryModal(this.controller, task).open());
+      const log = actions.createEl("button", { attr: { type: "button", "aria-label": this.t.detailLog } });
+      setIcon(log, "scroll-text");
+      log.addEventListener("click", () => new LanDetailLogModal(this.controller, task).open());
       const edit = actions.createEl("button", { attr: { type: "button", "aria-label": this.t.edit } });
       setIcon(edit, "pencil");
       edit.addEventListener("click", () => {
@@ -340,6 +373,8 @@ export class LanSyncModal extends LanModal {
     if (policy === "keepRemote") return this.t.policyKeepRemote;
     if (policy === "keepBoth") return this.t.policyKeepBoth;
     if (policy === "skip") return this.t.policySkip;
+    if (policy === "newer") return this.t.policyNewer;
+    if (policy === "larger") return this.t.policyLarger;
     return this.t.policyKeepLocal;
   }
 
@@ -352,6 +387,8 @@ export class LanSyncModal extends LanModal {
 
   private renderFooter(): void {
     const footer = this.contentEl.createDiv("easy-sync-lan-footer");
+    const logs = footer.createEl("button", { text: this.t.detailLog, attr: { type: "button" } });
+    logs.addEventListener("click", () => new LanDetailLogModal(this.controller, null).open());
     const refresh = footer.createEl("button", { text: this.t.refresh, attr: { type: "button" } });
     refresh.addEventListener("click", () => void this.render());
     const close = footer.createEl("button", { text: this.t.close, attr: { type: "button" } });
@@ -560,6 +597,8 @@ class LanTaskModal extends LanModal {
   private maxMbValue: number;
   private autoMinutesValue: number;
   private conflictPolicyValue: NonNullable<LanTask["conflictPolicy"]>;
+  private liveSyncValue: boolean;
+  private encryptValue: boolean;
   private testing = false;
   private rootDropdown: { selectEl: HTMLSelectElement; setValue: (value: string) => void } | null = null;
   private testButton: HTMLButtonElement | null = null;
@@ -585,6 +624,8 @@ class LanTaskModal extends LanModal {
     );
     this.autoMinutesValue = existing?.autoMinutes ?? 0;
     this.conflictPolicyValue = existing?.conflictPolicy ?? "keepLocal";
+    this.liveSyncValue = existing?.liveSync === true;
+    this.encryptValue = existing?.encryptTransport === true;
   }
 
   onOpen(): void {
@@ -685,17 +726,39 @@ class LanTaskModal extends LanModal {
         });
       });
     new Setting(this.contentEl)
+      .setName(this.t.liveSync)
+      .setDesc(this.t.liveSyncHint)
+      .addToggle((toggle) => toggle
+        .setValue(this.liveSyncValue)
+        .onChange((value) => {
+          this.liveSyncValue = value;
+        }));
+    new Setting(this.contentEl)
+      .setName(this.t.encryptTransport)
+      .setDesc(this.t.encryptTransportHint)
+      .addToggle((toggle) => toggle
+        .setValue(this.encryptValue)
+        .onChange((value) => {
+          this.encryptValue = value;
+        }));
+    new Setting(this.contentEl)
       .setName(this.t.conflictPolicy)
       .setDesc(this.t.policyHint)
       .addDropdown((dropdown) => dropdown
         .addOption("keepLocal", this.t.policyKeepLocal)
         .addOption("keepRemote", this.t.policyKeepRemote)
         .addOption("keepBoth", this.t.policyKeepBoth)
+        .addOption("newer", this.t.policyNewer)
+        .addOption("larger", this.t.policyLarger)
         .addOption("skip", this.t.policySkip)
         .setValue(this.conflictPolicyValue)
         .onChange((value) => {
           this.conflictPolicyValue =
-            value === "keepRemote" || value === "keepBoth" || value === "skip"
+            value === "keepRemote"
+            || value === "keepBoth"
+            || value === "newer"
+            || value === "larger"
+            || value === "skip"
               ? value
               : "keepLocal";
         }));
@@ -749,7 +812,7 @@ class LanTaskModal extends LanModal {
       this.testButton.setText(this.t.testing);
     }
     try {
-      const result = await this.controller.ping(url, token);
+      const result = await this.controller.ping(url, token, this.encryptValue);
       if (this.rootDropdown) {
         this.rootDropdown.selectEl.empty();
         this.rootDropdown.selectEl.createEl("option", { value: "", text: this.t.selectRoot });
@@ -831,6 +894,8 @@ class LanTaskModal extends LanModal {
       excludeRules: this.excludeValue,
       maxFileBytes: Math.max(1, Math.round(this.maxMbValue)) * 1024 * 1024,
       autoMinutes: this.autoMinutesValue,
+      liveSync: this.liveSyncValue,
+      encryptTransport: this.encryptValue,
       conflictPolicy: this.conflictPolicyValue,
       ...(this.existing?.lastSyncTs ? { lastSyncTs: this.existing.lastSyncTs } : {}),
       ...(this.existing?.lastAutoSyncTs ? { lastAutoSyncTs: this.existing.lastAutoSyncTs } : {}),
@@ -858,6 +923,8 @@ class LanPlanModal extends LanModal {
   private readonly preview: LanSyncReport;
   private readonly selected = new Set<string>();
   private readonly checkboxes = new Map<string, HTMLInputElement>();
+  private readonly choices = new Map<string, LanPlanChoice>();
+  private readonly actionSelects = new Map<string, HTMLSelectElement>();
   private planEl: HTMLElement | null = null;
   private statusEl: HTMLElement | null = null;
   private progressEl: HTMLElement | null = null;
@@ -877,6 +944,8 @@ class LanPlanModal extends LanModal {
     this.policy = task.conflictPolicy ?? "keepLocal";
     for (const item of preview.plan) {
       if (item.kind !== "skip" && item.kind !== "remoteDeleted") this.selected.add(item.path);
+      if (item.kind === "conflict") this.choices.set(item.path, this.policy);
+      if (item.kind === "remoteDeleted") this.choices.set(item.path, "keepLocal");
     }
   }
 
@@ -892,14 +961,23 @@ class LanPlanModal extends LanModal {
         .addOption("keepLocal", this.t.policyKeepLocal)
         .addOption("keepRemote", this.t.policyKeepRemote)
         .addOption("keepBoth", this.t.policyKeepBoth)
+        .addOption("newer", this.t.policyNewer)
+        .addOption("larger", this.t.policyLarger)
         .addOption("skip", this.t.policySkip)
         .setValue(this.policy)
         .onChange((value) => {
           this.policy =
-            value === "keepRemote" || value === "keepBoth" || value === "skip"
+            value === "keepRemote"
+            || value === "keepBoth"
+            || value === "newer"
+            || value === "larger"
+            || value === "skip"
               ? value
               : "keepLocal";
-        }));
+          this.applyPolicyToAll();
+        }))
+      .addButton((button) =>
+        button.setButtonText(this.t.applyToAllConflicts).onClick(() => this.applyPolicyToAll()));
     this.statusEl = this.contentEl.createDiv("easy-sync-lan-status");
     this.progressEl = this.contentEl.createDiv("easy-sync-lan-progress");
     this.progressEl.createDiv("easy-sync-lan-progress-bar");
@@ -912,6 +990,7 @@ class LanPlanModal extends LanModal {
     if (!this.planEl) return;
     this.planEl.empty();
     this.checkboxes.clear();
+    this.actionSelects.clear();
     if (this.preview.plan.length === 0) {
       this.planEl.createEl("p", { text: this.t.planEmpty, cls: "easy-sync-lan-muted" });
       return;
@@ -919,9 +998,15 @@ class LanPlanModal extends LanModal {
     for (const item of this.preview.plan) {
       const row = this.planEl.createDiv("easy-sync-lan-plan-row");
       const check = row.createEl("input", { type: "checkbox" });
+      const choice = this.choices.get(item.path);
       check.checked = this.selected.has(item.path);
-      check.disabled = item.kind === "skip" || item.kind === "remoteDeleted";
+      check.disabled = item.kind === "skip"
+        || (item.kind === "remoteDeleted" && choice !== "deleteLocal");
       check.addEventListener("change", () => {
+        if (item.kind === "remoteDeleted" && this.choices.get(item.path) !== "deleteLocal") {
+          check.checked = false;
+          return;
+        }
         if (check.checked) this.selected.add(item.path);
         else this.selected.delete(item.path);
         this.updateSelectionLabel();
@@ -939,7 +1024,77 @@ class LanPlanModal extends LanModal {
         cls: "easy-sync-lan-plan-meta",
       });
       row.createSpan({ text: this.kindLabel(item), cls: `easy-sync-lan-chip ${kindClass(item.kind)}` });
+      if (item.kind === "conflict") this.renderConflictAction(row, item.path);
+      else if (item.kind === "remoteDeleted") this.renderRemoteDeletedAction(row, item.path);
     }
+  }
+
+  private renderConflictAction(row: HTMLElement, path: string): void {
+    const select = row.createEl("select", { cls: "dropdown easy-sync-lan-plan-action" });
+    const options: Array<[LanPlanChoice, string]> = [
+      ["keepLocal", this.t.policyKeepLocal],
+      ["keepRemote", this.t.policyKeepRemote],
+      ["keepBoth", this.t.policyKeepBoth],
+      ["newer", this.t.policyNewer],
+      ["larger", this.t.policyLarger],
+      ["skip", this.t.policySkip],
+    ];
+    for (const [value, label] of options) {
+      select.createEl("option", { value, text: label });
+    }
+    select.value = this.choices.get(path) ?? this.policy;
+    select.addEventListener("change", () => {
+      this.choices.set(path, select.value as LanPlanChoice);
+      if (select.value === "skip") {
+        this.selected.delete(path);
+        const check = this.checkboxes.get(path);
+        if (check) check.checked = false;
+      } else {
+        this.selected.add(path);
+        const check = this.checkboxes.get(path);
+        if (check) check.checked = true;
+      }
+      this.updateSelectionLabel();
+    });
+    this.actionSelects.set(path, select);
+  }
+
+  private renderRemoteDeletedAction(row: HTMLElement, path: string): void {
+    const select = row.createEl("select", { cls: "dropdown easy-sync-lan-plan-action" });
+    select.createEl("option", { value: "keepLocal", text: this.t.remoteDeletedKeep });
+    select.createEl("option", { value: "deleteLocal", text: this.t.remoteDeletedDelete });
+    select.createEl("option", { value: "skip", text: this.t.skipLabel });
+    select.value = this.choices.get(path) ?? "keepLocal";
+    select.addEventListener("change", () => {
+      const value = select.value as LanPlanChoice;
+      this.choices.set(path, value);
+      const check = this.checkboxes.get(path);
+      const active = value === "deleteLocal";
+      if (check) {
+        check.disabled = !active;
+        check.checked = active;
+      }
+      if (active) this.selected.add(path);
+      else this.selected.delete(path);
+      this.updateSelectionLabel();
+    });
+    this.actionSelects.set(path, select);
+  }
+
+  private applyPolicyToAll(): void {
+    for (const item of this.preview.plan) {
+      if (item.kind !== "conflict") continue;
+      this.choices.set(item.path, this.policy);
+      const select = this.actionSelects.get(item.path);
+      if (select) select.value = this.policy;
+      const check = this.checkboxes.get(item.path);
+      if (check) {
+        check.checked = true;
+        check.disabled = false;
+      }
+      this.selected.add(item.path);
+    }
+    this.updateSelectionLabel();
   }
 
   private renderFooter(): void {
@@ -1014,6 +1169,10 @@ class LanPlanModal extends LanModal {
         .map((item) => item.path)
         .filter((path) => !onlyPaths.has(path)),
     );
+    const choices: Record<string, LanPlanChoice> = {};
+    for (const [path, choice] of this.choices) {
+      if (onlyPaths.has(path)) choices[path] = choice;
+    }
     let succeeded = false;
     try {
       const result = await this.controller.runTask(
@@ -1027,7 +1186,7 @@ class LanPlanModal extends LanModal {
           }
         },
         onlyPaths,
-        { trigger: "manual", conflictPolicy: this.policy },
+        { trigger: "manual", conflictPolicy: this.policy, choices },
       );
       this.renderResult(result.report);
       this.paused = result.report.cancelled;
@@ -1057,6 +1216,7 @@ class LanPlanModal extends LanModal {
       formatText(this.t.reportPushed, { count: report.pushed.length }),
       formatText(this.t.reportPulled, { count: report.pulled.length }),
       formatText(this.t.reportDeleted, { count: report.deletedRemote.length }),
+      formatText(this.t.reportDeletedLocal, { count: report.deletedLocal.length }),
       formatText(this.t.reportConflicts, { count: report.conflicts.length }),
       formatText(this.t.reportCopies, { count: report.conflictCopies.length }),
       formatText(this.t.reportSkipped, { count: report.skipped.length }),
@@ -1069,11 +1229,18 @@ class LanPlanModal extends LanModal {
     if (!this.planEl) return;
     this.planEl.empty();
     this.planEl.createEl("p", { text: summary, cls: "easy-sync-lan-result" });
-    if (report.skipped.length > 0) {
+    const skipped = normalizeSkipDetails(report);
+    if (skipped.length > 0) {
       const details = this.planEl.createEl("details");
-      details.createEl("summary", { text: this.t.reportSkipped });
-      for (const item of report.skipped) {
-        details.createDiv({ text: item, cls: "easy-sync-lan-muted" });
+      const reasonSummary = lanSkipCategorySummary(skipped.map((item) => item.reason), this.controller.host.language);
+      details.createEl("summary", {
+        text: `${this.t.reportSkipped}${reasonSummary ? ` · ${reasonSummary}` : ""}`,
+      });
+      for (const item of skipped) {
+        details.createDiv({
+          text: `[${lanSkipCategoryLabel(lanSkipCategory(item.reason), this.controller.host.language)}] ${item.rel} · ${item.reason || "—"}`,
+          cls: "easy-sync-lan-muted",
+        });
       }
     }
   }
@@ -1083,6 +1250,7 @@ class LanPlanModal extends LanModal {
       case "push": return this.t.pushLabel;
       case "pull": return this.t.pullLabel;
       case "deleteRemote": return this.t.deleteRemoteLabel;
+      case "deleteLocal": return this.t.deleteLocalLabel;
       case "remoteDeleted": return this.t.remoteDeletedLabel;
       case "conflict": return this.t.conflictLabel;
       default: return this.t.skipLabel;
@@ -1095,6 +1263,7 @@ function kindClass(kind: LanPlanItem["kind"]): string {
   if (kind === "push") return "is-push";
   if (kind === "pull") return "is-pull";
   if (kind === "deleteRemote") return "is-delete";
+  if (kind === "deleteLocal") return "is-delete";
   if (kind === "remoteDeleted") return "is-muted";
   return "is-skip";
 }
@@ -1212,6 +1381,7 @@ class LanRunModal extends LanModal {
       formatText(this.t.reportPushed, { count: report.pushed.length }),
       formatText(this.t.reportPulled, { count: report.pulled.length }),
       formatText(this.t.reportDeleted, { count: report.deletedRemote.length }),
+      formatText(this.t.reportDeletedLocal, { count: report.deletedLocal.length }),
       formatText(this.t.reportConflicts, { count: report.conflicts.length }),
       formatText(this.t.reportCopies, { count: report.conflictCopies.length }),
       formatText(this.t.reportSkipped, { count: report.skipped.length }),
@@ -1222,13 +1392,173 @@ class LanRunModal extends LanModal {
       if (bar) bar.style.width = "100%";
     }
     this.detailEl.createEl("p", { text: summary, cls: "easy-sync-lan-result" });
-    if (report.skipped.length > 0) {
+    const skipped = normalizeSkipDetails(report);
+    if (skipped.length > 0) {
       const details = this.detailEl.createEl("details");
-      details.createEl("summary", { text: this.t.reportSkipped });
-      for (const item of report.skipped) {
-        details.createDiv({ text: item, cls: "easy-sync-lan-muted" });
+      const reasonSummary = lanSkipCategorySummary(skipped.map((item) => item.reason), this.controller.host.language);
+      details.createEl("summary", {
+        text: `${this.t.reportSkipped}${reasonSummary ? ` · ${reasonSummary}` : ""}`,
+      });
+      for (const item of skipped) {
+        details.createDiv({
+          text: `[${lanSkipCategoryLabel(lanSkipCategory(item.reason), this.controller.host.language)}] ${item.rel} · ${item.reason || "—"}`,
+          cls: "easy-sync-lan-muted",
+        });
       }
     }
+  }
+}
+
+class LanDetailLogModal extends LanModal {
+  private readonly controller: LanSyncController;
+  private readonly t: LanText;
+  private readonly task: LanTask | null;
+  private listEl: HTMLElement | null = null;
+  private statusEl: HTMLElement | null = null;
+  private keyword = "";
+  private level: "all" | LanDetailLevel = "all";
+  private unsubscribe: (() => void) | null = null;
+  private refreshTimer: number | null = null;
+
+  constructor(controller: LanSyncController, task: LanTask | null) {
+    super(controller.host.app);
+    this.controller = controller;
+    this.t = text(controller.host.language);
+    this.task = task;
+  }
+
+  onOpen(): void {
+    this.modalEl.addClass("easy-sync-modal-wide");
+    this.titleEl.setText(
+      this.task
+        ? `${this.t.detailLog} · ${this.task.name || this.task.id}`
+        : this.t.detailLog,
+    );
+    this.contentEl.addClass("easy-sync-lan-plan");
+    const toolbar = this.contentEl.createDiv("easy-sync-lan-log-toolbar");
+    const level = toolbar.createEl("select", { cls: "dropdown" });
+    level.createEl("option", { value: "all", text: this.t.detailLogFilterAll });
+    level.createEl("option", { value: "info", text: this.t.detailLogFilterInfo });
+    level.createEl("option", { value: "warn", text: this.t.detailLogFilterWarn });
+    level.createEl("option", { value: "error", text: this.t.detailLogFilterError });
+    level.addEventListener("change", () => {
+      this.level = level.value as "all" | LanDetailLevel;
+      this.render();
+    });
+    const keyword = toolbar.createEl("input", {
+      type: "text",
+      placeholder: this.t.detailLogKeyword,
+      cls: "easy-sync-lan-log-search",
+    });
+    keyword.addEventListener("input", () => {
+      this.keyword = keyword.value;
+      this.render();
+    });
+    this.statusEl = toolbar.createSpan({ cls: "easy-sync-lan-log-status" });
+    this.listEl = this.contentEl.createDiv("easy-sync-lan-log-list");
+    this.unsubscribe = subscribeDetailLog(() => this.scheduleRender());
+    this.render();
+    const footer = this.contentEl.createDiv("easy-sync-lan-footer");
+    const actions = footer.createDiv("easy-sync-lan-footer-actions");
+    const copy = actions.createEl("button", { text: this.t.detailLogCopy, attr: { type: "button" } });
+    copy.addEventListener("click", () => void this.copyLog());
+    const clear = actions.createEl("button", { text: this.t.detailLogClear, attr: { type: "button" } });
+    clear.addEventListener("click", () => this.clearLog());
+    const close = actions.createEl("button", { text: this.t.close, attr: { type: "button" } });
+    close.addEventListener("click", () => this.close());
+  }
+
+  onClose(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    if (this.refreshTimer) {
+      window.clearTimeout(this.refreshTimer);
+      this.refreshTimer = null;
+    }
+  }
+
+  private scheduleRender(): void {
+    if (this.refreshTimer) return;
+    this.refreshTimer = window.setTimeout(() => {
+      this.refreshTimer = null;
+      this.render();
+    }, 250);
+  }
+
+  private query() {
+    return {
+      ...(this.task ? { taskId: this.task.id } : {}),
+      limit: 1200,
+      keyword: this.keyword,
+      ...(this.level === "all"
+        ? {}
+        : this.level === "info"
+          ? { levels: ["info", "net", "block"] as LanDetailLevel[] }
+          : { levels: [this.level] as LanDetailLevel[] }),
+    };
+  }
+
+  private render(): void {
+    if (!this.listEl) return;
+    const result = detailEntries(this.query());
+    this.listEl.empty();
+    if (this.statusEl) {
+      this.statusEl.setText(
+        `${result.entries.length}/${result.total}${
+          result.dropped > 0
+            ? ` · ${formatText(this.t.detailLogDropped, { count: result.dropped })}`
+            : ""
+        }`,
+      );
+    }
+    if (result.entries.length === 0) {
+      this.listEl.createEl("p", { text: this.t.detailLogEmpty, cls: "easy-sync-lan-muted" });
+      return;
+    }
+    for (const entry of result.entries) {
+      const row = this.listEl.createDiv(`easy-sync-lan-log-row is-${entry.level}`);
+      row.createSpan({
+        text: new Date(entry.at).toLocaleTimeString(),
+        cls: "easy-sync-lan-log-time",
+      });
+      row.createSpan({ text: entry.level, cls: `easy-sync-lan-chip is-log-${entry.level}` });
+      row.createSpan({ text: entry.event, cls: "easy-sync-lan-log-event" });
+      const body = row.createDiv("easy-sync-lan-log-body");
+      body.createSpan({ text: entry.message, cls: "easy-sync-lan-log-message" });
+      if (entry.rel) {
+        body.createSpan({ text: entry.rel, cls: "easy-sync-lan-log-path" });
+      }
+      if (entry.data && Object.keys(entry.data).length > 0) {
+        body.createSpan({
+          text: JSON.stringify(entry.data),
+          cls: "easy-sync-lan-log-data",
+        });
+      }
+    }
+  }
+
+  private async copyLog(): Promise<void> {
+    const entries = detailEntries(this.query()).entries;
+    const text = detailAsText(entries);
+    try {
+      await navigator.clipboard.writeText(text);
+      new Notice(this.t.detailLogCopied);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+      new Notice(this.t.detailLogCopied);
+    }
+  }
+
+  private clearLog(): void {
+    if (!window.confirm(this.t.detailLogClearConfirm)) return;
+    clearDetailLog();
+    this.render();
+    new Notice(this.t.detailLogCleared);
   }
 }
 
@@ -1299,12 +1629,20 @@ class LanRunHistoryModal extends LanModal {
         text: formatText(this.t.runCounts, {
           pushed: record.counts.pushed,
           pulled: record.counts.pulled,
-          deleted: record.counts.deletedRemote,
+          deleted: record.counts.deletedRemote + record.counts.deletedLocal,
           conflicts: record.counts.conflicts,
           skipped: record.counts.skipped,
         }),
         cls: "easy-sync-lan-run-counts",
       });
+      const skipped = normalizeSkipDetails(record);
+      const reasonSummary = lanSkipCategorySummary(skipped.map((item) => item.reason), this.controller.host.language);
+      if (reasonSummary) {
+        body.createDiv({
+          text: `${this.t.skipReasonSummary}: ${reasonSummary}`,
+          cls: "easy-sync-lan-run-counts",
+        });
+      }
       if (record.error) {
         body.createDiv({ text: record.error, cls: "easy-sync-lan-run-error" });
       }
@@ -1336,7 +1674,7 @@ class LanRunHistoryModal extends LanModal {
           formatText(this.t.runCounts, {
             pushed: record.counts.pushed,
             pulled: record.counts.pulled,
-            deleted: record.counts.deletedRemote,
+            deleted: record.counts.deletedRemote + record.counts.deletedLocal,
             conflicts: record.counts.conflicts,
             skipped: record.counts.skipped,
           }),
@@ -1364,6 +1702,7 @@ class LanRunHistoryModal extends LanModal {
   private triggerLabel(trigger: LanRunTrigger): string {
     if (trigger === "auto") return this.t.triggerAuto;
     if (trigger === "resume") return this.t.triggerResume;
+    if (trigger === "live") return this.t.triggerLive;
     return this.t.triggerManual;
   }
 
@@ -1378,6 +1717,7 @@ class LanRunHistoryModal extends LanModal {
     if (item.kind === "push") return this.t.pushLabel;
     if (item.kind === "pull") return this.t.pullLabel;
     if (item.kind === "deleteRemote") return this.t.deleteRemoteLabel;
+    if (item.kind === "deleteLocal") return this.t.deleteLocalLabel;
     if (item.kind === "remoteDeleted") return this.t.remoteDeletedLabel;
     if (item.kind === "conflict") return this.t.conflictLabel;
     return this.t.skipLabel;

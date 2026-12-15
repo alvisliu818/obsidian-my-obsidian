@@ -3,6 +3,7 @@
  *
  * Protocol (JSON, auth header `x-lansync-token`):
  *   GET  /api/lan-sync/ping
+ *   GET  /api/lan-sync/revision?rootId=...
  *   GET  /api/lan-sync/list?rootId=...
  *   GET  /api/lan-sync/read?rootId=&path=[&offset=&length=]
  *   POST /api/lan-sync/write {rootId,path,data,mtimeMs[,offset,total]}
@@ -19,6 +20,7 @@ import * as http from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
+import { decryptLanJsonText, encryptLanPayload, LAN_SYNC_ENC_HEADER } from "./crypto";
 import { isInternalRel, normalizeVaultRel } from "./paths";
 
 const CHUNK_BYTES = 4 * 1024 * 1024;
@@ -50,6 +52,11 @@ export class LanSyncServer {
   private server: Server | null = null;
   private listeningPort = 0;
   private readonly options: LanSyncServerOptions;
+  /** Cheap change detector for live sync; invalidated as soon as we write. */
+  private readonly revisionCache = new Map<
+    string,
+    { at: number; revision: string; updatedAt: number; files: number }
+  >();
 
   constructor(options: LanSyncServerOptions) {
     this.options = options;
@@ -122,6 +129,7 @@ export class LanSyncServer {
       this.server = null;
     }
     this.listeningPort = 0;
+    this.revisionCache.clear();
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -139,6 +147,20 @@ export class LanSyncServer {
       this.respond(res, 401, { error: "令牌不匹配" });
       return;
     }
+    // A client that asks for encryption gets every response wrapped with the
+    // token-derived AES-GCM key; old clients that omit the header stay on
+    // plaintext JSON.
+    const encrypted = String(req.headers[LAN_SYNC_ENC_HEADER] ?? "") === "1";
+    if (encrypted) {
+      (res as ServerResponse & { __lansyncEncSecret?: string }).__lansyncEncSecret =
+        this.options.token;
+    }
+    const readJson = async (): Promise<Record<string, unknown>> => {
+      const raw = (await readBody(req)).toString("utf8") || "{}";
+      const text = encrypted ? await decryptLanJsonText(raw, this.options.token) : raw;
+      const parsed = JSON.parse(text || "{}") as unknown;
+      return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+    };
 
     if (pathname === "/api/lan-sync/ping" && req.method === "GET") {
       this.respond(res, 200, {
@@ -149,6 +171,27 @@ export class LanSyncServer {
           chunked: true,
         })),
       });
+      return;
+    }
+
+    if (pathname === "/api/lan-sync/revision" && req.method === "GET") {
+      const root = this.findRoot(query.get("rootId") ?? "");
+      if (!root) {
+        this.respond(res, 404, { error: "共享根不存在" });
+        return;
+      }
+      const cached = this.revisionCache.get(root.id);
+      if (cached && Date.now() - cached.at < 1_000) {
+        this.respond(res, 200, {
+          revision: cached.revision,
+          updatedAt: cached.updatedAt,
+          files: cached.files,
+        });
+        return;
+      }
+      const revision = await revisionOf(root.absPath);
+      this.revisionCache.set(root.id, { at: Date.now(), ...revision });
+      this.respond(res, 200, revision);
       return;
     }
 
@@ -230,13 +273,14 @@ export class LanSyncServer {
 
     if (pathname === "/api/lan-sync/write" && req.method === "POST") {
       try {
-        const body = JSON.parse((await readBody(req)).toString("utf8") || "{}") as Record<string, unknown>;
+        const body = await readJson();
         const root = this.findRoot(String(body.rootId ?? ""));
         const rel = String(body.path ?? "");
         if (!root || !rel) {
           this.respond(res, 400, { error: "参数无效" });
           return;
         }
+        this.revisionCache.delete(root.id);
         let full: string;
         try {
           full = safeRealJoin(root.absPath, rel);
@@ -352,13 +396,14 @@ export class LanSyncServer {
 
     if (pathname === "/api/lan-sync/delete" && req.method === "POST") {
       try {
-        const body = JSON.parse((await readBody(req)).toString("utf8") || "{}") as Record<string, unknown>;
+        const body = await readJson();
         const root = this.findRoot(String(body.rootId ?? ""));
         const rel = String(body.path ?? "");
         if (!root || !rel) {
           this.respond(res, 400, { error: "参数无效" });
           return;
         }
+        this.revisionCache.delete(root.id);
         let full: string;
         try {
           full = safeRealJoin(root.absPath, rel);
@@ -399,12 +444,25 @@ export class LanSyncServer {
   }
 
   private respond(res: ServerResponse, status: number, body: unknown): void {
-    const payload = JSON.stringify(body);
+    const secret = (res as ServerResponse & { __lansyncEncSecret?: string })
+      .__lansyncEncSecret;
+    if (secret) {
+      void encryptLanPayload(body, secret).then(
+        (payload) => this.writeJson(res, status, JSON.stringify(payload)),
+        (error) => this.writeJson(res, 500, JSON.stringify({ error: errorMessage(error) })),
+      );
+      return;
+    }
+    this.writeJson(res, status, JSON.stringify(body));
+  }
+
+  private writeJson(res: ServerResponse, status: number, payload: string): void {
+    if (res.writableEnded) return;
     res.writeHead(status, {
       "Content-Type": "application/json; charset=utf-8",
       "Content-Length": Buffer.byteLength(payload),
       "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Headers": "Content-Type, x-lansync-token",
+      "Access-Control-Allow-Headers": `Content-Type, x-lansync-token, ${LAN_SYNC_ENC_HEADER}`,
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     });
     res.end(payload);
@@ -486,6 +544,57 @@ async function walkFiles(
       }
     }
   }
+}
+
+async function revisionOf(root: string): Promise<{
+  revision: string;
+  updatedAt: number;
+  files: number;
+}> {
+  let hash = 2166136261;
+  let files = 0;
+  let updatedAt = 0;
+  const mix = (text: string): void => {
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+  };
+  const walk = async (absDir: string, relDir: string): Promise<void> => {
+    if (files >= MAX_SCAN_FILES) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(absDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (files >= MAX_SCAN_FILES) return;
+      if (entry.isSymbolicLink()) continue;
+      const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
+      if (isInternalRel(rel)) continue;
+      const abs = path.join(absDir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(abs, rel);
+      } else if (entry.isFile()) {
+        try {
+          const stat = await fs.promises.stat(abs);
+          files++;
+          if (stat.mtimeMs > updatedAt) updatedAt = stat.mtimeMs;
+          mix(`${rel}\u0000${stat.size}\u0000${Math.round(stat.mtimeMs)}\n`);
+        } catch {
+          // A file disappearing while the revision is computed is fine.
+        }
+      }
+    }
+  };
+  await walk(root, "");
+  return {
+    revision: `${files.toString(36)}-${(hash >>> 0).toString(36)}`,
+    updatedAt,
+    files,
+  };
 }
 
 function readBody(req: IncomingMessage): Promise<Buffer> {
