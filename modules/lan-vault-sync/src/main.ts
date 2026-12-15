@@ -12,6 +12,7 @@ import { Notice, Platform, getLanguage } from "obsidian";
 import UpstreamPlugin from "./upstream/main";
 import { SYNC_VIEW_TYPE } from "./upstream/constants";
 import { LanSyncController, type LanSyncHost } from "./manual/controller";
+import { LanSyncView, MANUAL_SYNC_VIEW_TYPE } from "./manual/ui";
 import { LanManualSettingsStore } from "./manual/settings-store";
 import {
   defaultLanSyncSettings,
@@ -94,6 +95,9 @@ export default class LanVaultSyncModule extends UpstreamPlugin {
         this.isRealtimeBusy() || isEasySyncBusy(this.app),
     };
     this.manual = new LanSyncController(host);
+    this.registerView(MANUAL_SYNC_VIEW_TYPE, (leaf) =>
+      new LanSyncView(leaf, this.manual!),
+    );
 
     this.addRibbonIcon("list-checks", t.manualRibbon, () => {
       this.openManualSyncPanel();

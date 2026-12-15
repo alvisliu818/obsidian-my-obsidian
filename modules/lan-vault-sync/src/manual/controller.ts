@@ -95,8 +95,6 @@ export class LanSyncController {
   private baseline: LanBaselineStore | null = null;
   private runHistory: LanRunHistoryStore | null = null;
   private server: LanSyncServer | null = null;
-  private panel: { close(): void } | null = null;
-  private panelOpening = false;
   private localFs: ObsidianLanLocalFs;
   private loadPromise: Promise<void> | null = null;
   private loaded = false;
@@ -520,26 +518,10 @@ export class LanSyncController {
   }
 
   openPanel(): void {
-    if (this.panelOpening) return;
-    this.panel?.close();
-    this.panel = null;
-    this.panelOpening = true;
     void import("./ui")
-      .then(({ LanSyncModal }) => {
-        const panel = new LanSyncModal(this);
-        const close = panel.onClose.bind(panel);
-        panel.onClose = () => {
-          close();
-          if (this.panel === panel) this.panel = null;
-        };
-        this.panel = panel;
-        panel.open();
-      })
+      .then(({ openLanSyncView }) => openLanSyncView(this))
       .catch((error) => {
         this.host.notify(`局域网同步面板打开失败：${messageOf(error)}`);
-      })
-      .finally(() => {
-        this.panelOpening = false;
       });
   }
 

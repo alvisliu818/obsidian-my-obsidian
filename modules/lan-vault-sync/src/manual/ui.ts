@@ -5,7 +5,7 @@
  * has its own preview/execute path and never enters EasySync's canonical plan.
  */
 
-import { Modal, Notice, Setting, setIcon, type App } from "obsidian";
+import { ItemView, Modal, Notice, Setting, setIcon, type App, type WorkspaceLeaf } from "obsidian";
 import type { LanSyncController } from "./controller";
 import { messageOf, newLanId, normalizeBaseUrl } from "./util";
 import { isInternalRel, normalizeRoot, validateRules } from "./paths";
@@ -46,28 +46,35 @@ abstract class LanModal extends Modal {
   }
 }
 
-export class LanSyncModal extends LanModal {
+export const MANUAL_SYNC_VIEW_TYPE = "easy-sync-lan-manual-view";
+
+class LanSyncPanel {
   private readonly controller: LanSyncController;
   private readonly t: LanText;
+  private readonly contentEl: HTMLElement;
+  private readonly closePanel: () => void;
   private settings: LanSyncSettings;
   private closed = false;
   private rendering = false;
 
-  constructor(controller: LanSyncController) {
-    super(controller.host.app);
+  constructor(
+    controller: LanSyncController,
+    contentEl: HTMLElement,
+    closePanel: () => void,
+  ) {
     this.controller = controller;
     this.t = text(controller.host.language);
+    this.contentEl = contentEl;
+    this.closePanel = closePanel;
     this.settings = controller.getSettings();
   }
 
-  onOpen(): void {
-    this.modalEl.addClass("easy-sync-lan-modal");
+  mount(): void {
     this.contentEl.addClass("easy-sync-lan-content");
-    this.titleEl.setText(this.t.title);
     void this.render();
   }
 
-  onClose(): void {
+  dispose(): void {
     this.closed = true;
   }
 
@@ -392,7 +399,7 @@ export class LanSyncModal extends LanModal {
     const refresh = footer.createEl("button", { text: this.t.refresh, attr: { type: "button" } });
     refresh.addEventListener("click", () => void this.render());
     const close = footer.createEl("button", { text: this.t.close, attr: { type: "button" } });
-    close.addEventListener("click", () => this.close());
+    close.addEventListener("click", () => this.closePanel());
   }
 
   private section(titleText: string): HTMLElement {
@@ -502,6 +509,70 @@ export class LanSyncModal extends LanModal {
     if (direction === "pull") return this.t.pull;
     return this.t.both;
   }
+}
+
+export class LanSyncModal extends LanModal {
+  private readonly panel: LanSyncPanel;
+  private readonly title: string;
+
+  constructor(controller: LanSyncController) {
+    super(controller.host.app);
+    this.title = text(controller.host.language).title;
+    this.panel = new LanSyncPanel(controller, this.contentEl, () => this.close());
+  }
+
+  onOpen(): void {
+    this.modalEl.addClass("easy-sync-lan-modal");
+    this.titleEl.setText(this.title);
+    this.panel.mount();
+  }
+
+  onClose(): void {
+    this.panel.dispose();
+  }
+}
+
+export class LanSyncView extends ItemView {
+  private readonly panel: LanSyncPanel;
+  private readonly title: string;
+
+  constructor(leaf: WorkspaceLeaf, controller: LanSyncController) {
+    super(leaf);
+    this.title = text(controller.host.language).title;
+    this.panel = new LanSyncPanel(controller, this.contentEl, () => this.leaf.detach());
+  }
+
+  getViewType(): string {
+    return MANUAL_SYNC_VIEW_TYPE;
+  }
+
+  getDisplayText(): string {
+    return this.title;
+  }
+
+  getIcon(): string {
+    return "list-checks";
+  }
+
+  async onOpen(): Promise<void> {
+    this.contentEl.addClass("easy-sync-lan-view");
+    this.panel.mount();
+  }
+
+  async onClose(): Promise<void> {
+    this.panel.dispose();
+  }
+}
+
+export function openLanSyncView(controller: LanSyncController): void {
+  const workspace = controller.host.app.workspace;
+  const existing = workspace.getLeavesOfType(MANUAL_SYNC_VIEW_TYPE)[0];
+  if (existing) {
+    void workspace.revealLeaf(existing);
+    return;
+  }
+  const leaf = workspace.getLeaf("tab");
+  void leaf.setViewState({ type: MANUAL_SYNC_VIEW_TYPE, active: true });
 }
 
 class LanShareModal extends LanModal {

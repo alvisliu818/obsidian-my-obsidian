@@ -91968,6 +91968,19 @@ body.auto-hide-header .workspace-tab-header-container + .workspace-tab-container
   width: min(820px, 94vw);
 }
 
+.easy-sync-lan-view {
+  padding: 0;
+  overflow: hidden;
+}
+
+.easy-sync-lan-view .easy-sync-lan-content,
+.easy-sync-lan-view.easy-sync-lan-content {
+  height: 100%;
+  max-height: none;
+  overflow-y: auto;
+  padding: 18px 22px 40px;
+}
+
 .easy-sync-lan-content {
   display: flex;
   flex-direction: column;
