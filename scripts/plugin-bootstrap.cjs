@@ -15,10 +15,21 @@ function resolveBundlePath(plugin) {
 	return path.join(base, dir, "bundle.cjs");
 }
 
-function loadBundle(plugin) {
-	const fs = require("node:fs");
-	const path = require("node:path");
-	const file = resolveBundlePath(plugin);
+async function loadBundle(plugin) {
+	const adapter = plugin.app.vault.adapter;
+	const dir = plugin.manifest.dir || `${plugin.app.vault.configDir}/plugins/${plugin.manifest.id}`;
+	const relative = `${dir}/bundle.cjs`.replace(/^\/+/, "");
+	let code;
+	let file = relative;
+	if (typeof adapter.getBasePath === "function") {
+		const fs = require("node:fs");
+		const path = require("node:path");
+		file = resolveBundlePath(plugin);
+		code = fs.readFileSync(file, "utf8");
+	} else {
+		// Mobile: there is no Node fs; the vault adapter reads the file for us.
+		code = await adapter.read(relative);
+	}
 	const aliases = {
 		obsidian,
 		"obsidian/canvas": obsidian,
@@ -30,10 +41,10 @@ function loadBundle(plugin) {
 		// Electron/Node builtins; this closure keeps that same require.
 		return require(name);
 	};
-	const code = fs.readFileSync(file, "utf8");
 	const module = { exports: {} };
 	const fn = new Function("require", "module", "exports", "__filename", "__dirname", code);
-	fn(hostRequire, module, module.exports, file, path.dirname(file));
+	const dirname = file.slice(0, Math.max(0, file.lastIndexOf("/")));
+	fn(hostRequire, module, module.exports, file, dirname);
 	return module.exports.default || module.exports;
 }
 
@@ -86,7 +97,7 @@ class BootstrapPlugin extends Plugin {
 			if (self.unloading) return;
 			const started = performance.now();
 			try {
-				const RealPlugin = loadBundle(self);
+				const RealPlugin = await loadBundle(self);
 				const real = new RealPlugin(self.app, self.manifest);
 				real._loaded = true;
 				self.real = real;

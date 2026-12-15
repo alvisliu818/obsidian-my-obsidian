@@ -1,4 +1,4 @@
-import { Vault, TFile } from "obsidian";
+import { Platform, Vault, TFile } from "obsidian";
 import { ConnectionManager } from "../transport/connection-manager";
 import { ConflictBackupService } from "../conflict/conflict-backup-service";
 import {
@@ -85,6 +85,21 @@ export class BinaryFileSyncService {
   /** Temporary files left by an earlier run are removed before new ones are made. */
   private incomingCleaned: Promise<void>;
   private tempSeq = 0;
+  /**
+   * Files asked of a peer, waiting for a free slot. A file list can name
+   * hundreds of files at once; sending every request immediately made the
+   * phone hold them all while they arrived (text and bytes in the WebView),
+   * which ended in an out-of-memory crash. Only a few go out at a time.
+   */
+  private requestQueue: Array<{ deviceId: string; path: string }> = [];
+  /** Requests sent and not finished yet, by `${deviceId}\n${path}`. */
+  private requestTimers = new Map<string, number>();
+  private activeRequests = new Map<string, number>();
+  // Mobile writes binary files through Capacitor's JSON bridge; more than one
+  // large Word/PPT in flight at once blows the native heap. Desktop can keep
+  // three.
+  private static readonly MAX_CONCURRENT_REQUESTS = Platform.isMobile ? 1 : 3;
+  private static readonly REQUEST_TIMEOUT_MS = 2 * 60 * 1000;
   /** Files refused as too large, by path and hash, so each is logged once. */
   private refusedLarge = new Set<string>();
   /**
@@ -382,8 +397,58 @@ export class BinaryFileSyncService {
     // and thrown away, at every round.
     if (listed && this._refuseTooLarge(deviceId, path, listed.size, listed.hash)) return;
     if (expectHash !== undefined) this.expected.set(path, { hash: expectHash, at: Date.now(), from: deviceId });
-    const msg = encodeFileRequest(path);
-    this.connectionManager.sendTo(deviceId, msg);
+    const key = `${deviceId}\n${path}`;
+    if (this.requestTimers.has(key) || this.requestQueue.some((q) => q.deviceId === deviceId && q.path === path)) {
+      return;
+    }
+    this.requestQueue.push({ deviceId, path });
+    this._pumpRequests();
+  }
+
+  /** Send queued requests while each peer has fewer than the limit in flight. */
+  private _pumpRequests(): void {
+    for (let i = 0; i < this.requestQueue.length; ) {
+      const request = this.requestQueue[i];
+      const active = this.activeRequests.get(request.deviceId) ?? 0;
+      if (active >= BinaryFileSyncService.MAX_CONCURRENT_REQUESTS || !this.connectionManager.isConnectedTo(request.deviceId)) {
+        i++;
+        continue;
+      }
+      this.requestQueue.splice(i, 1);
+      const key = `${request.deviceId}\n${request.path}`;
+      this.activeRequests.set(request.deviceId, active + 1);
+      const timer = window.setTimeout(() => {
+        // The peer never answered: free the slot so the rest can go.
+        this._finishRequest(request.deviceId, request.path);
+      }, BinaryFileSyncService.REQUEST_TIMEOUT_MS);
+      this.requestTimers.set(key, timer);
+      this.connectionManager.sendTo(request.deviceId, encodeFileRequest(request.path));
+    }
+  }
+
+  /** A transfer finished (or was dropped): let the next queued one go. */
+  private _finishRequest(deviceId: string, path: string): void {
+    const key = `${deviceId}\n${path}`;
+    const timer = this.requestTimers.get(key);
+    if (timer === undefined) return;
+    window.clearTimeout(timer);
+    this.requestTimers.delete(key);
+    const left = (this.activeRequests.get(deviceId) ?? 1) - 1;
+    if (left > 0) this.activeRequests.set(deviceId, left);
+    else this.activeRequests.delete(deviceId);
+    this._pumpRequests();
+  }
+
+  /** Drop everything waiting for a peer that went away. */
+  private _clearRequests(deviceId: string): void {
+    this.requestQueue = this.requestQueue.filter((q) => q.deviceId !== deviceId);
+    for (const [key, timer] of this.requestTimers) {
+      if (!key.startsWith(`${deviceId}\n`)) continue;
+      window.clearTimeout(timer);
+      this.requestTimers.delete(key);
+    }
+    this.activeRequests.delete(deviceId);
+    this._pumpRequests();
   }
 
   /**
@@ -591,6 +656,7 @@ export class BinaryFileSyncService {
       this.incoming.delete(key);
       if (entry.tempPath) void this._removeTemp(entry.tempPath);
     }
+    this._clearRequests(deviceId);
     if (this.outgoing.has(deviceId)) {
       this.outgoingEpoch.set(deviceId, (this.outgoingEpoch.get(deviceId) ?? 0) + 1);
     }
@@ -755,11 +821,15 @@ export class BinaryFileSyncService {
     return `${INCOMING_DIR}/${peer}-${Date.now().toString(36)}-${++this.tempSeq}.part`;
   }
 
-  private _discardIncoming(key: string): void {
+  private _discardIncoming(key: string, releaseRequest = true): void {
     const entry = this.incoming.get(key);
     if (!entry) return;
     this.incoming.delete(key);
     if (entry.tempPath) void this._removeTemp(entry.tempPath);
+    if (releaseRequest) {
+      const at = key.indexOf("\n");
+      if (at > 0) this._finishRequest(key.slice(0, at), entry.path);
+    }
   }
 
   /**
@@ -787,7 +857,7 @@ export class BinaryFileSyncService {
     let entry = this.incoming.get(key);
     if (offset === 0) {
       // A new transfer of this file starts (a stale partial one is dropped).
-      this._discardIncoming(key);
+      this._discardIncoming(key, false);
       if (this._refuseTooLarge(deviceId, chunk.path, totalSize, chunk.hash)) return;
       const adapter = this._tempAdapter();
       let tempPath: string | null = null;
@@ -894,6 +964,14 @@ export class BinaryFileSyncService {
   ): Promise<void> {
     const previous = this.receiving.get(path) ?? Promise.resolve();
     const run = previous.then(() => this._receiveFileNow(path, content, mtime, fromDeviceId, info, knownHash));
+    if (fromDeviceId) {
+      // Whether it was written or refused, this request is over: the next
+      // queued file may go now.
+      void run.then(
+        () => this._finishRequest(fromDeviceId, path),
+        () => this._finishRequest(fromDeviceId, path),
+      );
+    }
     const tail = run.catch(() => undefined);
     this.receiving.set(path, tail);
     void tail.then(() => {

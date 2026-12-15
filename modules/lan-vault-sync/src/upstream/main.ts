@@ -1,4 +1,5 @@
 import { Notice, Platform, Plugin, TAbstractFile, TFile, WorkspaceLeaf } from "obsidian";
+import type { DataWriteOptions } from "obsidian";
 import { LANSyncSettings, DEFAULT_SETTINGS } from "./types";
 import type { LanSendResult, LanSendState, SyncScopeTree } from "./types";
 import {
@@ -72,6 +73,40 @@ function generateRandomPort(): number {
 /** How long the notice of another device with this device's ID stays up. */
 const DUPLICATE_NOTICE_MS = 60_000;
 
+/**
+ * Capacitor passes a whole binary write through its JSON bridge. On a phone a
+ * single large Word/PPT becomes a base64 string big enough to exhaust the
+ * native heap while `JSONTokener` builds it. Splitting the write into 2MB
+ * pieces keeps each bridge message small; the file on disk is unchanged.
+ */
+const MOBILE_BINARY_CHUNK = 2 * 1024 * 1024;
+
+function installChunkedBinaryWrites(adapter: {
+  writeBinary?: (path: string, data: ArrayBuffer, options?: DataWriteOptions) => Promise<void>;
+  appendBinary?: (path: string, data: ArrayBuffer, options?: DataWriteOptions) => Promise<void>;
+  __chunkedBinaryWrites?: boolean;
+}): void {
+  if (!Platform.isMobile || adapter.__chunkedBinaryWrites) return;
+  const writeBinary = adapter.writeBinary?.bind(adapter);
+  const appendBinary = adapter.appendBinary?.bind(adapter);
+  if (!writeBinary || !appendBinary) return;
+  const chunked = async (path: string, data: ArrayBuffer, options?: DataWriteOptions): Promise<void> => {
+    if (data.byteLength <= MOBILE_BINARY_CHUNK) return writeBinary(path, data, options);
+    await writeBinary(path, data.slice(0, MOBILE_BINARY_CHUNK), options);
+    for (let offset = MOBILE_BINARY_CHUNK; offset < data.byteLength; offset += MOBILE_BINARY_CHUNK) {
+      const end = Math.min(offset + MOBILE_BINARY_CHUNK, data.byteLength);
+      // The last piece carries the requested mtime.
+      await appendBinary(path, data.slice(offset, end), end === data.byteLength ? options : undefined);
+    }
+  };
+  try {
+    Object.defineProperty(adapter, "writeBinary", { value: chunked, configurable: true, writable: true });
+  } catch {
+    adapter.writeBinary = chunked;
+  }
+  adapter.__chunkedBinaryWrites = true;
+}
+
 export default class LANSyncPlugin extends Plugin {
   settings: LANSyncSettings = DEFAULT_SETTINGS;
   private coordinator: SyncCoordinator | null = null;
@@ -101,6 +136,7 @@ export default class LANSyncPlugin extends Plugin {
   async onload(): Promise<void> {
     // Sync state lives in the plugin's folder of the vault's config folder.
     setConfigDir(this.app.vault.configDir);
+    installChunkedBinaryWrites(this.app.vault.adapter);
     await copyLegacyState(this.app.vault.adapter);
     await this.loadSettings();
 
