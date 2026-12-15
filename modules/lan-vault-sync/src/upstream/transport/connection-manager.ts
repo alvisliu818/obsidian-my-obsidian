@@ -379,7 +379,15 @@ export class ConnectionManager {
    * row. They are still being retried.
    */
   getUnreachablePeers(): string[] {
-    return this.unreachable;
+    // A manual address can keep failing while the same phone is already
+    // connected inbound from that IP (the phone dials us on its own port).
+    // Do not tell the user it is unreachable when a peer from that IP is live.
+    const connectedIps = new Set(
+      [...this.peers.values()].map((peer) => peer.ip),
+    );
+    return this.unreachable.filter(
+      (address) => !connectedIps.has(address.replace(/:\d+$/, '')),
+    );
   }
 
   /** Stop connecting to an address and close outbound connections to it. */

@@ -20,10 +20,29 @@ import {
 } from "../../../../easy-sync/src/sync/external-roots";
 import type { FileMeta, LANExternalRoot, LANSyncSettings, SyncScopeFolderNode, SyncScopeNode } from "../types";
 import { computeFileHash } from "../binary-sync/file-hash";
+import { normalizeAllowedExtensions } from "../watcher/file-filter";
 import { logger } from "../logger";
 
 export const EXTERNAL_HISTORY_DIR_NAME = ".lan-vault-sync-history";
 const MAX_DEPTH = 64;
+
+/** Same rule as FileFilter.isAllowedFileType: empty = every type. */
+export function isAllowedByExtensions(name: string, allowed: Set<string>): boolean {
+  if (allowed.size === 0) return true;
+  const lower = name.toLowerCase();
+  const ext = lower.includes(".") ? lower.slice(lower.lastIndexOf(".") + 1) : "";
+  return (!!ext && allowed.has(ext)) || allowed.has(lower);
+}
+
+function allowedExtensionSet(settings: LANSyncSettings): Set<string> {
+  return new Set(normalizeAllowedExtensions(settings.allowedExtensions));
+}
+
+function maxFileSizeBytes(settings: LANSyncSettings): number {
+  return settings.maxFileSizeMB > 0
+    ? Math.round(settings.maxFileSizeMB * 1024 * 1024)
+    : 0;
+}
 
 export interface ExternalHashCacheEntry {
   mtime: number;
@@ -104,10 +123,13 @@ export class ExternalSyncService {
     onCacheChange?: () => void,
   ): Promise<FileMeta[]> {
     const out: FileMeta[] = [];
+    const settings = this.getSettings();
+    const allowed = allowedExtensionSet(settings);
+    const maxBytes = maxFileSizeBytes(settings);
     for (const root of this.getRoots()) {
       if (!root.enabled) continue;
       try {
-        await this._walk(root, root.remoteSubpath, 0, out, cache, onCacheChange);
+        await this._walk(root, root.remoteSubpath, 0, out, cache, onCacheChange, allowed, maxBytes);
       } catch (error) {
         logger.debug(`External root scan failed (${root.remoteSubpath}):`, error);
       }
@@ -122,10 +144,13 @@ export class ExternalSyncService {
    */
   async listTree(): Promise<SyncScopeNode[]> {
     const roots: SyncScopeNode[] = [];
+    const settings = this.getSettings();
+    const allowed = allowedExtensionSet(settings);
+    const maxBytes = maxFileSizeBytes(settings);
     for (const root of this.getRoots()) {
       if (!root.enabled) continue;
       try {
-        const node = await this._tree(root, root.remoteSubpath, 0);
+        const node = await this._tree(root, root.remoteSubpath, 0, allowed, maxBytes);
         if (node) roots.push(node);
       } catch (error) {
         logger.debug(`Cannot list external root ${root.remoteSubpath}:`, error);
@@ -138,6 +163,8 @@ export class ExternalSyncService {
     root: ExternalSyncRoot,
     dir: string,
     depth: number,
+    allowed: Set<string>,
+    maxBytes: number,
   ): Promise<SyncScopeFolderNode | null> {
     if (depth > MAX_DEPTH) return null;
     let entries;
@@ -151,9 +178,6 @@ export class ExternalSyncService {
     const children: SyncScopeNode[] = [];
     let fileCount = 0;
     let folderCount = 0;
-    const maxBytes = this.getSettings().maxFileSizeMB > 0
-      ? Math.round(this.getSettings().maxFileSizeMB * 1024 * 1024)
-      : 0;
 
     for (const entry of entries) {
       if (!entry.name || entry.name.startsWith(".")) continue;
@@ -162,7 +186,7 @@ export class ExternalSyncService {
       const child = `${dir}/${entry.name}`;
       if (!isPathInExternalRootScope(root, child)) continue;
       if (entry.isDirectory) {
-        const sub = await this._tree(root, child, depth + 1);
+        const sub = await this._tree(root, child, depth + 1, allowed, maxBytes);
         if (sub) {
           children.push(sub);
           folderCount += sub.folderCount;
@@ -170,6 +194,7 @@ export class ExternalSyncService {
         continue;
       }
       if (!entry.isFile) continue;
+      if (!isAllowedByExtensions(entry.name, allowed)) continue;
       try {
         const stat = await this.router.stat(child);
         if (!stat || stat.type !== "file") continue;
@@ -213,6 +238,8 @@ export class ExternalSyncService {
     out: FileMeta[],
     cache: Map<string, ExternalHashCacheEntry> | undefined,
     onCacheChange: (() => void) | undefined,
+    allowed: Set<string>,
+    maxBytes: number,
   ): Promise<void> {
     if (depth > MAX_DEPTH) return;
     let entries;
@@ -229,13 +256,15 @@ export class ExternalSyncService {
       const child = `${dir}/${entry.name}`;
       if (!isPathInExternalRootScope(root, child)) continue;
       if (entry.isDirectory) {
-        await this._walk(root, child, depth + 1, out, cache, onCacheChange);
+        await this._walk(root, child, depth + 1, out, cache, onCacheChange, allowed, maxBytes);
         continue;
       }
       if (!entry.isFile) continue;
+      if (!isAllowedByExtensions(entry.name, allowed)) continue;
       try {
         const stat = await this.router.stat(child);
         if (!stat || stat.type !== "file") continue;
+        if (maxBytes > 0 && stat.size > maxBytes) continue;
         let hash = "";
         const cached = cache?.get(child);
         if (cached && cached.mtime === stat.mtime && cached.size === stat.size) {
