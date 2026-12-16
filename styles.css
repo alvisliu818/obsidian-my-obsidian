@@ -66003,9 +66003,17 @@ body.ots-tab-max-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .w
 
 
 /* ==== 本地 Git 管理/版本历史弹窗(2026-12-12) ==== */
-.lgp-git-modal {
-  width: min(920px, 94vw);
-  max-width: min(920px, 94vw);
+.modal-container .modal.lgp-git-modal,
+.modal.lgp-git-modal {
+  width: min(900px, calc(100vw - 32px));
+  max-width: min(900px, calc(100vw - 32px));
+}
+
+.modal-container .modal.lgp-git-modal .modal-content,
+.modal.lgp-git-modal .modal-content {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .lgp-git-modal .lgp-git-modal__info {

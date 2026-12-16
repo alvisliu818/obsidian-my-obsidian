@@ -41,7 +41,7 @@ class GitCommitFilesModal extends Modal {
   }
 
   onOpen(): void {
-    this.contentEl.addClass('lgp-git-modal');
+    this.modalEl.addClass('lgp-git-modal');
     this.contentEl.createEl('h3', { text: `用 VSCode 比较差异 · ${this.shortSha}` });
     const list = this.contentEl.createDiv({ cls: 'lgp-git-modal__list' });
     for (const file of this.files) {
@@ -96,7 +96,8 @@ export class GitPanelModal extends Modal {
 
   async onOpen(): Promise<void> {
     const { contentEl } = this;
-    contentEl.addClass('lgp-git-modal');
+    // 宽度/滚动类必须加在最外层 .modal 上，加在 .modal-content 上会被宿主窄弹窗裁切。
+    this.modalEl.addClass('lgp-git-modal');
     contentEl.createEl('h3', {
       text: `${this.mode === 'history' ? 'Git 版本历史' : 'Git 管理'}:${this.title}`,
     });
