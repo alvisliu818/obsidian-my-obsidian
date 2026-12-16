@@ -121,6 +121,9 @@ export function findVSCodeExecutable(): string | null {
     // 1) App Paths registered by the VS Code installer.
     try {
       const cp = nodeRequire<{ execFileSync(cmd: string, args: string[], opts: unknown): string }>('child_process');
+      const systemRoot = env.SystemRoot ?? env.WINDIR ?? 'C:\\Windows';
+      const regExe = pathMod.join(systemRoot, 'System32', 'reg.exe');
+      const regCmd = fsExists(fs, regExe) ? regExe : 'reg';
       const keys = [
         'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\Code.exe',
         'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\Code.exe',
@@ -128,7 +131,7 @@ export function findVSCodeExecutable(): string | null {
       ];
       for (const key of keys) {
         try {
-          const out = String(cp.execFileSync('reg', ['query', key, '/ve'], { encoding: 'utf8', windowsHide: true, timeout: 2500, stdio: ['ignore', 'pipe', 'ignore'] }));
+          const out = String(cp.execFileSync(regCmd, ['query', key, '/ve'], { encoding: 'utf8', windowsHide: true, timeout: 2500, stdio: ['ignore', 'pipe', 'ignore'] }));
           const found = parseRegDefaultPath(out);
           if (found) addCmd(found);
         } catch {
@@ -154,6 +157,23 @@ export function findVSCodeExecutable(): string | null {
       addCmd(pathMod.join(dir.trim(), 'code.cmd'));
       addCmd(pathMod.join(dir.trim(), 'code.exe'));
       addCmd(pathMod.join(dir.trim(), 'Code.exe'));
+    }
+
+    // 4) Last resort: common install roots on every present drive (covers
+    // custom locations such as D:\programs\Microsoft VS Code without PATH).
+    const drives = new Set<string>();
+    if (env.SystemDrive) drives.add(env.SystemDrive.replace(/[\\/]+$/, ''));
+    for (const d of ['C:', 'D:', 'E:']) {
+      if (fsExists(fs, `${d}\\`)) drives.add(d);
+    }
+    for (const drive of drives) {
+      for (const sub of ['', 'Program Files', 'Program Files (x86)', 'Programs', 'programs', 'Apps', 'apps']) {
+        const base = sub ? pathMod.join(drive + '\\', sub) : drive + '\\';
+        for (const folder of ['Microsoft VS Code', 'VS Code', 'VSCode']) {
+          addCmd(pathMod.join(base, folder, 'Code.exe'));
+          addCmd(pathMod.join(base, folder, 'bin', 'code.cmd'));
+        }
+      }
     }
 
     for (const c of candidates) if (fsExists(fs, c)) return c;

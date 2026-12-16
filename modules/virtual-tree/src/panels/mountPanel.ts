@@ -98,6 +98,7 @@ import {
 import { runOpeners, type OpenerCtx } from '../openers';
 import { mergeOverlayLayers, mergedAbsForRel, mergedRemoteRel, type MergeLayerGroup } from '../features/mergedMount';
 import { extOfName, openWithAppAt, openWithMatches, revealAbs } from '../features/openWith';
+import { isBuiltInEditorOpenWith, openInPyCharmAt, openInVSCodeAt } from '../features/ideOpen';
 import { syncKey } from '../features/syncToVault';
 import {
   MOUNT_FOLDER,
@@ -3628,6 +3629,22 @@ export class MountPanelView extends ItemView {
           }
         }
       }
+      // —— 常用 IDE（内置项：不依赖自定义打开方式配置，文件与目录都可打开）——
+      const launchIde = (task: Promise<{ ok: true } | { ok: false; error: string }>) => {
+        void task.then((result) => {
+          if (!result.ok) new Notice(result.error, 8000);
+        });
+      };
+      sub.addItem((si) =>
+        si.setTitle('用 VSCode 打开').setIcon('code' as never).onClick(() => {
+          launchIde(openInVSCodeAt(abs));
+        }),
+      );
+      sub.addItem((si) =>
+        si.setTitle('用 PyCharm 打开').setIcon('code' as never).onClick(() => {
+          launchIde(openInPyCharmAt(abs));
+        }),
+      );
       // —— 系统与文件管理器 ——
       if (!isDir) {
         sub.addItem((si) =>
@@ -3643,7 +3660,7 @@ export class MountPanelView extends ItemView {
       );
       // —— 自定义打开方式（可配置；扩展名/目录过滤）——
       const customs = (this.plugin.settings.openWithApps ?? []).filter(
-        (a) => a.enabled && openWithMatches(a, isDir, ext),
+        (a) => a.enabled && openWithMatches(a, isDir, ext) && !isBuiltInEditorOpenWith(a),
       );
       if (customs.length > 0) {
         sub.addSeparator();
