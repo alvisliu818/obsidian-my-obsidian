@@ -18,6 +18,16 @@ const SINGLETON_VIEW_TYPES: Record<string, string> = {
 	"life-home": "生活 HOME",
 	"life-nav": "生活侧栏",
 	"hub-chat-view": "LLM Hub",
+	// LAN sync panels: each is meant to be opened once and revealed after
+	// that. On the phone, getLeavesOfType missed restored (deferred) tabs and
+	// added another "LAN Sync" tab to the sidebar on every launch.
+	"lan-vault-sync-view": "LAN Sync 面板",
+	"easy-sync-lan-manual-view": "任务同步面板",
+	"lan-vault-sync-log-view": "同步日志",
+	"lan-vault-sync-history-view": "同步历史",
+	"lan-vault-sync-scope-view": "同步范围",
+	"lan-vault-sync-unsynced-view": "未同步文件",
+	"lan-vault-sync-recovery": "恢复中心",
 };
 
 export function dedupeSingletonWorkspaceLeaves(app: App): number {

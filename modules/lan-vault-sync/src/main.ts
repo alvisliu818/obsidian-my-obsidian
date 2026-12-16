@@ -20,6 +20,7 @@ import {
   type LanSyncSettings,
 } from "./manual/types";
 import { lanText } from "./manual/text";
+import { findLeavesOfType } from "./view-leaves";
 
 function hasLanSettings(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
@@ -133,10 +134,14 @@ export default class LanVaultSyncModule extends UpstreamPlugin {
   private ensureMobileDrawerTab(): void {
     if (!Platform.isMobileApp) return;
     const workspace = this.app.workspace;
-    const alreadyInDrawer = workspace
-      .getLeavesOfType(SYNC_VIEW_TYPE)
-      .some((leaf) => leaf.parent === workspace.leftSplit);
-    if (alreadyInDrawer) return;
+    // Check every leaf, including tabs Obsidian restored in the background
+    // but has not instantiated yet: getLeavesOfType misses those, so each
+    // launch added another "LAN Sync" tab to the phone's sidebar.
+    const leaves = findLeavesOfType(workspace, SYNC_VIEW_TYPE);
+    if (leaves.some((leaf) => leaf.parent === workspace.leftSplit)) return;
+    // Open somewhere else already (main area or the other sidebar): reuse that
+    // panel rather than creating a second one with the same title.
+    if (leaves.length > 0) return;
     const leaf = workspace.getLeftLeaf(true);
     if (!leaf) return;
     void leaf.setViewState({ type: SYNC_VIEW_TYPE, active: false });

@@ -7,6 +7,7 @@
 
 import { ItemView, Modal, Notice, Setting, setIcon, type App, type WorkspaceLeaf } from "obsidian";
 import type { LanSyncController } from "./controller";
+import { findLeafOfType } from "../view-leaves";
 import { messageOf, newLanId, normalizeBaseUrl } from "./util";
 import { isInternalRel, normalizeRoot, validateRules } from "./paths";
 import type {
@@ -566,7 +567,7 @@ export class LanSyncView extends ItemView {
 
 export function openLanSyncView(controller: LanSyncController): void {
   const workspace = controller.host.app.workspace;
-  const existing = workspace.getLeavesOfType(MANUAL_SYNC_VIEW_TYPE)[0];
+  const existing = findLeafOfType(workspace, MANUAL_SYNC_VIEW_TYPE);
   if (existing) {
     void workspace.revealLeaf(existing);
     return;

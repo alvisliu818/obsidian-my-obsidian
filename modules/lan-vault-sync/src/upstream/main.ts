@@ -38,6 +38,7 @@ import { UnsyncedView } from "./ui/unsynced-view";
 import type { UnsyncedBatchAction, UnsyncedPeerGroup, UnsyncedStrategy, UnsyncedViewItem } from "./ui/unsynced-view";
 import { chooseStrategySide } from "./sync/unsynced-strategy";
 import { SyncLogView } from "./ui/sync-log-view";
+import { findLeafOfType, findLeavesOfType } from "../view-leaves";
 import { SyncHistoryView } from "./ui/sync-history-view";
 import { SyncScopeView } from "./ui/sync-scope-view";
 import { archiveVaultFile } from "../trash-archive";
@@ -1339,7 +1340,7 @@ export default class LANSyncPlugin extends Plugin {
   private async activateView(): Promise<void> {
     const { workspace } = this.app;
 
-    let leaf = workspace.getLeavesOfType(SYNC_VIEW_TYPE)[0];
+    let leaf = findLeafOfType(workspace, SYNC_VIEW_TYPE);
     if (!leaf) {
       const rightLeaf = workspace.getRightLeaf(false);
       if (rightLeaf) {
@@ -1355,8 +1356,7 @@ export default class LANSyncPlugin extends Plugin {
 
   /** The sync panels open in the workspace. */
   private openSyncViews(): SyncView[] {
-    return this.app.workspace
-      .getLeavesOfType(SYNC_VIEW_TYPE)
+    return findLeavesOfType(this.app.workspace, SYNC_VIEW_TYPE)
       .map((leaf) => leaf.view)
       .filter((view): view is SyncView => view instanceof SyncView);
   }
@@ -1364,7 +1364,7 @@ export default class LANSyncPlugin extends Plugin {
   async activateSyncLogView(): Promise<void> {
     const { workspace } = this.app;
 
-    let leaf = workspace.getLeavesOfType(SYNC_LOG_VIEW_TYPE)[0];
+    let leaf = findLeafOfType(workspace, SYNC_LOG_VIEW_TYPE);
     if (!leaf) {
       const rightLeaf = workspace.getRightLeaf(false);
       if (rightLeaf) {
@@ -1384,7 +1384,7 @@ export default class LANSyncPlugin extends Plugin {
 
   async activateSyncHistoryView(): Promise<void> {
     const { workspace } = this.app;
-    let leaf = workspace.getLeavesOfType(SYNC_HISTORY_VIEW_TYPE)[0];
+    let leaf = findLeafOfType(workspace, SYNC_HISTORY_VIEW_TYPE);
     if (!leaf) {
       const rightLeaf = workspace.getRightLeaf(false);
       if (rightLeaf) {
@@ -1397,7 +1397,7 @@ export default class LANSyncPlugin extends Plugin {
 
   async activateSyncScopeView(): Promise<void> {
     const { workspace } = this.app;
-    let leaf = workspace.getLeavesOfType(SYNC_SCOPE_VIEW_TYPE)[0];
+    let leaf = findLeafOfType(workspace, SYNC_SCOPE_VIEW_TYPE);
     if (!leaf) {
       const rightLeaf = workspace.getRightLeaf(false);
       if (rightLeaf) {
@@ -1411,7 +1411,7 @@ export default class LANSyncPlugin extends Plugin {
   /** The resolution tab opens in the main area, not the narrow side panel. */
   async activateUnsyncedView(): Promise<void> {
     const { workspace } = this.app;
-    let leaf = workspace.getLeavesOfType(SYNC_UNSYNCED_VIEW_TYPE)[0];
+    let leaf = findLeafOfType(workspace, SYNC_UNSYNCED_VIEW_TYPE);
     if (!leaf) {
       leaf = workspace.getLeaf("tab");
       await leaf.setViewState({ type: SYNC_UNSYNCED_VIEW_TYPE, active: true });

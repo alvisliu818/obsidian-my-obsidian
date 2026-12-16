@@ -8,6 +8,7 @@ import { App, ItemView, Modal, Notice, Plugin, WorkspaceLeaf } from "obsidian";
 import { addStrings, t, formatDateTime } from "../i18n";
 import type { HistoryVault, VersionEntry, VersionGroup, VersionStore } from "./version-store";
 import { peerName } from "../diagnostics/health";
+import { findLeafOfType } from "../../view-leaves";
 
 export const RECOVERY_VIEW_TYPE = "lan-vault-sync-recovery";
 
@@ -361,7 +362,7 @@ export function registerRecoveryCenter(
 /** Opens the recovery center in a main tab, or shows the one already open. */
 export async function openRecoveryCenter(plugin: Plugin): Promise<void> {
   const { workspace } = plugin.app;
-  let leaf = workspace.getLeavesOfType(RECOVERY_VIEW_TYPE)[0];
+  let leaf = findLeafOfType(workspace, RECOVERY_VIEW_TYPE);
   if (!leaf) {
     leaf = workspace.getLeaf("tab");
     await leaf.setViewState({ type: RECOVERY_VIEW_TYPE, active: true });
