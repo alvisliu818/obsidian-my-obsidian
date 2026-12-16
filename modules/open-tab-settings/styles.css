@@ -6,3 +6,15 @@
 .open-tab-settings-settings-tab .setting-item.is-disabled {
     opacity: 50%;
 }
+
+/* 标签页最大宽度+内容自适应(宿主根 styles.css 为实际生效副本):
+   主区标签的 status 槽位固定占位,未保存圆点出现/消失不再改变标签宽度。 */
+body.ots-tab-max-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .workspace-tab-header-status-container {
+	display: flex !important;
+	flex: 0 0 8px !important;
+	width: 8px !important;
+	min-width: 8px !important;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+}

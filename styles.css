@@ -65557,6 +65557,18 @@ body.ots-tab-max-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .w
 	   走过渡会在后台窗口/批量测量时卡在旧宽度。 */
 	transition: none;
 }
+/* 主区标签的 status 槽位固定占位:未保存圆点(.sc-unsaved-dot)出现/消失会
+   改变 status-container 宽度,之前会让标签宽度跟着伸缩 8px,编辑/保存时
+   标签大小反复抖动(2026-12-16 用户)。固定 8px 后圆点有无都不影响宽度。 */
+body.ots-tab-max-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .workspace-tab-header-status-container {
+	display: flex !important;
+	flex: 0 0 8px !important;
+	width: 8px !important;
+	min-width: 8px !important;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+}
 
 
 /* 修改对比覆盖层(2026-11-22 用户:VSCode 那样的弹层)——monaco 视区/CM6 块

@@ -2241,6 +2241,30 @@ export class MountPanelView extends ItemView {
     band.style.left = '0';
     band.style.right = '0';
 
+    // 保留已绘制的行元素：滚动时只增删离开/进入窗口的少量行。此前每次
+    // scroll 事件都 band.empty() 后整屏重建（滚动到底时连续刷新整屏 DOM，
+    // 肉眼看到的就是行闪烁/抖动，2026-12-16 用户实报）。行按全局索引绝对
+    // 定位，复用行不需要在每帧重写 top，滚动过程中 DOM 保持稳定。
+    const painted = new Map<number, HTMLElement>();
+    const rowIdentity = (r: FlattenRow): { mountId: string; rel: string } =>
+      r.kind === 'mountHead'
+        ? { mountId: r.mount.id, rel: '' }
+        : { mountId: r.mount.id, rel: r.node.rel };
+    const refreshRowState = (wrap: HTMLElement, r: FlattenRow): void => {
+      const row = wrap.firstElementChild as HTMLElement | null;
+      if (!row) return;
+      const { mountId, rel } = rowIdentity(r);
+      const sel = this.selectedRow;
+      row.classList.toggle('is-selected', !!sel && sel.mountId === mountId && sel.rel === rel);
+      const active = this.activeFileRow;
+      row.classList.toggle('is-current', !!active && active.mountId === mountId && active.rel === rel);
+      const glow = this.revealGlow;
+      row.classList.toggle(
+        'is-reveal-row',
+        !!glow && glow.mountId === mountId && glow.rel === rel && Date.now() < glow.until,
+      );
+    };
+
     const paint = (): void => {
       // Rects are viewport-based, so whichever ancestor scrolls, the visible
       // window math stays honest. With no scrollable ancestor the content
@@ -2257,8 +2281,8 @@ export class MountPanelView extends ItemView {
           first = 0;
           last = Math.min(rows.length, MOUNT_GEOMETRY_FALLBACK_ROWS);
         } else if (inner.bottom < outer.top || inner.top > outer.bottom) {
-          band.empty();
-          return;
+          first = 0;
+          last = 0;
         } else {
           const above = inner.top < outer.top ? Math.floor((outer.top - inner.top) / MOUNT_ROW_HEIGHT) : 0;
           first = Math.max(0, Math.min(rows.length, above - MOUNT_OVERSCAN));
@@ -2266,14 +2290,28 @@ export class MountPanelView extends ItemView {
           last = Math.min(rows.length, first + visible);
         }
       }
-      band.empty();
-      band.style.transform = `translateY(${first * MOUNT_ROW_HEIGHT}px)`;
+      for (const [index, wrap] of painted) {
+        if (index < first || index >= last) {
+          wrap.remove();
+          painted.delete(index);
+        }
+      }
       for (let i = first; i < last; i++) {
         const r = rows[i];
-        const row = band.createDiv({ cls: 'logseq-mount-row-wrap' });
-        row.style.height = `${MOUNT_ROW_HEIGHT}px`;
-        if (r.kind === 'mountHead') this.renderMountHeadRow(row, r.mount, r.depth);
-        else this.renderNode(row, r.mount, r.node, r.state, r.depth);
+        if (!r) continue;
+        let wrap = painted.get(i);
+        if (!wrap) {
+          wrap = band.createDiv({ cls: 'logseq-mount-row-wrap' });
+          wrap.style.position = 'absolute';
+          wrap.style.left = '0';
+          wrap.style.right = '0';
+          wrap.style.top = `${i * MOUNT_ROW_HEIGHT}px`;
+          wrap.style.height = `${MOUNT_ROW_HEIGHT}px`;
+          if (r.kind === 'mountHead') this.renderMountHeadRow(wrap, r.mount, r.depth);
+          else this.renderNode(wrap, r.mount, r.node, r.state, r.depth);
+          painted.set(i, wrap);
+        }
+        refreshRowState(wrap, r);
       }
     };
     this.rowPainters.push(paint);
