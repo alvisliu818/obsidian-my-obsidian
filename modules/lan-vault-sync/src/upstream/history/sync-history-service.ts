@@ -78,7 +78,12 @@ export class SyncHistoryService {
     if (this.deps.external.isExternal(path)) {
       return this.deps.external.absolutePath(path);
     }
-    const adapter = this.deps.vault.adapter as { getBasePath?: () => string };
+    const adapter = this.deps.vault.adapter as {
+      getBasePath?: () => string;
+      lanResolveAbsolute?: (p: string) => string | null;
+    };
+    const routed = adapter.lanResolveAbsolute?.(path);
+    if (routed) return routed;
     const base = adapter.getBasePath?.();
     if (!base) return null;
     return `${base.replace(/[\\/]+$/, "")}/${path.replace(/^[/\\]+/, "")}`;

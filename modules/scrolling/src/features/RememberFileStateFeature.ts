@@ -16,6 +16,7 @@ import {
 import type { Setting, TextComponent } from "obsidian";
 import type { Feature, FeatureSettingsDefinition, ScrollingPlugin } from "@core/Feature";
 import type { CustomRenderContext } from "@core/settings.schema";
+import { vaultRuntimeRoot } from "../../../shared/vaultRuntime";
 
 interface EphemeralState {
     timestamp: number;
@@ -210,7 +211,7 @@ export class RememberFileStateFeature implements Feature {
                     type: "toggle",
                     key: "restoreScrollExternal",
                     // 默认开（2026-11-06 用户指定）：位置文件落
-                    // E:\HOME\Runtime\scrolling，同步盘 vault 不再吃高频写盘。
+                    // E:\HOME\Runtime\<库名>\scrolling，同步盘 vault 不再吃高频写盘。
                     // 移动端 isExternalStorage() 自判 false 回落库内。
                     defaultValue: true,
                     disabled: (): boolean => {
@@ -293,16 +294,22 @@ export class RememberFileStateFeature implements Feature {
             void plugin.settingsStore.set("restoreScrollFilePath", this.getDefaultStateFilePath());
         }
 
-        // 外部存储默认开启（2026-11-06）：两类存量路径都要补迁移——①库内相对
-        // 路径（外部默认新开后路径没跟上）；②旧外部默认 %APPDATA%（外部模式
-        // 早已开启、路径跟着旧默认走的库）。migrateToExternal 会把位置文件
-        // 复制到 E:\HOME\Runtime\scrolling\<库slug>.json，原文件保留作备份。
+        // 外部存储默认开启（2026-11-06）：存量路径都要补迁移——①库内相对
+        // 路径；②旧外部默认 %APPDATA%；③旧 Runtime 共享目录
+        // E:\HOME\Runtime\scrolling\<库slug>.json。新默认按库隔离到
+        // E:\HOME\Runtime\<库名>\scrolling\<库slug>.json。
         if (this.isExternalStorage()) {
             const currentPath = plugin.settings.restoreScrollFilePath ?? "";
             const legacy = this.legacyExternalDefaultPath();
-            const onLegacy = !!legacy && !!currentPath && currentPath.trim().toLowerCase() === legacy.toLowerCase();
+            const previousRuntime = this.previousRuntimeDefaultPath();
+            const onLegacy = [legacy, previousRuntime].some(
+                (candidate) =>
+                    !!candidate &&
+                    !!currentPath &&
+                    currentPath.trim().toLowerCase() === candidate.toLowerCase(),
+            );
             if (!currentPath || !this.isAbsolutePath(currentPath) || onLegacy) {
-                void this.migrateToExternal();
+                await this.migrateToExternal();
             }
         }
 
@@ -377,37 +384,56 @@ export class RememberFileStateFeature implements Feature {
     }
 
     /**
-     * 外部默认路径（用户指定，2026-11-06）：E:\HOME\Runtime\scrolling——本机
-     * 运行时目录（与统一索引同层），绝不在任何 vault（同步盘）内。文件名带库
-     * 身份（slug = 库绝对路径净化 + fnv1a-32 前 6 位，惯例同 unified-index 的
-     * 库文件命名）——状态键是库相对路径，两库共用一个文件会互相串位。
-     * 用户可在设置页改。
+     * 外部默认路径（用户指定，2026-11-06）：
+     * E:\HOME\Runtime\<库名>\scrolling——本机运行时目录，按库名隔离，绝不
+     * 在任何 vault（同步盘）内。文件名带库身份（slug = 库绝对路径净化 +
+     * fnv1a-32 前 6 位，惯例同 unified-index 的库文件命名）。用户可在设置页改。
      */
     private externalDefaultPath(): string {
         const path = getPath();
         if (!path) return "";
-        const base = String(
-            (this.plugin.app.vault.adapter as unknown as { basePath?: string }).basePath ??
+        const base = this.vaultSlugBase();
+        const slug = this.vaultSlug();
+        return path.join(vaultRuntimeRoot(base, this.plugin.app.vault.getName()), "scrolling", `scrolling-${slug}.json`);
+    }
+
+    private vaultSlugBase(): string {
+        const adapter = this.plugin.app.vault.adapter as unknown as {
+            basePath?: string;
+            getBasePath?: () => string;
+        };
+        return String(
+            (typeof adapter.getBasePath === "function" ? adapter.getBasePath() : adapter.basePath) ??
                 this.plugin.manifest.id ??
                 "vault",
         );
+    }
+
+    private vaultSlug(): string {
+        const base = this.vaultSlugBase();
         let h = 0x811c9dc5;
         for (let i = 0; i < base.length; i++) {
             h ^= base.charCodeAt(i);
             h = Math.imul(h, 0x01000193);
         }
         h >>>= 0;
-        const slug = `${base.replace(/[^A-Za-z0-9._-]/g, "_")}-${h.toString(16).padStart(8, "0").slice(0, 6)}`;
-        return path.join("E:\\HOME\\Runtime\\scrolling", `scrolling-${slug}.json`);
+        return `${base.replace(/[^A-Za-z0-9._-]/g, "_")}-${h.toString(16).padStart(8, "0").slice(0, 6)}`;
+    }
+
+    /** 旧版共享 Runtime 默认路径：E:\HOME\Runtime\scrolling\scrolling-<slug>.json。 */
+    private previousRuntimeDefaultPath(): string {
+        const path = getPath();
+        if (!path) return "";
+        return path.join("E:\\HOME\\Runtime\\scrolling", `scrolling-${this.vaultSlug()}.json`);
     }
 
     /**
-     * 首次切到库外存储时调用：路径还是库内相对路径就换成外部默认路径，并把
-     * 现有库内位置文件复制过去（库内原件保留作备份）。已在绝对路径上则仅尝试
-     * 把库内默认文件迁移过来（用户可能改过路径）。
-     * 例外（2026-11-06）：当前路径若等于**旧外部默认**（%APPDATA%/obsidian/
-     * scrolling-positions.json），视为「跟着旧默认走」而非用户手选——同样迁到
-     * 新默认 E:\HOME\Runtime\scrolling，旧外部文件内容一并带过去。
+     * 首次切到库外存储或默认路径升级时调用：路径还是库内相对路径就换成
+     * 新的外部默认路径，并把现有位置文件复制过去（库内原件保留作备份）。
+     * 已在绝对路径上则仅尝试把库内默认文件迁移过来（用户可能改过路径）。
+     * 旧外部默认（%APPDATA% 或旧共享 E:\HOME\Runtime\scrolling）视为
+     * 「跟着旧默认走」，同样迁到 E:\HOME\Runtime\<库名>\scrolling；旧共享
+     * 目录里的文件迁移成功后清理，%APPDATA% 旧文件保留。
      */
     private async migrateToExternal(): Promise<void> {
         const fs = getFs();
@@ -417,8 +443,12 @@ export class RememberFileStateFeature implements Feature {
             return;
         }
         const current = this.plugin.settings.restoreScrollFilePath ?? "";
-        const legacy = this.legacyExternalDefaultPath();
-        const onLegacyExternal = !!legacy && !!current && current.trim().toLowerCase() === legacy.toLowerCase();
+        const legacyAppData = this.legacyExternalDefaultPath();
+        const previousRuntime = this.previousRuntimeDefaultPath();
+        const legacy = [legacyAppData, previousRuntime].find(
+            (candidate) => !!candidate && !!current && current.trim().toLowerCase() === candidate.toLowerCase(),
+        ) ?? "";
+        const onLegacyExternal = !!legacy;
         let target = current;
         let fsSource = "";
         if (!current || !this.isAbsolutePath(current) || onLegacyExternal) {
@@ -439,13 +469,30 @@ export class RememberFileStateFeature implements Feature {
             const hasVaultSource = !this.isAbsolutePath(vaultSource) && (await adapter.exists(vaultSource));
             const hasFsSource = !!fsSource && fs.existsSync(fsSource);
             const hasTarget = fs.existsSync(target);
+            let wroteTarget = false;
             if ((hasVaultSource || hasFsSource) && !hasTarget) {
                 const path = getPath();
                 const dir = path ? path.dirname(target) : "";
                 if (dir) fs.mkdirSync(dir, { recursive: true });
                 const data = hasFsSource ? fs.readFileSync(fsSource, "utf-8") : await adapter.read(vaultSource);
                 fs.writeFileSync(target, data, "utf-8");
+                wroteTarget = true;
                 new Notice(`Migrated scroll positions to ${target} (the old copy is kept).`);
+            }
+            // 旧共享 Runtime 位置：新位置已有内容，清掉旧文件，避免继续留在
+            // E:\HOME\Runtime\scrolling 下被误当成当前状态。
+            if (
+                onLegacyExternal &&
+                previousRuntime &&
+                legacy.toLowerCase() === previousRuntime.toLowerCase() &&
+                (wroteTarget || fs.existsSync(target)) &&
+                fs.existsSync(fsSource)
+            ) {
+                try {
+                    fs.unlinkSync(fsSource);
+                } catch {
+                    /* 清理失败不影响新位置使用 */
+                }
             }
         } catch (err) {
             console.warn("Scroll positions migration failed:", err);

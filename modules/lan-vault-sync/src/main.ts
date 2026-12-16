@@ -21,6 +21,7 @@ import {
 } from "./manual/types";
 import { lanText } from "./manual/text";
 import { findLeavesOfType } from "./view-leaves";
+import { getLanStorageAdapter } from "./upstream/storage";
 
 function hasLanSettings(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
@@ -69,7 +70,12 @@ export default class LanVaultSyncModule extends UpstreamPlugin {
       this.app.workspace.onLayoutReady(() => this.ensureMobileDrawerTab());
     }
 
-    this.manualStore = new LanManualSettingsStore(this.app, this.manifest.id);
+    this.manualStore = new LanManualSettingsStore(
+      this.app,
+      this.manifest.id,
+      undefined,
+      getLanStorageAdapter(this.app.vault),
+    );
     await this.migrateManualSettings();
 
     const language = detectLanguage();
@@ -80,6 +86,7 @@ export default class LanVaultSyncModule extends UpstreamPlugin {
       isDesktop: Platform.isDesktopApp,
       isMobile: Platform.isMobileApp,
       language,
+      dataAdapter: getLanStorageAdapter(this.app.vault),
       readSettings: async () => {
         const stored = await this.manualStore?.load();
         return stored ?? defaultLanSyncSettings();

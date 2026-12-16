@@ -12,6 +12,7 @@
  */
 
 import { Platform, type DataAdapter } from "obsidian";
+import { vaultRuntimeRoot } from "../../shared/vaultRuntime";
 
 export interface VersionFs {
   exists(p: string): Promise<boolean>;
@@ -308,7 +309,7 @@ export function versionRootOf(plugin: PluginHost & { manifest?: { id?: string } 
       const base = vaultBase.replace(/[\\/]+$/, "");
       return `${base}/${configured.replace(/^[\\/]+/, "")}`;
     }
-    return "E:/HOME/Runtime/save-control-versions";
+    return `${vaultRuntimeRoot(vaultBase)}/save-control-versions`;
   }
   // 移动端：没有库外绝对路径，只接受库内相对路径覆盖；绝对路径配置忽略。
   if (configured && !/^[A-Za-z]:[\\/]/.test(configured) && !configured.startsWith("/")) {

@@ -6,7 +6,7 @@
  * slice plus `lan-sync-baseline.json`.
  */
 
-import type { App, EventRef, PluginManifest, TAbstractFile } from "obsidian";
+import type { App, DataAdapter, EventRef, PluginManifest, TAbstractFile } from "obsidian";
 import { getConfigDir } from "./compat";
 import { LanBaselineStore } from "./baseline";
 import { LanRemoteClient } from "./client";
@@ -54,6 +54,8 @@ export interface LanSyncHost {
   writeSettings: (settings: LanSyncSettings) => Promise<void>;
   notify: (message: string, duration?: number) => void;
   isOneDriveBusy?: () => boolean;
+  /** Storage adapter for LAN sidecars (defaults to the vault adapter). */
+  dataAdapter?: DataAdapter;
 }
 
 export interface LanPreviewResult {
@@ -146,13 +148,13 @@ export class LanSyncController {
       await this.host.writeSettings(cloneLanSyncSettings(this.settings));
     }
     this.baseline = new LanBaselineStore(
-      this.host.app.vault.adapter,
+      this.host.dataAdapter ?? this.host.app.vault.adapter,
       getConfigDir(this.host.app.vault),
       this.host.manifest.id,
     );
     await this.baseline.load();
     this.runHistory = new LanRunHistoryStore(
-      this.host.app.vault.adapter,
+      this.host.dataAdapter ?? this.host.app.vault.adapter,
       getConfigDir(this.host.app.vault),
       this.host.manifest.id,
     );

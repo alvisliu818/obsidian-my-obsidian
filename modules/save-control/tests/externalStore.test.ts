@@ -21,7 +21,7 @@ import {
 } from '../src/externalStore';
 import { __setVersionFsForTest } from '../src/versionFs';
 import { absPathKey, decodeAbsKey } from '../src/targets';
-import { getSnapshotDirPath, migrateLegacySnapshots } from '../src/storage';
+import { getSnapshotDirPath, migrateLegacySnapshots, migrateLegacyVersionRoot } from '../src/storage';
 
 function makeFs(): ExternalFsLike & { files: Map<string, string>; dirs: Set<string> } {
   const files = new Map<string, string>();
@@ -108,8 +108,11 @@ function vfsOf(fs: ReturnType<typeof makeFs>) {
 }
 
 describe('resolveVersionRoot', () => {
-  it('defaults to the Runtime folder outside the vault', () => {
-    expect(resolveVersionRoot({ configured: '', vaultBase: 'E:/Vault' })).toBe(DEFAULT_VERSION_ROOT);
+  it('defaults to the per-vault Runtime folder outside the vault', () => {
+    expect(resolveVersionRoot({ configured: '', vaultBase: 'E:/Vault' })).toBe('E:/HOME/Runtime/Vault/save-control-versions');
+    expect(resolveVersionRoot({ configured: '', vaultBase: 'E:/HOME/BaiduSyncdisk' })).toBe(
+      'E:/HOME/Runtime/BaiduSyncdisk/save-control-versions',
+    );
     expect(DEFAULT_VERSION_ROOT).toBe('E:/HOME/Runtime/save-control-versions');
   });
 
@@ -279,5 +282,36 @@ describe('migrateLegacySnapshots', () => {
     expect(fs.files.get('E:/VRoot/E/HOME/Vault/notes/foo.md/2026-10-13T01-00-00.000Z.json')).toContain('v1');
     expect(fs.files.has('E:/HOME/Vault/.versions(SH)/.tmp/preview_ab12cd.md')).toBe(true);
     expect(fs.existsSync('E:/HOME/Vault/.versions(SH)')).toBe(true); // .tmp 还在
+  });
+});
+
+describe('migrateLegacyVersionRoot', () => {
+  it('only migrates the current vault subtree out of the shared legacy root', async () => {
+    const fs = makeFs();
+    __setFsForTest(fs);
+    seedRecord(fs, 'E:/HOME/Runtime/save-control-versions/E/HOME/Vault/notes/foo.md/2026-10-13T01-00-00.000Z.json', 'v1');
+    seedRecord(fs, 'E:/HOME/Runtime/save-control-versions/E/HOME/Other/notes/bar.md/2026-10-13T01-00-00.000Z.json', 'other');
+    seedRecord(fs, 'E:/HOME/Runtime/save-control-versions/gitee_/kb/note.md/2026-10-13T01-00-00.000Z.json', 'ext');
+
+    await migrateLegacyVersionRoot(fakePlugin({ vaultBase: 'E:/HOME/Vault', root: '' }));
+
+    expect(fs.files.get('E:/HOME/Runtime/Vault/save-control-versions/E/HOME/Vault/notes/foo.md/2026-10-13T01-00-00.000Z.json')).toContain('v1');
+    expect(fs.existsSync('E:/HOME/Runtime/save-control-versions/E/HOME/Vault')).toBe(false);
+    expect(fs.files.has('E:/HOME/Runtime/save-control-versions/E/HOME/Other/notes/bar.md/2026-10-13T01-00-00.000Z.json')).toBe(true);
+    expect(fs.files.has('E:/HOME/Runtime/save-control-versions/gitee_/kb/note.md/2026-10-13T01-00-00.000Z.json')).toBe(true);
+  });
+
+  it('leaves the shared root in place and merges into an existing per-vault target without overwriting', async () => {
+    const fs = makeFs();
+    __setFsForTest(fs);
+    seedRecord(fs, 'E:/HOME/Runtime/Vault/save-control-versions/E/HOME/Vault/notes/foo.md/2026-10-13T01-00-00.000Z.json', 'existing');
+    seedRecord(fs, 'E:/HOME/Runtime/save-control-versions/E/HOME/Vault/notes/foo.md/2026-10-13T01-00-00.000Z.json', 'legacy-old');
+    seedRecord(fs, 'E:/HOME/Runtime/save-control-versions/E/HOME/Vault/notes/foo.md/2026-10-13T03-00-00.000Z.json', 'legacy-new');
+
+    await migrateLegacyVersionRoot(fakePlugin({ vaultBase: 'E:/HOME/Vault', root: '' }));
+
+    expect(fs.files.get('E:/HOME/Runtime/Vault/save-control-versions/E/HOME/Vault/notes/foo.md/2026-10-13T01-00-00.000Z.json')).toContain('existing');
+    expect(fs.files.get('E:/HOME/Runtime/Vault/save-control-versions/E/HOME/Vault/notes/foo.md/2026-10-13T03-00-00.000Z.json')).toContain('legacy-new');
+    expect(fs.existsSync('E:/HOME/Runtime/save-control-versions/E/HOME/Vault')).toBe(false);
   });
 });

@@ -41,6 +41,7 @@ import {
   keyUnderRoot,
   getVersionRoot,
   migrateLegacySnapshots,
+  migrateLegacyVersionRoot,
   deleteSnapshotDirForFile,
   listSnapshotsForFile,
   listAllSnapshotFiles,
@@ -227,6 +228,7 @@ export class SaveControlPlugin extends Plugin {
     // 旧布局里的数据留在旧名字下。失败也不能炸掉模块加载——旧数据留在
     // 原地，下次启动重试。
     try {
+      await migrateLegacyVersionRoot(this);
       await migrateLegacySnapshots(this);
     } catch (e) {
       console.error("[save-control] 旧快照迁移失败（下次启动重试）", e);

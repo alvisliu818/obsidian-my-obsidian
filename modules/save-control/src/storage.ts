@@ -2,6 +2,7 @@ import { DataAdapter } from "obsidian";
 import { SaveControlPlugin } from "./main";
 import {
   DEFAULT_VERSION_ROOT,
+  defaultVersionRoot,
   deleteExternalSnapshot,
   listExternalSnapshots,
   moveDirFs,
@@ -815,12 +816,58 @@ export async function migrateLegacySnapshots(plugin: SaveControlPlugin): Promise
   }
 
   if (moved > 0 || failed > 0) {
-    const where = root === DEFAULT_VERSION_ROOT ? "默认根" : root;
+    const where = root === defaultVersionRoot(vaultBase) ? "默认根" : root;
     if (failed > 0) {
       console.warn(`[save-control] 旧快照迁移不完整：成功 ${moved}，失败 ${failed}（留在 ${legacyAbs}，下次启动重试）`);
     } else {
       console.log(`[save-control] 已把 ${moved} 个文件的旧快照迁到 ${where}`);
     }
+  }
+}
+
+/**
+ * 旧版共享默认根 E:/HOME/Runtime/save-control-versions → 按库隔离的新默认根
+ * E:/HOME/Runtime/<库名>/save-control-versions。
+ *
+ * 共享根里按绝对路径键混放了多个库及库外文件的快照，只能迁移属于当前库的
+ * 子树（absPathKey(vaultBase)），不能整棵搬走，否则会把别的库/外部快照
+ * 误搬进当前库。只在设置留空（使用默认根）时迁移。
+ */
+export async function migrateLegacyVersionRoot(plugin: SaveControlPlugin): Promise<void> {
+  if (isMobileStorage(plugin.app)) return;
+  const configured = String(plugin.settings.versionStorageFolder ?? "").trim();
+  if (configured) return;
+  const vaultBase = getVaultBase(plugin);
+  if (!vaultBase) return;
+  const norm = (p: string) => p.replace(/[\\/]+/g, "/").replace(/\/+$/, "");
+  const legacyRoot = norm(DEFAULT_VERSION_ROOT);
+  const targetRoot = norm(defaultVersionRoot(vaultBase));
+  if (!legacyRoot || legacyRoot === targetRoot) return;
+  const vaultKey = absPathKey(norm(vaultBase));
+  const src = `${legacyRoot}/${vaultKey}`;
+  const dst = `${targetRoot}/${vaultKey}`;
+  const fs = versionFsOf(plugin);
+  if (!(await fs.exists(src))) return;
+
+  try {
+    const ok = await moveDirFs(fs, src, dst);
+    if (!ok) {
+      console.warn(`[save-control] 旧版本目录迁移不完整：${src} → ${dst}（下次启动重试）`);
+      return;
+    }
+    // 自底向上清理共享根里搬空的父目录；根上还有其他库/外部快照时保留。
+    let cur = src.split("/").slice(0, -1).join("/");
+    while (cur && cur !== legacyRoot && cur.startsWith(legacyRoot + "/")) {
+      if ((await fs.listNames(cur)).length > 0) break;
+      await fs.removeTree(cur);
+      cur = cur.split("/").slice(0, -1).join("/");
+    }
+    if ((await fs.exists(legacyRoot)) && (await fs.listNames(legacyRoot)).length === 0) {
+      await fs.removeTree(legacyRoot);
+    }
+    console.log(`[save-control] 已把当前库旧版本目录迁到 ${dst}`);
+  } catch (e) {
+    console.warn("[save-control] 旧版本目录迁移失败（下次启动重试）", e);
   }
 }
 export async function writeTempVersionFile(

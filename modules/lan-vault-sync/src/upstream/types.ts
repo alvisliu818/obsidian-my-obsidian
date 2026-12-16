@@ -70,6 +70,14 @@ export interface LANSyncSettings {
   enableDebugLog: boolean;
   enableSyncLog: boolean;
   maxSyncLogEntries: number;
+  /**
+   * Root folder for LAN sync's own state/config files (`.lan-vault-sync`,
+   * `plugins/lan-vault-sync`, manual sync sidecars). Empty = desktop default
+   * `E:/HOME/Runtime/<vault name>` mirroring the vault-relative paths; an
+   * absolute path selects a custom out-of-vault folder; a relative path keeps
+   * them under that folder inside the vault. Mobile ignores absolute paths.
+   */
+  storageRoot?: string;
   /** Days old versions are kept in the version history (.lan-vault-sync/history). */
   historyKeepDays: number;
   /** Space the version history may take on a phone, in MB; 0 for no limit. */
@@ -101,6 +109,7 @@ export const DEFAULT_SETTINGS: LANSyncSettings = {
   enableDebugLog: false,
   enableSyncLog: true,
   maxSyncLogEntries: 500,
+  storageRoot: "",
   historyKeepDays: 30,
   historyMaxMB: 500,
   // A phone may not have room for a large file (or the memory to receive it

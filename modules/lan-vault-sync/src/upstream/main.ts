@@ -54,6 +54,15 @@ import { buildDiagnostics, diagnosticsFileName, DIAGNOSTICS_DIR } from "./diagno
 import { alertText, peerName } from "./diagnostics/health";
 import { ensureDirectory } from "./utils/path-utils";
 import { effectiveVaultId, isValidVaultId } from "./utils/vault-id";
+import {
+  configureLanStorage,
+  describeLanStorageTarget,
+  getLanStorageAdapter,
+  getLanStorageVault,
+  migrateLanStateBetween,
+  resolveLanStorageTarget,
+  validateLanStorageRoot,
+} from "./storage";
 
 function generateDeviceId(): string {
   const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -138,8 +147,21 @@ export default class LANSyncPlugin extends Plugin {
     // Sync state lives in the plugin's folder of the vault's config folder.
     setConfigDir(this.app.vault.configDir);
     installChunkedBinaryWrites(this.app.vault.adapter);
-    await copyLegacyState(this.app.vault.adapter);
     await this.loadSettings();
+    if (typeof this.settings.storageRoot !== "string") this.settings.storageRoot = "";
+
+    // Move LAN sync's own state/config files to the per-vault storage root
+    // (desktop default E:/HOME/Runtime/<vault name>) before any service
+    // touches them. Existing vault-local files are migrated once.
+    const storageTarget = configureLanStorage(this.app, this.settings, this.manifest.id);
+    await migrateLanStateBetween(
+      this.app,
+      this.manifest.id,
+      { mode: "vault", root: "", configured: "" },
+      storageTarget,
+    );
+    const storageVault = getLanStorageVault(this.app.vault);
+    await copyLegacyState(storageVault.adapter);
 
     // Ensure device has a unique ID
     if (!this.settings.deviceId) {
@@ -169,16 +191,16 @@ export default class LANSyncPlugin extends Plugin {
     setDebugEnabled(this.settings.enableDebugLog);
 
     // Initialize services
-    this.backupService = new ConflictBackupService(this.app.vault);
+    this.backupService = new ConflictBackupService(storageVault);
     this.syncLogService = new SyncLogService(
-      this.app.vault,
+      storageVault,
       this.settings,
       this.backupService,
     );
     await this.syncLogService.loadFromDisk();
-    this.external = new ExternalSyncService(this.app.vault, () => this.settings);
+    this.external = new ExternalSyncService(storageVault, () => this.settings);
     this.historyService = new SyncHistoryService({
-      vault: this.app.vault,
+      vault: storageVault,
       external: this.external,
       versionStore: () => this.coordinator?.versionStore ?? null,
     });
@@ -422,6 +444,41 @@ export default class LANSyncPlugin extends Plugin {
     setDebugEnabled(this.settings.enableDebugLog);
   }
 
+  /** Effective folder shown in settings (resolved default or configured). */
+  getEffectiveStorageRoot(): string {
+    return describeLanStorageTarget(
+      resolveLanStorageTarget(this.app.vault, this.settings.storageRoot ?? ""),
+    );
+  }
+
+  /**
+   * Change where LAN sync keeps its own state/config files. Existing state
+   * is migrated to the new location; the sync engine restarts if it was on.
+   */
+  async setStorageRoot(value: string): Promise<boolean> {
+    const checked = validateLanStorageRoot(this.app, value);
+    if (!checked.ok) {
+      new Notice(checked.error, 8000);
+      return false;
+    }
+    const next = checked.value;
+    const current = this.settings.storageRoot ?? "";
+    if (next === current) return true;
+
+    const running = !!this.coordinator;
+    if (running) await this.stopSync();
+    await this.historyService?.flush();
+    await this.syncLogService?.flush();
+
+    const oldTarget = resolveLanStorageTarget(this.app.vault, current);
+    this.settings.storageRoot = next;
+    const newTarget = configureLanStorage(this.app, this.settings, this.manifest.id);
+    await migrateLanStateBetween(this.app, this.manifest.id, oldTarget, newTarget);
+    await this.saveSettings();
+    if (running) await this.startSync();
+    return true;
+  }
+
   async addManualPeer(address: string): Promise<boolean> {
     const parsed = parsePeerAddress(address);
     if (!parsed) {
@@ -502,7 +559,7 @@ export default class LANSyncPlugin extends Plugin {
     if (running) await this.stopSync();
     this.settings.deviceId = generateDeviceId();
     await this.saveSettings();
-    const adapter = this.app.vault.adapter;
+    const adapter = getLanStorageAdapter(this.app.vault);
     for (const f of [FILE_INDEX_FILE, `${FILE_INDEX_FILE}.bak`, `${FILE_INDEX_FILE}.tmp`]) {
       if (await adapter.exists(f).catch(() => false)) await adapter.remove(f).catch(() => undefined);
     }
@@ -648,7 +705,7 @@ export default class LANSyncPlugin extends Plugin {
       await this.stopSync();
     }
 
-    this.coordinator = new SyncCoordinator(this.app.vault, this.settings, {
+    this.coordinator = new SyncCoordinator(getLanStorageVault(this.app.vault), this.settings, {
       backupService: this.backupService!,
       syncLogService: this.syncLogService!,
       workspace: this.app.workspace,
@@ -781,7 +838,7 @@ export default class LANSyncPlugin extends Plugin {
   /** The tree of files and folders the current settings let LAN Sync take. */
   async getSyncScopeTree(): Promise<SyncScopeTree> {
     return buildSyncScopeTree({
-      vault: this.app.vault,
+      vault: getLanStorageVault(this.app.vault),
       settings: this.settings,
       external: this.external,
     });
@@ -1270,7 +1327,7 @@ export default class LANSyncPlugin extends Plugin {
    * that works. The sync key is masked.
    */
   async exportDiagnostics(): Promise<string | null> {
-    const adapter = this.app.vault.adapter;
+    const adapter = getLanStorageAdapter(this.app.vault);
     const coordinator = this.coordinator;
     try {
       const log = await (coordinator?.eventLog ?? new EventLog(adapter)).readAll(5000);

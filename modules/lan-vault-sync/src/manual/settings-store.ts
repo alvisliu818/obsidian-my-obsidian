@@ -6,7 +6,7 @@
  * engine erasing the other's configuration.
  */
 
-import { normalizePath, type App } from "obsidian";
+import { normalizePath, type App, type DataAdapter } from "obsidian";
 import { getConfigDir } from "./compat";
 import {
   parseLanSyncSettings,
@@ -17,19 +17,22 @@ export const MANUAL_SETTINGS_FILE = "lan-sync-settings.json";
 
 export class LanManualSettingsStore {
   private readonly path: string;
+  private readonly adapter: DataAdapter;
 
   constructor(
     private readonly app: App,
     pluginId: string,
     file = MANUAL_SETTINGS_FILE,
+    adapter?: DataAdapter,
   ) {
+    this.adapter = adapter ?? app.vault.adapter;
     this.path = normalizePath(
       `${getConfigDir(app.vault)}/plugins/${pluginId}/${file}`,
     );
   }
 
   async load(): Promise<LanSyncSettings | null> {
-    const adapter = this.app.vault.adapter;
+    const adapter = this.adapter;
     if (!(await adapter.exists(this.path))) return null;
     try {
       const raw = await adapter.read(this.path);
@@ -40,7 +43,7 @@ export class LanManualSettingsStore {
   }
 
   async save(settings: LanSyncSettings): Promise<void> {
-    const adapter = this.app.vault.adapter;
+    const adapter = this.adapter;
     const parent = this.path.slice(0, this.path.lastIndexOf("/"));
     if (parent && !(await adapter.exists(parent))) {
       await adapter.mkdir(parent);

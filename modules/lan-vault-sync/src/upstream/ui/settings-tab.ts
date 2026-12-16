@@ -43,6 +43,12 @@ addStrings("en", {
   "set.externalMobilePlaceholder": "external",
   "set.historyOpen": "Open sync history",
   "set.historyOpenDesc": "Changes grouped by sync time, with added/modified/deleted files and before/after differences.",
+  "set.storageHeading": "Storage location",
+  "set.storageRoot": "LAN sync storage root",
+  "set.storageRootDesc": "Where LAN sync keeps .lan-vault-sync, plugin state and manual sync files. Empty = desktop default {path} (outside the vault, one folder per vault); absolute path = custom out-of-vault folder; relative path (e.g. . or .lan-sync-data) = inside the vault. Existing files are moved when changed.",
+  "set.storageRootPlaceholder": "Empty = E:\\HOME\\Runtime\\<vault name>",
+  "set.storageSave": "Save",
+  "set.storageRootSaved": "LAN sync storage location updated and files migrated.",
 });
 
 addStrings("zh", {
@@ -69,6 +75,12 @@ addStrings("zh", {
   "set.externalMobilePlaceholder": "external",
   "set.historyOpen": "打开同步历史",
   "set.historyOpenDesc": "按同步时间分组显示新增、修改、删除，以及修改前后的差异。",
+  "set.storageHeading": "存储位置",
+  "set.storageRoot": "局域网同步存储根目录",
+  "set.storageRootDesc": "局域网同步保存 .lan-vault-sync、插件状态和手动同步配置的位置。留空 = 桌面默认 {path}（库外，按库名隔离）；填绝对路径 = 自定义库外目录；填相对路径（如 . 或 .lan-sync-data）= 存到库内该目录。修改后会自动迁移现有文件。",
+  "set.storageRootPlaceholder": "留空 = E:\\HOME\\Runtime\\<库名>",
+  "set.storageSave": "保存",
+  "set.storageRootSaved": "已更新局域网同步存储位置并迁移文件。",
 });
 
 function makeCopyable(el: HTMLElement, getText: () => string): void {
@@ -486,6 +498,38 @@ export class LANSyncSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
             this.plugin.applyMaxFileSize();
           }
+        }),
+      );
+
+    // ─── Storage location ───────────────────────────────
+    new Setting(containerEl).setName(t("set.storageHeading")).setHeading();
+    let storageInput: { getValue(): string; setValue(v: string): unknown } | null = null;
+    const saveStorageRoot = async (): Promise<void> => {
+      const input = storageInput;
+      if (!input) return;
+      const ok = await this.plugin.setStorageRoot(input.getValue());
+      if (ok) {
+        new Notice(t("set.storageRootSaved"));
+        this.display();
+      } else {
+        input.setValue(this.plugin.settings.storageRoot ?? "");
+      }
+    };
+    new Setting(containerEl)
+      .setName(t("set.storageRoot"))
+      .setDesc(t("set.storageRootDesc", { path: this.plugin.getEffectiveStorageRoot() }))
+      .addText((text) => {
+        storageInput = text;
+        text
+          .setPlaceholder(t("set.storageRootPlaceholder"))
+          .setValue(this.plugin.settings.storageRoot ?? "");
+        text.inputEl.addEventListener("change", () => {
+          void saveStorageRoot();
+        });
+      })
+      .addButton((btn) =>
+        btn.setButtonText(t("set.storageSave")).onClick(() => {
+          void saveStorageRoot();
         }),
       );
 
