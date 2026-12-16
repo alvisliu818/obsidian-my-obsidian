@@ -14,6 +14,7 @@
 - Fork launcher-lifecycle commit: `955adab` (`Tie Tine Dev Fast to a job object so console and window close each other`)
 - Fork page-relative resources commit: `dcf5ac5` (`feat: resolve page-relative resource paths in embedded hosts`)
 - Fork assets-relative-path commit: `54c8129` (`fix: resolve assets/ paths relative to the owning page`)
+- Fork embedded-scroll-memory commit: `8a3475c` (`fix: skip scroll memory writes in Obsidian embed`)
 - License: AGPL-3.0-only; see `../tine-upstream/LICENSE` and the upstream README's licensing notes.
 
 The Tine source is a **build-time dependency**, not part of this repository's
@@ -28,7 +29,7 @@ The fork working tree contains the full Git-tracked source of Tine 0.10.0-beta.2
 `tests/`. Build products (`node_modules/`, `target/`, `dist/`, untracked
 `src-tauri/gen` outputs) are excluded.
 
-Six runtime files retain the integration patches required by the Obsidian
+Seven runtime files retain the integration patches required by the Obsidian
 iframe adapter; all other tracked frontend files match the base commit byte-for-byte:
 
 - `src/components/Page.tsx`
@@ -37,6 +38,7 @@ iframe adapter; all other tracked frontend files match the base commit byte-for-
 - `src/keybindings.ts`
 - `src/navSettings.ts`
 - `src/App.tsx` (skip Tine's background flush when `?host=obsidian`; the Obsidian save-control owns saving)
+- `src/scrollMemory.ts` (skip persisting `tine.scroll` into notes when `?host=obsidian`, so reading/scrolling/app switching never dirties a note in manual-save mode)
 
 The fork also carries the manual-save hold hook in
 `crates/tine-store/src/page_host/{mod,progress,binding_publication,conformance}.rs`
