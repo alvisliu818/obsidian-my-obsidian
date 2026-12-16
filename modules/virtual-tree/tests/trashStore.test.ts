@@ -148,6 +148,13 @@ describe('trash location', () => {
     expect(resolveTrashRoot(VAULT, 'D:\\Trash\\obsidian\\')).toBe('D:/Trash/obsidian');
     expect(pluginTrashRoot(VAULT, 'D:\\Trash\\obsidian')).toBe('D:/Trash/obsidian');
     expect(isObsidianTrashRoot(VAULT, 'D:\\Trash\\obsidian')).toBe(false);
+    // 旧共享回收站位置按库迁到 E:/HOME/Runtime/<库名>/.vt，不再落到 Runtime 根。
+    expect(resolveTrashRoot(VAULT, 'E:\\HOME\\Runtime\\.vt')).toBe(
+      'E:/HOME/Runtime/Vault/.vt',
+    );
+    expect(resolveTrashRoot('E:\\HOME\\BaiduSyncdisk', 'E:/HOME/Runtime/.vt/')).toBe(
+      'E:/HOME/Runtime/BaiduSyncdisk/.vt',
+    );
   });
 
   it('resolves a relative trash dir under the vault', () => {

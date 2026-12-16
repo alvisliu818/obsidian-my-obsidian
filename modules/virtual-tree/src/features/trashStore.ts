@@ -24,6 +24,15 @@
  */
 
 import { baseOf, dirOf } from './extFs';
+import { vaultRuntimeRoot } from '../../../shared/vaultRuntime';
+
+/** 旧版共享回收站位置；现在视为未配置，迁移到 E:/HOME/Runtime/<库名>/.vt。 */
+export const LEGACY_SHARED_TRASH_ROOT = 'E:/HOME/Runtime/.vt';
+
+export function isLegacySharedTrashPath(configured?: string): boolean {
+	const raw = (configured ?? '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+	return raw.toLowerCase() === LEGACY_SHARED_TRASH_ROOT.toLowerCase();
+}
 
 export type TrashMode = 'plugin' | 'system';
 
@@ -84,10 +93,14 @@ export function obsidianTrashRoot(vaultBase: string): string {
   return trimTrailing(toSlashes(vaultBase)) + '/.trash';
 }
 
-/** 设置里的「回收站位置」→ 实际根目录。留空 = Obsidian 的 .trash。 */
+/** 设置里的「回收站位置」→ 实际根目录。留空 = Obsidian 的 .trash；旧共享 Runtime/.vt 迁移到按库目录。 */
 export function resolveTrashRoot(vaultBase: string, configured?: string): string {
   const raw = (configured ?? '').trim();
   if (!raw) return obsidianTrashRoot(vaultBase);
+  if (isLegacySharedTrashPath(raw)) {
+    const base = trimTrailing(toSlashes(vaultBase));
+    return base ? `${vaultRuntimeRoot(vaultBase)}/.vt` : trimTrailing(toSlashes(raw));
+  }
   const absolute = /^[A-Za-z]:[\\/]/.test(raw) || raw.startsWith('\\\\') || raw.startsWith('/');
   return trimTrailing(toSlashes(absolute ? raw : trimTrailing(toSlashes(vaultBase)) + '/' + raw));
 }
