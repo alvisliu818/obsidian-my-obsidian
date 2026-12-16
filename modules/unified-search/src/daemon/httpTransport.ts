@@ -447,9 +447,13 @@ export class HttpTransport {
   // RPC
   // ------------------------------------------------------------------
 
-  async call<T = unknown>(op: string, extra: Record<string, unknown> = {}): Promise<T> {
+  async call<T = unknown>(
+    op: string,
+    extra: Record<string, unknown> = {},
+    timeoutMs?: number,
+  ): Promise<T> {
     if (!this.token) throw new Error('kernel transport not started');
-    const timeout = OP_TIMEOUT_MS[op] ?? 60_000;
+    const timeout = timeoutMs ?? OP_TIMEOUT_MS[op] ?? 60_000;
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), timeout);
     try {

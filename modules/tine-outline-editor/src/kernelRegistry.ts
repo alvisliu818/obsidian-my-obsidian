@@ -29,7 +29,7 @@ export function emitKernelEvent(event: Record<string, unknown>): void {
 export async function kernelCall(
   op: string,
   args: Record<string, unknown> = {},
-  timeoutMs = 30_000,
+  timeoutMs = 60_000,
 ): Promise<Record<string, unknown>> {
   if (!provider) throw new Error("内核未注册");
   const kernel = await provider();

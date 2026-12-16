@@ -4,7 +4,9 @@
 //! 只绑 127.0.0.1，全端点校验 `X-Kernel-Token`；discovery 文件写到 db 同目录。
 //! 请求/应答走 `POST /api/:op`，事件走 `GET /events`（SSE，chunked）。
 //! 这里不引 HTTP 框架：客户端只有 Obsidian 自己，端点固定，手写解析比拉
-//! hyper/axum 更省依赖，也便于把 `Connection: close` 语义钉死。
+//! hyper/axum 更省依赖。普通 RPC 按 HTTP/1.1 keep-alive 复用连接，避免高频
+//! 请求把 Windows 的回环端口和套接字缓冲区耗尽（ERR_NO_BUFFER_SPACE /
+//! ERR_CONNECTION_TIMED_OUT / Failed to fetch）。
 
 use crate::index_db::IndexDb;
 use crate::index_write::IndexWriter;
@@ -539,114 +541,148 @@ fn serve_connection(
     shutdown: &Arc<AtomicBool>,
     last_activity: &Arc<AtomicU64>,
 ) -> Result<(), String> {
-    last_activity.store(now_ms(), Ordering::SeqCst);
+    let _ = stream.set_nodelay(true);
+    // Keep-alive 空闲连接 60s 后自动断开，避免长期占着线程/描述符。
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     let mut reader = BufReader::new(
         stream
             .try_clone()
             .map_err(|error| format!("clone: {error}"))?,
     );
-    let mut request_line = String::new();
-    reader
-        .read_line(&mut request_line)
-        .map_err(|error| format!("request line: {error}"))?;
-    let mut parts = request_line.split_whitespace();
-    let method = parts.next().unwrap_or_default().to_string();
-    let path = parts.next().unwrap_or("/").to_string();
-    let mut headers = HashMap::<String, String>::new();
     loop {
-        let mut line = String::new();
-        reader
-            .read_line(&mut line)
-            .map_err(|error| format!("header: {error}"))?;
-        let trimmed = line.trim_end_matches(['\r', '\n']);
-        if trimmed.is_empty() {
-            break;
+        let mut request_line = String::new();
+        let read = match reader.read_line(&mut request_line) {
+            Ok(0) => return Ok(()),
+            Ok(read) => read,
+            // 空闲超时或客户端直接断开：静默关连接，不刷错误日志。
+            Err(_) => return Ok(()),
+        };
+        if read == 0 {
+            return Ok(());
         }
-        if let Some((name, value)) = trimmed.split_once(':') {
-            headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
-        }
-    }
-    let body = read_body(&mut reader, &headers)?;
-
-    if method == "OPTIONS" {
-        return respond_empty(&mut stream, 204);
-    }
-    if headers.get("x-kernel-token").map(String::as_str) != Some(token) {
-        return respond_json(
-            &mut stream,
-            401,
-            &json!({"ok": false, "error": "unauthorized"}),
-        );
-    }
-
-    let path_only = path.split('?').next().unwrap_or("/").trim_end_matches('/');
-    match (method.as_str(), path_only) {
-        ("GET", "/ping") => {
-            let mut payload = info.json();
-            if let Some(object) = payload.as_object_mut() {
-                object.insert(
-                    "uptimeMs".into(),
-                    json!(now_ms().saturating_sub(info.started_at)),
-                );
+        last_activity.store(now_ms(), Ordering::SeqCst);
+        let mut parts = request_line.split_whitespace();
+        let method = parts.next().unwrap_or_default().to_string();
+        let path = parts.next().unwrap_or("/").to_string();
+        let mut headers = HashMap::<String, String>::new();
+        loop {
+            let mut line = String::new();
+            let n = reader
+                .read_line(&mut line)
+                .map_err(|error| format!("header: {error}"))?;
+            if n == 0 {
+                return Ok(());
             }
-            respond_json(&mut stream, 200, &payload)
+            let trimmed = line.trim_end_matches(['\r', '\n']);
+            if trimmed.is_empty() {
+                break;
+            }
+            if let Some((name, value)) = trimmed.split_once(':') {
+                headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
+            }
         }
-        ("GET", "/events") => open_sse(stream, clients, info),
-        ("POST", "/shutdown") => {
+        let close_after = headers
+            .get("connection")
+            .map(|value| value.to_ascii_lowercase().contains("close"))
+            .unwrap_or(false);
+        let body = read_body(&mut reader, &headers)?;
+
+        if method == "OPTIONS" {
+            respond_empty(&mut stream, 204)?;
+        } else if headers.get("x-kernel-token").map(String::as_str) != Some(token) {
             respond_json(
                 &mut stream,
-                200,
-                &json!({"ok": true, "data": {"closing": true}}),
+                401,
+                &json!({"ok": false, "error": "unauthorized"}),
             )?;
-            shutdown.store(true, Ordering::SeqCst);
-            Ok(())
-        }
-        ("POST", path) if path.starts_with("/api/") => {
-            let op = percent_decode(&path[5..]);
-            let body: Value = if body.trim().is_empty() {
-                json!({})
-            } else {
-                match serde_json::from_str(&body) {
-                    Ok(value) => value,
-                    Err(error) => {
-                        return respond_json(
+        } else {
+            let path_only = path.split('?').next().unwrap_or("/").trim_end_matches('/');
+            match (method.as_str(), path_only) {
+                ("GET", "/ping") => {
+                    let mut payload = info.json();
+                    if let Some(object) = payload.as_object_mut() {
+                        object.insert(
+                            "uptimeMs".into(),
+                            json!(now_ms().saturating_sub(info.started_at)),
+                        );
+                    }
+                    respond_json(&mut stream, 200, &payload)?;
+                }
+                // SSE 是长连接流：移交 stream 后这个线程就退出，不再复用。
+                ("GET", "/events") => return open_sse(stream, clients, info),
+                ("POST", "/shutdown") => {
+                    respond_json(
+                        &mut stream,
+                        200,
+                        &json!({"ok": true, "data": {"closing": true}}),
+                    )?;
+                    shutdown.store(true, Ordering::SeqCst);
+                    return Ok(());
+                }
+                ("POST", path) if path.starts_with("/api/") => {
+                    let op = percent_decode(&path[5..]);
+                    let body: Value = if body.trim().is_empty() {
+                        json!({})
+                    } else {
+                        match serde_json::from_str(&body) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                respond_json(
+                                    &mut stream,
+                                    400,
+                                    &json!({"ok": false, "error": format!("bad json: {error}")}),
+                                )?;
+                                if close_after {
+                                    return Ok(());
+                                }
+                                continue;
+                            }
+                        }
+                    };
+                    if !body.is_object() {
+                        respond_json(
                             &mut stream,
                             400,
-                            &json!({"ok": false, "error": format!("bad json: {error}")}),
-                        );
+                            &json!({"ok": false, "error": "body must be an object"}),
+                        )?;
+                    } else {
+                        match handler(&op, &body) {
+                            Ok((data, event)) => {
+                                respond_json(&mut stream, 200, &json!({"ok": true, "data": data}))?;
+                                if let Some(event) = event {
+                                    broadcast_raw(
+                                        clients,
+                                        format!(
+                                            "data: {}\n\n",
+                                            serde_json::to_string(&event).unwrap_or_else(|_| "null".into())
+                                        )
+                                        .as_bytes(),
+                                    );
+                                }
+                            }
+                            Err(error) => {
+                                respond_json(
+                                    &mut stream,
+                                    200,
+                                    &json!({"ok": false, "error": error}),
+                                )?;
+                            }
+                        }
                     }
                 }
-            };
-            if !body.is_object() {
-                return respond_json(
-                    &mut stream,
-                    400,
-                    &json!({"ok": false, "error": "body must be an object"}),
-                );
-            }
-            match handler(&op, &body) {
-                Ok((data, event)) => {
-                    respond_json(&mut stream, 200, &json!({"ok": true, "data": data}))?;
-                    if let Some(event) = event {
-                        broadcast_raw(
-                            clients,
-                            format!(
-                                "data: {}\n\n",
-                                serde_json::to_string(&event).unwrap_or_else(|_| "null".into())
-                            )
-                            .as_bytes(),
-                        );
-                    }
-                    Ok(())
+                _ => {
+                    respond_json(
+                        &mut stream,
+                        404,
+                        &json!({"ok": false, "error": "not found"}),
+                    )?;
                 }
-                Err(error) => respond_json(&mut stream, 200, &json!({"ok": false, "error": error})),
             }
         }
-        _ => respond_json(
-            &mut stream,
-            404,
-            &json!({"ok": false, "error": "not found"}),
-        ),
+        if close_after {
+            return Ok(());
+        }
     }
 }
 
@@ -748,7 +784,7 @@ fn respond_json(stream: &mut TcpStream, status: u16, payload: &Value) -> Result<
         "HTTP/1.1 {status} {reason}\r\n\
          Content-Type: application/json; charset=utf-8\r\n\
          Content-Length: {}\r\n\
-         Connection: close\r\n\
+         Connection: keep-alive\r\n\
          Access-Control-Allow-Origin: *\r\n\
          Access-Control-Allow-Headers: content-type, x-kernel-token\r\n\
          Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
@@ -773,7 +809,7 @@ fn respond_empty(stream: &mut TcpStream, status: u16) -> Result<(), String> {
          Access-Control-Allow-Headers: content-type, x-kernel-token\r\n\
          Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
          Content-Length: 0\r\n\
-         Connection: close\r\n\
+         Connection: keep-alive\r\n\
          \r\n"
     );
     stream

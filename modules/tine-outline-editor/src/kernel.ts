@@ -109,10 +109,10 @@ export class TineKernel {
     return () => this.listeners.delete(callback);
   }
 
-  async call(op: string, args: Record<string, unknown> = {}, _timeoutMs = 10_000): Promise<KernelReply> {
+  async call(op: string, args: Record<string, unknown> = {}, timeoutMs = 60_000): Promise<KernelReply> {
     if (!this.http) return { ok: false, error: this.lastError || "内核未启动" };
     try {
-      const data = await this.http.call<Record<string, unknown>>(`tine.${op}`, args);
+      const data = await this.http.call<Record<string, unknown>>(`tine.${op}`, args, timeoutMs);
       return data && typeof data === 'object' ? (data as KernelReply) : { ok: false, error: `${op} 无回包` };
     } catch (error) {
       this.lastError = String((error as Error)?.message ?? error);

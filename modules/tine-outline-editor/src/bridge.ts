@@ -22,6 +22,39 @@ import { kernelCall, onKernelEvent } from "./kernelRegistry";
 import { normalizeShortcutCatalog, normalizeShortcutOverrides, type TineShortcutBinding, type TineShortcutCatalogRow } from "./shortcutCatalog";
 import { renderNewNoteTemplateText } from "../../shared/newNoteTemplate";
 
+/** 回环 HTTP 偶发被系统/浏览器网络栈掐断（Failed to fetch、连接超时）。 */
+function isTransientKernelNetError(error: unknown): boolean {
+  const message = String((error as Error)?.message ?? error ?? "").toLowerCase();
+  return (
+    message.includes("failed to fetch") ||
+    message.includes("load failed") ||
+    message.includes("networkerror") ||
+    message.includes("err_connection") ||
+    message.includes("err_no_buffer_space") ||
+    message.includes("socket")
+  );
+}
+
+/** 只用于幂等/可重入的宿主查询，网络抖动时短暂退避重试。 */
+async function kernelCallRetry(
+  op: string,
+  args: Record<string, unknown>,
+  timeoutMs: number,
+  attempts = 3,
+): Promise<Record<string, unknown>> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await kernelCall(op, args, timeoutMs);
+    } catch (error) {
+      lastError = error;
+      if (!isTransientKernelNetError(error) || attempt === attempts - 1) throw error;
+      await new Promise((resolve) => window.setTimeout(resolve, 120 * (attempt + 1)));
+    }
+  }
+  throw lastError;
+}
+
 /** 页面属性 `tine-link-paths` 的两个圆点动作与存在性检查。 */
 export interface BridgeBlockLinkHost {
 	state(paths: string[]): Promise<unknown>;
@@ -679,7 +712,7 @@ export class TineBridge {
     const session = this.windowReloadedResult?.session;
     if (session === undefined || session === null) return;
     try {
-      const reply = await kernelCall("host.owed", { session, paths: null }, 15_000);
+      const reply = await kernelCallRetry("host.owed", { session, paths: null }, 15_000, 2);
       if (this.disposed) return;
       // null：会话不匹配/宿主已停；保持现状，等下一次事件再核。
       if (!Array.isArray(reply.json)) return;
@@ -725,11 +758,51 @@ export class TineBridge {
     // 提交的输入（Ctrl+S 紧跟打字时）。
     this.applyHold();
     this.armOwnWrite(this.dirtyKeys);
+    const openedKeys = [...this.openedPages.keys()];
+    let frontendSettled = false;
+    const frontendPromise = this.callFrontend<boolean>("document.flush", undefined, 60_000)
+      .then((ok) => {
+        frontendSettled = true;
+        return ok === true;
+      })
+      .catch((error) => {
+        frontendSettled = true;
+        this.timing(`document.flush failed ${String((error as Error)?.message ?? error)}`);
+        return false;
+      });
+    // 前端 iframe 被重页面/渲染或别的长任务占住时，document.flush 会几十秒不
+    // 回包。宿主不能一直等：先给前端 1.5s 发掉防抖输入，然后把 PageHost 里
+    // 已有的未落盘缓冲直接写出去（不依赖 iframe 主线程的应答）。
+    const slow = await Promise.race([
+      frontendPromise.then(() => false),
+      new Promise<boolean>((resolve) => window.setTimeout(() => resolve(true), 1500)),
+    ]);
     let flushed = false;
-    try {
-      flushed = (await this.callFrontend<boolean>("document.flush", undefined, 60_000)) === true;
-    } catch (error) {
-      this.timing(`document.flush failed ${String((error as Error)?.message ?? error)}`);
+    if (slow) {
+      this.timing("document.flush slow; direct host save");
+      const direct = await this.saveDirtyDirect(openedKeys);
+      if (direct) {
+        flushed = true;
+        // 前端的 flushAll 稍后仍可能完成并提交最后几百毫秒的输入；让它跑完
+        // 即可，不再阻塞当前保存调用。attach catch 防止未处理拒绝。
+        void frontendPromise.then((ok) => {
+          if (!ok && !frontendSettled) {
+            this.timing("document.flush late failure");
+          } else if (ok) {
+            void this.refreshDirty();
+          }
+        });
+      } else if (this.dirtyKeys.size === 0 && openedKeys.length === 0) {
+        // 宿主侧没有可写缓冲（例如尚未收到任何 page-mail）：只能等前端。
+        flushed = await frontendPromise;
+      } else {
+        flushed = await frontendPromise;
+      }
+    } else {
+      flushed = await frontendPromise;
+      if (!flushed && (this.dirtyKeys.size > 0 || openedKeys.length > 0)) {
+        flushed = await this.saveDirtyDirect(openedKeys);
+      }
     }
     if (wasEmpty && this.dirtyKeys.size === 0) return flushed;
     // 发布/索引可能比 flushAll 应答晚一点；轮询到 owed 清空（最多 1s）。
@@ -739,6 +812,44 @@ export class TineBridge {
       await new Promise((resolve) => window.setTimeout(resolve, 50));
     }
     return flushed && this.dirtyKeys.size === 0;
+  }
+
+  /** 不依赖 iframe 应答：直接让内核 PageHost 落盘并等 owed 清空。 */
+  private async saveDirtyDirect(extraPaths: string[]): Promise<boolean> {
+    const session = this.windowReloadedResult?.session ?? 0;
+    const keys = new Set<string>();
+    for (const raw of [...this.dirtyKeys, ...extraPaths]) {
+      const path = raw?.replace(/\\/g, "/");
+      if (!path) continue;
+      keys.add(this.openedPages.get(path)?.key ?? path);
+    }
+    if (keys.size === 0) return false;
+    const list = [...keys];
+    this.armOwnWrite(list);
+    try {
+      await kernelCallRetry("host.saveNow", { session, keys: list }, 30_000, 2);
+      for (let i = 0; i < 120; i += 1) {
+        const reply = await kernelCallRetry("host.owed", { session, paths: list }, 15_000, 2);
+        if (Array.isArray(reply.json) && reply.json.length === 0) {
+          await this.refreshDirty();
+          this.timing(`document.flush direct saved keys=${list.length}`);
+          return true;
+        }
+        // session 不匹配：这些页面已不属于当前窗口。
+        if (reply.json === null) {
+          await this.refreshDirty();
+          return true;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 50));
+      }
+      this.timing(`document.flush direct timeout keys=${list.length}`);
+      return false;
+    } catch (error) {
+      this.timing(
+        `document.flush direct failed ${String((error as Error)?.message ?? error)}`,
+      );
+      return false;
+    }
   }
 
   /** 内核即将写这些页：先在 modify 监听里挂上回声抑制窗口。 */
@@ -1098,12 +1209,13 @@ export class TineBridge {
     const key = opened?.key ?? path;
     const session = opened?.session ?? this.windowReloadedResult?.session ?? 0;
     try {
-      await kernelCall("host.saveNow", { session, keys: [key] }, 60_000);
+      await kernelCallRetry("host.saveNow", { session, keys: [key] }, 30_000, 2);
       for (let i = 0; i < 40; i++) {
-        const reply = (await kernelCall(
+        const reply = (await kernelCallRetry(
           "host.owed",
           { session, paths: [key] },
-          60_000,
+          15_000,
+          2,
         )) as { json?: unknown };
         if (Array.isArray(reply.json) && reply.json.length === 0) {
           await this.refreshDirty();
@@ -1814,14 +1926,17 @@ export class TineBridge {
           boundMs: number;
           departure: boolean;
         };
-        const reply = await kernelCall("host.wait", p, 60_000);
+        const reply = await kernelCallRetry("host.wait", p, 20_000, 3);
         return reply.json;
       }
       case "page.saveNow": {
         const p = payload as { session: number; keys: string[] };
         this.armOwnWrite(p.keys ?? []);
-        await kernelCall("host.saveNow", p, 60_000);
-        this.scheduleDirtyRefresh(30);
+        try {
+          await kernelCallRetry("host.saveNow", p, 30_000, 2);
+        } finally {
+          this.scheduleDirtyRefresh(30);
+        }
         return null;
       }
       case "save.commit": {
@@ -1831,7 +1946,7 @@ export class TineBridge {
       }
       case "page.owed": {
         const p = payload as { session: number; paths: string[] | null };
-        const reply = await kernelCall("host.owed", p, 60_000);
+        const reply = await kernelCallRetry("host.owed", p, 15_000, 2);
         return reply.json;
       }
       case "page.draftsRetry": {
