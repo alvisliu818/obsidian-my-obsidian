@@ -5,7 +5,9 @@ export type NodeWindow = Window & { require?: (moduleName: string) => unknown };
 
 /** Whether Node.js modules can be loaded: the desktop app, not a phone or tablet. */
 export function canUseNodeRuntime(): boolean {
-  return Platform.isDesktopApp && typeof (window as NodeWindow).require === 'function';
+  return Platform.isDesktopApp
+    && typeof window !== 'undefined'
+    && typeof (window as NodeWindow).require === 'function';
 }
 
 export function supportsIncomingConnections(): boolean {

@@ -152,6 +152,8 @@ export interface TinePluginData {
 	kernelAutostart?: boolean;
 	/** Tine 编辑器偏好（拼写检查、预览延迟、复制/补全行为等）。 */
 	tineEditor?: Partial<TineEditorPrefs>;
+	/** Tine 里点击页链接的打开方式：新标签页（默认）或当前标签页跳转。 */
+	linkOpenMode?: "newTab" | "currentTab";
 	/** 模块设置里选的日记日期格式；对应内核 :journal/page-title-format。 */
 	journalTitleFormat?: string;
 	/** 首次升级时是否已经给内核补过默认日期格式（避免每次启动覆盖用户设置）。 */
@@ -1544,6 +1546,46 @@ export default class TineOutlinePlugin extends Plugin {
 		this.app.workspace.setActiveLeaf(leaf, { focus: true });
 	}
 
+	/** 设置页/Tine 里点链接：新标签页打开还是在原标签页跳转（Ctrl 等修饰键始终新标签）。 */
+	linkOpensInNewTab(explicitNewTab = false): boolean {
+		if (explicitNewTab) return true;
+		return (this.settings.linkOpenMode ?? "newTab") !== "currentTab";
+	}
+
+	/** 当前正在显示 Tine 的叶子（优先活动叶），用于原标签页跳转。 */
+	activeTineLeaf(): WorkspaceLeaf | null {
+		const active = this.app.workspace.activeLeaf;
+		if (active?.view instanceof TineOutlineView) return active;
+		return this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)[0] ?? null;
+	}
+
+	/**
+	 * 打开 Tine 里点到的链接目标（Markdown 进 Tine，其他文件走 Obsidian 原生视图）。
+	 * newTab 由 `linkOpensInNewTab` 结合设置与修饰键算出。
+	 */
+	async openLinkedFile(file: TFile, newTab: boolean): Promise<void> {
+		if (!MARKDOWN.test(file.path)) {
+			const leaf = newTab
+				? this.app.workspace.getLeaf("tab")
+				: this.activeTineLeaf() ?? this.app.workspace.getLeaf(false);
+			await leaf.openFile(file);
+			this.app.workspace.setActiveLeaf(leaf, { focus: true });
+			if (newTab) this.app.workspace.revealLeaf(leaf);
+			return;
+		}
+		if (newTab) {
+			await this.openFile(file, true);
+			return;
+		}
+		const leaf = this.activeTineLeaf();
+		if (leaf) {
+			await this.openFileIn(leaf, file);
+			this.app.workspace.revealLeaf(leaf);
+			return;
+		}
+		await this.openFile(file, false);
+	}
+
 	// -------------------------------------------------------- 块链接文件
 
 	/** `.tinelink` 被打开：登记位置，再把同一枚叶子跳到目标页。 */
@@ -2020,6 +2062,46 @@ export default class TineOutlinePlugin extends Plugin {
 		}
 	}
 
+	/** Drop Tine's launch checkpoint when the plugin or kernel binary changed.
+	 *  Otherwise pages unchanged on disk keep being served from the old parser's
+	 *  checkpoint (e.g. links inside YAML frontmatter never reach the graph). */
+	private invalidateKernelCacheOnBinaryChange(): void {
+		try {
+			const req = (window as unknown as { require: (id: string) => unknown }).require;
+			const fs = req("fs") as {
+				existsSync: (p: string) => boolean;
+				readFileSync: (p: string, encoding: string) => string;
+				writeFileSync: (p: string, data: string) => void;
+				unlinkSync: (p: string) => void;
+				mkdirSync: (p: string, opts: { recursive: boolean }) => void;
+				statSync: (p: string) => { size: number; mtimeMs: number };
+			};
+			const path = req("path") as { join: (...parts: string[]) => string };
+			const dir = this.kernelCacheDir();
+			if (!dir) return;
+			const binary = `${this.kernelDir()}/tine-kernel.exe`;
+			const stat = fs.statSync(binary);
+			const stamp = `${this.manifest.version}:${stat.size}:${Math.round(stat.mtimeMs)}`;
+			const stampFile = path.join(dir, "kernel-stamp.txt");
+			let previous = "";
+			try {
+				previous = fs.readFileSync(stampFile, "utf8");
+			} catch {
+				/* first run for this cache dir */
+			}
+			if (previous === stamp) return;
+			try {
+				fs.unlinkSync(path.join(dir, "launch-checkpoint.bin"));
+			} catch {
+				/* absent checkpoint is fine */
+			}
+			fs.mkdirSync(dir, { recursive: true });
+			fs.writeFileSync(stampFile, stamp);
+		} catch {
+			/* non-Node runtimes keep their own cache */
+		}
+	}
+
 	/**
 	 * 常驻内核：整个插件生命周期只拉起一个进程，图就活在这个进程里，
 	 * 之后换页、重开标签都不再重建图。失败不缓存，下次调用会重试。
@@ -2027,6 +2109,7 @@ export default class TineOutlinePlugin extends Plugin {
 	async ensureKernel(): Promise<TineKernel> {
 		if (this.kernelHost) return this.kernelHost;
 		if (this.kernelOpening) return this.kernelOpening;
+		this.invalidateKernelCacheOnBinaryChange();
 		const binary = `${this.kernelDir()}/tine-kernel.exe`;
 		const vaultRoot = ((this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? "").replace(/\\/g, "/");
 		const dbPath = resolveTineIndexDb(this.app);

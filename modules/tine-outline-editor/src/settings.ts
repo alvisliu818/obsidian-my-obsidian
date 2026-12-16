@@ -141,6 +141,23 @@ export class TineOutlineSettingTab extends PluginSettingTab {
 			});
 
 		new Setting(containerEl)
+			.setName("Tine 里点击链接的打开方式")
+			.setDesc(
+				"选择在 Tine 里点击页面链接时：在新标签页打开（默认），或在原标签页跳转。" +
+					"按住 Ctrl/Cmd/Shift 点击或鼠标中键始终在新标签页打开。原标签页跳转会记录导航历史，可用标签页头部的 ← 后退。",
+			)
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption("newTab", "新标签页打开")
+					.addOption("currentTab", "原标签页跳转（支持后退）")
+					.setValue(this.tine.settings.linkOpenMode === "currentTab" ? "currentTab" : "newTab")
+					.onChange(async (value) => {
+						this.tine.settings.linkOpenMode = value === "currentTab" ? "currentTab" : "newTab";
+						await this.tine.saveSettings();
+					}),
+			);
+
+		new Setting(containerEl)
 			.setName("页面属性与 YAML frontmatter 双向同步")
 			.setDesc(
 				"打开后，笔记的 YAML 属性会显示成 Tine 的页面属性（页面顶部那一行 key: value），"

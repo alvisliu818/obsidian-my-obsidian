@@ -691,14 +691,17 @@ export class TineEditorHost {
       onDirtyChange: () => this.plugin.tineDirtyChanged(),
       onPagesSaved: (changes) => this.plugin.noteTinePagesSaved(changes),
       onEditorPrefsChange: (patch) => { void this.plugin.updateEditorPrefs(patch); },
+      linkOpensInNewTab: (explicit) => this.plugin.linkOpensInNewTab(explicit),
+      openLinkedFile: (file, newTab) => this.plugin.openLinkedFile(file, newTab),
+      currentTinePath: () => this.owner?.path ?? "",
       journalTitleFormat: () => this.plugin.journalTitleFormat(),
       initialPages: () => this.plugin.openTinePaths(),
       links: {
         index: () => this.plugin.treeLinks.dto(),
-        open: (name, newTab) => {
+        open: (name, options) => {
           const owner = this.owner;
           return this.plugin.treeLinks.open(name, {
-            newTab,
+            newTab: options?.newTab === true,
             leaf: owner?.leaf,
             sourcePath: owner?.path ?? "",
           });

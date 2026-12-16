@@ -54,6 +54,12 @@ export interface LANSyncSettings {
    */
   mobileExternalFolder: string;
   manualPeers: string[]; // "ip:port" list
+  /**
+   * Phone-side automatic hotspot/network switching (default on): when the
+   * saved desktop address is unreachable, scan the current LAN subnet for the
+   * LAN Sync server and switch to it instead of showing "cannot reach".
+   */
+  autoNetworkSwitch?: boolean;
   /** Shared pairing key; only devices with the same key can connect. */
   syncKey: string;
   /**
@@ -89,6 +95,7 @@ export const DEFAULT_SETTINGS: LANSyncSettings = {
   externalRoots: [],
   mobileExternalFolder: "external",
   manualPeers: [],
+  autoNetworkSwitch: true,
   syncKey: "",
   vaultId: "",
   enableDebugLog: false,

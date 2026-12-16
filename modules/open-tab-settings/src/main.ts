@@ -548,12 +548,13 @@ export default class OpenTabSettingsPlugin extends Plugin {
         for (const container of document.querySelectorAll(MAIN_TAB_CONTAINER_SELECTOR)) {
             if (this.watchedTabContainers.has(container)) continue;
             this.watchedTabContainers.add(container);
+            // 只盯标题/图标等内容增删，不盯 class：切换活动标签会改
+            // is-active 类，若因此重测，活动标签的关闭按钮会把宽度重新算成
+            // 另一套值，标签就随点击来回「抖动」（2026-12-16 用户）。
             this.tabWidthObserver.observe(container, {
                 childList: true,
                 subtree: true,
                 characterData: true,
-                attributes: true,
-                attributeFilter: ['class'],
             });
         }
     }
@@ -626,10 +627,26 @@ export default class OpenTabSettingsPlugin extends Plugin {
                 const keyframes = effect?.getKeyframes?.() ?? [];
                 if (keyframes.some((k: Keyframe) => 'width' in k || 'height' in k)) animation.cancel();
             }
+            // 活动标签才显示关闭按钮；测量时把它也算进去，这样激活/失活
+            // 两种状态的宽度一致，不会一点击标签大小就跳一下。
+            const close = header.querySelector<HTMLElement>('.workspace-tab-header-inner-close-button');
+            const closeStyle = close?.getAttribute('style') ?? null;
+            if (close && getComputedStyle(close).display === 'none') {
+                close.style.display = 'flex';
+                close.style.visibility = 'hidden';
+            }
+            header.style.flex = '0 0 auto';
             header.style.width = 'max-content';
             header.style.minWidth = 'max-content';
             header.style.maxWidth = 'none';
-            const natural = Math.ceil(header.scrollWidth);
+            // 只认布局盒子的宽度。不能带上 scrollWidth：Obsidian 的 tab header
+            // 在 max-content 下仍有 20px 的滚动溢出，会把宽度多算出一个关闭
+            // 按钮，既显胖，又让重新测量时出现 176↔174 的来回抖动。
+            const natural = Math.ceil(header.getBoundingClientRect().width);
+            if (close) {
+                if (closeStyle === null) close.removeAttribute('style');
+                else close.setAttribute('style', closeStyle);
+            }
             const width = max > 0 ? Math.min(natural, max) : natural;
             header.style.width = `${width}px`;
             header.style.minWidth = '0';

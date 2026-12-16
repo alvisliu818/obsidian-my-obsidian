@@ -613,6 +613,11 @@ export default class LANSyncPlugin extends Plugin {
     this.coordinator?.updateAllowedExtensions(this.settings.allowedExtensions);
   }
 
+  /** Push an edited hotspot auto-switch toggle to the running sync service. */
+  applyAutoNetworkSwitch(): void {
+    this.coordinator?.applyAutoNetworkSwitch(this.settings.autoNetworkSwitch !== false);
+  }
+
   /**
    * Whether a vault path belongs to this device's LAN sync scope. Used by the
    * virtual tree's status dots; it never reads file contents or hashes.
@@ -649,6 +654,9 @@ export default class LANSyncPlugin extends Plugin {
       workspace: this.app.workspace,
       external: this.external ?? undefined,
       trash: (file) => archiveVaultFile(this.app, file, "局域网同步：对端删除"),
+      onAutoSwitched: () => {
+        void this.saveSettings();
+      },
     });
     setLogSink(this.coordinator.eventLog);
     this.syncLogService?.setVersionStore(this.coordinator.versionStore);

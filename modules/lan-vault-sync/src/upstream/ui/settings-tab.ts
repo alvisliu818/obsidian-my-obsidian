@@ -293,6 +293,19 @@ export class LANSyncSettingTab extends PluginSettingTab {
     }
 
     // ─── Manual Peers ───────────────────────────────────
+    new Setting(containerEl)
+      .setName(t("set.autoSwitch"))
+      .setDesc(t("set.autoSwitchDesc"))
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.autoNetworkSwitch !== false)
+          .onChange(async (value) => {
+            this.plugin.settings.autoNetworkSwitch = value;
+            await this.plugin.saveSettings();
+            this.plugin.applyAutoNetworkSwitch();
+          }),
+      );
+
     new Setting(containerEl).setName(t("set.peersHeading")).setHeading();
     containerEl.createEl("p", {
       text: t("set.peersIntro"),

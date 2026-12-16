@@ -40,6 +40,10 @@ import { SecureChannel } from './secure-channel';
 import { logger } from '../logger';
 import { supportsIncomingConnections } from '../utils/runtime';
 import {
+  discoverPeerWithAutoSwitch,
+  splitPeerAddress,
+} from '../discovery/auto-network-switch';
+import {
   checkScope,
   intersectScopes,
   isLimited,
@@ -151,7 +155,12 @@ export class ConnectionManager {
   private onPeerDisconnectedCb: ((deviceId: string) => void) | null = null;
   private onAuthFailedCb: ((failure: AuthFailure) => void) | null = null;
   private onScopeSplitCb: ((deviceId: string, paths: string[]) => void) | null = null;
+  private onAutoSwitchedCb: ((oldAddress: string | null, newAddress: string) => void) | null = null;
   private readonly acceptsIncomingConnections: boolean;
+  /** Phone hotspot auto-switch state (see discovery/auto-network-switch.ts). */
+  private autoSwitchTimer: number | null = null;
+  private autoSwitchScanning = false;
+  private autoSwitchAttempts = 0;
 
   constructor(private settings: LANSyncSettings, private vaultId: string) {
     this.server = new WSServer(settings.port);
@@ -175,6 +184,11 @@ export class ConnectionManager {
 
   onPeerDisconnected(cb: (deviceId: string) => void): void {
     this.onPeerDisconnectedCb = cb;
+  }
+
+  /** Called after a stale manual-peer address was auto-switched to a new one. */
+  onAutoSwitched(cb: (oldAddress: string | null, newAddress: string) => void): void {
+    this.onAutoSwitchedCb = cb;
   }
 
   /** Called when a device fails the sync key check. */
@@ -242,6 +256,9 @@ export class ConnectionManager {
   async start(): Promise<void> {
     if (!this.acceptsIncomingConnections) {
       logger.info('Incoming connections are disabled in this runtime; outbound-only mode enabled');
+      // A phone cannot receive UDP discovery broadcasts; when the hotspot
+      // direction flips, scan the current LAN for the desktop server.
+      this._scheduleAutoSwitch(600);
       return;
     }
 
@@ -254,6 +271,7 @@ export class ConnectionManager {
 
   stop(): void {
     this.stopped = true;
+    this._cancelAutoSwitch();
     for (const [, peer] of this.peers) {
       if (peer.pingTimer) window.clearInterval(peer.pingTimer);
       peer.ws.close();
@@ -287,6 +305,9 @@ export class ConnectionManager {
     client.onClose(() => {
       if (this.clients.get(url) === client && this.lostUrls.delete(url)) this._retireClient(client);
       this._updateReachability();
+      // A stale saved IP (hotspot direction flipped) fails here: look for the
+      // desktop on the current LAN instead of retrying the dead address forever.
+      if (client.failures >= 1) this._scheduleAutoSwitch(client.failures === 1 ? 800 : 0);
     });
 
     client.onOpen((ws) => {
@@ -351,12 +372,136 @@ export class ConnectionManager {
     });
 
     client.connect();
+    if (device.deviceId.startsWith('manual-')) this._scheduleAutoSwitch(1200);
   }
 
   /** Retry every waiting outbound connection now. */
   reconnectNow(): void {
     if (this.stopped) return;
     for (const client of this.clients.values()) client.reconnectNow();
+    if (this._autoSwitchWanted()) {
+      this.autoSwitchAttempts = 0;
+      this._cancelAutoSwitch();
+      this._scheduleAutoSwitch(0);
+    }
+  }
+
+  /** Called when the auto-switch setting changes. */
+  applyAutoNetworkSwitch(enabled: boolean): void {
+    if (!enabled) {
+      this._cancelAutoSwitch();
+      this.autoSwitchAttempts = 0;
+    } else if (this._autoSwitchWanted()) {
+      this.autoSwitchAttempts = 0;
+      this._cancelAutoSwitch();
+      this._scheduleAutoSwitch(100);
+    }
+  }
+
+  private _cancelAutoSwitch(): void {
+    if (this.autoSwitchTimer !== null) {
+      window.clearTimeout(this.autoSwitchTimer);
+      this.autoSwitchTimer = null;
+    }
+  }
+
+  private _autoSwitchTargets(): { ports: number[]; ips: string[] } {
+    const ports = new Set<number>();
+    const ips = new Set<string>();
+    for (const address of this.settings.manualPeers ?? []) {
+      const parsed = splitPeerAddress(address);
+      if (!parsed) continue;
+      ports.add(parsed.port);
+      ips.add(parsed.ip);
+    }
+    return { ports: [...ports], ips: [...ips] };
+  }
+
+  private _autoSwitchWanted(): boolean {
+    if (this.stopped || this.acceptsIncomingConnections) return false;
+    if (this.settings.autoNetworkSwitch === false) return false;
+    if (this.peers.size > 0) return false;
+    return this._autoSwitchTargets().ports.length > 0;
+  }
+
+  private _scheduleAutoSwitch(delayMs: number): void {
+    if (!this._autoSwitchWanted() || this.autoSwitchScanning) return;
+    if (this.autoSwitchTimer !== null) return;
+    this.autoSwitchTimer = window.setTimeout(() => {
+      this.autoSwitchTimer = null;
+      void this._runAutoSwitch();
+    }, Math.max(0, delayMs));
+  }
+
+  private async _runAutoSwitch(): Promise<void> {
+    if (!this._autoSwitchWanted() || this.autoSwitchScanning) return;
+    const { ports, ips } = this._autoSwitchTargets();
+    if (!ports.length) return;
+    this.autoSwitchScanning = true;
+    const startedAt = Date.now();
+    logger.info(`LAN Sync auto-switch: scanning local network (${ports.join(',')})`);
+    let found: DeviceInfo | null = null;
+    try {
+      found = await discoverPeerWithAutoSwitch({
+        // The probe must look like a real outbound handshake: the server
+        // rejects handshakes without a nonce/protocol version before sending
+        // HANDSHAKE_ACK, so a bare localInfo would always time out.
+        localInfo: {
+          ...this._hello(),
+          nonce: randomNonce(),
+          protocolVersion: PROTOCOL_VERSION,
+          maxReceiveBytes: this.receiveLimitBytes(),
+        },
+        ports,
+        knownPeerIps: ips,
+      });
+    } catch (error) {
+      logger.warn('LAN Sync auto-switch scan failed:', error);
+    }
+    this.autoSwitchScanning = false;
+    if (this.stopped || !found) {
+      if (!found && this._autoSwitchWanted()) {
+        this.autoSwitchAttempts++;
+        const delay = Math.min(20000, 3000 * 2 ** Math.min(this.autoSwitchAttempts - 1, 3));
+        logger.info(`LAN Sync auto-switch: no peer found in ${Date.now() - startedAt}ms, retry in ${delay}ms`);
+        this._scheduleAutoSwitch(delay);
+      }
+      return;
+    }
+    this.autoSwitchAttempts = 0;
+    logger.info(
+      `LAN Sync auto-switch: found ${found.deviceName} (${found.deviceId}) at ${found.ip}:${found.port} in ${Date.now() - startedAt}ms`,
+    );
+    this._retireStaleManualClients(found);
+    this.connectToPeer(found);
+  }
+
+  /** Replace the stale manual address and stop its dead reconnect loop. */
+  private _retireStaleManualClients(peer: DeviceInfo): void {
+    const newAddress = `${peer.ip}:${peer.port}`;
+    const oldPeers = this.settings.manualPeers ?? [];
+    let replacedFrom: string | null = null;
+    const next = oldPeers.map((address) => {
+      const parsed = splitPeerAddress(address);
+      if (parsed && parsed.port === peer.port && parsed.ip !== peer.ip) {
+        if (!replacedFrom) replacedFrom = address;
+        return newAddress;
+      }
+      return address;
+    });
+    if (replacedFrom) {
+      this.settings.manualPeers = Array.from(new Set(next));
+      this.onAutoSwitchedCb?.(replacedFrom, newAddress);
+      for (const address of oldPeers) {
+        const parsed = splitPeerAddress(address);
+        if (!parsed || parsed.port !== peer.port || parsed.ip === peer.ip) continue;
+        const url = `ws://${parsed.ip}:${parsed.port}`;
+        this.manualUrls.delete(url);
+        const client = this.clients.get(url);
+        if (client) this._retireClient(client);
+      }
+      this._updateReachability();
+    }
   }
 
   /**
@@ -379,6 +524,9 @@ export class ConnectionManager {
    * row. They are still being retried.
    */
   getUnreachablePeers(): string[] {
+    // Once any peer is connected, stale saved addresses (often from the other
+    // hotspot direction) are just history: do not alarm the user with them.
+    if (this.peers.size > 0) return [];
     // A manual address can keep failing while the same phone is already
     // connected inbound from that IP (the phone dials us on its own port).
     // Do not tell the user it is unreachable when a peer from that IP is live.
@@ -911,6 +1059,8 @@ export class ConnectionManager {
     });
 
     logger.info(`Peer connected: ${device.deviceId} (${direction}) @ ${device.ip}:${device.port}`);
+    this._cancelAutoSwitch();
+    this._updateReachability();
     this.onPeerConnectedCb?.(device);
     return true;
   }
@@ -972,6 +1122,8 @@ export class ConnectionManager {
     if (peer.pingTimer) window.clearInterval(peer.pingTimer);
     this.peers.delete(deviceId);
     logger.info(`Peer disconnected: ${deviceId}`);
+    this._scheduleAutoSwitch(1200);
+    this._updateReachability();
     this.onPeerDisconnectedCb?.(deviceId);
   }
 

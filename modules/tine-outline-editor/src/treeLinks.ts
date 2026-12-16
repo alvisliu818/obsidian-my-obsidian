@@ -153,30 +153,31 @@ export class TreeLinkService {
 	}
 
 	private async openVaultFile(file: TFile, options: TreeLinkOpenOptions): Promise<void> {
+		const newTab = this.plugin.linkOpensInNewTab(options.newTab === true);
+		const sourceLeaf = options.leaf ?? this.plugin.activeTineLeaf();
 		if (MARKDOWN_EXTENSION.test(file.path)) {
-			// The click came from a Tine tab: the note belongs in that tab, the
-			// way a page link navigates in place.
-			if (options.leaf && !options.newTab) {
-				await this.plugin.openFileIn(options.leaf, file);
+			if (!newTab && sourceLeaf) {
+				await this.plugin.openFileIn(sourceLeaf, file);
 				return;
 			}
-			await this.plugin.openFile(file, options.newTab === true);
+			await this.plugin.openFile(file, newTab);
 			return;
 		}
-		if (options.leaf && !options.newTab) {
-			await options.leaf.openFile(file);
-			this.app.workspace.setActiveLeaf(options.leaf, { focus: true });
+		if (!newTab && sourceLeaf) {
+			await sourceLeaf.openFile(file);
+			this.app.workspace.setActiveLeaf(sourceLeaf, { focus: true });
 			return;
 		}
 		let leaf: WorkspaceLeaf;
 		try {
-			leaf = this.app.workspace.getLeaf("tab");
+			leaf = newTab ? this.app.workspace.getLeaf("tab") : this.app.workspace.getLeaf(false);
 		} catch {
 			// No tab group yet: let Obsidian pick a leaf instead of throwing.
 			leaf = this.app.workspace.getLeaf(false);
 		}
 		await leaf.openFile(file);
 		this.app.workspace.setActiveLeaf(leaf, { focus: true });
+		if (newTab) this.app.workspace.revealLeaf(leaf);
 	}
 
 	private async openExternal(
@@ -197,7 +198,8 @@ export class TreeLinkService {
 		// The tree routes by content and its own settings (native editor, block
 		// editor, viewer, system app), so a link behaves exactly like a click in
 		// the tree panel.
-		await tree.openExternalEntry(mount, node, options.newTab ? { paneMode: "tab" } : undefined);
+		const newTab = this.plugin.linkOpensInNewTab(options.newTab === true);
+		await tree.openExternalEntry(mount, node, newTab ? { paneMode: "tab" } : undefined);
 		return { opened: true, kind: "external" };
 	}
 }

@@ -167,6 +167,9 @@ export class TineOutlineView extends FileView {
         this.app.workspace.requestSaveLayout();
         this.refreshSaveState();
       });
+      // 原地跳转（Tine 链接、块链接文件）要进 Obsidian 的导航历史，
+      // 否则标签页头部 ← 后退会回到更早的错误页面。首次挂载不记历史。
+      if ((previous || wasJournals) && !result.history) result.history = true;
     }
     await super.setState(state, result);
   }

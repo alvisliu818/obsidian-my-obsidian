@@ -301,6 +301,8 @@ export class SyncCoordinator {
       /** Overrides the bulk-deletion limits (tests). */
       deleteLimits?: Partial<DeleteLimits>;
       health?: HealthOptions;
+      /** Persist a manual-peer address auto-switched to a new LAN address. */
+      onAutoSwitched?: () => void;
     },
   ) {
     this.eventLog =
@@ -331,6 +333,7 @@ export class SyncCoordinator {
     this.connectionManager = new ConnectionManager(settings, this.vaultId);
     this.connectionManager.setInstance(this.instance);
     this.connectionManager.onDuplicateDevice((name) => this._reportDuplicateDevice(name));
+    this.connectionManager.onAutoSwitched(() => options.onAutoSwitched?.());
     this.docManager = new YjsDocManager(vault);
     this.tombstones = new TombstoneStore(vault.adapter);
     this.agreed = new AgreedVersions(vault.adapter, (file, why) => this._noteStateBackupUsed(file, why));
@@ -983,6 +986,11 @@ export class SyncCoordinator {
   /** Retry waiting connections now (app back in the foreground, network back). */
   reconnectNow(): void {
     this.connectionManager.reconnectNow();
+  }
+
+  /** Toggle the hotspot auto-switch scan. */
+  applyAutoNetworkSwitch(enabled: boolean): void {
+    this.connectionManager.applyAutoNetworkSwitch(enabled);
   }
 
   addManualPeer(address: string): void {

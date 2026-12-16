@@ -63,6 +63,12 @@ export interface BridgeOptions {
   initialPages?: () => string[];
   /** Tine itself changed a device preference (e.g. wide mode); persist it host-side. */
   onEditorPrefsChange?: (patch: TineEditorPrefsPatch) => void;
+  /** 链接跳转设置：显式新标签（Ctrl/中键）或设置为 newTab 时返回 true。 */
+  linkOpensInNewTab?: (explicitNewTab: boolean) => boolean;
+  /** 按设置打开链接文件（Markdown 进 Tine，其他走 Obsidian 视图）。 */
+  openLinkedFile?: (file: TFile, newTab: boolean) => Promise<void>;
+  /** 当前 Tine 标签页路径，用于解析相对链接。 */
+  currentTinePath?: () => string;
 }
 
 /** The subset of Tine device prefs the iframe reports back after its own UI changes. */
@@ -77,7 +83,7 @@ export interface TineEditorPrefsPatch {
 /** The host half of `links.*`: the view closes over its own leaf and plugin. */
 export interface BridgeLinkHost {
   index(): Promise<unknown>;
-  open(name: string, newTab: boolean): Promise<unknown>;
+  open(name: string, options?: { newTab?: boolean }): Promise<unknown>;
   /** The vault changed through Tine: drop the index so the next use rebuilds. */
   invalidate?(): void;
 }
@@ -428,6 +434,11 @@ export class TineBridge {
   private readonly onEditorPrefsChange?: (patch: TineEditorPrefsPatch) => void;
   private readonly blockLinks?: BridgeBlockLinkHost;
 
+  /** 链接跳转设置与宿主打开入口。 */
+  private readonly linkOpensInNewTab?: (explicitNewTab: boolean) => boolean;
+  private readonly openLinkedFile?: (file: TFile, newTab: boolean) => Promise<void>;
+  private readonly currentTinePath?: () => string;
+
   constructor(options: BridgeOptions) {
     this.app = options.app;
     this.session = options.session;
@@ -448,6 +459,9 @@ export class TineBridge {
     this.journalTitleFormat = options.journalTitleFormat;
     this.initialPages = options.initialPages;
     this.onEditorPrefsChange = options.onEditorPrefsChange;
+    this.linkOpensInNewTab = options.linkOpensInNewTab;
+    this.openLinkedFile = options.openLinkedFile;
+    this.currentTinePath = options.currentTinePath;
     this.blockLinks = options.blockLinks;
     this.hostWindow.addEventListener("message", this.onMessage);
     // PageHost 在内核里写盘后发 page-mail；转换 pre_block 后推给 iframe。
@@ -1841,27 +1855,32 @@ export class TineBridge {
       case "links.open":
         return this.openTreeLink(payload as { name: string; newTab?: boolean });
       case "page.openTab": {
-        // 库内页链接不在帧内跳转：开一个**新的** Obsidian 标签页。
-        const rawName = String((payload as { name?: string })?.name ?? "");
+        // 库内页链接按设置决定：新标签页打开（默认）或在当前 Tine 标签页跳转。
+        const request = (payload ?? {}) as { name?: string; newTab?: boolean };
+        const rawName = String(request.name ?? "");
         const base = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? null;
         const name = rawName ? vaultPathFromFileUrl(rawName, base) : rawName;
-        this.timing(`page.openTab enter name=${name}`);
+        this.timing(`page.openTab enter name=${name} explicitNewTab=${String(request.newTab === true)}`);
         try {
           if (!name) return { opened: false };
-          const byLink = this.app.metadataCache.getFirstLinkpathDest(name, "");
-          const byName = this.app.vault.getMarkdownFiles().find((candidate) => candidate.basename === name);
-          const file = byLink ?? byName ?? null;
+          const file = this.resolveVaultLinkFile(name);
           if (!file) {
             this.timing(`page.openTab MISS name=${name}`);
             return { opened: false };
           }
-          this.timing(`page.openTab name=${name} file=${file.path} via=${byLink ? "link" : "basename"} tab`);
-          const leaf = this.app.workspace.getLeaf("tab");
-          // 新标签直接挂 Tine 视图：用户要的是「用 Tine 打开」，而不是 Markdown 预览。
-          await leaf.setViewState({ type: "tine-outline-editor-view", state: { file: file.path } });
-          this.app.workspace.setActiveLeaf(leaf, { focus: true });
-          this.app.workspace.revealLeaf(leaf);
-          return { opened: true };
+          const newTab = this.linkOpensInNewTab?.(request.newTab === true) ?? request.newTab === true;
+          this.timing(`page.openTab name=${name} file=${file.path} mode=${newTab ? "newTab" : "currentTab"}`);
+          if (this.openLinkedFile) {
+            await this.openLinkedFile(file, newTab);
+          } else {
+            const leaf = newTab
+              ? this.app.workspace.getLeaf("tab")
+              : this.app.workspace.getLeaf(false);
+            await leaf.setViewState({ type: "tine-outline-editor-view", state: { file: file.path } });
+            this.app.workspace.setActiveLeaf(leaf, { focus: true });
+            if (newTab) this.app.workspace.revealLeaf(leaf);
+          }
+          return { opened: true, newTab };
         } catch (error) {
           this.timing(`page.openTab FAILED ${String((error as Error)?.message ?? error)}`);
           return { opened: false };
@@ -2248,7 +2267,38 @@ export class TineBridge {
   private async openLink(payload: { linktext: string }): Promise<void> {
     const linktext = String(payload.linktext ?? "");
     if (!linktext) return;
-    await this.app.workspace.openLinkText(linktext, "", true);
+    const newTab = this.linkOpensInNewTab?.(false) ?? true;
+    const sourcePath = this.currentTinePath?.() ?? "";
+    await this.app.workspace.openLinkText(linktext, sourcePath, newTab ? "tab" : false);
+  }
+
+  /** 把 Tine 页链接里的名字（可能是折叠 key、别名或路径）解析成库内文件。 */
+  private resolveVaultLinkFile(name: string): TFile | null {
+    const raw = name.trim();
+    if (!raw) return null;
+    const candidates = new Set<string>([raw]);
+    const stripped = raw.replace(/^\[\[|\]\]$/g, "").split("|")[0]?.trim() ?? "";
+    if (stripped) candidates.add(stripped);
+    const noAnchor = stripped.split("#")[0]?.trim() ?? "";
+    if (noAnchor) candidates.add(noAnchor);
+    for (const candidate of candidates) {
+      const byLink = this.app.metadataCache.getFirstLinkpathDest(candidate, "");
+      if (byLink instanceof TFileClass) return byLink;
+      const byPath = this.app.vault.getAbstractFileByPath(candidate);
+      if (byPath instanceof TFileClass) return byPath;
+    }
+    const lower = noAnchor.toLowerCase();
+    const lowerMd = lower.replace(/\.(md|markdown)$/, "");
+    const files = this.app.vault.getFiles();
+    return (
+      files.find(
+        (candidate) =>
+          candidate.basename.toLowerCase() === lowerMd ||
+          candidate.name.toLowerCase() === lower ||
+          candidate.path.toLowerCase() === lower ||
+          candidate.path.toLowerCase() === `${lowerMd}.md`,
+      ) ?? null
+    );
   }
 
   // ------------------------------------------------- `[[...]]` tree links
@@ -2329,6 +2379,6 @@ export class TineBridge {
     const name = String(payload?.name ?? "");
     if (!name) return { opened: false, reason: "empty" };
     if (!this.links) return { opened: false, reason: "host-missing" };
-    return this.links.open(name, payload?.newTab === true);
+    return this.links.open(name, { newTab: payload?.newTab === true });
   }
 }
