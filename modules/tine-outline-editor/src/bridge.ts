@@ -1846,6 +1846,8 @@ export class TineBridge {
         return this.readAsset(payload as { path: string });
       case "asset.write":
         return this.writeAsset(payload as { path: string; base64: string });
+      case "open.vaultFile":
+        return this.openVaultFile(payload as { path: string });
       case "open.external":
         return this.openExternal(payload as { url: string });
       case "open.link":
@@ -2219,17 +2221,31 @@ export class TineBridge {
   }
 
   private async readAsset(payload: { path: string }): Promise<{ path: string; base64: string }> {
-    const requested = validRelative(payload.path);
-    if (!requested) throw Object.assign(new Error("Invalid asset path"), { code: "invalid-path" });
-    const candidates = requested.startsWith("assets/") ? [requested] : [`assets/${requested}`, requested];
-    for (const candidate of candidates) {
-      const file = this.app.vault.getAbstractFileByPath(candidate);
-      if (!(file instanceof TFileClass)) continue;
+    const read = async (file: TFileClass): Promise<{ path: string; base64: string }> => {
       if (file.stat.size > MAX_ASSET_BYTES) {
         throw Object.assign(new Error("Asset is too large"), { code: "asset-too-large" });
       }
       const bytes = await this.app.vault.readBinary(file);
       return { path: file.path, base64: toBase64(bytes) };
+    };
+    const raw = typeof payload?.path === "string" ? payload.path : "";
+    // A leading `/` is the renderer's graph-root-relative name for a vault
+    // file outside `assets/` (relative resource links resolved from the note).
+    if (raw.startsWith("/")) {
+      const relative = validRelative(raw.slice(1));
+      if (!relative) throw Object.assign(new Error("Invalid asset path"), { code: "invalid-path" });
+      const file = this.app.vault.getAbstractFileByPath(relative);
+      if (!(file instanceof TFileClass)) {
+        throw Object.assign(new Error(`Asset not found: ${relative}`), { code: "asset-missing" });
+      }
+      return read(file);
+    }
+    const requested = validRelative(raw);
+    if (!requested) throw Object.assign(new Error("Invalid asset path"), { code: "invalid-path" });
+    const candidates = requested.startsWith("assets/") ? [requested] : [`assets/${requested}`, requested];
+    for (const candidate of candidates) {
+      const file = this.app.vault.getAbstractFileByPath(candidate);
+      if (file instanceof TFileClass) return read(file);
     }
     throw Object.assign(new Error(`Asset not found: ${requested}`), { code: "asset-missing" });
   }
@@ -2256,7 +2272,27 @@ export class TineBridge {
     return { path };
   }
 
-  private async openExternal(payload: { url: string }): Promise<void> {
+  /** Open a vault file named by a rendered resource link (relative file links
+ * and asset links). A leading `/` is the same graph-root-relative marker
+ * asset.read accepts; other names keep Tine's assets-relative meaning. */
+private async openVaultFile(payload: { path: string }): Promise<boolean> {
+  const raw = typeof payload?.path === "string" ? payload.path : "";
+  let relative: string | null = null;
+  if (raw.startsWith("/")) relative = validRelative(raw.slice(1));
+  else if (raw) {
+    const name = validRelative(raw);
+    if (name) {
+      relative = this.app.vault.getAbstractFileByPath(`assets/${name}`) ? `assets/${name}` : name;
+    }
+  } else relative = "assets";
+  if (!relative) return false;
+  const file = this.app.vault.getAbstractFileByPath(relative);
+  if (!(file instanceof TFileClass)) return false;
+  await this.app.workspace.getLeaf(false).openFile(file);
+  return true;
+}
+
+private async openExternal(payload: { url: string }): Promise<void> {
     const url = String(payload.url ?? "");
     if (!/^(https?|mailto):/i.test(url)) {
       throw Object.assign(new Error("Refused non-web URL"), { code: "refused-url" });

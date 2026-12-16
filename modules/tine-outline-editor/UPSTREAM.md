@@ -12,6 +12,7 @@
 - Fork language-set commit: `639f19a` (`feat: register more fenced code block languages`)
 - Fork launcher-guidance commit: `b77170d` (`docs: update Fast launcher first-run guidance`)
 - Fork launcher-lifecycle commit: `955adab` (`Tie Tine Dev Fast to a job object so console and window close each other`)
+- Fork page-relative resources commit: `dcf5ac5` (`feat: resolve page-relative resource paths in embedded hosts`)
 - License: AGPL-3.0-only; see `../tine-upstream/LICENSE` and the upstream README's licensing notes.
 
 The Tine source is a **build-time dependency**, not part of this repository's
@@ -44,6 +45,18 @@ These patches add the embed hooks imported by this module
 (`displayJournalTitle`, `setExternalPaletteCommandSource`,
 `setShowHelpButtonListener`, `journalSectionsPages`) and keep journal headings
 in sync with the host graph's title format.
+
+The fork also carries page-relative resource resolution for embedded hosts
+(`dcf5ac5`): `src/resourcePath.ts`, `src/pagePathForBlock.ts`,
+`src/render/inline.tsx`, `src/render/PdfAssetLink.tsx`,
+`src/render/relativeFileLink.ts`, `src/render/externalPdfPath.ts`,
+`src/components/AudioOverlay.tsx`, `src/pageIconImage.ts` and `src/ui.ts`.
+It is dormant by default; this module enables it at boot with
+`setPageRelativeResources(true)` so Obsidian notes resolve `./img.png`,
+`../media/clip.mp4`, `/root-img.png` and PDFs from their own directory (or
+the vault root). Names outside `assets/` reach the Obsidian adapter with a
+leading `/` (vault-root marker); `assets/`-relative names keep the legacy
+protocol.
 
 The fork uses pnpm (`packageManager: pnpm@12.6.0`); install with
 `pnpm install --frozen-lockfile`.

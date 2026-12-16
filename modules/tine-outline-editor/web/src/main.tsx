@@ -23,6 +23,7 @@ import { installTextareaPrimarySelectionGuard } from "@tine/textareaPrimarySelec
 import { installMiddleClickPasteGuard } from "@tine/middleClickPaste";
 import "@tine/lsShimInstall";
 import { installVaultAssets } from "./vaultAssets";
+import { setPageRelativeResources } from "@tine/resourcePath";
 import { installTreeLinks } from "./treeLinks";
 import { installPageSwitch } from "./pageSwitch";
 import { installBlockReveal } from "./blockReveal";
@@ -66,6 +67,9 @@ installSystemInsetOwner();
 installEditableEmojiPlatform();
 installTextareaPrimarySelectionGuard();
 installMiddleClickPasteGuard();
+// Obsidian notes author local resource links relative to the note's own
+// directory (or the vault root), not to Tine's graph-root `assets/` folder.
+setPageRelativeResources(true);
 installVaultAssets();
 applyTheme();
 applyAccent();

@@ -81,4 +81,13 @@ export function installVaultAssets(): void {
     });
     return answer.path;
   };
+  // Resource links resolved by the renderer: a leading `/` is vault-root
+  // relative; a bare asset name lives under `assets/`. Opening hands the file
+  // to Obsidian (native viewer / default app) instead of the mock no-op.
+  api.openGraphFile = async (path: string): Promise<void> => {
+    await rpc("open.vaultFile", { path: path.startsWith("/") ? path : `/${path}` });
+  };
+  api.openAsset = async (name: string): Promise<void> => {
+    await rpc("open.vaultFile", { path: name ? (name.startsWith("/") ? name : `assets/${name}`) : "assets" });
+  };
 }
