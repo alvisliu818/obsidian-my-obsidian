@@ -116,7 +116,7 @@ export function resolveKernelConnectConfig(app: App, manifestDir: string | undef
 	return {
 		// 与 md-editor 的 vaultSlugOf(base) 用同一个原始 base（不额外 trim），
 		// 尾斜杠差异会导致哈希不同 → 各自拉起一个内核。
-		dbPath: kernelDbPath(rawBase, settings.sqliteDbDir),
+		dbPath: kernelDbPath(rawBase, settings.sqliteDbDir, app.vault.getName?.()),
 		scriptPath: rustKernel,
 		vault: base,
 		extraArgs,

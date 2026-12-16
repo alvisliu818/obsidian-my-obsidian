@@ -55,6 +55,7 @@ import type {
 	SettingsSnapshotInfo,
 } from "./diagnosticsTypes";
 import { emptyIndexSnapshot, type IndexJobResult, type IndexRuntimeSnapshot } from "../modules/shared/indexRuntime";
+import { getExternalStorageRoot, setExternalStorageRoot } from "../modules/shared/vaultRuntime";
 import type {
 	ConfigProfileModuleInfo,
 	ConfigProfileSnapshot,
@@ -2020,6 +2021,7 @@ export default class MyObsidianPlugin extends Plugin {
 				if (value) this.screenWake?.hold("startup");
 				else this.screenWake?.release("startup");
 			},
+			applyExternalStorageRoot: () => this.applyExternalStorageRoot(),
 		});
 		this.hostSettingTab = hostTab;
 		this.addSettingTab(hostTab);
@@ -4047,6 +4049,7 @@ export default class MyObsidianPlugin extends Plugin {
 		// (2026-11-21 用户报「开关关了」实测 data.json 里连键都没有,即被此吞)。
 		// modules 单独重建,raw.modules 的其余形状不盲合。
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, raw ?? {}, { modules: {} });
+		this.applyExternalStorageRoot();
 		for (const d of this.descriptors) {
 			this.settings.modules[d.id] = Object.assign(
 				defaultModuleState(d.desktopOnly),
@@ -4066,6 +4069,7 @@ export default class MyObsidianPlugin extends Plugin {
 		// 孤儿已经落到 _trash；这次落盘把 data.json 里的死数据片清掉，避免每次
 		// 启动重复归档。归档失败时保留，等下次重试。
 		if (this.orphanArchiveOk && Object.keys(this.orphanData).length > 0) await this.saveSettings();
+		this.applyExternalStorageRoot();
 	}
 
 	// ------------------------------------------------------------ 设置快照 / 孤儿数据
@@ -4303,6 +4307,15 @@ export default class MyObsidianPlugin extends Plugin {
 		if (!touched) return;
 		dtState.data = target;
 		await this.saveSettings();
+	}
+
+	/**
+	 * 把宿主级「库外存储根目录」同步到共享路径解析器。模块都通过
+	 * vaultRuntimeRoot() 派生默认路径；宿主设置在模块 onload 之前已应用，
+	 * 修改设置后重启 Obsidian 即可让所有模块按新根目录落盘。
+	 */
+	applyExternalStorageRoot(): void {
+		setExternalStorageRoot(this.settings.externalStorageRoot);
 	}
 
 	async saveSettings(): Promise<void> {
@@ -4781,6 +4794,7 @@ export default class MyObsidianPlugin extends Plugin {
 		(inst as unknown as { hostServices?: HostServices }).hostServices = {
 			getProxy: () => this.settings.proxy ?? "",
 			getMenuFollowMouseScroll: () => this.settings.menuFollowMouseScroll === true,
+			getExternalStorageRoot: () => getExternalStorageRoot(),
 		};
 		// Excalidraw 2.29.4：上游多处（MonkeyPatchManager 的 setViewState 重定向、
 		// ExcalidrawAutomate、MarkdownPostProcessor）用 Component._loaded 判断

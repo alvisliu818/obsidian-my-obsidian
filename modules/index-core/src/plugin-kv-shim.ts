@@ -21,7 +21,7 @@ const TABLE_DDL = `CREATE TABLE IF NOT EXISTS plugin_kv (
 
 const LEGACY_DB_PATH = "E:/HOME/Runtime/unified-index/plugin-kv.sqlite";
 
-/** 优先按当前库落到 E:/HOME/Runtime/<库名>/unified-index；拿不到库路径时保留旧兜底。 */
+/** 优先按当前库落到 <总设置库外根>/<库名>/unified-index；拿不到库路径时保留旧兜底。 */
 function kvDbPath(): string {
 	try {
 		const app = (globalThis as {

@@ -415,12 +415,14 @@ export class BrowserSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("扩展数据目录")
       .setDesc(
-        "留空 = 库内 .obsidian/plugins/obsidian-browser/extensions。改到库外可避免扩展体积进同步盘；" +
+        "留空 = 跟随插件总设置「库外存储根目录」下的 <库名>/extensions（默认 E:\\HOME\\Runtime\\<库名>\\extensions，当前实际：" +
+          this.host.extHost.extensionsRoot() +
+          "）。也可填绝对路径作为扩展库外存储根，实际存到 <路径>\\<库名>\\extensions；相对路径相对库根。" +
           "「应用并迁移」会把已装扩展搬过去，并按 CRX 公钥固定扩展 ID（暴力猴脚本不丢）",
       )
       .addText((t) => {
         dirInput = t.inputEl;
-        t.setPlaceholder(".obsidian/plugins/obsidian-browser/extensions")
+        t.setPlaceholder("留空 = 总设置库外存储根目录\\<库名>\\extensions")
           .setValue(s.extensionsDir || "")
           .onChange(() => {
             /* 输入过程中不换根：点「应用并迁移」才生效（换根要搬目录 + 重载扩展） */

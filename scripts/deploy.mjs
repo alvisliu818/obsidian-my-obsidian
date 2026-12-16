@@ -375,15 +375,24 @@ if (!only) {
  */
 async function shutdownDeployedKernels() {
 	const dirs = new Set();
-	try {
-		const data = JSON.parse(readFileSync(path.join(TARGET, "data.json"), "utf8"));
-		const d = String(data?.modules?.["md-editor"]?.data?.sqliteDbDir || data?.sqliteDbDir || "").trim().replace(/[\\/]+$/, "");
-		if (d) dirs.add(d);
-	} catch { /* 无 data.json（新库）——只用默认目录 */ }
-	dirs.add("E:/HOME/Runtime/unified-index");
-	// 当前库的按库隔离默认目录：E:/HOME/Runtime/<库名>/unified-index。
 	const vaultName = path.basename(path.resolve(VAULT).replace(/[\\/]+$/, ""));
-	if (vaultName) dirs.add(`E:/HOME/Runtime/${vaultName}/unified-index`);
+	let data = null;
+	try {
+		data = JSON.parse(readFileSync(path.join(TARGET, "data.json"), "utf8"));
+	} catch { /* 无 data.json（新库）——只用默认目录 */ }
+	const d = String(data?.modules?.["md-editor"]?.data?.sqliteDbDir || data?.sqliteDbDir || "").trim().replace(/[\\/]+$/, "");
+	if (d) {
+		const abs = /^[A-Za-z]:[\\/]/.test(d) || d.startsWith("/");
+		const normD = d.replace(/\\/g, "/");
+		const looksFinal =
+			!!vaultName && normD.toLowerCase().endsWith(`/${vaultName.toLowerCase()}/unified-index`);
+		// 绝对路径按「库外存储根」语义追加 <库名>/unified-index；相对路径保持原样。
+		dirs.add(abs ? (looksFinal ? normD : `${normD}/${vaultName}/unified-index`) : d);
+	}
+	// 旧共享目录 + 当前库外根下的按库隔离默认目录：<root>/<库名>/unified-index。
+	dirs.add("E:/HOME/Runtime/unified-index");
+	const externalRoot = String(data?.externalStorageRoot || "E:/HOME/Runtime").trim().replace(/[\\/]+$/, "");
+	if (vaultName) dirs.add(`${externalRoot}/${vaultName}/unified-index`);
 	const norm = (p) => path.resolve(p).toLowerCase().replace(/[\\/]+$/, "");
 	const wantVault = norm(VAULT);
 	let stopped = 0;

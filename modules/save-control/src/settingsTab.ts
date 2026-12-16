@@ -354,7 +354,7 @@ export class SaveControlSettingTab extends PluginSettingTab {
     const rootDescription = (): string =>
       mobileStorage
         ? "历史版本（库内）的存放根目录。移动端只能使用库内路径：留空 = .obsidian/plugins/obsidian-my-obsidian/save-versions；填写相对路径则相对库根。绝对路径在移动端会被忽略。改动只影响之后的新快照（旧根里的数据不搬动）。"
-        : `库外存储根目录（如 E:\\HOME\\Runtime\\）。留空 = E:\\HOME\\Runtime；填写绝对路径后实际存到 <配置路径>\\<库名>\\save-control-versions（如 E:\\HOME\\Runtime\\BaiduSyncdisk\\save-control-versions），不同库自动隔离。相对路径相对库根解析。当前实际目录：${getVersionRoot(this.plugin)}。改动只影响之后的新快照（旧根里的数据不搬动）。`;
+        : `留空 = 跟随插件总设置「库外存储根目录」（当前实际目录：${getVersionRoot(this.plugin)}，即 <根目录>\\<库名>\\save-control-versions，不同库自动隔离）。也可以在这里填写绝对路径覆盖总根（同样按 <配置路径>\\<库名>\\save-control-versions 落盘），相对路径相对库根解析。改动只影响之后的新快照（旧根里的数据不搬动）。`;
     const rootSetting = new Setting(containerEl)
       .setName(mobileStorage ? "版本存储位置" : "库外存储路径")
       .setDesc(rootDescription());

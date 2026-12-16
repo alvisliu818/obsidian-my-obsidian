@@ -5,6 +5,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { setExternalStorageRoot } from '../../shared/vaultRuntime';
 import {
   __setFsForTest,
   DEFAULT_VERSION_ROOT,
@@ -101,7 +102,10 @@ function makeFs(): ExternalFsLike & { files: Map<string, string>; dirs: Set<stri
   };
 }
 
-afterEach(() => __setFsForTest(null));
+afterEach(() => {
+  setExternalStorageRoot('');
+  __setFsForTest(null);
+});
 
 function vfsOf(fs: ReturnType<typeof makeFs>) {
   return versionFsFromSync(fs);
@@ -130,6 +134,19 @@ describe('resolveVersionRoot', () => {
 
   it('resolves a relative configured folder against the vault base', () => {
     expect(resolveVersionRoot({ configured: 'snapshots/ext', vaultBase: 'E:/Vault' })).toBe('E:/Vault/snapshots/ext');
+  });
+
+  it('follows the host-level external storage root when configured is empty', () => {
+    setExternalStorageRoot('D:\\RuntimeRoot\\');
+    expect(resolveVersionRoot({ configured: '', vaultBase: 'E:/Vault', vaultName: 'Vault' })).toBe(
+      'D:/RuntimeRoot/Vault/save-control-versions',
+    );
+    expect(
+      resolveVersionRoot({ configured: 'E:/HOME/Runtime/Vault/save-control-versions', vaultBase: 'E:/Vault', vaultName: 'Vault' }),
+    ).toBe('D:/RuntimeRoot/Vault/save-control-versions');
+    expect(
+      resolveVersionRoot({ configured: 'D:/Custom/Vault/save-control-versions', vaultBase: 'E:/Vault', vaultName: 'Vault' }),
+    ).toBe('D:/Custom/Vault/save-control-versions');
   });
 });
 

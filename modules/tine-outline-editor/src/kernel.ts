@@ -27,7 +27,7 @@ export function resolveTineIndexDb(app: App): string | null {
       }
     ).plugins?.plugins?.['obsidian-my-obsidian'];
     const md = host?.settings?.modules?.['md-editor']?.data as { sqliteDbDir?: unknown } | undefined;
-    return kernelDbPath(base, md?.sqliteDbDir);
+    return kernelDbPath(base, md?.sqliteDbDir, app.vault.getName?.());
   } catch {
     return null;
   }

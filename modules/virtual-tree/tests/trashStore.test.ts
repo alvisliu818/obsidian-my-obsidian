@@ -9,6 +9,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { setExternalStorageRoot } from '../../shared/vaultRuntime';
 import {
   __setTrashFsForTest,
   deleteToTrash,
@@ -17,6 +18,7 @@ import {
   isObsidianTrashRoot,
   listObsidianTrashItems,
   listTrashItems,
+  migrateTrashPathSetting,
   obsidianTrashRoot,
   pluginTrashRoot,
   purgeTrashItem,
@@ -131,6 +133,7 @@ function withFs(): FakeFs {
 }
 
 afterEach(() => {
+  setExternalStorageRoot('');
   __setTrashFsForTest(null);
 });
 
@@ -155,6 +158,24 @@ describe('trash location', () => {
     expect(resolveTrashRoot('E:\\HOME\\BaiduSyncdisk', 'E:/HOME/Runtime/.vt/')).toBe(
       'E:/HOME/Runtime/BaiduSyncdisk/.vt',
     );
+    // 旧按库默认路径同样跟随宿主总库外根（改根后自动落到新根/库名/.vt）。
+    expect(resolveTrashRoot('E:\\HOME\\BaiduSyncdisk', 'E:/HOME/Runtime/BaiduSyncdisk/.vt')).toBe(
+      'E:/HOME/Runtime/BaiduSyncdisk/.vt',
+    );
+  });
+
+  it('follows the host-level external storage root for runtime .vt paths', () => {
+    setExternalStorageRoot('D:\\RuntimeRoot\\');
+    expect(resolveTrashRoot('E:\\HOME\\BaiduSyncdisk', 'E:/HOME/Runtime/BaiduSyncdisk/.vt')).toBe(
+      'D:/RuntimeRoot/BaiduSyncdisk/.vt',
+    );
+    expect(resolveTrashRoot('E:\\HOME\\BaiduSyncdisk', 'E:/HOME/Runtime/.vt')).toBe(
+      'D:/RuntimeRoot/BaiduSyncdisk/.vt',
+    );
+    expect(migrateTrashPathSetting('E:\\HOME\\BaiduSyncdisk', 'E:/HOME/Runtime/BaiduSyncdisk/.vt')).toBe(
+      'D:/RuntimeRoot/BaiduSyncdisk/.vt',
+    );
+    setExternalStorageRoot('');
   });
 
   it('resolves a relative trash dir under the vault', () => {

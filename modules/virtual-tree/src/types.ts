@@ -874,8 +874,9 @@ export interface VirtualTreeSettings {
   /**
    * 回收站位置（2026-11-27 用户需求：使用 Obsidian 的 .trash，且允许放到库外）：
    * 留空 = `<库根>/.trash`（与 Obsidian 共用）；也可填任意绝对路径（库外亦可）。
-   * 插件索引（index.json）与文件镜像直接放在该目录下（不再建 .vt/），
-   * 库外与库内挂载的删除都进这里。
+   * 旧共享 Runtime/.vt 与旧按库 Runtime 默认路径会跟随插件总设置「库外存储
+   * 根目录」自动落到 <根目录>/<库名>/.vt。插件索引（index.json）与文件镜像
+   * 直接放在该目录下（不再建 .vt/），库外与库内挂载的删除都进这里。
    */
   trashPath: string;
 }

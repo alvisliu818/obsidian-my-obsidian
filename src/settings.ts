@@ -42,6 +42,12 @@ export interface MyObsidianSettings {
 	 *  注入的 hostServices.getProxy() 提供给需要联网的模块（2026-11-23：
 	 *  Plugin Community 的克隆走它），实时读取改动即时生效。 */
 	proxy?: string;
+	/** 库外存储根目录（绝对路径，默认 E:\HOME\Runtime）。所有模块的库外数据统一
+	 *  落到 <根目录>\<库名>\<对应文件夹>（如 E:\HOME\Runtime\BaiduSyncdisk\
+	 *  save-control-versions、unified-index、extensions、.vt、scrolling 等），
+	 *  不同库自动隔离；各模块自己的库外路径设置仍可作为覆盖根。修改后重启
+	 *  Obsidian 后全部模块生效。 */
+	externalStorageRoot?: string;
 	/** 长右键菜单是否跟随光标自动滚动（2026-12-03 从 Virtual Tree 提升为
 	 *  宿主级设置）。true = 跟随；false/缺省 = 只走滚轮，菜单滚动条隐藏。 */
 	menuFollowMouseScroll?: boolean;
@@ -163,9 +169,11 @@ export interface HostServices {
 	getProxy(): string;
 	/** 宿主设置里的「菜单跟随鼠标滚动」（实时读取；不含 Ribbon 开关） */
 	getMenuFollowMouseScroll(): boolean;
+	/** 宿主设置里的库外存储根目录（绝对路径；空按默认 E:\HOME\Runtime） */
+	getExternalStorageRoot(): string;
 }
 
-export const DEFAULT_SETTINGS: MyObsidianSettings = { modules: {}, codeFileExtensions: [], scriptMenuFolder: DEFAULT_SCRIPT_MENU_FOLDER, suppressTitlebarMenu: false, proxy: "", menuFollowMouseScroll: false, ribbonFollowMouseScroll: false, sidebarClickKeepScroll: true, keepScreenAwakeOnStartup: false, keepScreenAwakeDuringSync: true };
+export const DEFAULT_SETTINGS: MyObsidianSettings = { modules: {}, codeFileExtensions: [], scriptMenuFolder: DEFAULT_SCRIPT_MENU_FOLDER, suppressTitlebarMenu: false, proxy: "", externalStorageRoot: "E:\\HOME\\Runtime", menuFollowMouseScroll: false, ribbonFollowMouseScroll: false, sidebarClickKeepScroll: true, keepScreenAwakeOnStartup: false, keepScreenAwakeDuringSync: true };
 
 export function defaultModuleState(desktopOnly: boolean): ModuleState {
 	return { enabled: !desktopOnly || isDesktopApp(), data: {} };
@@ -202,6 +210,8 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 		capturedTabs: Map<string, unknown>;
 		/** 宿主级「打开后默认屏幕常亮」开关即时生效（无需重启）。 */
 		setScreenAwakeStartup?: (value: boolean) => void;
+		/** 把最新「库外存储根目录」同步到共享路径解析器（所有模块共用）。 */
+		applyExternalStorageRoot?: () => void;
 	};
 
 	/**
@@ -236,6 +246,8 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 			capturedTabs: Map<string, unknown>;
 			/** 宿主级「打开后默认屏幕常亮」开关即时生效（无需重启）。 */
 			setScreenAwakeStartup?: (value: boolean) => void;
+			/** 把最新「库外存储根目录」同步到共享路径解析器（所有模块共用）。 */
+			applyExternalStorageRoot?: () => void;
 		},
 	) {
 		super(app, plugin as never);
@@ -533,6 +545,33 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 	 */
 	private collectHostEntries(): SettingSearchEntry[] {
 		const entries: SettingSearchEntry[] = [];
+
+		const storageRootHost = createDiv();
+		new SettingCtor(storageRootHost)
+			.setName("库外存储根目录")
+			.setDesc(
+				"所有模块的库外数据统一存放在 <根目录>\\<库名>\\<对应文件夹>，只需设置一次；留空 = E:\\HOME\\Runtime",
+			)
+			.addText((text) =>
+				text
+					.setPlaceholder("E:\\HOME\\Runtime")
+					.setValue(this.host.settings.externalStorageRoot ?? "")
+					.onChange(async (value) => {
+						this.host.settings.externalStorageRoot = value.trim();
+						this.host.applyExternalStorageRoot?.();
+						await this.host.save();
+					}),
+			);
+		const storageRootNode = storageRootHost.querySelector<HTMLElement>(".setting-item");
+		if (storageRootNode) {
+			entries.push({
+				moduleId: "__host__",
+				moduleLabel: "My Obsidian",
+				name: "库外存储根目录",
+				desc: "所有模块库外数据的根目录，按 <根目录>\\<库名>\\<对应文件夹> 自动隔离",
+				node: storageRootNode,
+			});
+		}
 
 		const menuHost = createDiv();
 		new SettingCtor(menuHost)
@@ -888,6 +927,25 @@ export class MyObsidianSettingTab extends PluginSettingTab {
 		}
 
 		listEl.createEl("h3", { text: "全局" });
+		// 库外存储根目录：所有模块的库外数据统一落到 <根目录>\<库名>\<对应文件夹>，
+		// 只需要在这里配置一次；模块自己的库外路径设置仍可作为覆盖根。
+		new SettingCtor(listEl)
+			.setName("库外存储根目录")
+			.setDesc(
+				"所有模块的库外数据统一存放在 <根目录>\\<库名>\\<对应文件夹>（如 E:\\HOME\\Runtime\\BaiduSyncdisk\\" +
+					"save-control-versions、unified-index、extensions、.vt、scrolling、.lan-vault-sync），不同库自动隔离。" +
+					"留空 = E:\\HOME\\Runtime。修改后请重启 Obsidian 让各模块全部生效。",
+			)
+			.addText((text) =>
+				text
+					.setPlaceholder("E:\\HOME\\Runtime")
+					.setValue(this.host.settings.externalStorageRoot ?? "")
+					.onChange(async (value) => {
+						this.host.settings.externalStorageRoot = value.trim();
+						this.host.applyExternalStorageRoot?.();
+						await this.host.save();
+					}),
+			);
 		// 菜单 / Ribbon 跟随鼠标滚动 + 侧栏点击保位（2026-12-06 恢复 Ribbon
 		// 独立开关，默认关闭；与点击保位互不影响）。
 		new SettingCtor(listEl)

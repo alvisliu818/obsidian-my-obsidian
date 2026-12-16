@@ -1960,7 +1960,7 @@ export default class LogseqEditorPlugin extends Plugin {
 
   /**
    * Where the disposable database image is kept. Configurable via settings
-   * (`sqliteDbDir`), default `E:\HOME\Runtime\<库名>\unified-index` — an
+   * (`sqliteDbDir`), default `<总设置库外存储根>/<库名>/unified-index` — an
    * arbitrary Node-fs absolute path, because vault.adapter resolves every path
    * against the vault root and cannot reach outside it.
    */
@@ -1971,7 +1971,7 @@ export default class LogseqEditorPlugin extends Plugin {
     // 的旧 .db 已退役删除,新索引独占该目录;命名沿 unified-index 的
     // vaultSlugOf 惯例,可反查归属库;每库一个文件,共享文件会互清索引)。
     const base = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.() ?? '';
-    return kernelDbPath(base, this.settings.sqliteDbDir);
+    return kernelDbPath(base, this.settings.sqliteDbDir, this.app.vault.getName?.());
   }
 
   /**

@@ -72,10 +72,11 @@ export interface LANSyncSettings {
   maxSyncLogEntries: number;
   /**
    * Root folder for LAN sync's own state/config files (`.lan-vault-sync`,
-   * `plugins/lan-vault-sync`, manual sync sidecars). Empty = desktop default
-   * `E:/HOME/Runtime/<vault name>` mirroring the vault-relative paths; an
-   * absolute path selects a custom out-of-vault folder; a relative path keeps
-   * them under that folder inside the vault. Mobile ignores absolute paths.
+   * `plugins/lan-vault-sync`, manual sync sidecars). Empty = plugin global
+   * external storage root / <vault name> (default E:/HOME/Runtime/<vault name>)
+   * mirroring the vault-relative paths; an absolute path acts as an override
+   * external storage root, actual folder = <path>/<vault name>; a relative path
+   * keeps them under that folder inside the vault. Mobile ignores absolute paths.
    */
   storageRoot?: string;
   /** Days old versions are kept in the version history (.lan-vault-sync/history). */

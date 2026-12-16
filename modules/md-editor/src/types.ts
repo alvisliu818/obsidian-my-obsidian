@@ -280,8 +280,7 @@ export interface BlockEditorSettings {
   lazyIndexBatchSize: number;
   /**
    * Directory for the SQLite index file (logseq-index.sqlite). Empty = the
-   * built-in default `E:\HOME\Runtime`. Node-fs absolute path — vault.adapter
-   * resolves every path against the vault root and cannot reach it.
+   * built-in default `<总设置库外存储根>/<库名>/unified-index` (default root E:\HOME\Runtime; an absolute configured path acts as an override root and also gets /<库名>/unified-index appended). It is a Node-fs absolute path because vault.adapter resolves every path against the vault root and cannot reach it.
    */
   sqliteDbDir: string;
   /** R2a 常驻内核：unload 只断连不杀（detached + 空闲自退兜底孤儿）。默认开。 */

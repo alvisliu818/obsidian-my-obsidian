@@ -79,7 +79,7 @@ import {
   type EditorChoice,
   type ExternalMount,
 } from './types';
-import { isLegacySharedTrashPath, resolveTrashRoot } from './features/trashStore';
+import { migrateTrashPathSetting } from './features/trashStore';
 import { runOpeners, type OpenerCtx } from './openers';
 import {
   isVaultLink,
@@ -761,9 +761,14 @@ export default class VirtualTreePlugin extends Plugin {
   async loadSettings(): Promise<void> {
     const raw = (await this.loadData()) as Record<string, unknown> | null;
     this.settings = virtualTreeSettingsFrom(raw);
-    // 旧共享回收站路径 E:\HOME\Runtime\.vt 自动迁成本库目录 E:\HOME\Runtime\<库名>\.vt。
-    if (isLegacySharedTrashPath(this.settings.trashPath)) {
-      this.settings.trashPath = resolveTrashRoot(this.vaultBasePath(), this.settings.trashPath);
+    // 旧共享/旧按库默认回收站路径自动跟随总设置库外根：<根>/<库名>/.vt。
+    const migratedTrashPath = migrateTrashPathSetting(
+      this.vaultBasePath(),
+      this.settings.trashPath,
+      this.app.vault?.getName?.(),
+    );
+    if (migratedTrashPath !== null) {
+      this.settings.trashPath = migratedTrashPath;
       await this.saveSettings();
     }
   }

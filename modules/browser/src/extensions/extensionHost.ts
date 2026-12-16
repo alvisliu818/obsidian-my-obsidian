@@ -15,7 +15,7 @@ import {
   stripBackgroundShim,
 } from "./backgroundShim";
 import { evalInServiceWorker } from "./swBridge";
-import { migrateExtensionsDirSetting } from "../utils/extensionsDir";
+import { migrateExtensionsDirSetting, resolveExtensionsDir } from "../utils/extensionsDir";
 
 interface RawManifest {
   name?: string;
@@ -70,27 +70,28 @@ export class ExtensionHost {
     this.pathMod = nodeRequire<any>("path");
   }
 
-  /** 扩展数据根目录：设置里的库外路径优先（旧共享路径/按库历史目录自动升级），留空 = 库内插件数据目录。 */
+  /** 扩展数据根目录：留空 = 插件总设置「库外存储根目录」/<库名>/extensions；自定义绝对路径按覆盖根追加库名/extensions。 */
   get rootDir(): string {
     if (!this.pathMod) return "";
-    const custom = String(this.getSettings()?.extensionsDir || "").trim();
+    const raw = String(this.getSettings()?.extensionsDir || "").trim();
     const configured = migrateExtensionsDirSetting(
-      custom,
+      raw,
       vaultBasePath(this.app),
       (this.app as any).vault?.getName?.(),
       { existsSync: (p) => !!this.fs?.existsSync?.(p) },
     );
-    if (configured) {
-      const expanded = this.expandPath(configured);
-      return expanded ? this.pathMod.resolve(expanded) : "";
-    }
+    const target = resolveExtensionsDir(
+      configured ? this.expandPath(configured) : "",
+      vaultBasePath(this.app),
+      (this.app as any).vault?.getName?.(),
+    );
+    if (target) return this.pathMod.resolve(target);
     return this.defaultRoot();
   }
 
-  /** 库内默认根目录（可在设置里改到库外）。 */
+  /** 兜底默认根目录（拿不到库根路径时返回空）。 */
   private defaultRoot(): string {
-    const base = vaultBasePath(this.app);
-    return base ? base.replace(/[\\/]+$/, "") + "/.obsidian/plugins/obsidian-browser/extensions" : "";
+    return resolveExtensionsDir("", vaultBasePath(this.app), (this.app as any).vault?.getName?.());
   }
 
   /** 供设置页展示/迁移使用的当前根目录。 */
@@ -462,7 +463,11 @@ export class ExtensionHost {
       const oldRoot = this.rootDir;
       if (!oldRoot) return { ok: false, error: "无法确定当前扩展目录" };
       const target = String(targetRaw || "").trim();
-      const newRoot = target ? this.pathMod.resolve(this.expandPath(target)) : this.defaultRoot();
+      const base = vaultBasePath(this.app);
+      const vaultName = (this.app as any).vault?.getName?.();
+      const newRoot = this.pathMod.resolve(
+        resolveExtensionsDir(target ? this.expandPath(target) : "", base, vaultName),
+      );
       if (!newRoot) return { ok: false, error: "目标目录不可用" };
       const norm = (p: string): string => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
       if (norm(oldRoot) === norm(newRoot)) return { ok: true, moved: 0 };

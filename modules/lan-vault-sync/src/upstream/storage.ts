@@ -19,7 +19,12 @@
  */
 
 import { Platform, type App, type DataAdapter, type DataWriteOptions, type Stat, type Vault } from "obsidian";
-import { vaultRuntimeRoot } from "../../../shared/vaultRuntime";
+import {
+	HOME_RUNTIME_ROOT,
+	normalizeRuntimePath,
+	vaultRuntimeName,
+	vaultRuntimeRoot,
+} from "../../../shared/vaultRuntime";
 
 export const LAN_DATA_DIR = ".lan-vault-sync";
 const LAN_PLUGIN_ID = "lan-vault-sync";
@@ -189,10 +194,11 @@ export function validateLanStorageRoot(appOrVault: App | Vault, raw: string): La
       return { ok: false, error: "移动端只支持库内相对路径，请留空或填写相对目录。" };
     }
     const norm = trimAbs(value);
-    const normLower = norm.toLowerCase();
-    const baseLower = base.toLowerCase();
-    if (base && (normLower === baseLower || normLower.startsWith(`${baseLower}/`))) {
-      return { ok: false, error: "绝对路径不能位于库内；请填库外路径，或改填库内相对目录（如 .）。" };
+    const name = vaultRuntimeName(base, vaultNameOf(vault));
+    const targetLower = normalizeRuntimePath(`${norm}/${name}`);
+    const baseLower = normalizeRuntimePath(base);
+    if (baseLower && (targetLower === baseLower || targetLower.startsWith(`${baseLower}/`))) {
+      return { ok: false, error: "实际库外目录不能位于库内；请填库外根路径，或改填库内相对目录（如 .）。" };
     }
     return { ok: true, value: norm };
   }
@@ -209,16 +215,27 @@ export function resolveLanStorageTarget(vault: Vault, configuredRaw?: string): L
   const configured = String(configuredRaw ?? "").trim();
   const base = vaultBasePath(vault);
   const desktopFs = isDesktopRuntime() && !!loadNodeFs() && !!base;
+  const vaultName = vaultNameOf(vault);
+  const vaultFolder = vaultRuntimeName(base, vaultName);
 
   if (!configured && desktopFs) {
     return {
       mode: "external",
-      root: vaultRuntimeRoot(base, vaultNameOf(vault)),
+      root: vaultRuntimeRoot(base, vaultName),
       configured,
     };
   }
   if (configured && isAbsPath(configured) && desktopFs) {
-    return { mode: "external", root: trimAbs(configured), configured };
+    const rawRoot = trimAbs(configured);
+    // 已带库名（旧版自动生成的默认路径）时统一跟随总设置库外根，避免重复套一层库名。
+    const lower = normalizeRuntimePath(rawRoot);
+    const legacyPerVault = normalizeRuntimePath(`${HOME_RUNTIME_ROOT}/${vaultFolder}`);
+    if (lower === legacyPerVault) {
+      return { mode: "external", root: vaultRuntimeRoot(base, vaultName), configured };
+    }
+    const suffix = `/${vaultFolder.toLowerCase()}`;
+    const root = lower.endsWith(suffix) ? rawRoot : `${rawRoot}/${vaultFolder}`;
+    return { mode: "external", root, configured };
   }
   const root =
     configured && !isAbsPath(configured) ? normalizeRelRoot(configured) : "";

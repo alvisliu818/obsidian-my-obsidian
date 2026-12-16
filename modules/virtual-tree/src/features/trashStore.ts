@@ -24,14 +24,32 @@
  */
 
 import { baseOf, dirOf } from './extFs';
-import { vaultRuntimeRoot } from '../../../shared/vaultRuntime';
+import {
+	HOME_RUNTIME_ROOT,
+	endsWithVaultRuntimeFolder,
+	isAbsoluteRuntimePath,
+	normalizeRuntimePath,
+	vaultRuntimeFolder,
+} from '../../../shared/vaultRuntime';
 
-/** 旧版共享回收站位置；现在视为未配置，迁移到 E:/HOME/Runtime/<库名>/.vt。 */
-export const LEGACY_SHARED_TRASH_ROOT = 'E:/HOME/Runtime/.vt';
+export const TRASH_FOLDER = '.vt';
+
+/** 旧版共享回收站位置；现在按库落到 <总设置库外根>/<库名>/.vt。 */
+export const LEGACY_SHARED_TRASH_ROOT = `${HOME_RUNTIME_ROOT}/${TRASH_FOLDER}`;
 
 export function isLegacySharedTrashPath(configured?: string): boolean {
 	const raw = (configured ?? '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
 	return raw.toLowerCase() === LEGACY_SHARED_TRASH_ROOT.toLowerCase();
+}
+
+/** 当前库的默认库外回收站：<总设置库外根>/<库名>/.vt。 */
+export function defaultRuntimeTrashRoot(vaultBase: string, vaultName?: string): string {
+	return vaultRuntimeFolder(TRASH_FOLDER, vaultBase, vaultName);
+}
+
+function isManagedRuntimeTrashPath(configured: string, vaultBase: string, vaultName?: string): boolean {
+	if (isLegacySharedTrashPath(configured)) return true;
+	return endsWithVaultRuntimeFolder(configured, TRASH_FOLDER, vaultBase, vaultName);
 }
 
 export type TrashMode = 'plugin' | 'system';
@@ -93,22 +111,49 @@ export function obsidianTrashRoot(vaultBase: string): string {
   return trimTrailing(toSlashes(vaultBase)) + '/.trash';
 }
 
-/** 设置里的「回收站位置」→ 实际根目录。留空 = Obsidian 的 .trash；旧共享 Runtime/.vt 迁移到按库目录。 */
-export function resolveTrashRoot(vaultBase: string, configured?: string): string {
+/**
+ * 设置里的「回收站位置」→ 实际根目录。
+ * - 留空 = Obsidian 的 <库根>/.trash；
+ * - 旧共享 Runtime/.vt 或旧按库默认 <根>/<库名>/.vt = 跟随总设置库外根，
+ *   落到 <总设置库外根>/<库名>/.vt；
+ * - 绝对路径 = 用户指定的库外目录（按原样使用）；
+ * - 相对路径 = 库内相对目录。
+ */
+export function resolveTrashRoot(vaultBase: string, configured?: string, vaultName?: string): string {
   const raw = (configured ?? '').trim();
+  const base = trimTrailing(toSlashes(vaultBase));
   if (!raw) return obsidianTrashRoot(vaultBase);
-  if (isLegacySharedTrashPath(raw)) {
-    const base = trimTrailing(toSlashes(vaultBase));
-    return base ? `${vaultRuntimeRoot(vaultBase)}/.vt` : trimTrailing(toSlashes(raw));
+  const obsidianRoot = obsidianTrashRoot(vaultBase);
+  if (normalizeRuntimePath(raw) === normalizeRuntimePath(obsidianRoot)) return obsidianRoot;
+  if (isManagedRuntimeTrashPath(raw, vaultBase, vaultName)) {
+    return base ? defaultRuntimeTrashRoot(vaultBase, vaultName) : trimTrailing(toSlashes(raw));
   }
-  const absolute = /^[A-Za-z]:[\\/]/.test(raw) || raw.startsWith('\\\\') || raw.startsWith('/');
-  return trimTrailing(toSlashes(absolute ? raw : trimTrailing(toSlashes(vaultBase)) + '/' + raw));
+  const absolute = isAbsoluteRuntimePath(raw);
+  return trimTrailing(toSlashes(absolute ? raw : base + '/' + raw));
+}
+
+/**
+ * 旧共享/旧按库默认回收站路径迁移到当前总库外根（返回需要写回的新路径；
+ * 无变化或用户自定义路径返回 null）。
+ */
+export function migrateTrashPathSetting(
+  vaultBase: string,
+  configured?: string,
+  vaultName?: string,
+): string | null {
+  const raw = (configured ?? '').trim();
+  if (!raw) return null;
+  const base = trimTrailing(toSlashes(vaultBase));
+  if (!base) return null;
+  if (!isManagedRuntimeTrashPath(raw, vaultBase, vaultName)) return null;
+  const next = defaultRuntimeTrashRoot(vaultBase, vaultName);
+  return normalizeRuntimePath(raw) === normalizeRuntimePath(next) ? null : next;
 }
 
 /** 当前回收站是否就是 Obsidian 的 `.trash`(此时管理器同时列出库内删除条目)。 */
-export function isObsidianTrashRoot(vaultBase: string, configured?: string): boolean {
+export function isObsidianTrashRoot(vaultBase: string, configured?: string, vaultName?: string): boolean {
   return (
-    resolveTrashRoot(vaultBase, configured).replace(/\\/g, '/').toLowerCase() ===
+    resolveTrashRoot(vaultBase, configured, vaultName).replace(/\\/g, '/').toLowerCase() ===
     obsidianTrashRoot(vaultBase).replace(/\\/g, '/').toLowerCase()
   );
 }
@@ -117,8 +162,8 @@ export function isObsidianTrashRoot(vaultBase: string, configured?: string): boo
  * 插件回收站根 = 设置的位置本身(索引与镜像都直接放这里,不再建 `.vt` 子目录)。
  * 留空 = Obsidian 的 `.trash`(此时 Obsidian 自己的条目也在同一个根下)。
  */
-export function pluginTrashRoot(vaultBase: string, configured?: string): string {
-  return resolveTrashRoot(vaultBase, configured);
+export function pluginTrashRoot(vaultBase: string, configured?: string, vaultName?: string): string {
+  return resolveTrashRoot(vaultBase, configured, vaultName);
 }
 
 interface TrashEntry {
