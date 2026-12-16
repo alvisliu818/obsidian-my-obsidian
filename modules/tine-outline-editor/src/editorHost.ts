@@ -23,7 +23,7 @@ import { normalizePagePropertyFormat, splitFrontmatter } from "./properties";
 import type { TineShortcutCatalogRow } from "./shortcutCatalog";
 import { kernelCall } from "./kernelRegistry";
 import { ensureStaticServer, serverToken } from "./server";
-import type { TineOutlineView } from "./view";
+import { TineOutlineView } from "./view";
 
 const MARKDOWN = /\.(md|markdown)$/i;
 
@@ -44,6 +44,10 @@ export class TineEditorHost {
   private bootedPath: string | null = null;
   private saveControlConfig: { enabled: boolean; delayMs: number } | null = null;
   private showing: { key: string; promise: Promise<ShowResult> } | null = null;
+  /** Monotonic request id; only the newest show request may own the editor. */
+  private showToken = 0;
+  /** Serialize page switches so two tabs cannot interleave RPC responses. */
+  private showQueue: Promise<void> = Promise.resolve();
   private carrier: HTMLElement | null = null;
   private container: HTMLElement | null = null;
   private geometryObserver: ResizeObserver | null = null;
@@ -101,13 +105,44 @@ export class TineEditorHost {
   async show(container: HTMLElement, view: TineOutlineView, file: TFile): Promise<ShowResult> {
     const key = `${view.identityKey}\u0000${file.path}`;
     if (this.showing?.key === key) return this.showing.promise;
-    const promise = this.doShow(container, view, file);
+    const token = ++this.showToken;
+    const promise = this.enqueueShow(
+      () => this.doShow(container, view, file, token),
+      token,
+      { ok: true }
+    );
     this.showing = { key, promise };
     try {
       return await promise;
     } finally {
       if (this.showing?.promise === promise) this.showing = null;
     }
+  }
+
+  /**
+   * Run page switches one at a time. A show request superseded while it waits
+   * in the queue is a no-op: its view will be served by the newer request.
+   */
+  private enqueueShow(
+    run: () => Promise<ShowResult>,
+    token: number,
+    staleResult: ShowResult
+  ): Promise<ShowResult> {
+    const previous = this.showQueue;
+    let release!: () => void;
+    this.showQueue = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return previous
+      .catch(() => undefined)
+      .then(async () => {
+        try {
+          if (this.disposed || token !== this.showToken) return staleResult;
+          return await run();
+        } finally {
+          release();
+        }
+      });
   }
 
   /** Drop the open PageHost buffer for `path` after a host-side disk write. */
@@ -208,7 +243,12 @@ export class TineEditorHost {
   async showJournals(container: HTMLElement, view: TineOutlineView): Promise<ShowResult> {
     const key = `${view.identityKey}\u0000@journals`;
     if (this.showing?.key === key) return this.showing.promise;
-    const promise = this.doShowJournals(container, view);
+    const token = ++this.showToken;
+    const promise = this.enqueueShow(
+      () => this.doShowJournals(container, view, token),
+      token,
+      { ok: true }
+    );
     this.showing = { key, promise };
     try {
       return await promise;
@@ -217,7 +257,13 @@ export class TineEditorHost {
     }
   }
 
-  private async doShow(container: HTMLElement, view: TineOutlineView, file: TFile): Promise<ShowResult> {
+  private async doShow(
+    container: HTMLElement,
+    view: TineOutlineView,
+    file: TFile,
+    token: number
+  ): Promise<ShowResult> {
+    const current = () => !this.disposed && token === this.showToken;
     if (!MARKDOWN.test(file.path)) {
       return { ok: false, message: `无法用 Tine 打开：${file.path} 不是 Markdown 文件` };
     }
@@ -228,6 +274,7 @@ export class TineEditorHost {
     if (!this.live) {
       const mounted = await this.coldMount(file);
       if (!mounted.ok) return mounted;
+      if (!current()) return { ok: true };
       // Concurrent opens share one cold boot; only the caller whose path won
       // the URL can return without an RPC openPage. The others fall through
       // and hot-switch the freshly booted frame to their own page.
@@ -236,7 +283,7 @@ export class TineEditorHost {
       this.park();
     }
 
-    this.adopt(view, container);
+    if (!this.adopt(view, container)) return { ok: true };
     if (openedByUrl) {
       await this.bridge!.waitReady(90_000);
       return { ok: true };
@@ -245,36 +292,47 @@ export class TineEditorHost {
     // A preloaded frame may still be building its graph; wait for the front
     // end to say it is mounted before asking it to switch pages.
     if (!(await this.bridge!.waitReady(90_000))) {
+      if (!current()) return { ok: true };
       const mounted = await this.coldMount(file);
       if (!mounted.ok) return mounted;
-      this.adopt(view, container);
+      if (!current()) return { ok: true };
+      if (!this.adopt(view, container)) return { ok: true };
       return { ok: true };
     }
 
     // A parked frame the browser froze would swallow the request and only cost
     // the ack timeout; ask whether it is awake before sending the page.
     if (!(await this.bridge!.probe(2000))) {
+      if (!current()) return { ok: true };
       this.lastOpenFailure = "the parked editor stopped answering";
       console.warn(`Tine outline: parked editor is unresponsive, rebuilding for ${file.path}`);
       const mounted = await this.coldMount(file);
       if (!mounted.ok) return mounted;
-      this.adopt(view, container);
+      if (!current()) return { ok: true };
+      if (!this.adopt(view, container)) return { ok: true };
       return { ok: true };
     }
+    if (!current()) return { ok: true };
 
     let answered = false;
     try {
       const identity = await this.pageIdentity(file);
+      if (!current()) return { ok: true };
       if (this.closedPaths.delete(file.path)) {
         // 上一篇关掉时可能留下了前端 working set；重开前先让它忘掉旧页，
         // 否则同路径会被旧 transactional page 挡成「no longer available」。
         await this.bridge!.forgetPageForReload(identity.name).catch(() => false);
       }
+      if (!current()) return { ok: true };
       answered = await this.bridge!.openPage(file, identity.name, identity.kind);
     } catch (error) {
       console.error("Tine outline: page switch failed", error);
     }
-    if (answered) return { ok: true };
+    if (answered) {
+      if (!current()) return { ok: true };
+      return { ok: true };
+    }
+    if (!current()) return { ok: true };
 
     // The graph does not know this page (created while parked, or a rename):
     // rebuild with the page in the URL, which the app opens on its own.
@@ -283,7 +341,8 @@ export class TineEditorHost {
     );
     const mounted = await this.coldMount(file);
     if (!mounted.ok) return mounted;
-    this.adopt(view, container);
+    if (!current()) return { ok: true };
+    if (!this.adopt(view, container)) return { ok: true };
     return { ok: true };
   }
 
@@ -294,34 +353,45 @@ export class TineEditorHost {
    * and answer the probe first, so a parked/frozen frame is rebuilt instead of
    * swallowing the command.
    */
-  private async doShowJournals(container: HTMLElement, view: TineOutlineView): Promise<ShowResult> {
+  private async doShowJournals(
+    container: HTMLElement,
+    view: TineOutlineView,
+    token: number
+  ): Promise<ShowResult> {
+    const current = () => !this.disposed && token === this.showToken;
     if (this.frame && !this.frame.isConnected) this.park();
 
     if (!this.live) {
       const mounted = await this.coldMount(null);
       if (!mounted.ok) return mounted;
+      if (!current()) return { ok: true };
     }
-    this.adopt(view, container);
+    if (!this.adopt(view, container)) return { ok: true };
 
     if (!(await this.bridge!.waitReady(90_000))) {
+      if (!current()) return { ok: true };
       this.destroy();
       const mounted = await this.coldMount(null);
       if (!mounted.ok) return mounted;
-      this.adopt(view, container);
+      if (!current()) return { ok: true };
+      if (!this.adopt(view, container)) return { ok: true };
       if (!(await this.bridge!.waitReady(90_000))) {
         return { ok: false, message: "Tine 前端尚未就绪，请重开这个标签页。" };
       }
     }
 
     if (!(await this.bridge!.probe(2000))) {
+      if (!current()) return { ok: true };
       this.destroy();
       const mounted = await this.coldMount(null);
       if (!mounted.ok) return mounted;
-      this.adopt(view, container);
+      if (!current()) return { ok: true };
+      if (!this.adopt(view, container)) return { ok: true };
       if (!(await this.bridge!.waitReady(90_000))) {
         return { ok: false, message: "Tine 编辑器没有响应，请重开这个标签页。" };
       }
     }
+    if (!current()) return { ok: true };
 
     // A frame preloaded before the configured format landed uses Tine's
     // default journal names. Ask the live graph; a mismatch means a rebuild
@@ -329,16 +399,19 @@ export class TineEditorHost {
     const expectedFormat = this.plugin.journalTitleFormat().trim();
     if (expectedFormat) {
       const actualFormat = await this.bridge!.journalFormat();
+      if (!current()) return { ok: true };
       if (actualFormat !== null && actualFormat !== expectedFormat) {
         this.destroy();
         const mounted = await this.coldMount(null);
         if (!mounted.ok) return mounted;
-        this.adopt(view, container);
+        if (!current()) return { ok: true };
+        if (!this.adopt(view, container)) return { ok: true };
         if (!(await this.bridge!.waitReady(90_000))) {
           return { ok: false, message: "Tine 前端尚未就绪，请重开这个标签页。" };
         }
       }
     }
+    if (!current()) return { ok: true };
 
     if (await this.bridge!.openJournals()) return { ok: true };
     return { ok: false, message: "Tine 没有响应 Journals 切换，请重开这个标签页。" };
@@ -382,7 +455,6 @@ export class TineEditorHost {
     }
     // Its own open is already under way; asking again would race that request.
     if (this.showing?.key.startsWith(`${view.identityKey}\u0000`)) return;
-    if (!this.live) return;
     void view.claimEditor();
   }
 
@@ -486,12 +558,33 @@ export class TineEditorHost {
 
   // ------------------------------------------------------------- internals
 
-  private adopt(view: TineOutlineView, container: HTMLElement): void {
+  private adopt(view: TineOutlineView, container: HTMLElement): boolean {
+    const active = this.app.workspace.activeLeaf;
+    const activeView = active?.view;
+    if (activeView instanceof TineOutlineView && activeView !== view) {
+      // A background/restored leaf finished booting after the user already
+      // switched tabs. Never let it steal the editor from the active tab;
+      // ask the active one to claim it after this queue item finishes.
+      this.scheduleActiveTineClaim();
+      return false;
+    }
     this.cancelParkedRelease();
     if (this.owner && this.owner !== view) this.owner.lostEditor();
     this.owner = view;
     view.takeEditor();
     this.attach(container);
+    return true;
+  }
+
+  /** Recover from a stale show finishing while another Tine tab is active. */
+  private scheduleActiveTineClaim(): void {
+    window.setTimeout(() => {
+      if (this.disposed) return;
+      const active = this.app.workspace.activeLeaf;
+      const view = active?.view;
+      if (!(view instanceof TineOutlineView) || this.owner === view) return;
+      this.focus(view);
+    }, 0);
   }
 
   /**

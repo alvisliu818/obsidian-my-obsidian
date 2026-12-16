@@ -234,6 +234,12 @@ export class TineOutlineView extends FileView {
     if (this.reloading) return;
     this.contentEl.empty();
     this.contentEl.addClass("tine-outline-root");
+    // A hidden/background tab losing the shared frame should stay blank; only
+    // tell the user when the tab in front really cannot get the editor.
+    if (this.app.workspace.activeLeaf !== this.leaf) {
+      this.message = null;
+      return;
+    }
     const box = this.contentEl.createDiv({ cls: "tine-outline-message" });
     box.createEl("p", { text: "Tine 编辑器正在另一个标签页里（全局只有一个实例）。" });
     const button = box.createEl("button", { text: "在这个标签页打开" });
