@@ -1559,22 +1559,70 @@ export default class TineOutlinePlugin extends Plugin {
 		return this.app.workspace.getLeavesOfType(VIEW_TYPE_TINE_OUTLINE)[0] ?? null;
 	}
 
+	/** Build an Obsidian navigation-history entry that points back at a Tine page. */
+	private tineHistoryEntryForFile(file: TFile): Record<string, unknown> {
+		const title = file.basename;
+		return {
+			title,
+			icon: "list-tree",
+			state: {
+				type: VIEW_TYPE_TINE_OUTLINE,
+				state: { file: file.path },
+				icon: "list-tree",
+				title,
+			},
+			eState: {},
+		};
+	}
+
+	/**
+	 * When a link opens a brand-new tab, seed that tab's back history with the
+	 * source page. Obsidian leaves fresh tabs with an empty history, so its
+	 * header ← button would otherwise do nothing (or jump to an unrelated
+	 * workspace entry) instead of returning to the note the link came from.
+	 */
+	private seedLinkSourceHistory(
+		sourceFile: TFile | null,
+		sourceLeaf: WorkspaceLeaf | null,
+		targetFile: TFile,
+	): void {
+		if (!sourceFile || !MARKDOWN.test(sourceFile.path) || sourceFile.path === targetFile.path) return;
+		const leaf = this.app.workspace.activeLeaf;
+		if (!leaf || leaf === sourceLeaf) return;
+		// Guard against a failed/forbidden tab creation: only seed the tab that
+		// actually landed on the target file.
+		const view = leaf.view as { file?: TFile | null; filePath?: string } | null;
+		const activePath = view?.filePath || view?.file?.path || "";
+		if (activePath !== targetFile.path) return;
+		const history = (leaf as unknown as { history?: { backHistory?: unknown[] } }).history;
+		if (!history || (history.backHistory?.length ?? 0) > 0) return;
+		(leaf as unknown as { recordHistory?: (entry: unknown) => void }).recordHistory?.(
+			this.tineHistoryEntryForFile(sourceFile),
+		);
+	}
+
 	/**
 	 * 打开 Tine 里点到的链接目标（Markdown 进 Tine，其他文件走 Obsidian 原生视图）。
 	 * newTab 由 `linkOpensInNewTab` 结合设置与修饰键算出。
 	 */
 	async openLinkedFile(file: TFile, newTab: boolean): Promise<void> {
+		const sourceFile = this.app.workspace.getActiveFile();
+		const sourceLeaf = this.app.workspace.activeLeaf;
 		if (!MARKDOWN.test(file.path)) {
 			const leaf = newTab
 				? this.app.workspace.getLeaf("tab")
 				: this.activeTineLeaf() ?? this.app.workspace.getLeaf(false);
 			await leaf.openFile(file);
 			this.app.workspace.setActiveLeaf(leaf, { focus: true });
-			if (newTab) this.app.workspace.revealLeaf(leaf);
+			if (newTab) {
+				this.app.workspace.revealLeaf(leaf);
+				this.seedLinkSourceHistory(sourceFile, sourceLeaf, file);
+			}
 			return;
 		}
 		if (newTab) {
 			await this.openFile(file, true);
+			this.seedLinkSourceHistory(sourceFile, sourceLeaf, file);
 			return;
 		}
 		const leaf = this.activeTineLeaf();
@@ -2062,9 +2110,9 @@ export default class TineOutlinePlugin extends Plugin {
 		}
 	}
 
-	/** Drop Tine's launch checkpoint when the plugin or kernel binary changed.
-	 *  Otherwise pages unchanged on disk keep being served from the old parser's
-	 *  checkpoint (e.g. links inside YAML frontmatter never reach the graph). */
+	/** Drop Tine's launch checkpoint only when the kernel binary changed.
+	 *  The manifest version is deliberately not part of the stamp: a JS-only
+	 *  plugin update must not throw away the expensive graph checkpoint. */
 	private invalidateKernelCacheOnBinaryChange(): void {
 		try {
 			const req = (window as unknown as { require: (id: string) => unknown }).require;
@@ -2081,7 +2129,7 @@ export default class TineOutlinePlugin extends Plugin {
 			if (!dir) return;
 			const binary = `${this.kernelDir()}/tine-kernel.exe`;
 			const stat = fs.statSync(binary);
-			const stamp = `${this.manifest.version}:${stat.size}:${Math.round(stat.mtimeMs)}`;
+			const stamp = `${stat.size}:${Math.round(stat.mtimeMs)}`;
 			const stampFile = path.join(dir, "kernel-stamp.txt");
 			let previous = "";
 			try {
@@ -2090,6 +2138,12 @@ export default class TineOutlinePlugin extends Plugin {
 				/* first run for this cache dir */
 			}
 			if (previous === stamp) return;
+			// Migrate the old `<manifest.version>:<size>:<mtime>` stamp without
+			// discarding a checkpoint that was already built by this binary.
+			if (previous.endsWith(`:${stamp}`)) {
+				fs.writeFileSync(stampFile, stamp);
+				return;
+			}
 			try {
 				fs.unlinkSync(path.join(dir, "launch-checkpoint.bin"));
 			} catch {

@@ -165,29 +165,52 @@ function patchQuickSwitch(): void {
 
 // ------------------------------------------------------------------ clicks
 
+function cleanRefName(raw: string): string {
+	let text = String(raw ?? "").trim();
+	if (text.startsWith("[[") && text.endsWith("]]")) text = text.slice(2, -2).trim();
+	const pipe = text.indexOf("|");
+	if (pipe >= 0) text = text.slice(0, pipe).trim();
+	const subpath = text.search(/[#^]/);
+	if (subpath >= 0) text = text.slice(0, subpath).trim();
+	return text;
+}
+
 function anchorOf(node: EventTarget | null): HTMLElement | null {
 	const element = node instanceof Element ? node : node instanceof Node ? node.parentElement : null;
-	// Tine 的页链接不一定是 <a>：放宽到带 data-ref 或 page-ref 的任何元素。
-	const host = element?.closest?.("[data-ref], .page-ref, .reference-page") ?? null;
+	// Only actual page links: `a.tag`, `.block-ref` and `.page-breadcrumb-block`
+	// also carry `data-ref`, but they are not pages (tag / block navigation).
+	const host =
+		element?.closest?.(
+			"a.page-ref, button.reference-page, .reference-page, a.crumb-page, a.page-breadcrumb-page",
+		) ?? null;
 	return host instanceof HTMLElement ? host : null;
 }
 
+function lookupIndex(key: string): TreeTarget | null {
+	if (!key) return null;
+	return byKey.get(key) ?? byKey.get(identityOf(key)) ?? byFold.get(fold(key)) ?? null;
+}
+
 function indexedTargetOf(anchor: HTMLElement): TreeTarget | null {
-	const key = anchor.getAttribute("data-ref") ?? "";
-	const hit = key ? byKey.get(key) : undefined;
+	const ref = anchor.getAttribute("data-ref") ?? "";
+	const hit = lookupIndex(ref);
 	if (hit) return hit;
-	const label = (anchor.textContent ?? "").trim();
-	if (!label) return null;
-	return byFold.get(fold(label)) ?? null;
+	const label = cleanRefName(anchor.textContent ?? "");
+	return lookupIndex(label);
 }
 
 function targetOf(anchor: HTMLElement): TreeTarget | null {
 	const hit = indexedTargetOf(anchor);
 	if (hit) return hit;
-	const label = (anchor.textContent ?? "").trim();
+	// Tine's `data-ref` on page references is the canonical page identity; the
+	// visible text may be an Obsidian alias (`[[note|alias]]`), an icon, or
+	// bracketed. Resolve from `data-ref` first so aliased vault links reach the
+	// host instead of falling back to Tine's in-frame router.
+	const ref = cleanRefName(anchor.getAttribute("data-ref") ?? "");
+	const label = ref || cleanRefName(anchor.textContent ?? "");
 	if (!label) return null;
 	// 库内普通页：宿主索引里没有它也算一个目标，交给 Obsidian 开标签页。
-	return { name: label } as unknown as TreeTarget;
+	return { name: label, source: "vault", origin: "", ext: "md" };
 }
 
 /** Only links the host index claims are ours; every other link is Tine's. */
@@ -197,25 +220,26 @@ function claimable(anchor: HTMLElement): boolean {
 
 /** 库内页链接也归宿主：点它开 Obsidian 标签页，不在帧内跳转。 */
 function pageRefOf(anchor: HTMLElement): boolean {
-	// Tine 的三种页链接形态：正文 `a.page-ref`、带 `data-ref` 的元素、
+	// Tine 的页链接形态：正文 `a.page-ref`、面包屑 `.crumb-page`、
 	// 以及「未链接引用」面板里渲染的 `button.reference-page`。
 	return (
 		anchor.classList.contains("page-ref") ||
 		anchor.classList.contains("reference-page") ||
-		anchor.hasAttribute("data-ref")
+		anchor.classList.contains("crumb-page") ||
+		anchor.classList.contains("page-breadcrumb-page")
 	);
 }
 
-async function openTreeTarget(target: TreeTarget, newTab: boolean): Promise<void> {
-	// 先交给 Obsidian 开新标签页：库内页链接不允许在当前标签里换页。
+async function openTreeTarget(target: TreeTarget, modifierNewTab: boolean): Promise<void> {
+	// 宿主按设置决定新标签页还是原标签页；Ctrl/Cmd/Shift 始终新标签页。
 	try {
-		const opened = await rpc<{ opened?: boolean }>("page.openTab", { name: target.name, newTab: true });
+		const opened = await rpc<{ opened?: boolean }>("page.openTab", { name: target.name, newTab: modifierNewTab });
 		if (opened?.opened) return;
 	} catch (error) {
 		void rpc("page.diag", { line: `page.openTab rejected ${String((error as Error)?.message ?? error)}` }).catch(() => undefined);
 	}
 	try {
-		const result = await rpc<{ opened?: boolean }>("links.open", { name: target.name, newTab });
+		const result = await rpc<{ opened?: boolean }>("links.open", { name: target.name, newTab: modifierNewTab });
 		if (result?.opened) return;
 	} catch (error) {
 		console.error("tine tree links: open failed", error);

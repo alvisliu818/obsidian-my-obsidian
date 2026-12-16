@@ -38,6 +38,10 @@ export class TineEditorHost {
   private origin = "";
   private session = "";
   private loading: Promise<boolean> | null = null;
+  /** Bumped whenever the frame is torn down; stale async boots see the mismatch and abort. */
+  private frameVersion = 0;
+  /** Vault path the current frame was cold-booted with (`null` for preload). */
+  private bootedPath: string | null = null;
   private saveControlConfig: { enabled: boolean; delayMs: number } | null = null;
   private showing: { key: string; promise: Promise<ShowResult> } | null = null;
   private carrier: HTMLElement | null = null;
@@ -224,7 +228,10 @@ export class TineEditorHost {
     if (!this.live) {
       const mounted = await this.coldMount(file);
       if (!mounted.ok) return mounted;
-      openedByUrl = true;
+      // Concurrent opens share one cold boot; only the caller whose path won
+      // the URL can return without an RPC openPage. The others fall through
+      // and hot-switch the freshly booted frame to their own page.
+      openedByUrl = this.bootedPath === file.path;
     } else if (this.frame && !this.frame.isConnected) {
       this.park();
     }
@@ -441,7 +448,13 @@ export class TineEditorHost {
     this.bridge?.applyGraphMeta(meta);
   }
 
-  destroy(): void {
+  /**
+   * Tear down the live frame without touching the single-flight `loading`
+   * task. `destroy()` also cancels any pending boot; failed boots call this
+   * directly so their own `loading` slot is cleared by `ensureFrame`'s finally.
+   */
+  private resetFrame(): void {
+    this.frameVersion += 1;
     this.cancelParkedRelease();
     if (this.owner) {
       const owner = this.owner;
@@ -452,12 +465,23 @@ export class TineEditorHost {
     this.bridge = null;
     this.frame?.remove();
     this.frame = null;
+    this.bootedPath = null;
     this.container = null;
     this.geometryObserver?.disconnect();
     this.geometryObserver = null;
     this.carrier?.remove();
     this.carrier = null;
     this.session = "";
+    // Older concurrent boots could append a second iframe into the carrier and
+    // lose the reference to the first one. Always sweep leftovers so an
+    // orphaned frame (with a disposed bridge) cannot keep intercepting input.
+    for (const stray of document.querySelectorAll("iframe.tine-outline-frame")) stray.remove();
+    for (const stray of document.querySelectorAll(".tine-outline-parking")) stray.remove();
+  }
+
+  destroy(): void {
+    this.loading = null;
+    this.resetFrame();
   }
 
   // ------------------------------------------------------------- internals
@@ -623,12 +647,22 @@ export class TineEditorHost {
    * boots the app with no page, which is what preloading and page switches
    * want. Concurrent callers share one boot.
    */
-  private async ensureFrame(file: TFile | null): Promise<boolean> {
-    if (this.disposed) return false;
-    if (this.frame && !file) return true;
-    if (this.loading) await this.loading;
-    if (this.frame && !file) return true;
+  private ensureFrame(file: TFile | null): Promise<boolean> {
+    if (this.disposed) return Promise.resolve(false);
+    // One cold boot at a time. A second caller joins the in-flight boot and
+    // later hot-switches to its own page if the URL booted a different one.
+    if (this.loading) return this.loading;
+    if (this.frame && this.frame.isConnected && !file) return Promise.resolve(true);
+    const task = this.buildFrame(file);
+    this.loading = task;
+    const clear = () => {
+      if (this.loading === task) this.loading = null;
+    };
+    task.then(clear, clear);
+    return task;
+  }
 
+  private async buildFrame(file: TFile | null): Promise<boolean> {
     const root = this.assetRoot();
     if (!root) return false;
 
@@ -639,10 +673,18 @@ export class TineEditorHost {
       console.error("Tine outline: static server failed", error);
       return false;
     }
+    if (this.disposed) return false;
 
-    this.destroy();
+    this.resetFrame();
+    const version = this.frameVersion;
     this.origin = `http://127.0.0.1:${port}`;
     this.session = crypto.randomUUID();
+
+    let identity: { name: string; kind: "journal" | "page" } | null = null;
+    if (file) {
+      identity = await this.pageIdentity(file);
+      if (this.disposed || version !== this.frameVersion) return false;
+    }
 
     const src = new URL(`${this.origin}/index.html`);
     src.searchParams.set("session", this.session);
@@ -651,9 +693,8 @@ export class TineEditorHost {
     src.searchParams.set("host", "obsidian");
     // Tine 的编辑器偏好由插件保存：iframe 自带的那份存储活不过重启。
     src.searchParams.set("prefs", JSON.stringify(this.plugin.editorPrefs()));
-    if (file) {
+    if (file && identity) {
       src.searchParams.set("path", file.path);
-      const identity = await this.pageIdentity(file);
       src.searchParams.set("name", identity.name);
       src.searchParams.set("kind", identity.kind);
     }
@@ -669,6 +710,7 @@ export class TineEditorHost {
     // cross-origin iframe instead of a sandbox with that pair.
     frame.setAttribute("allow", "clipboard-read; clipboard-write");
     this.frame = frame;
+    this.bootedPath = file?.path ?? null;
     // A frame that is not in a document never boots, so it parks first and a
     // view moves it into place later.
     this.park();
@@ -716,7 +758,7 @@ export class TineEditorHost {
     });
 
     if (this.saveControlConfig) this.bridge.configureAutoSave(this.saveControlConfig);
-    this.loading = new Promise<boolean>((resolve) => {
+    const loaded = new Promise<boolean>((resolve) => {
       const timer = window.setTimeout(() => resolve(false), 15_000);
       frame.addEventListener(
         "load",
@@ -731,11 +773,12 @@ export class TineEditorHost {
     // can finish loading before a listener added afterwards runs, which used
     // to make a successfully loaded frame report "前端尚未构建或部署".
     frame.src = src.toString();
-    try {
-      return await this.loading;
-    } finally {
-      this.loading = null;
+    const ok = await loaded;
+    if (!ok || this.disposed || version !== this.frameVersion) {
+      if (version === this.frameVersion) this.resetFrame();
+      return false;
     }
+    return true;
   }
 
   private assetRoot(): string | null {
