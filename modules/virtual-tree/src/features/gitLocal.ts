@@ -417,6 +417,40 @@ export async function gitLocalShowStat(root: string, sha: string, path?: string)
 }
 
 /**
+ * 某个 revision 下文件的完整内容。文件在该 revision 不存在（新增前的父提交、
+ * 已删除文件的提交后版本、根提交的父提交）时返回空字符串，供 VS Code 对比
+ * 当作空文件处理。
+ */
+export async function gitLocalFileAt(root: string, rev: string, path: string): Promise<string> {
+  const out = await runGit(root, ['show', `${rev}:${path}`], {
+    readOnly: true,
+    allowExit: [128],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return out;
+}
+
+/** 某个提交（相对父提交）实际改到的文件路径；目录历史用它列出可选对比文件。 */
+export async function gitLocalCommitFiles(root: string, sha: string, path?: string): Promise<string[]> {
+  const args = ['diff-tree', '--root', '--no-commit-id', '--name-only', '-r', '-M', sha];
+  if (path) args.push('--', path);
+  const out = await runGit(root, args, {
+    readOnly: true,
+    allowExit: [128],
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const files: string[] = [];
+  const seen = new Set<string>();
+  for (const line of out.split(/\r?\n/)) {
+    const p = line.trim();
+    if (!p || seen.has(p)) continue;
+    seen.add(p);
+    files.push(p);
+  }
+  return files;
+}
+
+/**
  * 某个目录下「历史里出现过」的文件(含已删除),供版本历史按文件筛选。
  * 只取最近 commitLimit 条提交,并按最近变更顺序最多保留 maxFiles 个；
  * 超大目录(一次提交带入上万文件)不能把整份清单塞进下拉框。

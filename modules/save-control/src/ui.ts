@@ -7,6 +7,8 @@ import { computeDiff, type DiffLine } from "./diff";
 import { translate, getLocale } from "./locale";
 import { mountCodePreview } from "./previewCode";
 import { setupVersioning } from "./versioning";
+import { isMobileStorage } from "./versionFs";
+import { canOpenExternalDiff, openContentDiffInVSCode } from "../../shared/vscodeDiff";
 
 type Versioning = ReturnType<typeof setupVersioning>;
 
@@ -657,7 +659,7 @@ export class SaveHistoryView extends ItemView {
           this.plugin.toast(translate("failedLoadSnapshotContent"));
           return;
         }
-        new DiffModal(this.plugin, this.diffSelection[1], this.diffSelection[0], recOld.content, recNew.content).open();
+        new DiffModal(this.plugin, this.diffSelection[1], this.diffSelection[0], recOld.content, recNew.content, fileTarget.name).open();
         this.diffMode = false;
         this.diffSelection = [];
         this.refresh();
@@ -1236,7 +1238,7 @@ export class SaveHistoryView extends ItemView {
             name: translate("currentFile"),
             filePath: curFile.path,
           };
-          new DiffModal(this.plugin, snap, currentSnap, snapContent.content, currentContent).open();
+          new DiffModal(this.plugin, snap, currentSnap, snapContent.content, currentContent, target.name).open();
         })(); });
 
         addMenuItem(translate("exportVersion"), () => { void (async () => {
@@ -1750,6 +1752,7 @@ class DiffModal extends Modal {
   private snapNew: SnapshotRecord & { filePath: string };
   private contentOld: string;
   private contentNew: string;
+  private fileName: string;
   private abortController: AbortController;
 
   constructor(
@@ -1757,7 +1760,8 @@ class DiffModal extends Modal {
     snapOld: SnapshotRecord & { filePath: string },
     snapNew: SnapshotRecord & { filePath: string },
     contentOld: string,
-    contentNew: string
+    contentNew: string,
+    fileName: string = "file.txt"
   ) {
     super(plugin.app);
     this.plugin = plugin;
@@ -1765,6 +1769,7 @@ class DiffModal extends Modal {
     this.snapNew = snapNew;
     this.contentOld = contentOld;
     this.contentNew = contentNew;
+    this.fileName = fileName;
     this.abortController = new AbortController();
   }
 
@@ -1883,6 +1888,30 @@ class DiffModal extends Modal {
       rawBtn.textContent = rawMode ? translate("viewRendered") : translate("viewRaw");
       renderRows().catch(() => {});
     };
+
+    if (canOpenExternalDiff() && !isMobileStorage(this.plugin.app)) {
+      const vscodeBtn = btnRow.createEl("button", { text: "用 VSCode 打开比较" });
+      vscodeBtn.title = "把两个版本写入临时文件，在 VS Code 中并排对比";
+      vscodeBtn.onclick = () => {
+        if (vscodeBtn.disabled) return;
+        vscodeBtn.disabled = true;
+        const stamp = (d: Date) =>
+          `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}-${String(d.getMinutes()).padStart(2, "0")}-${String(d.getSeconds()).padStart(2, "0")}`;
+        void openContentDiffInVSCode({
+          fileName: this.fileName,
+          leftContent: this.contentOld,
+          rightContent: this.contentNew,
+          leftLabel: `${this.snapOld.name} ${stamp(oldDate)}`,
+          rightLabel: `${this.snapNew.name} ${stamp(newDate)}`,
+        })
+          .catch((e: unknown) => {
+            this.plugin.toast(`用 VSCode 打开比较失败:${(e as Error)?.message ?? "未知错误"}`);
+          })
+          .finally(() => {
+            vscodeBtn.disabled = false;
+          });
+      };
+    }
 
     const closeBtn = btnRow.createEl("button", { text: translate("close") });
     closeBtn.onclick = () => this.close();

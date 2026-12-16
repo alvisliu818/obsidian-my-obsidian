@@ -10,7 +10,9 @@ import { Modal, Notice, type App } from 'obsidian';
 import {
   findRepoRoot,
   gitLocalCommit,
+  gitLocalCommitFiles,
   gitLocalDiff,
+  gitLocalFileAt,
   gitLocalHistoryFiles,
   gitLocalLog,
   gitLocalPull,
@@ -25,6 +27,42 @@ import {
   type GitStatus,
   type GitStatusEntry,
 } from '../features/gitLocal';
+import { openContentDiffInVSCode } from '../../../shared/vscodeDiff';
+
+/** 目录历史里一次提交改了多个文件时，选一个文件用 VS Code 比较。 */
+class GitCommitFilesModal extends Modal {
+  constructor(
+    app: App,
+    private readonly shortSha: string,
+    private readonly files: string[],
+    private readonly onPick: (filePath: string) => void,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.contentEl.addClass('lgp-git-modal');
+    this.contentEl.createEl('h3', { text: `用 VSCode 比较差异 · ${this.shortSha}` });
+    const list = this.contentEl.createDiv({ cls: 'lgp-git-modal__list' });
+    for (const file of this.files) {
+      const row = list.createDiv({ cls: 'lgp-git-modal__row' });
+      row.createSpan({ cls: 'lgp-git-modal__path', text: file, attr: { title: file } });
+      const btn = row.createEl('button', { text: '用 VSCode 打开比较', cls: 'lgp-git-modal__diffbtn' });
+      row.addEventListener('click', () => this.onPick(file));
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.onPick(file);
+      });
+    }
+    if (!this.files.length) {
+      list.createDiv({ cls: 'lgp-git-modal__empty', text: '该提交没有文件变更。' });
+    }
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
 
 /** 状态码 → 展示徽标(暂存区 X 优先,其次工作区 Y,?? 未跟踪)。 */
 function badgeOf(e: GitStatusEntry): { text: string; cls: string } {
@@ -211,6 +249,45 @@ export class GitPanelModal extends Modal {
     }
   }
 
+  /** 把某个文件在提交前后两个版本的全文写入临时文件，交给 VS Code 并排比较。 */
+  private async openCommitFileInVSCode(sha: string, short: string, filePath: string): Promise<void> {
+    if (!this.repoRoot || !filePath) return;
+    try {
+      const oldContent = await gitLocalFileAt(this.repoRoot, `${sha}^`, filePath);
+      const newContent = await gitLocalFileAt(this.repoRoot, sha, filePath);
+      await openContentDiffInVSCode({
+        fileName: filePath.split('/').pop() || filePath,
+        leftContent: oldContent,
+        rightContent: newContent,
+        leftLabel: `${short}^`,
+        rightLabel: short,
+      });
+    } catch (e) {
+      new Notice(`用 VSCode 打开比较失败:${(e as Error)?.message ?? '未知错误'}`, 8000);
+    }
+  }
+
+  /** 目录聚合历史：一次提交可能改多个文件，先让用户挑一个再打开比较。 */
+  private async pickCommitFileForVSCode(sha: string, short: string, pathFilter: string): Promise<void> {
+    if (!this.repoRoot) return;
+    try {
+      const files = await gitLocalCommitFiles(this.repoRoot, sha, pathFilter || undefined);
+      if (!files.length) {
+        new Notice('该提交在此目录下没有文件变更。');
+        return;
+      }
+      if (files.length === 1) {
+        await this.openCommitFileInVSCode(sha, short, files[0]);
+        return;
+      }
+      new GitCommitFilesModal(this.app, short, files.slice(0, 300), (file) => {
+        void this.openCommitFileInVSCode(sha, short, file);
+      }).open();
+    } catch (e) {
+      new Notice(`读取提交文件列表失败:${(e as Error)?.message ?? '未知错误'}`, 8000);
+    }
+  }
+
   private async showLog(filterPath = this.historyBase): Promise<void> {
     if (!this.repoRoot) return;
     this.historyFilter = filterPath;
@@ -316,18 +393,42 @@ export class GitPanelModal extends Modal {
       // 点击 = 展开 patch(git show)。目录聚合视图用 --stat 概览，避免把整棵
       // 子树的几十 MB patch 拉进 DOM；选定单文件后仍是完整 patch。
       row.addEventListener('click', () => {
-        const existed = row.nextElementSibling?.classList.contains('lgp-git-modal__patch');
-        list.querySelectorAll('.lgp-git-modal__patch').forEach((el) => el.remove());
+        const existed = row.nextElementSibling?.hasAttribute('data-git-patch');
+        list.querySelectorAll('[data-git-patch]').forEach((el) => el.remove());
         if (existed) return;
         void this.run(async () => {
           const path = filterPath || undefined;
           const text = folderAll
             ? await gitLocalShowStat(this.repoRoot!, c.sha, path)
             : await gitLocalShow(this.repoRoot!, c.sha, path);
+          const box = document.createElement('div');
+          box.className = 'lgp-git-modal__patchbox';
+          box.dataset.gitPatch = '1';
+          const actions = document.createElement('div');
+          actions.className = 'lgp-git-modal__patch-actions';
+          const vscodeBtn = document.createElement('button');
+          vscodeBtn.textContent = '用 VSCode 打开比较';
+          vscodeBtn.title = !folderAll && path
+            ? `在 VS Code 中比较 ${path} 的 ${c.short}^ 与 ${c.short}`
+            : '选择该提交改到的文件，用 VS Code 并排比较';
+          vscodeBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (vscodeBtn.disabled) return;
+            vscodeBtn.disabled = true;
+            const job = !folderAll && path
+              ? this.openCommitFileInVSCode(c.sha, c.short, path)
+              : this.pickCommitFileForVSCode(c.sha, c.short, filterPath);
+            void job.finally(() => {
+              vscodeBtn.disabled = false;
+            });
+          });
+          actions.appendChild(vscodeBtn);
+          box.appendChild(actions);
           const pre = document.createElement('pre');
           pre.className = 'lgp-git-modal__patch';
           pre.textContent = text || '(空提交)';
-          row.after(pre);
+          box.appendChild(pre);
+          row.after(box);
         });
       });
     }

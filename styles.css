@@ -66131,6 +66131,23 @@ body.ots-tab-max-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .w
   word-break: break-word;
 }
 
+.lgp-git-modal .lgp-git-modal__patchbox {
+  display: flex;
+  flex-direction: column;
+}
+
+.lgp-git-modal .lgp-git-modal__patch-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 10px;
+  border-top: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+
+.lgp-git-modal .lgp-git-modal__patchbox .lgp-git-modal__patch {
+  border-top: none;
+}
+
 
 /* ==================== Sync Embeds (modules/sync-embeds) ==================== */
 /* 上游 uthvah/sync-embeds v2.0.3 (MIT) styles.css 原样并入；前缀 .sync-* / .metadata-container */
