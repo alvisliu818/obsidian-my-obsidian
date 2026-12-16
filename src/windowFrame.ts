@@ -126,7 +126,7 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
   $y = [int]$p[3]
   $w = [int]$p[4]
   $hh = [int]$p[5]
-  # move/start 只移动不改尺寸；resize 才带尺寸（菜单“大小”）。
+  # move/start keep the current size (SWP_NOSIZE); resize is only for the menu action.
   $flags = if ($p[0] -eq 'resize') { 0x0004 -bor 0x0010 } else { 0x0001 -bor 0x0004 -bor 0x0010 }
   [MyObsNativeMove]::SetWindowPos($h, [IntPtr]::Zero, $x, $y, $w, $hh, $flags) | Out-Null
 }
@@ -153,7 +153,11 @@ function ensureNativeMover(): void {
 	if (!Platform.isWin || nativeMover || nativeMoverBroken) return;
 	try {
 		const scriptPath = join(tmpdir(), 'myobsidian-native-window-move.ps1');
-		writeFileSync(scriptPath, NATIVE_MOVE_SCRIPT, 'utf8');
+		// Windows PowerShell 5.1 按系统 ANSI 代码页读无 BOM 的 .ps1；utf8 中文注释
+		// 可能把换行吞掉，导致下一行（如 $flags 赋值）被当作注释，SetWindowPos
+		// 收到 flags=0 后每次移动都按传入 width/height 改窗口大小。这里同时保持
+		// helper 纯 ASCII，并写 UTF-8 BOM 兜底。
+		writeFileSync(scriptPath, '\uFEFF' + NATIVE_MOVE_SCRIPT, 'utf8');
 		const proc = spawn(
 			'powershell.exe',
 			['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
