@@ -66112,6 +66112,13 @@ body.ots-tab-max-width-on .workspace-split.mod-root > .workspace-tabs.mod-top .w
   flex: none;
 }
 
+.lgp-git-modal .lgp-git-modal__row .lgp-git-modal__vscode-btn {
+  flex: none;
+  white-space: nowrap;
+  padding: 4px 8px;
+  font-size: var(--font-ui-smaller);
+}
+
 .lgp-git-modal .lgp-git-modal__empty {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);

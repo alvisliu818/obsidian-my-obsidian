@@ -390,6 +390,30 @@ export class GitPanelModal extends Modal {
       const main = row.createDiv({ cls: 'lgp-git-modal__logmain' });
       main.createDiv({ cls: 'lgp-git-modal__logsubject', text: c.subject });
       main.createDiv({ cls: 'lgp-git-modal__logmeta', text: `${c.author} · ${c.date}` });
+      const directPath = !folderAll && filterPath ? filterPath : '';
+      const compareTitle = directPath
+        ? `在 VS Code 中比较 ${directPath} 的 ${c.short}^ 与 ${c.short}`
+        : '选择该提交改到的文件，用 VS Code 并排比较';
+      const triggerVscodeCompare = (btn: HTMLButtonElement) => {
+        if (btn.disabled) return;
+        btn.disabled = true;
+        const job = directPath
+          ? this.openCommitFileInVSCode(c.sha, c.short, directPath)
+          : this.pickCommitFileForVSCode(c.sha, c.short, filterPath);
+        void job.finally(() => {
+          btn.disabled = false;
+        });
+      };
+      // 行内直接给出入口，不必先展开 patch 才能看到。
+      const rowVscodeBtn = row.createEl('button', {
+        text: '用 VSCode 打开差异',
+        cls: 'lgp-git-modal__diffbtn lgp-git-modal__vscode-btn',
+        attr: { title: compareTitle },
+      });
+      rowVscodeBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        triggerVscodeCompare(rowVscodeBtn);
+      });
       // 点击 = 展开 patch(git show)。目录聚合视图用 --stat 概览，避免把整棵
       // 子树的几十 MB patch 拉进 DOM；选定单文件后仍是完整 patch。
       row.addEventListener('click', () => {
@@ -407,20 +431,11 @@ export class GitPanelModal extends Modal {
           const actions = document.createElement('div');
           actions.className = 'lgp-git-modal__patch-actions';
           const vscodeBtn = document.createElement('button');
-          vscodeBtn.textContent = '用 VSCode 打开比较';
-          vscodeBtn.title = !folderAll && path
-            ? `在 VS Code 中比较 ${path} 的 ${c.short}^ 与 ${c.short}`
-            : '选择该提交改到的文件，用 VS Code 并排比较';
+          vscodeBtn.textContent = '用 VSCode 打开差异';
+          vscodeBtn.title = compareTitle;
           vscodeBtn.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            if (vscodeBtn.disabled) return;
-            vscodeBtn.disabled = true;
-            const job = !folderAll && path
-              ? this.openCommitFileInVSCode(c.sha, c.short, path)
-              : this.pickCommitFileForVSCode(c.sha, c.short, filterPath);
-            void job.finally(() => {
-              vscodeBtn.disabled = false;
-            });
+            triggerVscodeCompare(vscodeBtn);
           });
           actions.appendChild(vscodeBtn);
           box.appendChild(actions);
