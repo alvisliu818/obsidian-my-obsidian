@@ -174,6 +174,27 @@ export interface IconDecision {
 }
 
 /**
+ * `.tinelink` 专用图标：橙色圆角方块 + 白色双圆环链接，对应
+ * `assets/tinelink.ico`（Windows 文件关联资源管理器显示的就是它）。图标主题
+ * 没有 tinelink 扩展映射，直接问主题只会得到通用 file 图标，因此这里优先给
+ * 专用图标，不依赖主题是否安装。
+ */
+export const TINELINK_FILE_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" data-file-icon="tinelink">' +
+  '<defs><linearGradient id="tinelink-grad" x1="0" y1="0" x2="1" y2="1">' +
+  '<stop offset="0" stop-color="#ff9a4d"/><stop offset="1" stop-color="#e04e20"/>' +
+  '</linearGradient></defs>' +
+  '<rect x="0.5" y="0.5" width="15" height="15" rx="3.4" fill="url(#tinelink-grad)"/>' +
+  '<circle cx="6.7" cy="8" r="2.75" fill="none" stroke="#fff" stroke-width="1.2"/>' +
+  '<circle cx="9.3" cy="8" r="2.75" fill="none" stroke="#fff" stroke-width="1.2"/>' +
+  '</svg>';
+
+/** 是否带专属视觉的文件名（当前仅 `.tinelink`）。 */
+export function isTinelinkFileName(name: string): boolean {
+  return name.toLowerCase().endsWith('.tinelink');
+}
+
+/**
  * VSCode 扩展市场装的图标主题（iconThemeLoader）优先于 Material Icon Theme
  * 社区插件：前者是用户在本插件市场里显式安装启用的，意图更明确。
  * 命中时返回 data URI（<img> 渲染），未命中走原有社区插件路径。
@@ -192,6 +213,11 @@ export function decideIcon(
   app: AppLike,
   o: { name: string; isDir: boolean; rel: string; fallback: string; collapsed?: boolean },
 ): IconDecision {
+  // .tinelink 有专属图标：必须在扩展市场主题/社区主题之前返回，否则会落成
+  // 通用 file 图标（主题没有 tinelink 映射）。
+  if (!o.isDir && isTinelinkFileName(o.name)) {
+    return { svg: TINELINK_FILE_SVG, fallback: o.fallback, themed: true };
+  }
   const extUri = extensionIconFor(o.name, o.isDir, o.collapsed ?? true);
   if (extUri) return { svg: null, fallback: o.fallback, themed: true, dataUri: extUri };
   if (o.isDir) {

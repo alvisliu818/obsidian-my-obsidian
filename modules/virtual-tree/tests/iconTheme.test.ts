@@ -13,6 +13,8 @@ import {
   decideIcon,
   hasIconTheme,
   iconSvgFor,
+  isTinelinkFileName,
+  TINELINK_FILE_SVG,
 } from '../src/features/iconTheme';
 import { loadIconThemes, clearAllIconThemes } from '../src/extensions/iconThemeLoader';
 
@@ -167,6 +169,33 @@ describe('decideIcon — what the row should show', () => {
     });
     decideIcon(app, opts({ rel: 'a\\b\\c.md' }));
     expect(asked[0]).toBe('a/b/c.md');
+  });
+});
+
+describe('decideIcon — .tinelink 专属图标', () => {
+  it('不带图标主题时 .tinelink 也得到专用图标（不是 emoji 兜底）', () => {
+    const d = decideIcon(appWith(null), opts({ name: 'test.tinelink', rel: 'test.tinelink' }));
+    expect(d.themed).toBe(true);
+    expect(d.svg).toBe(TINELINK_FILE_SVG);
+    expect(d.svg).toContain('data-file-icon="tinelink"');
+  });
+
+  it('优先于主题的通用 file 图标，且大小写不敏感', () => {
+    const d = decideIcon(
+      appWith({ getFileIconSvg: () => SVG }),
+      opts({ name: 'My Link.TineLink', rel: 'dir/My Link.TineLink' }),
+    );
+    expect(d.svg).toBe(TINELINK_FILE_SVG);
+    expect(d.svg).not.toBe(SVG);
+  });
+
+  it('目录不套用 tinelink 文件图标，普通文件仍走主题', () => {
+    const dir = decideIcon(appWith({ getFileIconSvg: () => SVG }), opts({ name: 'a.tinelink', isDir: true }));
+    expect(dir.svg).toBeNull();
+    const normal = decideIcon(appWith({ getFileIconSvg: () => SVG }), opts());
+    expect(normal.svg).toBe(SVG);
+    expect(isTinelinkFileName('test.tinelink')).toBe(true);
+    expect(isTinelinkFileName('test.tinelink.bak')).toBe(false);
   });
 });
 

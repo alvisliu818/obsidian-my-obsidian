@@ -3627,6 +3627,20 @@ export class MountPanelView extends ItemView {
               );
             }
           }
+          // Obsidian 内 Monaco（md-editor 的 ExternalCodeView）：文本/代码
+          // 文件（含 INI 风格的 .tinelink 链接文件）可从「打开方式」直接进
+          // 纯代码编辑器；二进制/媒体不给这个入口。
+          const codeEditor = this.hostModule('md-editor') as
+            | { openVaultFileInCodeEditor?: (file: TFile) => Promise<void> }
+            | undefined;
+          const canMonaco = isMarkdownFile(name) || isTextFileName(name) || ext === 'tinelink';
+          if (canMonaco && typeof codeEditor?.openVaultFileInCodeEditor === 'function') {
+            sub.addItem((si) =>
+              si.setTitle('用 Monaco 打开（纯代码）').setIcon('code' as never).onClick(() => {
+                void codeEditor.openVaultFileInCodeEditor!(af);
+              }),
+            );
+          }
         }
       }
       // —— 常用 IDE（内置项：不依赖自定义打开方式配置，文件与目录都可打开）——
