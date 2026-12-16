@@ -7,10 +7,11 @@
  * desktop IP becomes stale and the phone shows "cannot reach ...".
  *
  * This module asks WebRTC for the phone's local IPv4 (host ICE candidates),
- * derives the /24 subnet(s), probes for an open port with short aborted
- * `no-cors` fetches, then confirms the responder with a LAN Sync handshake
- * (vaultId must match). It is strictly local-network and only returns a peer
- * after a valid handshake ack.
+ * derives the /24 subnet(s), then confirms each candidate directly with a LAN
+ * Sync WebSocket handshake (vaultId must match). We deliberately do not gate
+ * the WebSocket probe behind an HTTP `fetch(no-cors)` check: Android WebView
+ * can block cleartext HTTP / private-network requests even while `ws://` to
+ * the same host works, which made the old scanner silently skip every peer.
  */
 import { decodeJSON, decodeMessage, encodeHandshake } from '../transport/protocol';
 import { DeviceInfo, HandshakePayload, MessageType } from '../types';
@@ -35,11 +36,24 @@ export interface AutoSwitchOptions {
     ip: string,
     port: number,
     localInfo: HandshakePayload,
+    timeoutMs?: number,
   ) => Promise<DeviceInfo | null>;
 }
 
 const PRIVATE_V4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
 const IPV4 = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+
+// Common hotspot / direct-link / home router subnets. Gateways are checked
+// first even when WebRTC gave us another interface.
+const FALLBACK_SUBNETS = [
+  '192.168.137', // Windows Mobile Hotspot
+  '192.168.43', // Android Wi-Fi hotspot (classic)
+  '192.168.196', // Android Wi-Fi hotspot (some OEMs)
+  '172.20.10', // iPhone Personal Hotspot
+  '192.168.1',
+  '192.168.0',
+  '10.0.0',
+];
 
 function isPrivateIpv4(ip: string): boolean {
   return IPV4.test(ip) && PRIVATE_V4.test(ip) && !ip.startsWith('0.');
@@ -62,9 +76,14 @@ export function splitPeerAddress(address: string): { ip: string; port: number } 
 }
 
 /**
- * Candidate scan order: current local subnets first (known peer IPs inside
- * them get first priority), then previous/known subnets from saved peers, and
- * finally the usual hotspot gateways so a failed ICE lookup still works.
+ * Candidate scan order:
+ *   1. Hot candidates across every subnet: saved peer IPs, then gateways
+ *      (.1 is Windows Mobile Hotspot / Android AP, .254 is common for others).
+ *      This makes a hotspot direction flip succeed in the very first batch
+ *      instead of scanning all 254 hosts of the stale subnet first.
+ *   2. The rest of the /24 for subnets we are actually on (from ICE) or have
+ *      previously seen (saved manual peers).
+ *   3. If ICE gave us nothing, scan the fallback hotspot subnets fully too.
  */
 export function buildAutoSwitchCandidates(input: {
   localIps: string[];
@@ -82,46 +101,63 @@ export function buildAutoSwitchCandidates(input: {
   };
   for (const ip of localIps) addSubnet(subnetPrefix(ip));
   for (const ip of knownIps) addSubnet(subnetPrefix(ip));
-  // Common Android/Windows hotspot ranges, only as a fallback.
-  if (subnets.length === 0) {
-    for (const prefix of ['192.168.137', '192.168.43', '192.168.196', '172.20.10']) {
-      addSubnet(prefix);
-    }
-  } else if (!subnets.includes('192.168.137')) {
-    // PC hotspot is the most common switch target; keep it available even if
-    // ICE returned only the phone-hotspot interface.
-    addSubnet('192.168.137');
+
+  const fallbackSubnets: string[] = [];
+  for (const prefix of FALLBACK_SUBNETS) {
+    if (!subnets.includes(prefix) && !fallbackSubnets.includes(prefix)) fallbackSubnets.push(prefix);
+  }
+  // With no local IP and no saved peer subnet, we have no idea where we are:
+  // fall back to scanning the usual hotspot ranges completely.
+  const scanFallbackFully = subnets.length === 0;
+  if (scanFallbackFully) {
+    for (const prefix of fallbackSubnets) addSubnet(prefix);
   }
 
   const candidates: AutoSwitchCandidate[] = [];
   const seen = new Set<string>();
-  const push = (ip: string, port: number) => {
-    const key = `${ip}:${port}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    candidates.push({ ip, port });
+  const pushIp = (ip: string) => {
+    for (const port of ports) {
+      const key = `${ip}:${port}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push({ ip, port });
+    }
   };
 
+  // 1) Hot candidates: the current subnet's saved IP + gateways first, then
+  // previously known subnets, then every fallback gateway.
+  const localPrefixes = new Set(localIps.map((ip) => subnetPrefix(ip)).filter((p): p is string => !!p));
   for (const prefix of subnets) {
-    const hosts: string[] = [];
-    const addHost = (last: number) => {
-      if (last < 1 || last > 254) return;
-      const ip = `${prefix}.${last}`;
-      if (!hosts.includes(ip)) hosts.push(ip);
-    };
-    // Known desktop addresses in this subnet first (DHCP often hands back the
-    // same last octet), then gateways (.1 is Windows Mobile Hotspot), then
-    // the rest of the /24.
+    if (!localPrefixes.has(prefix)) continue;
     for (const ip of knownIps) {
-      if (ip.startsWith(`${prefix}.`)) addHost(Number(ip.split('.')[3]));
+      if (ip.startsWith(`${prefix}.`)) pushIp(ip);
     }
-    addHost(1);
-    addHost(254);
-    for (let last = 2; last <= 253; last++) addHost(last);
-    for (const ip of hosts) {
-      for (const port of ports) push(ip, port);
+    pushIp(`${prefix}.1`);
+    pushIp(`${prefix}.254`);
+  }
+  for (const prefix of subnets) {
+    if (localPrefixes.has(prefix)) continue;
+    for (const ip of knownIps) {
+      if (ip.startsWith(`${prefix}.`)) pushIp(ip);
+    }
+    pushIp(`${prefix}.1`);
+    pushIp(`${prefix}.254`);
+  }
+  for (const prefix of fallbackSubnets) {
+    pushIp(`${prefix}.1`);
+    pushIp(`${prefix}.254`);
+    // A few low DHCP leases are common for phones acting as the hotspot client.
+    pushIp(`${prefix}.2`);
+  }
+
+  // 2) The rest of each primary subnet.
+  for (const prefix of subnets) {
+    for (let last = 2; last <= 253; last++) {
+      if (last === 254) continue;
+      pushIp(`${prefix}.${last}`);
     }
   }
+
   return candidates;
 }
 
@@ -133,7 +169,8 @@ function extractIpv4(candidate: string): string | null {
 /**
  * Ask WebRTC for local IPv4 host candidates. Chromium exposes them in ICE
  * candidates even when the page has no camera/mic permission; we only read
- * the address strings and close the peer connection immediately.
+ * the address strings and close the peer connection immediately. We also
+ * inspect getStats() because some WebViews redact the candidate string.
  */
 export function discoverLocalIpv4Addresses(timeoutMs = 1200): Promise<string[]> {
   return new Promise((resolve) => {
@@ -146,6 +183,12 @@ export function discoverLocalIpv4Addresses(timeoutMs = 1200): Promise<string[]> 
     let pc: RTCPeerConnection | null = null;
     let finished = false;
     let settleTimer = 0;
+    const record = (ip: string | null | undefined): boolean => {
+      if (!ip || !isPrivateIpv4(ip)) return false;
+      const added = !found.has(ip);
+      found.add(ip);
+      return added;
+    };
     const finish = () => {
       if (finished) return;
       finished = true;
@@ -159,6 +202,32 @@ export function discoverLocalIpv4Addresses(timeoutMs = 1200): Promise<string[]> 
       resolve([...found].filter(isPrivateIpv4));
     };
     const timeout = window.setTimeout(finish, timeoutMs);
+    const onIp = () => {
+      // One short settle window to catch a second interface, then done.
+      if (!settleTimer) settleTimer = window.setTimeout(finish, 250);
+    };
+    const readStats = async () => {
+      try {
+        const stats = await pc?.getStats?.();
+        stats?.forEach((report) => {
+          const r = report as unknown as {
+            type?: string;
+            candidateType?: string;
+            ip?: string;
+            address?: string;
+            googLocalAddress?: string;
+          };
+          if (r.type !== 'local-candidate') return;
+          if (r.candidateType && r.candidateType !== 'host') return;
+          for (const ip of [r.ip, r.address, r.googLocalAddress]) {
+            if (record(ip)) onIp();
+          }
+        });
+        if (found.size > 0 && !settleTimer) onIp();
+      } catch {
+        /* getStats is best effort */
+      }
+    };
     try {
       pc = new RTC({ iceServers: [] });
       pc.createDataChannel('lan-sync-probe');
@@ -166,15 +235,12 @@ export function discoverLocalIpv4Addresses(timeoutMs = 1200): Promise<string[]> 
         const text = event.candidate?.candidate ?? '';
         if (!text) return;
         const ip = extractIpv4(text);
-        if (ip && isPrivateIpv4(ip)) {
-          found.add(ip);
-          // One short settle window to catch a second interface, then done.
-          if (!settleTimer) settleTimer = window.setTimeout(finish, 250);
-        }
+        if (record(ip)) onIp();
       };
       void pc
         .createOffer()
         .then((offer) => pc?.setLocalDescription(offer))
+        .then(() => readStats())
         .catch(() => finish());
     } catch {
       finish();
@@ -183,9 +249,9 @@ export function discoverLocalIpv4Addresses(timeoutMs = 1200): Promise<string[]> 
 }
 
 /**
- * Fast open-port probe: `fetch(..., {mode:'no-cors'})` resolves (opaque) as
- * soon as the TCP/HTTP connection opens, and rejects on refused/timeout.
- * Aborting at `timeoutMs` keeps a /24 scan to a couple of seconds.
+ * Legacy HTTP probe kept for callers/tests that explicitly inject `probeOpen`.
+ * Production scanning does NOT use it (see scanForLanSyncPeer): Android WebView
+ * may block cleartext HTTP even when the WebSocket to the same port works.
  */
 export async function probeOpenPort(ip: string, port: number, timeoutMs = 400): Promise<boolean> {
   if (typeof fetch !== 'function') return false;
@@ -218,7 +284,7 @@ export function verifySyncPeer(
   ip: string,
   port: number,
   localInfo: HandshakePayload,
-  timeoutMs = 1600,
+  timeoutMs = 1200,
 ): Promise<DeviceInfo | null> {
   return new Promise((resolve) => {
     const WS = (globalThis as { WebSocket?: typeof WebSocket }).WebSocket;
@@ -300,7 +366,13 @@ export function verifySyncPeer(
   });
 }
 
-/** Probe one subnet in parallel batches and return the first verified peer. */
+/**
+ * Scan candidates in parallel batches and return the first verified peer.
+ *
+ * Production uses direct WebSocket handshakes (which also act as the port
+ * probe) because browser/WebView HTTP fetch restrictions can reject a live
+ * LAN Sync server. An injected `probeOpen` is still honored for tests.
+ */
 export async function scanForLanSyncPeer(
   candidates: AutoSwitchCandidate[],
   options: {
@@ -308,26 +380,44 @@ export async function scanForLanSyncPeer(
     probeTimeoutMs?: number;
     probeConcurrency?: number;
     probeOpen?: (ip: string, port: number, timeoutMs: number) => Promise<boolean>;
-    verifyPeer?: (ip: string, port: number, localInfo: HandshakePayload) => Promise<DeviceInfo | null>;
+    verifyPeer?: (
+      ip: string,
+      port: number,
+      localInfo: HandshakePayload,
+      timeoutMs?: number,
+    ) => Promise<DeviceInfo | null>;
   },
 ): Promise<DeviceInfo | null> {
-  const probeTimeoutMs = options.probeTimeoutMs ?? 400;
-  const concurrency = Math.max(1, options.probeConcurrency ?? 48);
-  const probe = options.probeOpen ?? probeOpenPort;
+  const probeTimeoutMs = options.probeTimeoutMs ?? 600;
+  const concurrency = Math.max(1, options.probeConcurrency ?? 64);
+  const probe = options.probeOpen ?? null;
   const verify = options.verifyPeer ?? verifySyncPeer;
   for (let i = 0; i < candidates.length; i += concurrency) {
     const batch = candidates.slice(i, i + concurrency);
-    const opened = await Promise.all(
-      batch.map(async (candidate) => ({
-        candidate,
-        open: await probe(candidate.ip, candidate.port, probeTimeoutMs).catch(() => false),
-      })),
-    );
-    for (const { candidate, open } of opened) {
-      if (!open) continue;
-      const peer = await verify(candidate.ip, candidate.port, options.localInfo).catch(() => null);
-      if (peer) return peer;
+    if (probe) {
+      const opened = await Promise.all(
+        batch.map(async (candidate) => ({
+          candidate,
+          open: await probe(candidate.ip, candidate.port, probeTimeoutMs).catch(() => false),
+        })),
+      );
+      for (const { candidate, open } of opened) {
+        if (!open) continue;
+        const peer = await verify(candidate.ip, candidate.port, options.localInfo, probeTimeoutMs).catch(() => null);
+        if (peer) return peer;
+      }
+      continue;
     }
+    // No HTTP preflight: test every candidate in the batch with a real
+    // WebSocket handshake. The first valid ACK wins; unreachable hosts time
+    // out in parallel so the batch cost is one timeout.
+    const peers = await Promise.all(
+      batch.map((candidate) =>
+        verify(candidate.ip, candidate.port, options.localInfo, probeTimeoutMs).catch(() => null),
+      ),
+    );
+    const found = peers.find((peer): peer is DeviceInfo => peer !== null);
+    if (found) return found;
   }
   return null;
 }

@@ -47,6 +47,8 @@ describe('auto-network-switch candidate generation', () => {
     });
     expect(list[0]).toEqual({ ip: '192.168.196.58', port: 59705 });
     expect(list.some((c) => c.ip === '192.168.137.1')).toBe(true);
+    expect(list.some((c) => c.ip === '192.168.43.1')).toBe(true);
+    expect(list.some((c) => c.ip === '172.20.10.1')).toBe(true);
   });
 
   it('parses manual peer addresses safely', () => {
@@ -102,6 +104,37 @@ describe('scanForLanSyncPeer', () => {
       },
     );
     expect(found).toBeNull();
+  });
+
+  it('verifies directly over WebSocket when no HTTP probe is injected', async () => {
+    const peer: DeviceInfo = {
+      deviceId: 'pc-id',
+      deviceName: 'PC',
+      ip: '192.168.137.1',
+      port: 59705,
+      vaultId: 'vault-1',
+      lastSeen: 1,
+      acceptsIncomingConnections: true,
+    };
+    const tried: string[] = [];
+    const found = await scanForLanSyncPeer(
+      [
+        { ip: '192.168.137.2', port: 59705 },
+        { ip: '192.168.137.1', port: 59705 },
+      ],
+      {
+        localInfo: LOCAL,
+        probeConcurrency: 2,
+        probeTimeoutMs: 50,
+        verifyPeer: async (ip, _port, _localInfo, timeoutMs) => {
+          tried.push(ip);
+          expect(timeoutMs).toBe(50);
+          return ip === '192.168.137.1' ? peer : null;
+        },
+      },
+    );
+    expect(found).toEqual(peer);
+    expect(tried.sort()).toEqual(['192.168.137.1', '192.168.137.2']);
   });
 
   it('uses the built-in handshake verifier when none is injected', async () => {

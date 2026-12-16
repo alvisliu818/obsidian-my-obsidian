@@ -161,6 +161,7 @@ export class ConnectionManager {
   private autoSwitchTimer: number | null = null;
   private autoSwitchScanning = false;
   private autoSwitchAttempts = 0;
+  private networkWakeCleanup: (() => void) | null = null;
 
   constructor(private settings: LANSyncSettings, private vaultId: string) {
     this.server = new WSServer(settings.port);
@@ -258,6 +259,7 @@ export class ConnectionManager {
       logger.info('Incoming connections are disabled in this runtime; outbound-only mode enabled');
       // A phone cannot receive UDP discovery broadcasts; when the hotspot
       // direction flips, scan the current LAN for the desktop server.
+      this._listenForNetworkWake();
       this._scheduleAutoSwitch(600);
       return;
     }
@@ -271,6 +273,8 @@ export class ConnectionManager {
 
   stop(): void {
     this.stopped = true;
+    this.networkWakeCleanup?.();
+    this.networkWakeCleanup = null;
     this._cancelAutoSwitch();
     for (const [, peer] of this.peers) {
       if (peer.pingTimer) window.clearInterval(peer.pingTimer);
@@ -373,6 +377,35 @@ export class ConnectionManager {
 
     client.connect();
     if (device.deviceId.startsWith('manual-')) this._scheduleAutoSwitch(1200);
+  }
+
+  /**
+   * A phone switching between "PC hotspot" and "phone hotspot" gets an
+   * `online` event (and a visibility change when the app comes back). Kick a
+   * fresh scan immediately instead of waiting for the old dead IP's TCP
+   * timeout / reconnect backoff.
+   */
+  private _listenForNetworkWake(): void {
+    if (this.networkWakeCleanup) return;
+    const wake = () => {
+      if (this.stopped || this.acceptsIncomingConnections) return;
+      this.autoSwitchAttempts = 0;
+      for (const client of this.clients.values()) client.reconnectNow();
+      if (this._autoSwitchWanted()) {
+        this._cancelAutoSwitch();
+        this._scheduleAutoSwitch(150);
+      }
+    };
+    const doc = typeof document !== 'undefined' ? document : null;
+    const onVisibility = () => {
+      if (!doc || doc.visibilityState === 'visible') wake();
+    };
+    if (typeof window.addEventListener === 'function') window.addEventListener('online', wake);
+    doc?.addEventListener('visibilitychange', onVisibility);
+    this.networkWakeCleanup = () => {
+      if (typeof window.removeEventListener === 'function') window.removeEventListener('online', wake);
+      doc?.removeEventListener('visibilitychange', onVisibility);
+    };
   }
 
   /** Retry every waiting outbound connection now. */
