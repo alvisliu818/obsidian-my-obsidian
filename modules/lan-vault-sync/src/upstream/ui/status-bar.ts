@@ -9,6 +9,7 @@ export class StatusBar {
   constructor(plugin: Plugin, onActivate?: () => void) {
     this.el = plugin.addStatusBarItem();
     this.el.addClass('lan-sync-status');
+    this.el.setAttribute('data-tooltip-position', 'top');
     if (onActivate) {
       this.el.addClass('mod-clickable');
       this.el.addEventListener('click', onActivate);

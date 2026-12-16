@@ -40,8 +40,10 @@ export default class StatusBarItem {
         }
 
         if (props.tooltip !== undefined) {
+            const position = props.tooltipPosition ?? "top";
             this.statusBarItem.setAttribute("aria-label", props.tooltip);
-            this.statusBarItem.setAttribute("aria-label-position", props.tooltipPosition ?? "top");
+            this.statusBarItem.setAttribute("aria-label-position", position);
+            this.statusBarItem.setAttribute("data-tooltip-position", position);
         }
 
         if (props.segments !== undefined) {

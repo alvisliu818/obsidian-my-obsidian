@@ -60,6 +60,7 @@ export default class TtsReaderPlugin extends Plugin {
 		this.statusBarEl = this.addStatusBarItem();
 		this.statusBarEl.addClass("myobs-tts-status");
 		this.statusBarEl.setAttribute("aria-label", "语音朗读");
+		this.statusBarEl.setAttribute("data-tooltip-position", "top");
 		this.statusBarEl.addEventListener("click", () => void this.open());
 		this.register(() => this.statusBarEl?.remove());
 		this.player.subscribe((snapshot) => this.updateStatusBar(snapshot));

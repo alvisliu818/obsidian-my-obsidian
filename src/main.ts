@@ -2001,6 +2001,9 @@ export default class MyObsidianPlugin extends Plugin {
 		});
 		await this.loadSettings();
 		this.initScreenWake();
+		// 状态栏贴窗口底边，所有提示统一朝上；item 可能在模块里直接用
+		// aria-label 而不是 setTooltip，这里统一补 data-tooltip-position。
+		this.setupStatusBarTooltipDirection();
 		// 状态栏不依赖 diagnostics 模块：模块排在后台队列末尾，等它 onload
 		// 才挂状态栏会让用户长时间看不到运行状态。
 		this.setupRuntimeStatusBar();
@@ -3126,6 +3129,62 @@ export default class MyObsidianPlugin extends Plugin {
 	}
 
 	/**
+	 * 状态栏统一提示方向（2026-12-16）。
+	 *
+	 * 状态栏贴着窗口底边，提示气泡应统一向上开口。Obsidian 默认按
+	 * data-tooltip-position 定位；部分模块只写了 aria-label（或旧的
+	 * aria-label-position），气泡被挤到上方后箭头仍朝上，方向就反了。
+	 * 这里对状态栏内所有带 aria-label 的元素及状态栏项强制标记 top，
+	 * 并持续监听动态添加的状态栏项和后续补上的 aria-label。
+	 */
+	private setupStatusBarTooltipDirection(): void {
+		const apply = (el: Element): void => {
+			if (el.getAttribute("data-tooltip-position") !== "top") {
+				el.setAttribute("data-tooltip-position", "top");
+			}
+		};
+		const applyTree = (root: ParentNode): void => {
+			if (root instanceof Element && root.matches(".status-bar-item, [aria-label]")) {
+				apply(root);
+			}
+			root.querySelectorAll?.(".status-bar-item, [aria-label]").forEach(apply);
+		};
+		const observers: MutationObserver[] = [];
+		const bound = new WeakSet<Element>();
+		const bindBar = (bar: Element): void => {
+			if (bound.has(bar)) return;
+			bound.add(bar);
+			applyTree(bar);
+			const observer = new MutationObserver((records) => {
+				for (const record of records) {
+					if (record.type === "attributes") {
+						if (record.target instanceof Element) apply(record.target);
+						continue;
+					}
+					record.addedNodes.forEach((node) => {
+						if (node instanceof Element) applyTree(node);
+					});
+				}
+			});
+			observer.observe(bar, {
+				childList: true,
+				subtree: true,
+				attributes: true,
+				attributeFilter: ["aria-label", "data-tooltip-position"],
+			});
+			observers.push(observer);
+		};
+		const bindAll = (): void => {
+			document.querySelectorAll(".status-bar").forEach(bindBar);
+		};
+		bindAll();
+		this.app.workspace.onLayoutReady(bindAll);
+		this.register(() => {
+			for (const observer of observers) observer.disconnect();
+		});
+	}
+
+	/**
 	 * 宿主级状态栏（2026-12-13）。
 	 *
 	 * 在模块启动前就挂上，避免「诊断模块排在 88 个模块最后、状态栏要等
@@ -3138,6 +3197,7 @@ export default class MyObsidianPlugin extends Plugin {
 		el.setAttribute("role", "button");
 		el.setAttribute("tabindex", "0");
 		el.setAttribute("aria-label", "插件运行情况");
+		el.setAttribute("data-tooltip-position", "top");
 		el.setText("插件 启动中");
 		this.runtimeStatusBarEl = el;
 		this.registerDomEvent(el, "click", () => this.openRuntimePanel());
