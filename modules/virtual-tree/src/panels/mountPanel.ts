@@ -14,7 +14,7 @@
  * that implies — backlinks, block references, search.
  */
 
-import { FileSystemAdapter, ItemView, Menu, Notice, Platform, setIcon, TFile, TFolder, type PaneType, type TAbstractFile, type WorkspaceLeaf } from 'obsidian';
+import { ItemView, Menu, Notice, Platform, setIcon, TFile, TFolder, type PaneType, type TAbstractFile, type WorkspaceLeaf } from 'obsidian';
 import type VirtualTreePlugin from '../main';
 import { compareNames } from '../nameCompare';
 import type { ExternalMount } from '../types';
@@ -1123,10 +1123,31 @@ export class MountPanelView extends ItemView {
    * 外部视图（vt-image 等）没有 view.file，getActiveFile() 还可能残留
    * 旧 TFile；用 abs 反查才是可靠来源。
    */
+  /**
+   * 库目录的磁盘绝对路径。桌面 FileSystemAdapter 只有 getBasePath()，Android
+   * 移动端适配器只有 basePath 字段（没有 getBasePath 方法）。此前直接调
+   * adapter.getBasePath() 在手机端抛 TypeError，且发生在 render() 刚清空
+   * contentEl 之后，导致移动端虚拟文档树「有时整片空白」(2026-12-16 实报)。
+   */
+  private vaultBasePath(): string {
+    const adapter = this.app.vault.adapter as unknown as {
+      getBasePath?: () => string;
+      basePath?: string;
+    };
+    try {
+      if (typeof adapter.getBasePath === 'function') {
+        const base = adapter.getBasePath();
+        if (base) return base;
+      }
+    } catch {
+      /* fall through to basePath */
+    }
+    return adapter.basePath ?? '';
+  }
+
   private vaultRelFromAbs(abs: string): string | null {
     try {
-      const adapter = this.app.vault.adapter as FileSystemAdapter;
-      const base = (adapter.getBasePath?.() ?? '').replace(/\\/g, '/').replace(/\/+$/, '');
+      const base = this.vaultBasePath().replace(/\\/g, '/').replace(/\/+$/, '');
       const a = abs.replace(/\\/g, '/');
       if (!base || !a.toLowerCase().startsWith(`${base.toLowerCase()}/`)) return null;
       const rel = a.slice(base.length + 1);
@@ -1158,8 +1179,8 @@ export class MountPanelView extends ItemView {
         }
       }
       if (/^[A-Za-z]:\//.test(raw)) return raw; // 已经是绝对路径
-      const adapter = this.app.vault.adapter as FileSystemAdapter;
-      return `${adapter.getBasePath().replace(/[\\/]+$/, '')}/${raw}`;
+      const base = this.vaultBasePath().replace(/[\\/]+$/, '');
+      return base ? `${base}/${raw}` : raw;
     }
     return null;
   }
@@ -1507,7 +1528,14 @@ export class MountPanelView extends ItemView {
     // 横向滚动条标记（styles.css 据此放行 overflow-x 并让行随内容变宽）。
     contentEl.addClass('logseq-mount-leaf');
     // 当前文档高亮身份在每次重绘前重算（文件可能在别处打开/重命名/换挂载）。
-    this.activeFileRow = this.resolveActiveFileRow();
+    // 这一步只是高亮增强，任何意外（如移动端 adapter 差异）都不能让整个面板
+    // 在清空 contentEl 之后中断渲染而变成空白。
+    try {
+      this.activeFileRow = this.resolveActiveFileRow();
+    } catch (error) {
+      this.activeFileRow = null;
+      console.warn('[virtual-tree] resolveActiveFileRow failed:', error);
+    }
 
     // Viewport painters are rebuilt with the DOM; the scroll listener lives
     // on the panel's scrollable ancestor, which survives re-renders.
