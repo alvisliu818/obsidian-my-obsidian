@@ -334,6 +334,7 @@ export class SyncCoordinator {
     this.connectionManager.setInstance(this.instance);
     this.connectionManager.onDuplicateDevice((name) => this._reportDuplicateDevice(name));
     this.connectionManager.onAutoSwitched(() => options.onAutoSwitched?.());
+    this.connectionManager.onManualPeersRemoved(() => options.onAutoSwitched?.());
     this.docManager = new YjsDocManager(vault);
     this.tombstones = new TombstoneStore(vault.adapter);
     this.agreed = new AgreedVersions(vault.adapter, (file, why) => this._noteStateBackupUsed(file, why));
@@ -1023,6 +1024,12 @@ export class SyncCoordinator {
     this.watcher.updateAllowedExtensions(extensions);
   }
 
+  /** Drop manual addresses that stay unreachable while a phone is connected. */
+  private _pruneUnreachableManualPeers(): void {
+    const removed = this.connectionManager.pruneUnreachableManualPeers();
+    for (const address of removed) this.discovery.removeManualPeer(address);
+  }
+
   // ─── Private: Wire up callbacks ─────────────────────────
 
   private _wireCallbacks(): void {
@@ -1047,7 +1054,10 @@ export class SyncCoordinator {
       this._emitEvent("event.device-lost", { name: device.deviceName });
       this.connectionManager.forgetDiscoveredPeer(device);
     });
-    this.connectionManager.onReachabilityChange(() => this.onStateChangeCb?.(this.stateMachine.getState()));
+    this.connectionManager.onReachabilityChange(() => {
+      this._pruneUnreachableManualPeers();
+      this.onStateChangeCb?.(this.stateMachine.getState());
+    });
     // A message about paths on both sides of a connection's folder (a move
     // across its edge) was dropped: the file lists settle it on both sides.
     this.connectionManager.onScopeSplit?.(() => this._scheduleTreeSync());
@@ -1069,6 +1079,7 @@ export class SyncCoordinator {
 
     this.connectionManager.onPeerConnected((device) => {
       this.connectedSince.set(device.deviceId, Date.now());
+      this._pruneUnreachableManualPeers();
       void (async () => {
         this._emitEvent("event.connected", { peer: this._who(device.deviceId) });
         this.eventLog.record({

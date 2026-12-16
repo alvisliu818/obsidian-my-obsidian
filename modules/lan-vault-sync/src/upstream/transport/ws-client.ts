@@ -31,6 +31,8 @@ export class WSClient {
   /** Whether the current socket reached the device, and whether it paired. */
   private opened = false;
   private paired = false;
+  /** Whether the current failure streak has already been reported. */
+  private errorLogged = false;
   /** Attempts in a row that did not reach the device at all. */
   failures = 0;
   /** Whether a connection waits for the ws library to load. */
@@ -84,6 +86,7 @@ export class WSClient {
         logger.info(`Connected to ${this.url}`);
         this.opened = true;
         this.failures = 0;
+        this.errorLogged = false;
         this.onOpenCb?.(this.ws!);
       });
 
@@ -101,7 +104,15 @@ export class WSClient {
 
       addSocketErrorListener(this.ws, (err) => {
         const message = describeSocketError(err);
-        logger.error(`WS client error (${this.url}):`, message);
+        // An unreachable peer is retried with backoff for as long as its
+        // address remains configured. Report the problem once per streak
+        // instead of filling the console and sync log with every retry.
+        if (!this.errorLogged) {
+          this.errorLogged = true;
+          logger.error(`WS client error (${this.url}):`, message);
+        } else {
+          logger.debug(`WS client error (${this.url}):`, message);
+        }
         // close event will fire after error
       });
     } catch (err) {

@@ -62,6 +62,8 @@ interface PeerConnection {
   vaultId: string;
   ws: SocketLike;
   direction: 'inbound' | 'outbound';
+  /** Whether this peer itself listens for incoming connections (not a phone). */
+  acceptsIncomingConnections: boolean;
   client?: WSClient;
   pingTimer?: number;
   /** Pings sent since the peer last sent anything. */
@@ -156,6 +158,7 @@ export class ConnectionManager {
   private onAuthFailedCb: ((failure: AuthFailure) => void) | null = null;
   private onScopeSplitCb: ((deviceId: string, paths: string[]) => void) | null = null;
   private onAutoSwitchedCb: ((oldAddress: string | null, newAddress: string) => void) | null = null;
+  private onManualPeersRemovedCb: (() => void) | null = null;
   private readonly acceptsIncomingConnections: boolean;
   /** Phone hotspot auto-switch state (see discovery/auto-network-switch.ts). */
   private autoSwitchTimer: number | null = null;
@@ -190,6 +193,11 @@ export class ConnectionManager {
   /** Called after a stale manual-peer address was auto-switched to a new one. */
   onAutoSwitched(cb: (oldAddress: string | null, newAddress: string) => void): void {
     this.onAutoSwitchedCb = cb;
+  }
+
+  /** Called after stale manual-peer addresses were removed (settings need saving). */
+  onManualPeersRemoved(cb: () => void): void {
+    this.onManualPeersRemovedCb = cb;
   }
 
   /** Called when a device fails the sync key check. */
@@ -535,6 +543,46 @@ export class ConnectionManager {
       }
       this._updateReachability();
     }
+  }
+
+  /**
+   * A peer that cannot accept incoming connections (a phone) is connected to
+   * us. Any manual address that has stayed unreachable is typically this
+   * device's old subnet address (Wi-Fi vs. hotspot) that can never be dialed.
+   * Remove those addresses so their outbound reconnect loop stops timing out.
+   */
+  pruneUnreachableManualPeers(): string[] {
+    let hasNonListeningPeer = false;
+    for (const peer of this.peers.values()) {
+      if (!this._peerAcceptsIncomingConnections(peer)) {
+        hasNonListeningPeer = true;
+        break;
+      }
+    }
+    if (!hasNonListeningPeer) return [];
+    const oldPeers = this.settings.manualPeers ?? [];
+    const removed: string[] = [];
+    const keep: string[] = [];
+    for (const address of oldPeers) {
+      const parsed = splitPeerAddress(address);
+      const url = parsed ? `ws://${parsed.ip}:${parsed.port}` : '';
+      const client = url ? this.clients.get(url) : undefined;
+      if (!parsed || !client || client.failures < UNREACHABLE_AFTER_FAILURES) {
+        keep.push(address);
+        continue;
+      }
+      removed.push(address);
+      this.manualUrls.delete(url);
+      this.lostUrls.delete(url);
+      this._retireClient(client);
+    }
+    if (removed.length) {
+      this.settings.manualPeers = keep;
+      logger.info(`LAN Sync: removed unreachable manual peer(s): ${removed.join(', ')}`);
+      this._updateReachability();
+      this.onManualPeersRemovedCb?.();
+    }
+    return removed;
   }
 
   /**
@@ -1048,6 +1096,7 @@ export class ConnectionManager {
       vaultId: device.vaultId,
       ws,
       direction,
+      acceptsIncomingConnections: this._peerAcceptsIncomingConnections(device),
       client,
       missedPings: 0,
       maxReceiveBytes: device.maxReceiveBytes,
