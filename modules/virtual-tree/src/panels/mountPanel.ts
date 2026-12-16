@@ -121,6 +121,12 @@ import {
   writeExternalText,
 } from '../features/extFs';
 import { ConfirmModal, NamePromptModal, NewFileModal, withSequence } from './promptModals';
+import { TineDocLinkModal, nextTineLinkFileName, sanitizeTineDocName, type TineDocLinkChoice } from './tineDocLinkModal';
+import {
+  buildBlockLinkContent,
+  markBlockLinkPageEditor,
+  recordBlockLinkAt,
+} from '../../../tine-outline-editor/src/blockLinkFiles';
 import { pickAttachmentName } from '../features/attachmentName';
 import { MountEditorModal, MountTargetPickerModal, VaultMountPickModal } from './mountModals';
 import { GitRepoMountModal } from './gitRepoModal';
@@ -3705,6 +3711,7 @@ export class MountPanelView extends ItemView {
     menu.addItem((item) =>
       item.setTitle('新建笔记…').setIcon('pencil' as never).onClick(() => this.promptNewNote(mount, node)),
     );
+    this.addTineDocLinkMenuItem(menu, mount, node);
     this.addAttachmentFileMenuItem(menu, mount, node);
     this.addFocusMenuItem(menu, mount, node);
     this.addFilePropsMenuItem(menu, mount, node);
@@ -4868,6 +4875,7 @@ export class MountPanelView extends ItemView {
         .setIcon('pencil' as never)
         .onClick(() => this.promptNewNote(mount, node)),
     );
+    this.addTineDocLinkMenuItem(menu, mount, node);
     this.addAttachmentFileMenuItem(menu, mount, node);
     if (node) {
       menu.addItem((item) =>
@@ -5263,6 +5271,218 @@ export class MountPanelView extends ItemView {
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
+  }
+
+  /**
+   * 虚拟文档树右键「新建 Tine 文档链接…」入口（参考 siyuan-virtual-tree 的
+   * 「新建思源文档链接…」）：
+   *   - 新建文档：在设置好的「新建笔记的位置」建一篇套用新建笔记模板的
+   *     Markdown，并确保 `editor: tine`；
+   *   - 选择已有文档：搜索并选中一篇库内 Markdown；
+   *   - 两种模式都在右键所在目录写一个 `.tinelink` 指向目标文档。
+   * 库内/本地库外/远端挂载共用同一入口；远端无法同步查重名，交给远端 API。
+   */
+  private addTineDocLinkMenuItem(menu: Menu, mount: ExternalMount, node: MountNode | null): void {
+    menu.addItem((item) =>
+      item
+        .setTitle('新建 Tine 文档链接…')
+        .setIcon('link' as never)
+        .onClick(() => this.promptTineDocLink(mount, node)),
+    );
+  }
+
+  private tineVaultRelForAbs(basePath: string, abs: string): string | null {
+    if (!basePath) return null;
+    const base = basePath.replace(/\\/g, '/').replace(/\/+$/, '');
+    const a = String(abs ?? '').replace(/\\/g, '/').replace(/\/+$/, '');
+    const lower = a.toLowerCase();
+    const lowerBase = base.toLowerCase();
+    if (lower === lowerBase) return '';
+    if (!lower.startsWith(`${lowerBase}/`)) return null;
+    return a.slice(base.length + 1);
+  }
+
+  private promptTineDocLink(mount: ExternalMount, node: MountNode | null): void {
+    if (!this.hostModule('tine-outline-editor')) {
+      new Notice('需要先启用 Tine 编辑器模块，才能创建 Tine 文档链接。');
+      return;
+    }
+    const basePath = this.plugin.vaultBasePath().replace(/\\/g, '/').replace(/\/+$/, '');
+    const dirRel = node?.isDir ? node.rel : node ? parentRelOf(node.rel) : '';
+    const dirAbs = node?.isDir ? node.abs : node ? dirOf(node.abs) : mount.path;
+    const remote = isRemoteMount(mount) || isRemotePath(dirAbs);
+    const dirVPath = remote
+      ? isRemotePath(dirAbs)
+        ? dirAbs
+        : dirRel
+          ? remoteChildVPath(mount.path, dirRel)
+          : mount.path
+      : '';
+    const vaultDirRel = isVaultMount(mount)
+      ? vaultJoinPath(mount, dirRel)
+      : remote
+        ? null
+        : this.tineVaultRelForAbs(basePath, dirAbs);
+    const localDirAbs = remote
+      ? ''
+      : vaultDirRel !== null
+        ? vaultDirRel
+          ? `${basePath}/${vaultDirRel}`
+          : basePath
+        : String(dirAbs ?? '').replace(/\\/g, '/');
+
+    const rawNoteDir = (this.plugin.settings.mountNewNotePath?.trim() || basePath)
+      .replace(/\\/g, '/')
+      .replace(/\/+$/, '');
+    let noteDirRel: string | null = null;
+    if (basePath) {
+      if (rawNoteDir.toLowerCase() === basePath.toLowerCase()) noteDirRel = '';
+      else if (rawNoteDir.toLowerCase().startsWith(`${basePath.toLowerCase()}/`)) {
+        noteDirRel = rawNoteDir.slice(basePath.length + 1);
+      }
+    }
+    const createLocationLabel = noteDirRel === null ? rawNoteDir : noteDirRel || '/';
+
+    const ctx = {
+      basePath,
+      dirRel,
+      dirVPath,
+      vaultDirRel,
+      localDirAbs,
+      remote,
+      noteDirRel,
+    };
+    const isLinkTaken = (fileName: string): boolean => {
+      if (ctx.remote) return false;
+      return exists(joinAbs(ctx.localDirAbs, fileName));
+    };
+
+    new TineDocLinkModal(this.app, {
+      createLocationLabel,
+      previewLinkName: (title) => nextTineLinkFileName(title, isLinkTaken),
+      onChoose: (choice: TineDocLinkChoice) => {
+        void this.createTineDocLink(mount, ctx, choice).catch((err) => {
+          new Notice(`创建 Tine 文档链接失败：${(err as Error)?.message ?? '未知错误'}`, 8000);
+        });
+      },
+    }).open();
+  }
+
+  private async createTineDocLink(
+    mount: ExternalMount,
+    ctx: {
+      basePath: string;
+      dirRel: string;
+      dirVPath: string;
+      vaultDirRel: string | null;
+      localDirAbs: string;
+      remote: boolean;
+      noteDirRel: string | null;
+    },
+    choice: TineDocLinkChoice,
+  ): Promise<void> {
+    let file: TFile | null = null;
+    let title = '';
+    if (choice.kind === 'new') {
+      if (ctx.noteDirRel === null) {
+        new Notice('新建笔记的位置不在库内，Tine 文档链接只能指向库内笔记。请在 设置 → 外部挂载 → 新建笔记的位置 里改到库内。', 8000);
+        return;
+      }
+      const baseName = sanitizeTineDocName(choice.name);
+      const noteDirAbs = ctx.noteDirRel ? `${ctx.basePath}/${ctx.noteDirRel}` : ctx.basePath;
+      let fileName = `${baseName}.md`;
+      let seq = 2;
+      while (exists(joinAbs(noteDirAbs, fileName)) && seq <= 1000) {
+        fileName = `${baseName} (${seq++}).md`;
+      }
+      const abs = joinAbs(noteDirAbs, fileName);
+      const created = await this.createNewNoteFile(
+        abs,
+        fileName,
+        this.plugin.settings.mountNewNoteTemplate,
+      );
+      if (!created.ok || !created.file) {
+        new Notice(`创建 Tine 文档失败：${created.error ?? '未知错误'}`, 8000);
+        return;
+      }
+      file = created.file;
+      title = choice.name.trim();
+    } else {
+      const current = this.app.vault.getAbstractFileByPath(choice.file.path);
+      file = current instanceof TFile ? current : choice.file;
+      title = choice.title || file.basename;
+    }
+    if (!file) return;
+
+    const isTaken = (name: string): boolean => {
+      if (ctx.remote) return false;
+      return exists(joinAbs(ctx.localDirAbs, name));
+    };
+    const linkFileName = nextTineLinkFileName(title, isTaken);
+    const content = buildBlockLinkContent({ page: file.path, title });
+    let linkLocator = '';
+    try {
+      if (ctx.remote) {
+        const target = remoteChildVPath(ctx.dirVPath, linkFileName);
+        const payload = new TextEncoder().encode(content);
+        if (isGitRepoPath(target)) await gitUploadFile(target, payload);
+        else if (isOneDrivePath(target)) await odUploadFile(target, payload);
+        else await bdUploadFile(target, payload);
+        linkLocator = target;
+      } else if (ctx.vaultDirRel !== null) {
+        const rel = ctx.vaultDirRel ? `${ctx.vaultDirRel}/${linkFileName}` : linkFileName;
+        await this.app.vault.create(rel, content);
+        linkLocator = `${ctx.basePath}/${rel}`;
+      } else {
+        const abs = joinAbs(ctx.localDirAbs, linkFileName);
+        const r = createEmptyFile(abs);
+        if (!r.ok) throw new Error(r.error ?? '创建链接文件失败');
+        writeExternalText(abs, content);
+        linkLocator = abs.replace(/\\/g, '/');
+      }
+    } catch (err) {
+      const where =
+        choice.kind === 'new'
+          ? `Tine 文档已创建（${file.path}）`
+          : `目标 Tine 文档：${title}`;
+      new Notice(
+        `${where}，但链接文件写入失败：${(err as Error)?.message ?? '未知错误'}`,
+        8000,
+      );
+      return;
+    }
+
+    try {
+      if (ctx.remote) await markBlockLinkPageEditor(this.app, file.path);
+      else await recordBlockLinkAt(this.app, file.path, linkLocator);
+    } catch {
+      // 登记链接位置失败不影响 .tinelink 文件本身，打开时仍可登记。
+    }
+    this.rescan(mount, ctx.dirRel);
+    const verb = choice.kind === 'existing' ? '已链接' : '已创建';
+    new Notice(`${verb} Tine 文档「${title}」并生成 ${linkFileName}`, 4000);
+    this.openVaultFileInTine(file);
+  }
+
+  /** 在 Tine 编辑器里打开库内目标文档（链接创建/选中文档后直接打开）。 */
+  private openVaultFileInTine(file: TFile): void {
+    if (this.plugin.focusIfOpen(file)) return;
+    const leaf = this.app.workspace.getLeaf(false);
+    const tine = this.hostModule('tine-outline-editor') as
+      | { openFileIn?: (leaf: WorkspaceLeaf, file: TFile) => Promise<void> }
+      | undefined;
+    void (async () => {
+      try {
+        if (typeof tine?.openFileIn === 'function') {
+          await tine.openFileIn(leaf, file);
+        } else if (!(await openInTineIfRouted(this.app, leaf, file))) {
+          await leaf.openFile(file);
+        }
+        this.app.workspace.setActiveLeaf(leaf, { focus: true });
+      } catch (err) {
+        new Notice(`打开 Tine 文档失败：${(err as Error)?.message ?? '未知错误'}`, 8000);
+      }
+    })();
   }
 
   /**
