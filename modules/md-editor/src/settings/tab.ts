@@ -1052,11 +1052,11 @@ export class LogseqEditorSettingTab extends PluginSettingTab {
       new Setting(containerEl)
         .setName('索引文件位置')
         .setDesc(
-          '数据库快照的存放目录（绝对路径）。留空 = E:\\HOME\\Runtime。' +
+          '数据库快照的存放目录（绝对路径）。留空 = E:\\HOME\\Runtime\\<库名>\\unified-index。' +
             '改动后立即用新位置重开索引；与磁盘上的旧快照不迁移——删掉旧文件即可。',
         )
         .addText((t) => {
-          t.setPlaceholder('E:\\HOME\\Runtime');
+          t.setPlaceholder('留空 = E:\\HOME\\Runtime\\<库名>\\unified-index');
           t.setValue(this.plugin.settings.sqliteDbDir);
           t.onChange(async (v) => {
             this.plugin.settings.sqliteDbDir = v.trim();

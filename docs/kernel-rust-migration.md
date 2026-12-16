@@ -72,7 +72,7 @@ basename 去扩展 → 非 [A-Za-z0-9_.-] 替换为 _ → 去首尾 _
 再拼全 dbPath 的 FNV-1a32（8 位 hex）→ kernel-<clean>-<hash8>.json
 ```
 
-例：`E:/HOME/Runtime/unified-index/E__HOME_Local_logseq-e2e-vault-c9833d.sqlite`
+例：`E:/HOME/Runtime/logseq-e2e-vault/unified-index/E__HOME_Local_logseq-e2e-vault-c9833d.sqlite`
 → `kernel-E__HOME_Local_logseq-e2e-vault-c9833d-53aa28c5.json`。
 
 Rust 侧必须用 **UTF-16 code unit** 跑同一个 FNV-1a（路径含中文时与 JS
@@ -84,7 +84,7 @@ Rust 侧必须用 **UTF-16 code unit** 跑同一个 FNV-1a（路径含中文时�
 node tests\tine-kernel-smoke.mjs "E:\HOME\Local\logseq-e2e-vault"
 
 modules\tine-kernel\target\release\tine-kernel.exe --index --http `
-  --db "E:\HOME\Runtime\unified-index\E__HOME_Local_logseq-e2e-vault-c9833d.sqlite" `
+  --db "E:\HOME\Runtime\logseq-e2e-vault\unified-index\E__HOME_Local_logseq-e2e-vault-c9833d.sqlite" `
   --vault "E:\HOME\Local\logseq-e2e-vault" --idle-exit-ms 0
 
 Invoke-WebRequest "http://127.0.0.1:<port>/api/stats" -Method Post `

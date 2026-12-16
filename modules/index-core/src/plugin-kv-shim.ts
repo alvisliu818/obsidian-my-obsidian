@@ -1,6 +1,6 @@
 // 插件协作 KV 后端：把 FML/ERH 的 LocalDataStore 账本从 IndexedDB 迁到
-// 本机 sqlite（E:\HOME\Runtime\unified-index\plugin-kv.sqlite，与 index-core
-// 的索引库同目录、独立文件），账本随机器/统一运维保留。
+// 本机 sqlite（E:\HOME\Runtime\<库名>\unified-index\plugin-kv.sqlite，与
+// index-core 的索引库同目录、独立文件），账本按库隔离保留。
 //
 // 通过 esbuild 的 lib10Shims 劫持 `@mnaoumov/obsidian-lib/data-stores/
 // local-data-store`（importer 限定 FML/ERH）进入本模块。open() 按开关回退：
@@ -10,6 +10,7 @@
 // 接口面与 vendor 的 LocalDataStore 对齐：static open、get、entries、
 // commit({entries, removedKeys})、delete、exclusive、clear、getOrCreate、close。
 import { LocalDataStore as IdbLocalDataStore } from "./local-data-store.idb.cjs";
+import { vaultRuntimeRoot } from "../../shared/vaultRuntime";
 
 const TABLE_DDL = `CREATE TABLE IF NOT EXISTS plugin_kv (
   ns TEXT NOT NULL,
@@ -18,7 +19,21 @@ const TABLE_DDL = `CREATE TABLE IF NOT EXISTS plugin_kv (
   PRIMARY KEY (ns, key)
 )`;
 
-const DB_PATH = "E:/HOME/Runtime/unified-index/plugin-kv.sqlite";
+const LEGACY_DB_PATH = "E:/HOME/Runtime/unified-index/plugin-kv.sqlite";
+
+/** 优先按当前库落到 E:/HOME/Runtime/<库名>/unified-index；拿不到库路径时保留旧兜底。 */
+function kvDbPath(): string {
+	try {
+		const app = (globalThis as {
+			app?: { vault?: { adapter?: { getBasePath?: () => string } } };
+		}).app;
+		const base = app?.vault?.adapter?.getBasePath?.();
+		if (base) return `${vaultRuntimeRoot(base)}/unified-index/plugin-kv.sqlite`;
+	} catch {
+		/* 非 Obsidian 环境走兜底 */
+	}
+	return LEGACY_DB_PATH;
+}
 
 function backendAvailable(): boolean {
   try {
@@ -65,7 +80,16 @@ export class SqliteKvStore {
     const { DatabaseSync } = require("node:sqlite") as {
       DatabaseSync: new (path: string) => KvDb;
     };
-    const db = new DatabaseSync(DB_PATH);
+    const dbPath = kvDbPath();
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fs = require("node:fs") as { mkdirSync(p: string, o?: { recursive?: boolean }): void };
+      const slash = Math.max(dbPath.lastIndexOf("/"), dbPath.lastIndexOf("\\"));
+      if (slash > 0) fs.mkdirSync(dbPath.slice(0, slash), { recursive: true });
+    } catch {
+      /* mkdir 失败时交给 DatabaseSync 报错 */
+    }
+    const db = new DatabaseSync(dbPath);
     db.exec("PRAGMA journal_mode=WAL");
     db.exec("PRAGMA busy_timeout=3000");
     db.exec(TABLE_DDL);

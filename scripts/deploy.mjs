@@ -377,10 +377,13 @@ async function shutdownDeployedKernels() {
 	const dirs = new Set();
 	try {
 		const data = JSON.parse(readFileSync(path.join(TARGET, "data.json"), "utf8"));
-		const d = String(data?.sqliteDbDir || "").trim().replace(/[\\/]+$/, "");
+		const d = String(data?.modules?.["md-editor"]?.data?.sqliteDbDir || data?.sqliteDbDir || "").trim().replace(/[\\/]+$/, "");
 		if (d) dirs.add(d);
 	} catch { /* 无 data.json（新库）——只用默认目录 */ }
 	dirs.add("E:/HOME/Runtime/unified-index");
+	// 当前库的按库隔离默认目录：E:/HOME/Runtime/<库名>/unified-index。
+	const vaultName = path.basename(path.resolve(VAULT).replace(/[\\/]+$/, ""));
+	if (vaultName) dirs.add(`E:/HOME/Runtime/${vaultName}/unified-index`);
 	const norm = (p) => path.resolve(p).toLowerCase().replace(/[\\/]+$/, "");
 	const wantVault = norm(VAULT);
 	let stopped = 0;

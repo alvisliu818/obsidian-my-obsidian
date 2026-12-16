@@ -16,7 +16,7 @@
 > raw+key → resolveAllPending，内容已在库不重读文件，meta 门幂等）。ext 域接入：
 > 清单来自 logseq 模块 `listExternalSearchFiles()`（已剔除 vault 根/应用 include-
 > exclude），>1MB 头部 1MB，**仅全量扫描时刷新**（无 fs.watch，索引可重建）；
-> 索引库默认目录 `E:\HOME\Runtime\unified-index`。
+> 索引库默认目录 `E:\HOME\Runtime\<库名>\unified-index`。
 
 ## 0. 一句话
 
@@ -135,7 +135,7 @@ PRAGMA auto_vacuum=INCREMENTAL; -- 高频删插防碎片
 ## 7. 布局与文件名
 
 - 库文件：`<sqliteDbDir>/<vault-slug>.db`（vault 路径 sanitize，多库互不踩；
-  sqliteDbDir 默认 `E:\HOME\Runtime\unified-index`——专用子目录，不与 Runtime 根混放）
+  sqliteDbDir 默认 `E:\HOME\Runtime\<库名>\unified-index`——专用子目录，不与 Runtime 根混放）
 - DB **懒打开**（首次索引/搜索操作才 open，避开启动内存峰——白屏高危窗口让路）
 - 健康指标进 meta（item/links 数、上次全建/增量时间、指纹）；`fts5vocab` 白嫖索引自检
 

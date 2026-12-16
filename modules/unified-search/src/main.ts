@@ -4,7 +4,7 @@
  * 2026-10-25 重构（用户指定「新索引迁到 unified-search,旧索引去掉」）：
  * 统一搜索改为查询 logseq 模块拉起的**索引内核**
  * （tine-kernel.exe，Rust + FTS5 trigram，库文件在
- * E:\HOME\Runtime\unified-index\E__HOME_<库>-<hash>.sqlite）。
+ * E:\HOME\Runtime\<库名>\unified-index\E__HOME_<库>-<hash>.sqlite）。
  *
  * 本模块现在只有三件事:搜索命令、搜索弹窗（查询编译见 matchBuilder）、
  * Everything/AnyTXT 两个外部源（与本地索引无关,原样保留）。

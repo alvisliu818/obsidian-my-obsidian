@@ -6,8 +6,25 @@
  * 会各自拉起一个内核。这里只放纯函数，不 import obsidian / fs / node:sqlite。
  */
 
-/** 默认库目录（用户可在 md-editor 设置里改 sqliteDbDir）。 */
-export const DEFAULT_KERNEL_DB_DIR = 'E:/HOME/Runtime/unified-index';
+import { vaultRuntimeRoot } from './vaultRuntime';
+
+/** 旧版共享库目录（仅作迁移源 / vault 路径缺失时的兜底，不再用于正常默认）。 */
+export const LEGACY_KERNEL_DB_DIR = 'E:/HOME/Runtime/unified-index';
+
+/** 当前库的默认索引目录：E:/HOME/Runtime/<库名>/unified-index。 */
+export function defaultKernelDbDir(vaultBase: string): string {
+	const base = String(vaultBase ?? '').trim();
+	if (!base) return LEGACY_KERNEL_DB_DIR;
+	return `${vaultRuntimeRoot(base)}/unified-index`;
+}
+
+/** 解析索引目录：留空或仍是旧共享默认时走按库隔离的默认目录，其余自定义路径原样使用。 */
+export function kernelDbDir(vaultBase: string, configuredDir?: unknown): string {
+	const dir = typeof configuredDir === 'string' ? configuredDir.trim().replace(/[\\/]+$/, '') : '';
+	const normalized = dir.replace(/\\/g, '/').toLowerCase();
+	if (dir && normalized !== LEGACY_KERNEL_DB_DIR.toLowerCase()) return dir;
+	return defaultKernelDbDir(vaultBase);
+}
 
 /** vault 路径 → 安全文件名（与 index-core sqlite-service 原实现一致）。 */
 export function vaultSlugOf(vaultPath: string): string {
@@ -26,6 +43,5 @@ export function vaultSlugOf(vaultPath: string): string {
  * @param configuredDir 设置里的 sqliteDbDir；空/非法 = 默认目录
  */
 export function kernelDbPath(vaultBase: string, configuredDir?: unknown): string {
-	const dir = typeof configuredDir === 'string' ? configuredDir.trim().replace(/[\\/]+$/, '') : '';
-	return `${dir || DEFAULT_KERNEL_DB_DIR}/${vaultSlugOf(vaultBase)}.sqlite`;
+	return `${kernelDbDir(vaultBase, configuredDir)}/${vaultSlugOf(vaultBase)}.sqlite`;
 }

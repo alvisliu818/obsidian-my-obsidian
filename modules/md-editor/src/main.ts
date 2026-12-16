@@ -1960,9 +1960,9 @@ export default class LogseqEditorPlugin extends Plugin {
 
   /**
    * Where the disposable database image is kept. Configurable via settings
-   * (`sqliteDbDir`), default `E:\HOME\Runtime` — an arbitrary Node-fs
-   * absolute path, because vault.adapter resolves every path against the
-   * vault root and cannot reach outside it.
+   * (`sqliteDbDir`), default `E:\HOME\Runtime\<库名>\unified-index` — an
+   * arbitrary Node-fs absolute path, because vault.adapter resolves every path
+   * against the vault root and cannot reach outside it.
    */
   private get sqliteDbPath(): string {
     // 命名沿 unified-index 惯例(vaultSlugOf,2026-10-25 用户指定):
