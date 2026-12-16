@@ -116,8 +116,16 @@ describe('resolveVersionRoot', () => {
     expect(DEFAULT_VERSION_ROOT).toBe('E:/HOME/Runtime/save-control-versions');
   });
 
-  it('uses an absolute configured folder as-is', () => {
-    expect(resolveVersionRoot({ configured: 'D:/snapshots', vaultBase: 'E:/Vault' })).toBe('D:/snapshots');
+  it('uses an absolute configured folder as the external root and isolates by vault name', () => {
+    expect(
+      resolveVersionRoot({ configured: 'E:\\HOME\\Runtime\\', vaultBase: 'E:\\HOME\\BaiduSyncdisk', vaultName: 'BaiduSyncdisk' }),
+    ).toBe('E:/HOME/Runtime/BaiduSyncdisk/save-control-versions');
+    expect(resolveVersionRoot({ configured: 'D:/snapshots', vaultBase: 'E:/Vault' })).toBe(
+      'D:/snapshots/Vault/save-control-versions',
+    );
+    expect(resolveVersionRoot({ configured: '/data/snapshots/', vaultBase: '/home/u/Vault' })).toBe(
+      '/data/snapshots/Vault/save-control-versions',
+    );
   });
 
   it('resolves a relative configured folder against the vault base', () => {
@@ -218,18 +226,22 @@ function seedRecord(fs: ReturnType<typeof makeFs>, file: string, content: string
 }
 
 describe('getSnapshotDirPath', () => {
-  it('maps a vault-relative path into the version root by absolute path', () => {
+  it('maps a vault-relative path into the per-vault version root by absolute path', () => {
     const fs = makeFs();
     __setFsForTest(fs);
     const plugin = fakePlugin({ vaultBase: 'E:\\HOME\\Vault', root: 'E:/VRoot' });
-    expect(getSnapshotDirPath(plugin, 'notes/foo.md')).toBe('E:/VRoot/E/HOME/Vault/notes/foo.md');
+    expect(getSnapshotDirPath(plugin, 'notes/foo.md')).toBe(
+      'E:/VRoot/Vault/save-control-versions/E/HOME/Vault/notes/foo.md',
+    );
   });
 
   it('passes an absolute snapshot dir through', () => {
     const fs = makeFs();
     __setFsForTest(fs);
     const plugin = fakePlugin({ vaultBase: 'E:/HOME/Vault', root: 'E:/VRoot' });
-    expect(getSnapshotDirPath(plugin, 'E:/VRoot/Some/Where.md')).toBe('E:/VRoot/Some/Where.md');
+    expect(
+      getSnapshotDirPath(plugin, 'E:/VRoot/Vault/save-control-versions/Some/Where.md'),
+    ).toBe('E:/VRoot/Vault/save-control-versions/Some/Where.md');
   });
 });
 
@@ -244,8 +256,12 @@ describe('migrateLegacySnapshots', () => {
       fakePlugin({ vaultBase: 'E:/HOME/Vault', snapshotFolder: '.versions(SH)', root: 'E:/VRoot' }),
     );
 
-    expect(fs.files.has('E:/VRoot/E/HOME/Vault/notes/foo.md/2026-10-13T01-00-00.000Z.json')).toBe(true);
-    expect(fs.files.has('E:/VRoot/E/HOME/Vault/projects/bar.md/2026-10-13T02-00-00.000Z.json')).toBe(true);
+    expect(
+      fs.files.has('E:/VRoot/Vault/save-control-versions/E/HOME/Vault/notes/foo.md/2026-10-13T01-00-00.000Z.json'),
+    ).toBe(true);
+    expect(
+      fs.files.has('E:/VRoot/Vault/save-control-versions/E/HOME/Vault/projects/bar.md/2026-10-13T02-00-00.000Z.json'),
+    ).toBe(true);
     // 旧树已搬空：只剩根（空壳也要被清掉，因为没有 .tmp）
     expect(fs.existsSync('E:/HOME/Vault/.versions(SH)/notes')).toBe(false);
     expect(fs.existsSync('E:/HOME/Vault/.versions(SH)')).toBe(false);
@@ -255,7 +271,11 @@ describe('migrateLegacySnapshots', () => {
     const fs = makeFs();
     __setFsForTest(fs);
     // 目标里已经有同名快照（上次迁移中断），还有一条新的没搬。
-    seedRecord(fs, 'E:/VRoot/E/HOME/Vault/notes/foo.md/2026-10-13T01-00-00.000Z.json', 'migrated');
+    seedRecord(
+      fs,
+      'E:/VRoot/Vault/save-control-versions/E/HOME/Vault/notes/foo.md/2026-10-13T01-00-00.000Z.json',
+      'migrated',
+    );
     seedRecord(fs, 'E:/HOME/Vault/.versions(SH)/notes/foo.md/2026-10-13T01-00-00.000Z.json', 'legacy-old');
     seedRecord(fs, 'E:/HOME/Vault/.versions(SH)/notes/foo.md/2026-10-13T03-00-00.000Z.json', 'legacy-new');
 
@@ -263,9 +283,17 @@ describe('migrateLegacySnapshots', () => {
       fakePlugin({ vaultBase: 'E:/HOME/Vault', snapshotFolder: '.versions(SH)', root: 'E:/VRoot' }),
     );
 
-    const keep = JSON.parse(fs.files.get('E:/VRoot/E/HOME/Vault/notes/foo.md/2026-10-13T01-00-00.000Z.json')!);
+    const keep = JSON.parse(
+      fs.files.get(
+        'E:/VRoot/Vault/save-control-versions/E/HOME/Vault/notes/foo.md/2026-10-13T01-00-00.000Z.json',
+      )!,
+    );
     expect(keep.content).toBe('migrated'); // 不覆盖
-    expect(fs.files.get('E:/VRoot/E/HOME/Vault/notes/foo.md/2026-10-13T03-00-00.000Z.json')).toContain('legacy-new');
+    expect(
+      fs.files.get(
+        'E:/VRoot/Vault/save-control-versions/E/HOME/Vault/notes/foo.md/2026-10-13T03-00-00.000Z.json',
+      ),
+    ).toContain('legacy-new');
     expect(fs.existsSync('E:/HOME/Vault/.versions(SH)')).toBe(false);
   });
 
@@ -279,7 +307,11 @@ describe('migrateLegacySnapshots', () => {
       fakePlugin({ vaultBase: 'E:/HOME/Vault', snapshotFolder: '.versions(SH)', root: 'E:/VRoot' }),
     );
 
-    expect(fs.files.get('E:/VRoot/E/HOME/Vault/notes/foo.md/2026-10-13T01-00-00.000Z.json')).toContain('v1');
+    expect(
+      fs.files.get(
+        'E:/VRoot/Vault/save-control-versions/E/HOME/Vault/notes/foo.md/2026-10-13T01-00-00.000Z.json',
+      ),
+    ).toContain('v1');
     expect(fs.files.has('E:/HOME/Vault/.versions(SH)/.tmp/preview_ab12cd.md')).toBe(true);
     expect(fs.existsSync('E:/HOME/Vault/.versions(SH)')).toBe(true); // .tmp 还在
   });

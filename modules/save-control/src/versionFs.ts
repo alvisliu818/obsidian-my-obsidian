@@ -12,7 +12,7 @@
  */
 
 import { Platform, type DataAdapter } from "obsidian";
-import { vaultRuntimeRoot } from "../../shared/vaultRuntime";
+import { resolveVersionRoot } from "./storageRoot";
 
 export interface VersionFs {
   exists(p: string): Promise<boolean>;
@@ -270,7 +270,9 @@ export function adapterVersionFs(adapter: DataAdapter): VersionFs {
 // ------------------------------------------------------------------
 
 type PluginHost = {
-  app: { vault: { adapter: DataAdapter } } & { isMobile?: boolean };
+  app: {
+    vault: { adapter: DataAdapter; getName?: () => string };
+  } & { isMobile?: boolean };
 };
 
 const cache = new WeakMap<object, VersionFs>();
@@ -296,20 +298,18 @@ export function versionRootOf(plugin: PluginHost & { manifest?: { id?: string } 
     (plugin as unknown as { settings?: { versionStorageFolder?: string } }).settings?.versionStorageFolder ?? "",
   ).trim();
   if (!isMobileStorage(plugin.app)) {
-    const adapter = plugin.app.vault.adapter as unknown as {
-      basePath?: string;
-      getBasePath?: () => string;
+    const vault = plugin.app.vault as unknown as {
+      adapter?: {
+        basePath?: string;
+        getBasePath?: () => string;
+      };
+      getName?: () => string;
     };
+    const adapter = vault.adapter;
     const vaultBase =
-      (typeof adapter.getBasePath === "function" ? adapter.getBasePath() : adapter.basePath) ?? "";
-    if (configured) {
-      if (/^[A-Za-z]:[\\/]/.test(configured) || configured.startsWith("/")) {
-        return configured.replace(/[\\/]+$/, "");
-      }
-      const base = vaultBase.replace(/[\\/]+$/, "");
-      return `${base}/${configured.replace(/^[\\/]+/, "")}`;
-    }
-    return `${vaultRuntimeRoot(vaultBase)}/save-control-versions`;
+      (typeof adapter?.getBasePath === "function" ? adapter.getBasePath() : adapter?.basePath) ?? "";
+    const vaultName = typeof vault.getName === "function" ? vault.getName() : undefined;
+    return resolveVersionRoot({ configured, vaultBase, vaultName });
   }
   // 移动端：没有库外绝对路径，只接受库内相对路径覆盖；绝对路径配置忽略。
   if (configured && !/^[A-Za-z]:[\\/]/.test(configured) && !configured.startsWith("/")) {

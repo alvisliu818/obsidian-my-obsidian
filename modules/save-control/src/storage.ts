@@ -835,13 +835,15 @@ export async function migrateLegacySnapshots(plugin: SaveControlPlugin): Promise
  */
 export async function migrateLegacyVersionRoot(plugin: SaveControlPlugin): Promise<void> {
   if (isMobileStorage(plugin.app)) return;
-  const configured = String(plugin.settings.versionStorageFolder ?? "").trim();
-  if (configured) return;
   const vaultBase = getVaultBase(plugin);
   if (!vaultBase) return;
   const norm = (p: string) => p.replace(/[\\/]+/g, "/").replace(/\/+$/, "");
-  const legacyRoot = norm(DEFAULT_VERSION_ROOT);
   const targetRoot = norm(defaultVersionRoot(vaultBase));
+  const configured = String(plugin.settings.versionStorageFolder ?? "").trim();
+  // 自定义了别的库外根时不动旧共享根；留空或配置的就是默认 Runtime 根（如
+  // E:\HOME\Runtime\）时，旧共享根里的当前库快照照常迁到按库目录。
+  if (configured && norm(getVersionRoot(plugin)) !== targetRoot) return;
+  const legacyRoot = norm(DEFAULT_VERSION_ROOT);
   if (!legacyRoot || legacyRoot === targetRoot) return;
   const vaultKey = absPathKey(norm(vaultBase));
   const src = `${legacyRoot}/${vaultKey}`;

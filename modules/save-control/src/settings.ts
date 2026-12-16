@@ -70,9 +70,10 @@ export interface SaveControlSettings {
 
   // ---- 版本存储 ----
   /**
-   * 历史版本的存储根目录（库内 + 库外统一）。空 =
-   * E:/HOME/Runtime/save-control-versions；绝对路径按原样用；相对路径相对
-   * 库根解析。快照按文件的绝对路径镜像分文件夹。
+   * 库外存储根目录（库内 + 库外历史版本统一存放）。空 =
+   * E:/HOME/Runtime；绝对路径如 E:\HOME\Runtime\ 实际存到
+   * <配置路径>\<库名>\save-control-versions；相对路径相对库根解析。
+   * 快照按文件的绝对路径镜像分文件夹。
    */
   versionStorageFolder: string;
 }

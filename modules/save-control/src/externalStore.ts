@@ -17,7 +17,13 @@
  */
 
 import { __setVersionFsForTest, type VersionFs } from "./versionFs";
-import { vaultRuntimeRoot } from "../../shared/vaultRuntime";
+import {
+  DEFAULT_VERSION_ROOT,
+  defaultVersionRoot,
+  resolveVersionRoot,
+} from "./storageRoot";
+
+export { DEFAULT_VERSION_ROOT, defaultVersionRoot, resolveVersionRoot };
 
 /** 快照记录：与上游 storage.ts 的 SnapshotRecord 一致。 */
 export type SnapshotRecord = {
@@ -109,38 +115,6 @@ function join(...parts: string[]): string {
     .join("/")
     .replace(/[\\/]+/g, "/")
     .replace(/^\/\//, "/");
-}
-
-/** 旧版共享默认位置：E:\HOME\Runtime\save-control-versions（迁移源，不再写入）。 */
-export const DEFAULT_VERSION_ROOT = "E:/HOME/Runtime/save-control-versions";
-
-/** 当前库的默认版本根：E:\HOME\Runtime\<库名>\save-control-versions。 */
-export function defaultVersionRoot(vaultBase: string): string {
-  return `${vaultRuntimeRoot(vaultBase)}/save-control-versions`;
-}
-
-/**
- * 解析版本存储根目录（绝对路径）。
- *
- * 设置留空 = 按库隔离的默认根
- * （E:/HOME/Runtime/<库名>/save-control-versions）；绝对路径按原样用；
- * 相对路径相对库根解析。
- */
-export function resolveVersionRoot(opts: {
-  /** 设置里的 versionStorageFolder：空 = 默认根。 */
-  configured: string;
-  /** 库根（vault.adapter.basePath），相对路径与默认根要用。 */
-  vaultBase: string;
-}): string {
-  const configured = (opts.configured ?? "").trim();
-  if (configured) {
-    if (/^[A-Za-z]:[\\/]/.test(configured) || configured.startsWith("/")) {
-      return configured.replace(/[\\/]+$/, "");
-    }
-    const base = opts.vaultBase.replace(/[\\/]+$/, "");
-    return `${base}/${configured.replace(/^[\\/]+/, "")}`;
-  }
-  return defaultVersionRoot(opts.vaultBase);
 }
 
 export function externalSnapshotDir(root: string, key: string): string {
