@@ -15,6 +15,7 @@ import {
   stripBackgroundShim,
 } from "./backgroundShim";
 import { evalInServiceWorker } from "./swBridge";
+import { migrateExtensionsDirSetting } from "../utils/extensionsDir";
 
 interface RawManifest {
   name?: string;
@@ -69,12 +70,18 @@ export class ExtensionHost {
     this.pathMod = nodeRequire<any>("path");
   }
 
-  /** 扩展数据根目录：设置里的库外路径优先，留空 = 库内插件数据目录。 */
+  /** 扩展数据根目录：设置里的库外路径优先（旧共享路径/按库历史目录自动升级），留空 = 库内插件数据目录。 */
   get rootDir(): string {
     if (!this.pathMod) return "";
     const custom = String(this.getSettings()?.extensionsDir || "").trim();
-    if (custom) {
-      const expanded = this.expandPath(custom);
+    const configured = migrateExtensionsDirSetting(
+      custom,
+      vaultBasePath(this.app),
+      (this.app as any).vault?.getName?.(),
+      { existsSync: (p) => !!this.fs?.existsSync?.(p) },
+    );
+    if (configured) {
+      const expanded = this.expandPath(configured);
       return expanded ? this.pathMod.resolve(expanded) : "";
     }
     return this.defaultRoot();

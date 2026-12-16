@@ -41,6 +41,7 @@ import { normalizeUrl, safeFilename, formatDateKey, shouldInterceptLink } from "
 import { nodeRequire, openExternal, vaultBasePath } from "./utils/electron";
 import { copyText } from "./utils/dom";
 import { SavePageModal } from "./browser/savePageModal";
+import { migrateExtensionsDirSetting } from "./utils/extensionsDir";
 
 export default class BrowserPlugin extends Plugin {
   private store = new DataStore(this);
@@ -76,11 +77,34 @@ export default class BrowserPlugin extends Plugin {
     return this.store.data.settings;
   }
 
+  /** 旧共享扩展目录/已搬入按库目录的历史数据：升级并持久化 extensionsDir。 */
+  private migrateExtensionsDirSetting(): void {
+    const s = this.config;
+    const next = migrateExtensionsDirSetting(
+      s.extensionsDir,
+      vaultBasePath(this.app),
+      this.app.vault?.getName?.(),
+      {
+        existsSync: (p) => {
+          try {
+            return !!nodeRequire<any>("fs")?.existsSync?.(p);
+          } catch {
+            return false;
+          }
+        },
+      },
+    );
+    if (next === s.extensionsDir) return;
+    s.extensionsDir = next;
+    void this.store.saveNow();
+  }
+
   async onload(): Promise<void> {
     await this.store.load();
     this.bookmarks = new BookmarksStore(this.store);
     this.history = new HistoryStore(this.store);
     this.downloads = new DownloadsStore(this.store);
+    this.migrateExtensionsDirSetting();
 
     this.extHost = new ExtensionHost(
       this.app,
