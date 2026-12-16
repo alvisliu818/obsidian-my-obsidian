@@ -15,6 +15,7 @@
 - Fork page-relative resources commit: `dcf5ac5` (`feat: resolve page-relative resource paths in embedded hosts`)
 - Fork assets-relative-path commit: `54c8129` (`fix: resolve assets/ paths relative to the owning page`)
 - Fork embedded-scroll-memory commit: `8a3475c` (`fix: skip scroll memory writes in Obsidian embed`)
+- Fork route-loading keep commit: `bd5b262` (`fix: keep previous page visible while next route loads`)
 - License: AGPL-3.0-only; see `../tine-upstream/LICENSE` and the upstream README's licensing notes.
 
 The Tine source is a **build-time dependency**, not part of this repository's

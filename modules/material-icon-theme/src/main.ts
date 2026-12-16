@@ -30,6 +30,11 @@ const ICON_CLASS = 'mfi-icon';
 const FOLDER_ICON_CLASS = 'mfi-folder-icon';
 const TAB_ICON_CLASS = 'mfi-tab-icon';
 
+// Custom file-backed views that draw their own tab icon (e.g. Tine outline).
+// They expose view.file like a file editor, but replacing their icon with the
+// markdown file icon makes the tab flip icons whenever Obsidian re-syncs tabs.
+const PRESERVE_VIEW_ICON_TYPES = new Set(['tine-outline-editor-view']);
+
 // Upper bound for the refresh debounce. Vault indexing fires `create` once per
 // existing file on startup, which would otherwise defer every pending refresh
 // until indexing finishes.
@@ -806,6 +811,15 @@ export default class MaterialFileIconsPlugin extends Plugin {
       }
       const iconEl = (leaf as unknown as { tabHeaderInnerIconEl?: HTMLElement }).tabHeaderInnerIconEl;
       if (!iconEl || !iconEl.isConnected) return;
+      const viewType = (leaf.view as unknown as { getViewType?: () => string }).getViewType?.();
+      if (viewType && PRESERVE_VIEW_ICON_TYPES.has(viewType)) {
+        if (iconEl.querySelector(`.${TAB_ICON_CLASS}`)) {
+          iconEl.empty();
+          const icon = (leaf.view as unknown as { getIcon?: () => string }).getIcon?.();
+          setIcon(iconEl, icon || 'file');
+        }
+        return;
+      }
       if (iconEl.querySelector(`.${TAB_ICON_CLASS}`)) return;
       const file = (leaf.view as unknown as { file?: { path: string } }).file;
       if (!file?.path) return;

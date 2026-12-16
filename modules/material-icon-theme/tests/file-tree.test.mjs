@@ -47,7 +47,7 @@ const bundle = await build({
             export class Setting {}
             export class WorkspaceLeaf {}
             export function getLanguage() { return 'en'; }
-            export function setIcon() {}
+            export function setIcon(el, icon) { el.innerHTML = '<svg data-native="' + icon + '"></svg>'; }
           `,
           loader: 'js',
         }));
@@ -224,6 +224,7 @@ async function createLoadedThemePlugin(initialDark) {
   return {
     plugin,
     events,
+    leaves,
     setDark(value) { dark = value; },
     dispose() {
       plugin.onunload();
@@ -231,6 +232,31 @@ async function createLoadedThemePlugin(initialDark) {
     },
   };
 }
+
+test('tabs: preserves the icon of custom file-backed views like Tine', async () => {
+  const { plugin, leaves, dispose } = await createLoadedThemePlugin(false);
+  try {
+    plugin.settings.applyToTabs = true;
+    const iconEl = document.createElement('span');
+    document.body.appendChild(iconEl);
+    const nativeMarkup = '<svg data-native="list-tree"></svg>';
+    iconEl.innerHTML = '<span class="mfi-tab-icon">stale</span>';
+    const leaf = {
+      tabHeaderInnerIconEl: iconEl,
+      view: {
+        getViewType: () => 'tine-outline-editor-view',
+        getIcon: () => 'list-tree',
+        file: { path: 'notes/page.md' },
+      },
+    };
+    leaves.push(leaf);
+    plugin.syncTabIcons();
+    assert.equal(iconEl.querySelector('.mfi-tab-icon'), null);
+    assert.equal(iconEl.innerHTML, nativeMarkup);
+  } finally {
+    dispose();
+  }
+});
 
 test('lookup: inherited names use folder defaults', () => {
   const plugin = createPlugin();

@@ -16,6 +16,14 @@ import { decideIcon, EXT_ICON_CLASS } from './iconTheme';
 /** 标签页图标占位元素类名(marker + 样式钩子)。 */
 export const TAB_THEME_ICON_CLASS = 'lgp-tab-theme-icon';
 
+/** Custom file-backed views that own their tab icon; never apply a file icon. */
+const PRESERVE_TAB_ICON_VIEW_TYPES = new Set(['tine-outline-editor-view']);
+
+function hasOwnTabIcon(view: unknown): boolean {
+  const type = (view as { getViewType?: () => string } | null | undefined)?.getViewType?.();
+  return Boolean(type && PRESERVE_TAB_ICON_VIEW_TYPES.has(type));
+}
+
 interface TabIconInfo {
   /** 文件全名(含扩展名);主题按末两段目录/文件名规则 + 扩展名匹配。 */
   name: string;
@@ -28,7 +36,7 @@ interface LeafLike {
   tabHeaderInnerIconEl?: HTMLElement;
   containerEl?: HTMLElement | null;
   /** TextFileView.dirty(原生未保存)/BlockEditorView.externalDirty(库外编辑未落盘)。 */
-  view?: { dirty?: boolean; externalDirty?: boolean; getIcon?: () => string } | null;
+  view?: { dirty?: boolean; externalDirty?: boolean; getIcon?: () => string; getViewType?: () => string } | null;
 }
 
 /**
@@ -64,8 +72,9 @@ export function autoMarkFileTabIcons(leaves: unknown[]): void {
       } | null;
     };
     const v = l.view;
-    // 侧栏面板不算文件标签页：清掉候选标记，避免被贴成当前笔记的 md 图标。
-    if (isSidebarLeaf(l as LeafLike)) {
+    // 侧栏面板不算文件标签页：清掉候选标记，避免被贴成当前笔记的 md 图标；
+    // Tine 等自带标签图标的视图同理，不能被文件图标覆盖（否则切标签时图标跳变）。
+    if (isSidebarLeaf(l as LeafLike) || hasOwnTabIcon(v)) {
       delete l.__lgTabIconInfo;
       continue;
     }
@@ -94,8 +103,8 @@ export function applyMarkedTabIcons(app: unknown, leaves: unknown[]): number {
     const l = leaf as LeafLike;
     const iconEl = l.tabHeaderInnerIconEl;
     if (!iconEl) continue;
-    if (isSidebarLeaf(l)) {
-      // 已被误贴过的侧栏标签就地还原成 Obsidian 原生图标(getIcon())。
+    if (isSidebarLeaf(l) || hasOwnTabIcon(l.view)) {
+      // 已被误贴过的侧栏/自带图标视图就地还原成 Obsidian 原生图标(getIcon())。
       if (iconEl.querySelector(`.${TAB_THEME_ICON_CLASS}`)) {
         iconEl.empty();
         const icon = l.view?.getIcon?.();
