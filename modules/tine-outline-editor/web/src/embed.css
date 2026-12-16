@@ -120,3 +120,32 @@ html.tine-embed [data-block-id].tine-block-reveal > .block-main {
     box-shadow: none;
   }
 }
+
+/* 顶部面包屑：上游给每个 .crumb 都封顶 220px，且用 inline-flex 包住
+   InlineText 的多个行内片段，text-overflow 对片段不生效，长标题会被硬切。
+   这里让块级 crumb 恢复普通块流（能正常出省略号），并让当前块优先占用
+   整行剩余空间；宽度充足时完整显示，确实放不下才以省略号收尾。 */
+html.tine-embed .page-breadcrumb .page-breadcrumb-block {
+  display: block;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+html.tine-embed .page-breadcrumb .page-breadcrumb-block.current {
+  max-width: 100%;
+}
+
+@media (min-width: 600px) {
+  html.tine-embed .page-breadcrumb {
+    flex-wrap: nowrap;
+  }
+
+  html.tine-embed .page-breadcrumb .page-breadcrumb-page,
+  html.tine-embed .page-breadcrumb .page-breadcrumb-block:not(.current) {
+    flex: 0 0 auto;
+  }
+
+  html.tine-embed .page-breadcrumb .page-breadcrumb-block.current {
+    flex: 0 1 auto;
+  }
+}
