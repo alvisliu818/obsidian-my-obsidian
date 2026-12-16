@@ -8,6 +8,7 @@
 
 export const HOME_SECTIONS = [
 	{ id: 'todayChanges', name: '今日库变化' },
+	{ id: 'recentFiles', name: '最近文件' },
 	{ id: 'vaultLog', name: '库记录' },
 	{ id: 'gitHistory', name: 'Git 历史' },
 	{ id: 'saveHistory', name: '保存历史' },
@@ -23,10 +24,14 @@ export interface HomeSectionDef {
 	name: string;
 }
 
-/** 默认顺序 = 2026-11-22 之前的固定渲染顺序。 */
+/** 默认顺序 = 注册表顺序。 */
 export const DEFAULT_HOME_SECTION_ORDER: HomeSectionId[] = HOME_SECTIONS.map((s) => s.id);
 
-/** 清洗顺序:保留合法且不重复的 id,再按默认顺序补齐缺失项。 */
+/**
+ * 清洗顺序:保留合法且不重复的 id;缺失项(旧配置/新增区块)按默认顺序
+ * 插到默认相邻区块旁,其余已有区块的相对顺序保持不变。
+ * 例:旧 7 项配置没有 recentFiles,会插在 todayChanges 后面而不是页面末尾。
+ */
 export function normalizeHomeSectionOrder(raw: unknown): HomeSectionId[] {
 	const valid = new Set<string>(DEFAULT_HOME_SECTION_ORDER);
 	const out: HomeSectionId[] = [];
@@ -38,7 +43,28 @@ export function normalizeHomeSectionOrder(raw: unknown): HomeSectionId[] {
 		}
 	}
 	for (const id of DEFAULT_HOME_SECTION_ORDER) {
-		if (!out.includes(id)) out.push(id);
+		if (out.includes(id)) continue;
+		const defIdx = DEFAULT_HOME_SECTION_ORDER.indexOf(id);
+		let pos = -1;
+		// 优先贴在默认顺序里前一个仍在的区块后面;没有则贴在后一个区块前面。
+		for (let i = defIdx - 1; i >= 0; i--) {
+			const idx = out.indexOf(DEFAULT_HOME_SECTION_ORDER[i]);
+			if (idx >= 0) {
+				pos = idx + 1;
+				break;
+			}
+		}
+		if (pos < 0) {
+			for (let i = defIdx + 1; i < DEFAULT_HOME_SECTION_ORDER.length; i++) {
+				const idx = out.indexOf(DEFAULT_HOME_SECTION_ORDER[i]);
+				if (idx >= 0) {
+					pos = idx;
+					break;
+				}
+			}
+		}
+		if (pos < 0) pos = out.length;
+		out.splice(pos, 0, id);
 	}
 	return out;
 }

@@ -117,6 +117,8 @@ export class LifeHomeView extends ItemView {
 	private lazyScheduled = false;
 	private lazyTimer: number | null = null;
 	private lazyIdleId: number | null = null;
+	/** 切回/打开文件后延迟刷新 HOME(等 md-editor 的 file-open 先把最近列表更新完) */
+	private visibleRefreshTimer: number | null = null;
 
 	constructor(leaf: WorkspaceLeaf, private plugin: LifePlugin) {
 		super(leaf);
@@ -144,10 +146,17 @@ export class LifeHomeView extends ItemView {
 		this.registerEvent(
 			this.app.workspace.on('active-leaf-change', () => {
 				if (!this.lazyRendered) this.scheduleLazyRender();
+				else this.scheduleVisibleRefresh();
+			}),
+		);
+		this.registerEvent(
+			this.app.workspace.on('file-open', () => {
+				if (this.lazyRendered) this.scheduleVisibleRefresh();
 			}),
 		);
 		this.register(() => {
 			if (this.lazyTimer !== null) window.clearTimeout(this.lazyTimer);
+			if (this.visibleRefreshTimer !== null) window.clearTimeout(this.visibleRefreshTimer);
 			const cancel = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
 			if (this.lazyIdleId !== null && typeof cancel === 'function') cancel(this.lazyIdleId);
 		});
@@ -164,6 +173,15 @@ export class LifeHomeView extends ItemView {
 	private isViewVisible(): boolean {
 		const el = this.containerEl as HTMLElement & { isShown?: () => boolean };
 		return typeof el.isShown === 'function' ? el.isShown() : el.getClientRects().length > 0;
+	}
+
+	/** 切回 HOME 或打开文件后小延迟重绘,确保最近文件列表拿到最新数据。 */
+	private scheduleVisibleRefresh(): void {
+		if (this.visibleRefreshTimer !== null) return;
+		this.visibleRefreshTimer = window.setTimeout(() => {
+			this.visibleRefreshTimer = null;
+			if (this.lazyRendered && this.isViewVisible()) this.render();
+		}, 80);
 	}
 
 	/** 懒渲染调度:启动空闲时执行一次(2s 超时兜底),不可见则等激活事件。 */
@@ -523,6 +541,9 @@ export class LifeHomeView extends ItemView {
 			switch (id) {
 				case 'todayChanges':
 					this.renderTodayChangesSection(sec);
+					break;
+				case 'recentFiles':
+					this.renderRecentFilesSection(sec);
 					break;
 				case 'vaultLog':
 					this.renderVaultLogSection(sec);
@@ -974,6 +995,58 @@ export class LifeHomeView extends ItemView {
 	private collectCalendarFiles(key: string): { added: string[]; modified: string[] } {
 		const files = vaultLogApi(this.app)?.filesOnDate(key);
 		return files ?? { added: [], modified: [] };
+	}
+
+	/**
+	 * 最近文件:优先用 md-editor 持久化的「最近使用」列表(与侧栏面板同源,
+	 * 重启后仍保留);md-editor 不可用或列表为空时回落到 Obsidian 自带的
+	 * workspace.getLastOpenFiles()。只显示仍在库中的文件,点击打开。
+	 */
+	private renderRecentFilesSection(sec: HTMLElement): void {
+		const head = sec.createDiv({ cls: 'life-home-sec-head' });
+		head.createDiv({ cls: 'life-home-sec-title', text: '最近文件' });
+		const btns = head.createDiv({ cls: 'life-home-head-btns' });
+		const refresh = btns.createEl('button', { cls: 'life-home-mode-btn', text: '刷新' });
+		refresh.addEventListener('click', () => this.render());
+
+		const paths: string[] = [];
+		const seen = new Set<string>();
+		const pushPath = (value: unknown): void => {
+			if (typeof value !== 'string' || !value || seen.has(value)) return;
+			if (!(this.app.vault.getAbstractFileByPath(value) instanceof TFile)) return;
+			seen.add(value);
+			paths.push(value);
+		};
+		const md = this.hostModule<{ settings?: { recentFiles?: unknown } }>('md-editor');
+		const persisted = md?.settings?.recentFiles;
+		if (Array.isArray(persisted)) {
+			for (const p of persisted) pushPath(p);
+		}
+		if (paths.length === 0) {
+			const ws = this.app.workspace as unknown as { getLastOpenFiles?: () => unknown };
+			const workspaceRecent = typeof ws.getLastOpenFiles === 'function' ? ws.getLastOpenFiles() : null;
+			if (Array.isArray(workspaceRecent)) {
+				for (const p of workspaceRecent) pushPath(p);
+			}
+		}
+
+		if (paths.length === 0) {
+			sec.createDiv({ cls: 'life-home-muted', text: '还没有最近打开的文件。' });
+			return;
+		}
+		const list = sec.createDiv({ cls: 'life-home-recent' });
+		for (const p of paths) {
+			const file = this.app.vault.getAbstractFileByPath(p);
+			if (!(file instanceof TFile)) continue;
+			const row = list.createDiv({ cls: 'life-home-recent-row' });
+			row.createSpan({ cls: 'life-home-recent-name', text: file.name });
+			const dir = file.parent && file.parent.path !== '/' ? file.parent.path : '/';
+			row.createSpan({ cls: 'life-home-recent-dir', text: dir });
+			row.title = file.path;
+			row.addEventListener('click', () => {
+				void this.app.workspace.openLinkText(file.path, '', false);
+			});
+		}
 	}
 
 	/**

@@ -65194,6 +65194,13 @@ body.is-mobile
 .life-home-diary-meta { font-size: 11.5px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 .life-home-diary-preview { font-size: 12px; color: var(--text-muted); margin: 0 8px 4px 18px; padding-left: 8px; border-left: 2px solid var(--background-modifier-border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* 最近文件 */
+.life-home-recent { display: flex; flex-direction: column; gap: 1px; max-height: 280px; overflow: auto; padding-right: 4px; }
+.life-home-recent-row { display: flex; align-items: baseline; gap: 10px; padding: 4px 8px; border-radius: 8px; cursor: pointer; min-width: 0; }
+.life-home-recent-row:hover { background: var(--background-modifier-hover); }
+.life-home-recent-name { font-size: 13px; font-weight: 600; flex: 0 1 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.life-home-recent-dir { font-size: 11.5px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+
 /* 库记录设置 */
 .life-home-setting-row { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
 .life-home-setting-label { width: 130px; flex: none; color: var(--text-muted); font-size: 12.5px; }
