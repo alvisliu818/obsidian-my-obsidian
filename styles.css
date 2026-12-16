@@ -4827,6 +4827,10 @@ body.lgp-table-editor-cw-cursor * {
   border: 1px solid var(--menu-border-color, var(--background-modifier-border-hover));
   border-radius: var(--menu-radius, var(--radius-m));
   box-shadow: var(--menu-shadow, var(--shadow-s));
+  /* 浮层内容不继承 body 的 15px：跟 Obsidian 菜单/面包屑同一档（13px），
+     图标、行高和缩进一并收紧，避免比路径栏大一圈（用户 2026-12-16） */
+  font-size: var(--font-ui-small, 13px);
+  line-height: 1.35;
 }
 /* 弹窗自己的双轴滚动条：12px 常驻样式，竖着滚条目、横着滚长文件名 */
 .lgp-hdr-sibpop::-webkit-scrollbar {
@@ -4849,14 +4853,14 @@ body.lgp-table-editor-cw-cursor * {
 .lgp-hdr-sibpop-inner {
   width: max-content;
   min-width: 100%;
-  padding: 6px 0;
+  padding: 4px 0;
   box-sizing: border-box;
 }
 .lgp-hdr-sibpop .lgp-hdr-pop-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 12px 4px 8px;
+  gap: 6px;
+  padding: 3px 10px 3px 8px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -4878,27 +4882,30 @@ body.lgp-table-editor-cw-cursor * {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  line-height: 0;
 }
 /* 条目图标与虚拟文档树同源（Material）：收掉 .mfi-icon 自带的 margin-right
-   （行内已有 8px gap），svg 15px 和树行观感一致；尾部动作用 Obsidian 原图标 */
+   （行内已有 6px gap），图标尺寸收到和 13px 文字同高，不再撑大行高 */
 .lgp-hdr-sibpop .lgp-hdr-pop-icon svg,
 .lgp-hdr-sibpop .logseq-mount-icon svg {
-  width: 15px;
-  height: 15px;
+  width: 13px;
+  height: 13px;
   display: block;
 }
 .lgp-hdr-sibpop .logseq-mount-icon.mfi-icon {
+  width: 13px;
+  height: 13px;
   margin-right: 0;
 }
 /* 文件夹项左侧的展开三角（点它换成"看这个文件夹里有什么"） */
 .lgp-hdr-sibpop .lgp-hdr-twisty {
   flex: 0 0 auto;
-  width: 12px;
-  min-width: 12px;
+  width: 10px;
+  min-width: 10px;
   margin-left: -2px;
-  /* 抵消行 8px gap 的一半，三角和文件夹图标靠近一点 */
-  margin-right: -4px;
-  font-size: 9px;
+  /* 抵消行 6px gap 的一半，三角和文件夹图标靠近一点 */
+  margin-right: -3px;
+  font-size: 8px;
   line-height: 1;
   opacity: 0.55;
   cursor: pointer;
@@ -4911,10 +4918,10 @@ body.lgp-table-editor-cw-cursor * {
    （同挂载面板树行：文件行补上折叠箭头的列宽） */
 .lgp-hdr-sibpop .lgp-hdr-gutter {
   flex: 0 0 auto;
-  width: 12px;
-  min-width: 12px;
+  width: 10px;
+  min-width: 10px;
   margin-left: -2px;
-  margin-right: -4px;
+  margin-right: -3px;
 }
 /* 弹窗里"当前所在那一级"的高亮（VSCode 面包屑的同款观感）。
    不用 setChecked——那个画的是"已勾选"，放在"你在这里"上会读错。 */
@@ -4942,7 +4949,7 @@ span.lgp-hdr-ctx-open {
 /* 同级列表与尾部动作之间 */
 .lgp-hdr-sibpop .lgp-hdr-pop-sep {
   height: 1px;
-  margin: 6px 8px;
+  margin: 4px 8px;
   background-color: var(--background-modifier-border);
 }
 

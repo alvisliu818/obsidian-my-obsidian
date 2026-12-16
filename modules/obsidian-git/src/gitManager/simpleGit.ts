@@ -32,11 +32,195 @@ import { GitConflictError, GitOperation, NoNetworkError } from "../types";
 import { impossibleBranch, spawnAsync, splitRemoteBranch } from "../utils";
 import { GitManager } from "./gitManager";
 
+/**
+ * 从 `reg query` 输出里取一个 REG_SZ / REG_EXPAND_SZ 值。
+ * 输出形如 `    InstallPath    REG_SZ    D:\programs\Git`。
+ */
+function parseRegStringValue(stdout: string): string | null {
+    const m = stdout.match(/REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m);
+    return m ? m[1]!.trim() : null;
+}
+
+function expandWindowsEnv(value: string): string {
+    return value.replace(/%([^%]+)%/g, (whole, name: string) => {
+        const key = Object.keys(process.env).find(
+            (k) => k.toLowerCase() === name.toLowerCase()
+        );
+        return key ? (process.env[key] ?? whole) : whole;
+    });
+}
+
+async function regQueryValue(
+    key: string,
+    value: string
+): Promise<string | null> {
+    try {
+        const regExe = path.join(
+            process.env["SystemRoot"] || "C:\\Windows",
+            "System32",
+            "reg.exe"
+        );
+        const res = await spawnAsync(regExe, ["query", key, "/v", value]);
+        if (res.error || res.code !== 0) return null;
+        return parseRegStringValue(res.stdout);
+    } catch {
+        return null;
+    }
+}
+
+async function fileExists(filePath: string): Promise<boolean> {
+    try {
+        await fsPromises.access(filePath);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Windows 上 Obsidian 从桌面/快捷方式启动时，进程继承的 PATH 可能不含
+ * 用户后来安装/移动过的 Git（用户本机 Git 在 D:\programs\Git，旧代码只试
+ * C:\Program Files\Git\cmd\git.exe）。按顺序收集候选路径：注册表里的 PATH、
+ * Git for Windows 安装记录、各盘符常见位置。
+ */
+async function collectWindowsGitCandidates(): Promise<string[]> {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const add = (p: string | null | undefined): void => {
+        if (!p) return;
+        const expanded = expandWindowsEnv(p).replace(/^"|"$/g, "");
+        const key = expanded.toLowerCase();
+        if (!expanded || seen.has(key)) return;
+        seen.add(key);
+        out.push(expanded);
+    };
+
+    // 1) 注册表环境 PATH（进程 PATH 过期时这是最新的值）
+    const envPathSources = await Promise.all([
+        regQueryValue("HKCU\\Environment", "Path"),
+        regQueryValue(
+            "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment",
+            "Path"
+        ),
+    ]);
+    for (const raw of envPathSources) {
+        if (!raw) continue;
+        for (const dir of expandWindowsEnv(raw).split(";")) {
+            const trimmed = dir.trim().replace(/^"|"$/g, "");
+            if (!trimmed) continue;
+            // 只检查路径本身带 git 的项，避免逐个探测无关目录
+            if (trimmed.toLowerCase().includes("git")) {
+                add(path.join(trimmed, "git.exe"));
+            }
+        }
+    }
+
+    // 2) Git for Windows 安装器写下的 InstallPath
+    const installKeys = [
+        "HKLM\\SOFTWARE\\GitForWindows",
+        "HKCU\\SOFTWARE\\GitForWindows",
+        "HKLM\\SOFTWARE\\WOW6432Node\\GitForWindows",
+    ];
+    const installRoots = await Promise.all(
+        installKeys.map((k) => regQueryValue(k, "InstallPath"))
+    );
+    for (const root of installRoots) {
+        if (!root) continue;
+        const expanded = expandWindowsEnv(root).replace(/^"|"$/g, "");
+        add(path.join(expanded, "cmd", "git.exe"));
+        add(path.join(expanded, "bin", "git.exe"));
+    }
+
+    // 3) 环境变量与各盘符常见安装位置（自定义目录如 D:\programs\Git）
+    const envRoots = [
+        process.env["ProgramFiles"],
+        process.env["ProgramFiles(x86)"],
+        process.env["ProgramW6432"],
+        process.env["LOCALAPPDATA"],
+    ].filter((v): v is string => !!v);
+    for (const root of envRoots) {
+        add(path.join(root, "Git", "cmd", "git.exe"));
+        add(path.join(root, "Git", "bin", "git.exe"));
+    }
+    if (process.env["LOCALAPPDATA"]) {
+        add(
+            path.join(
+                process.env["LOCALAPPDATA"],
+                "Programs",
+                "Git",
+                "cmd",
+                "git.exe"
+            )
+        );
+        add(
+            path.join(
+                process.env["LOCALAPPDATA"],
+                "Microsoft",
+                "WinGet",
+                "Links",
+                "git.exe"
+            )
+        );
+    }
+    if (process.env["USERPROFILE"]) {
+        add(
+            path.join(
+                process.env["USERPROFILE"],
+                "scoop",
+                "apps",
+                "git",
+                "current",
+                "cmd",
+                "git.exe"
+            )
+        );
+    }
+    if (process.env["ProgramData"]) {
+        add(
+            path.join(
+                process.env["ProgramData"],
+                "chocolatey",
+                "bin",
+                "git.exe"
+            )
+        );
+    }
+
+    const commonSubdirs = [
+        ["Program Files", "Git", "cmd", "git.exe"],
+        ["Program Files (x86)", "Git", "cmd", "git.exe"],
+        ["Program Files", "Git", "bin", "git.exe"],
+        ["Git", "cmd", "git.exe"],
+        ["programs", "Git", "cmd", "git.exe"],
+        ["Programs", "Git", "cmd", "git.exe"],
+        ["tools", "Git", "cmd", "git.exe"],
+        ["Software", "Git", "cmd", "git.exe"],
+        ["programs", "Git", "bin", "git.exe"],
+        ["Programs", "Git", "bin", "git.exe"],
+        ["PortableGit", "cmd", "git.exe"],
+    ];
+    const drives = (
+        await Promise.all(
+            Array.from({ length: 24 }, (_, i) => {
+                const drive = `${String.fromCharCode(67 + i)}:\\`;
+                return fileExists(drive).then((ok) => (ok ? drive : null));
+            })
+        )
+    ).filter((d): d is string => !!d);
+    for (const drive of drives) {
+        for (const parts of commonSubdirs) {
+            add(path.join(drive, ...parts));
+        }
+    }
+    return out;
+}
+
 export class SimpleGit extends GitManager {
     git!: simple.SimpleGit;
     absoluteRepoPath!: string;
     watchAbortController: AbortController | undefined;
     useDefaultWindowsGitPath: boolean = false;
+    detectedWindowsGitPath: string | null = null;
     constructor(plugin: ObsidianGit) {
         super(plugin);
     }
@@ -100,7 +284,8 @@ export class SimpleGit extends GitManager {
                 binary:
                     this.plugin.localStorage.getGitPath() ||
                     (this.useDefaultWindowsGitPath
-                        ? DEFAULT_WIN_GIT_PATH
+                        ? (this.detectedWindowsGitPath ??
+                          DEFAULT_WIN_GIT_PATH)
                         : undefined),
                 config: ["core.quotepath=off"],
                 // Preserve the inherited and user-configured environment
@@ -1604,30 +1789,45 @@ export class SimpleGit extends GitManager {
     private async isGitInstalled(): Promise<boolean> {
         // https://github.com/steveukx/git-js/issues/402
         const gitPath = this.plugin.localStorage.getGitPath();
-        const command = await spawnAsync(gitPath || "git", ["--version"], {});
+        this.useDefaultWindowsGitPath = false;
+        this.detectedWindowsGitPath = null;
 
-        if (command.error) {
-            if (Platform.isWin && !gitPath) {
-                this.plugin.log(
-                    `Git not found in PATH. Checking standard installation path(${DEFAULT_WIN_GIT_PATH}) of Git for Windows.`
-                );
-                const command = await spawnAsync(DEFAULT_WIN_GIT_PATH, [
-                    "--version",
-                ]);
-                if (command.error) {
-                    console.error(command.error);
-                    return false;
-                } else {
-                    this.useDefaultWindowsGitPath = true;
-                }
-            } else {
-                console.error(command.error);
+        if (gitPath) {
+            const command = await spawnAsync(gitPath, ["--version"], {});
+            if (command.error || command.code !== 0) {
+                if (command.error) console.error(command.error);
                 return false;
             }
-        } else {
-            this.useDefaultWindowsGitPath = false;
+            return true;
         }
-        return true;
+
+        const pathCommand = await spawnAsync("git", ["--version"], {});
+        if (!pathCommand.error && pathCommand.code === 0) {
+            return true;
+        }
+
+        if (Platform.isWin) {
+            this.plugin.log(
+                "Git not found in PATH. Searching Windows Git installations..."
+            );
+            const candidates = await collectWindowsGitCandidates();
+            for (const candidate of candidates) {
+                if (!(await fileExists(candidate))) continue;
+                const command = await spawnAsync(candidate, ["--version"], {});
+                if (!command.error && command.code === 0) {
+                    this.useDefaultWindowsGitPath = true;
+                    this.detectedWindowsGitPath = candidate;
+                    this.plugin.log(`Using Windows Git at ${candidate}`);
+                    return true;
+                }
+            }
+            this.plugin.log(
+                `Git not found in PATH and no Git installation was detected on this PC (standard path: ${DEFAULT_WIN_GIT_PATH}).`
+            );
+        }
+
+        if (pathCommand.error) console.error(pathCommand.error);
+        return false;
     }
 
     private convertErrors(error: unknown): never {

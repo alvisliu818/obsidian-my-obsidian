@@ -422,9 +422,9 @@ function popEntryRow(
 ): HTMLElement {
 	const row = document.createElement('div');
 	row.className = 'lgp-hdr-pop-row';
-	// 每级 17px，与挂载面板树行一致；起点 8px 与菜单原生 padding 对齐，
-	// 图标列逐级正好右移 17px
-	row.style.paddingLeft = `${8 + depth * 17}px`;
+	// 每级 15px（与收紧后的 13px 字号/图标相配）；起点 8px 与菜单原生
+	// padding 对齐，图标列逐级正好右移 15px
+	row.style.paddingLeft = `${8 + depth * 15}px`;
 	if (entry.name === currentName) row.addClass('lgp-hdr-current');
 
 	if (entry.isDir) {
