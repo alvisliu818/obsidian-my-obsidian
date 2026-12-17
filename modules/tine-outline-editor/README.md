@@ -378,7 +378,7 @@ JSON 值直传（布尔 / 字符串 / 数组 / null / 数字），分别落到 `
     引导、格式、日记标题格式、模板、每周起始日）改写成内核 `config.set`
   - `web/src/pageHostRemote.ts` — 把 Tine `backend()` 的 page 方法整体换成宿主 `page.*` RPC，
     `onPageMail` 订阅内核事件；启动时显式 `bindHost()` 让 document host 接管页面
-- `../tine-upstream/` — Tine fork 工作树（AGPL-3.0，见 `NOTICE.md` 与 `UPSTREAM.md`）：包含
+- `../../../../tine/`（E:\HOME\Code\tine）— Tine fork 工作树（AGPL-3.0，见 `NOTICE.md` 与 `UPSTREAM.md`）：包含
   编辑器前端、Rust core、Tauri 桌面壳和脚本，可独立构建桌面端；插件只使用
   其中的 `src/` 作为 Vite 运行时源码。该目录自带 `.git`，被主仓 `.gitignore` 排除，
   不随主仓分发。
@@ -388,19 +388,19 @@ JSON 值直传（布尔 / 字符串 / 数组 / null / 数字），分别落到 `
 `Tine Dev.cmd` 已移除，需要编译 Rust 或调试桌面壳时，直接在源码根运行 Tauri：
 
 ```powershell
-cd modules\tine-upstream
+cd E:\HOME\Code\tine
 pnpm install --frozen-lockfile
 node_modules\.bin\tauri.cmd dev --config src-tauri\tauri.dev.conf.json
 ```
 
 桌面端构建需要 Node.js 22.13+、pnpm 12.6+、Rust/Cargo 和 WebView2。首次启动会编译 Rust 依赖，之后走
-`../tine-upstream/target` 的增量缓存。关闭 `tauri dev` 的控制台窗口会结束本次开发服务。
+`../../../../tine/target` 的增量缓存。关闭 `tauri dev` 的控制台窗口会结束本次开发服务。
 
 ### 最快启动：前端热更新，不编译 Rust
 
-日常只改前端时，双击源码根 `../tine-upstream/Tine Dev Fast.cmd`。
+日常只改前端时，双击源码根 `E:\HOME\Code\tine\Tine Dev Fast.cmd`。
 
-- 直接复用 `../tine-upstream/target/debug/tine.exe`，不再调用 `cargo`；
+- 直接复用 `../../../../tine/target/debug/tine.exe`，不再调用 `cargo`；
 - 只启动 Vite（5181），源码改动即时热更新；
 - 关闭 Tine 窗口后自动停掉本次启动的 Vite；关闭启动器控制台（或 Ctrl+C）时 Tine 也一并关闭。
 
@@ -410,7 +410,7 @@ node_modules\.bin\tauri.cmd dev --config src-tauri\tauri.dev.conf.json
 首次使用前仍需安装依赖并编译一次 debug 二进制：
 
 ```powershell
-cd modules\tine-upstream
+cd E:\HOME\Code\tine
 pnpm install --frozen-lockfile
 node_modules\.bin\tauri.cmd dev --config src-tauri\tauri.dev.conf.json
 ```
@@ -419,7 +419,7 @@ node_modules\.bin\tauri.cmd dev --config src-tauri\tauri.dev.conf.json
 然后继续用 Fast 脚本。只检查环境不启动窗口：
 
 ```powershell
-modules\tine-upstream\Tine Dev Fast.cmd --check
+E:\HOME\Code\tine\Tine Dev Fast.cmd --check
 ```
 
 ## 测试

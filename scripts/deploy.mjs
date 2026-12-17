@@ -130,7 +130,7 @@ for (const f of ["main.js", "bundle.cjs", "manifest.json", "styles.css"]) {
 // Tine 常驻内核二进制：模块自己 cargo build 的产物，没编内核的机器可以没有。
 // 内容相同就跳过（运行中的内核会锁住 exe），复制失败只警告不中断部署。
 if (wanted("tine-kernel.exe")) {
-	const kernelSrc = path.join(ROOT, "modules", "tine-kernel", "target", "release", "tine-kernel.exe");
+	const kernelSrc = path.join(ROOT, "..", "..", "tine", ".obsidian-build", "tine-kernel-target", "release", "tine-kernel.exe");
 	const kernelDst = path.join(TARGET, "tine-kernel.exe");
 	if (existsSync(kernelSrc)) {
 		try {
@@ -153,7 +153,7 @@ if (wanted("tine-kernel.exe")) {
 
 // `.tinelink` 双击启动器：小体积、不锁内核，内容相同就跳过。
 if (wanted("tine-link.exe")) {
-	const linkSrc = path.join(ROOT, "modules", "tine-kernel", "target", "release", "tine-link.exe");
+	const linkSrc = path.join(ROOT, "..", "..", "tine", ".obsidian-build", "tine-kernel-target", "release", "tine-link.exe");
 	const linkDst = path.join(TARGET, "tine-link.exe");
 	if (existsSync(linkSrc)) {
 		const bytes = readFileSync(linkSrc);
@@ -231,7 +231,7 @@ if (!only) {
 // <manifest.dir>/tine-outline-editor/web-dist 由本地回环 HTTP 服务读取。
 // 这几个文件不进 main.js，漏部署 = 视图提示「前端尚未构建或部署」。
 if (!only || only.includes("tine-web")) {
-	const tineDist = path.join(ROOT, "modules", "tine-outline-editor", "web-dist");
+	const tineDist = path.join(ROOT, "..", "..", "tine", ".obsidian-build", "tine-outline-editor-web-dist");
 	const tineTarget = path.join(TARGET, "tine-outline-editor", "web-dist");
 	if (existsSync(path.join(tineDist, "index.html"))) {
 		rmSync(tineTarget, { recursive: true, force: true });
@@ -239,7 +239,7 @@ if (!only || only.includes("tine-web")) {
 		console.log("  tine-outline-editor/web-dist/");
 	} else {
 		console.warn(
-			"  ! 缺少 modules/tine-outline-editor/web-dist/ —— Tine 大纲编辑器会提示前端未构建"
+			"  ! 缺少 tine/.obsidian-build/tine-outline-editor-web-dist/ —— Tine 大纲编辑器会提示前端未构建"
 		);
 	}
 }
@@ -249,7 +249,7 @@ if (!only || only.includes("tine-web")) {
 // tools/tine-seen，构建产物由这里随插件部署；缺失时悬停只显示 Unknown，不影响编辑。
 if (!only || only.includes("tine-seen")) {
 	const helper = process.env.TINE_SEEN_EXE
-		|| path.join(ROOT, "modules", "tine-kernel", "tools", "tine-seen.exe");
+		|| path.join(ROOT, "..", "..", "tine", ".obsidian-build", "tine-seen.exe");
 	if (existsSync(helper)) {
 		atomicWriteFile(helper, path.join(TARGET, "tine-seen.exe"));
 		console.log("  tine-seen.exe  (native block history)");

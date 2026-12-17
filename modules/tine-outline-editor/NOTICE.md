@@ -1,13 +1,13 @@
 # License and adaptation notice
 
-The runtime is built from the Tine fork working tree at `../tine-upstream`, copied
+The runtime is built from the Tine fork working tree at `../../../../tine`, copied
 from Tine 0.10.0-beta.2 and licensed under GNU Affero General Public License v3.0
-only. The complete license is at `../tine-upstream/LICENSE`; source provenance is
+only. The complete license is at `../../../../tine/LICENSE`; source provenance is
 recorded in `UPSTREAM.md` and in the fork's Git history. Tine's upstream README
 also documents its Logseq-derived CSS and asset notices.
 
-The Tine source is a build-time dependency only: it is ignored by the main
-repository and is not copied into the deployed Obsidian plugin.
+The Tine source is a build-time dependency only: it lives outside the main
+repository (at `E:\HOME\Code\tine`) and is not copied into the deployed Obsidian plugin.
 
 The Obsidian host adapter, iframe bootstrap, RPC transport and Vault graph
 service are integration code in this module. The copied Tine block editor,

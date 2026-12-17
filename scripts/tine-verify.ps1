@@ -8,8 +8,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$upstream = Join-Path $repoRoot "modules\tine-upstream\crates\tine-store\Cargo.toml"
-$exe = Join-Path $repoRoot "modules\tine-kernel\target\release\tine-kernel.exe"
+$upstream = Join-Path $repoRoot "..\..\tine\crates\tine-store\Cargo.toml"
+$exe = Join-Path $repoRoot "..\..\tine\.obsidian-build\tine-kernel-target\release\tine-kernel.exe"
 $results = @()
 
 function Step($name, [scriptblock]$action) {

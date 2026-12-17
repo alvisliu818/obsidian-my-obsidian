@@ -12,20 +12,20 @@ Tine 的 Rust 图内核：把 `tine-store` 的 `WholeGraph` 放进常驻索引�
 | `tine-core` | 文档模型 `PageKind::Journal / Page`、`parse / serialize_with` |
 | `tine-graph-features` | `inventory_wire`、`graph_read_wire::{backlinks,unlinked_refs}`、`page_read_wire` |
 
-- 上游仓库：`modules/tine-upstream`（fork：`ssh://git@github.com/alvisliu818/tine.git`）
+- 上游仓库：`E:\HOME\Code\tine`（fork：`ssh://git@github.com/alvisliu818/tine.git`）
 - 版本：`v0.10.0-beta.2`
 - 源码基线：`ec5b6c7943bf7f3ef6a59643b45762eefa1c08b4`；fork 本地同步提交 `ea83447`（含 Obsidian iframe 的 5 个集成补丁）
-- 源码由主仓 `.gitignore` 排除，不随主仓提交；`tine-kernel` 通过相对路径直接引用
+- 源码在仓外 `E:\HOME\Code\tine`，不随主仓提交；`tine-kernel` 通过相对路径直接引用
 
 ### Windows 大小写补丁
 
-`modules/tine-upstream` 的源码已经包含该修复（`same_canonical_path`）；Windows 上目录名大小写不敏感：图根存在 `Logseq` 时，Tine 对配置目录 `logseq` 的 canonical 校验会误判为逃逸图根，打开/保存图谱时报 `logseq directory escapes graph root: "logseq"`。修复让 canonical 比较在 Windows 上折叠大小写并忽略尾部斜杠；Linux/macOS 仍按字节精确比较。
+`E:\HOME\Code\tine` 的源码已经包含该修复（`same_canonical_path`）；Windows 上目录名大小写不敏感：图根存在 `Logseq` 时，Tine 对配置目录 `logseq` 的 canonical 校验会误判为逃逸图根，打开/保存图谱时报 `logseq directory escapes graph root: "logseq"`。修复让 canonical 比较在 Windows 上折叠大小写并忽略尾部斜杠；Linux/macOS 仍按字节精确比较。
 
 `patches/0001-windows-managed-dir-case.patch` 保留为历史补丁；如果以后同步到不含该修复的上游基线，再应用它：
 
 ```powershell
 cd modules/tine-kernel
-git -C ../tine-upstream apply ../tine-kernel/patches/0001-windows-managed-dir-case.patch
+git -C ../../../../tine apply ../tine-kernel/patches/0001-windows-managed-dir-case.patch
 cargo build --release
 ```
 
@@ -39,7 +39,7 @@ cargo build --release
 ```powershell
 cd modules/tine-kernel
 cargo build --release
-# 产物：target/release/tine-kernel.exe
+# 产物：E:\HOME\Code\tine\.obsidian-build\tine-kernel-target\release\tine-kernel.exe
 ```
 
 产物需要放到 Obsidian 插件目录（与 `main.js`、`manifest.json` 同级），宿主才找得到。

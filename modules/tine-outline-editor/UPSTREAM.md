@@ -3,7 +3,7 @@
 - Upstream project: Tine
 - Upstream version: 0.10.0-beta.2
 - Fork remote: `ssh://git@github.com/alvisliu818/tine.git`
-- Working tree: `../tine-upstream` (sibling of this module)
+- Working tree: `../../../../tine` (outside this repository: `E:\HOME\Code\tine`)
 - Base commit: `ec5b6c7943bf7f3ef6a59643b45762eefa1c08b4`
 - Fork sync commit: `ea83447` (`chore: sync Tine 0.10.0-beta.2 snapshot with Obsidian outline patches`)
 - Fork lockfile commit: `6aa5143` (`chore: add pnpm lockfile`)
@@ -16,12 +16,11 @@
 - Fork assets-relative-path commit: `54c8129` (`fix: resolve assets/ paths relative to the owning page`)
 - Fork embedded-scroll-memory commit: `8a3475c` (`fix: skip scroll memory writes in Obsidian embed`)
 - Fork route-loading keep commit: `bd5b262` (`fix: keep previous page visible while next route loads`)
-- License: AGPL-3.0-only; see `../tine-upstream/LICENSE` and the upstream README's licensing notes.
+- License: AGPL-3.0-only; see `../../../../tine/LICENSE` and the upstream README's licensing notes.
 
 The Tine source is a **build-time dependency**, not part of this repository's
-tracked tree. The main repository's `.gitignore` excludes
-`/modules/tine-upstream/`; `tine-kernel` and this module reference it by relative
-path. The deployed Obsidian plugin contains only built artifacts, never Tine
+tracked tree. It lives outside the repository at `E:\HOME\Code\tine`;
+`tine-kernel` and this module reference it by relative path. The deployed Obsidian plugin contains only built artifacts, never Tine
 source.
 
 The fork working tree contains the full Git-tracked source of Tine 0.10.0-beta.2:
@@ -72,7 +71,7 @@ legacy `MAX_PATH`; check it out with `git config core.longpaths true` on Windows
 ## Standalone desktop build
 
 ```powershell
-cd modules\tine-upstream
+cd E:\HOME\Code\tine
 pnpm install --frozen-lockfile
 pnpm exec tauri build --no-bundle
 
