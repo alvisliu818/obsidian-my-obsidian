@@ -1,3 +1,0 @@
-[build]
-# 内核编译产物放仓外 E:/HOME/Code/tine/.obsidian-build（不占 modules/）
-target-dir = "../../../../tine/.obsidian-build/tine-kernel-target"

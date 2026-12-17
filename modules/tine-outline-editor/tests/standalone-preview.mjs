@@ -18,7 +18,7 @@ import os from "node:os";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const moduleRoot = path.resolve(here, "..");
-const dist = path.join(moduleRoot, "..", "..", "..", "..", "tine", ".obsidian-build", "tine-outline-editor-web-dist");
+const dist = path.join(moduleRoot, "web-dist");
 const vault = path.join(os.tmpdir(), "tine-outline-preview-vault");
 const artifactDir = path.join(here, "artifacts");
 const edge = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";

@@ -100,11 +100,13 @@ monaco-workers/
 
 dist-release/
 
-# Tine 大纲编辑器独立预览测试截图（构建/测试生成）
+# Tine 大纲编辑器：前端 Vite 产物与独立预览测试截图（构建/测试生成）
+/modules/tine-outline-editor/web-dist/
 /modules/tine-outline-editor/tests/artifacts/
 
-# Tine fork 源码与构建产物在仓外 E:\HOME\Code\tine（dev 用 target/、dist/；
-# 本插件内核 target、前端 web-dist、tine-seen.exe 在 E:\HOME\Code\tine\.obsidian-build/）。
-# 以下 vendor 目录不 vendor 进主仓；tine-kernel / tine-outline-editor 直接引用仓外源码
+# 上游 Tine fork 源码在仓外 E:\HOME\Code\tine；以下 vendor 目录不 vendor 进主仓
 /modules/tine-kernel/vendor/tine/
 /modules/tine-outline-editor/vendor/tine/
+
+# Tine 原生块级归因 helper 的本地构建产物（源码在 Tine fork tools/tine-seen）
+modules/tine-kernel/tools/*.exe

@@ -19,7 +19,7 @@ import os from "node:os";
 import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const EXE = path.join(ROOT, "..", "..", "tine", ".obsidian-build", "tine-kernel-target", "release", "tine-kernel.exe");
+const EXE = path.join(ROOT, "modules", "tine-kernel", "target", "release", "tine-kernel.exe");
 const VAULT = process.argv[2] ?? "E:\\HOME\\Local\\logseq-e2e-vault";
 
 if (!existsSync(EXE)) {

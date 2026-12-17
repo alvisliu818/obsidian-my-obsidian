@@ -83,7 +83,7 @@ Rust 侧必须用 **UTF-16 code unit** 跑同一个 FNV-1a（路径含中文时�
 ```powershell
 node tests\tine-kernel-smoke.mjs "E:\HOME\Local\logseq-e2e-vault"
 
-E:\HOME\Code\tine\.obsidian-build\tine-kernel-target\release\tine-kernel.exe --index --http `
+modules\tine-kernel\target\release\tine-kernel.exe --index --http `
   --db "E:\HOME\Runtime\logseq-e2e-vault\unified-index\E__HOME_Local_logseq-e2e-vault-c9833d.sqlite" `
   --vault "E:\HOME\Local\logseq-e2e-vault" --idle-exit-ms 0
 

@@ -39,7 +39,7 @@ cargo build --release
 ```powershell
 cd modules/tine-kernel
 cargo build --release
-# 产物：E:\HOME\Code\tine\.obsidian-build\tine-kernel-target\release\tine-kernel.exe
+# 产物：target/release/tine-kernel.exe
 ```
 
 产物需要放到 Obsidian 插件目录（与 `main.js`、`manifest.json` 同级），宿主才找得到。

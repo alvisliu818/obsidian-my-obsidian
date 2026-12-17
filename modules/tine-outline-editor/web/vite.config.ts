@@ -7,7 +7,7 @@ import path from "node:path";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const vendorSrc = path.resolve(here, "../../../../../tine/src");
-const outDir = path.resolve(here, "../../../../../tine/.obsidian-build/tine-outline-editor-web-dist");
+const outDir = path.resolve(here, "../web-dist");
 
 /**
  * Tine's browser build reaches its graph through `src/mockGraph.ts`. The
