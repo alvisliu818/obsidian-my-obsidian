@@ -38,11 +38,12 @@ import {
 import { PROTOCOL_VERSION, SEND_BUFFER_LIMIT, SEND_PACE_POLL_MS, WS_PING_INTERVAL_MS } from '../constants';
 import { SecureChannel } from './secure-channel';
 import { logger } from '../logger';
-import { supportsIncomingConnections } from '../utils/runtime';
+import { canUseNodeRuntime, supportsIncomingConnections } from '../utils/runtime';
 import {
   discoverPeerWithAutoSwitch,
   splitPeerAddress,
 } from '../discovery/auto-network-switch';
+import { discoverPeerWithNativeScan } from '../discovery/native-lan-scan';
 import {
   checkScope,
   intersectScopes,
@@ -483,19 +484,39 @@ export class ConnectionManager {
     logger.info(`LAN Sync auto-switch: scanning local network (${ports.join(',')})`);
     let found: DeviceInfo | null = null;
     try {
-      found = await discoverPeerWithAutoSwitch({
-        // The probe must look like a real outbound handshake: the server
-        // rejects handshakes without a nonce/protocol version before sending
-        // HANDSHAKE_ACK, so a bare localInfo would always time out.
-        localInfo: {
-          ...this._hello(),
-          nonce: randomNonce(),
-          protocolVersion: PROTOCOL_VERSION,
-          maxReceiveBytes: this.receiveLimitBytes(),
-        },
-        ports,
-        knownPeerIps: ips,
-      });
+      // The probe must look like a real outbound handshake: the server
+      // rejects handshakes without a nonce/protocol version before sending
+      // HANDSHAKE_ACK, so a bare localInfo would always time out.
+      const localInfo = {
+        ...this._hello(),
+        nonce: randomNonce(),
+        protocolVersion: PROTOCOL_VERSION,
+        maxReceiveBytes: this.receiveLimitBytes(),
+      };
+      // A phone cannot hear UDP broadcasts, and WebRTC only reports its
+      // default network (cellular) when it hosts the hotspot, so the
+      // WebSocket scan below never sees the real subnet. The native HTTP
+      // bridge can tell which /24 the hotspot runs on (see
+      // discovery/native-lan-scan.ts) and finds the desktop there.
+      if (!canUseNodeRuntime()) {
+        found = await discoverPeerWithNativeScan({
+          localInfo,
+          ports,
+          knownPeerIps: ips,
+        });
+        if (found) {
+          logger.info(
+            `LAN Sync auto-switch: native scan found ${found.deviceName} at ${found.ip}:${found.port} in ${Date.now() - startedAt}ms`,
+          );
+        }
+      }
+      if (!found) {
+        found = await discoverPeerWithAutoSwitch({
+          localInfo,
+          ports,
+          knownPeerIps: ips,
+        });
+      }
     } catch (error) {
       logger.warn('LAN Sync auto-switch scan failed:', error);
     }

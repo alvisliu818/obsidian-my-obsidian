@@ -46,3 +46,8 @@ export function uninstallDataviewIndexBridge(): void {}
 
 // mnaoumov 系列 library 初始化补丁
 export function allowReentrantLibraryInit(): void {}
+
+// 库外存储根目录：桌面设置项，移动端没有库外存储。宿主 main.ts 静态 import
+// 这两个函数，桩掉后不能缺导出，否则 MOBILE_BUILD 构建直接失败。
+export function getExternalStorageRoot(): string { return ""; }
+export function setExternalStorageRoot(_raw?: string): void {}
