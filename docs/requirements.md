@@ -3,8 +3,9 @@
 > **适用仓库**：`E:\HOME\Code\obsidian\obsidian-my-obsidian`
 > **文档基线**：`49c6f4bd3`（`fix(lan-sync): find the desktop when the phone hosts the hotspot`，2026-12-20）
 > **记录日期**：2026-12-28
-> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录
+> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06 会话历史对话（见第 17 章增补）
 > **状态**：持续维护。本仓库此前没有独立需求文档，本文件依据历史对话和仓库现状首次建立；后续功能、修复、验收口径和架构决策应同步更新。
+> **本轮增补**：2026-12-28，根据 2026-11-30 至 2026-12-06 会话历史对话补充第 17 章、需求总览条目与变更记录；第 1–16 章、第 18 章既有内容保持不变。
 
 ---
 
@@ -60,6 +61,28 @@
 | REQ-MSG-01 | 消息与诊断 | 消息中心、运行状态栏、运行面板、更新检查失败降噪和错误诊断 |
 | REQ-ARCH-01 | 架构边界 | 明确 Obsidian 与思源架构差异，不把“复刻 UI”误判为“复刻内核” |
 | REQ-DELIVERY-01 | 交付验证 | 类型检查、构建、独立测试库/虚拟桌面验证、主库部署、提交推送和文档更新 |
+| REQ-UNLINK-01 | 未引用文件 | 虚拟树右键未引用文件面板、预览与多选删除、库外链接索引与查找范围 |
+| REQ-ATTACH-01 | 按文件夹附件 | 按文件夹存放附件规则、优先级、相对链接与转换命令 |
+| REQ-ATTACH-02 | 附件管理器 | 侧车元数据笔记、PDF/图片元数据、回填、未链接扫描、导入与 Bases |
+| REQ-WINDOW-01 | 原生窗口框架 | 自绘标题栏右键拖窗、最大化拖动还原、原生窗口操作与窗口尺寸稳定 |
+| REQ-VTREE-04 | 虚拟文档树 | 新建文件聚焦、添加附加文件、合并挂载（本地/网盘/远程 Git） |
+| REQ-VTREE-05 | 虚拟文档树 | 当前文档常驻高亮、关闭清除、Office 临时锁文件忽略 |
+| REQ-NEWTAB-01 | 新标签页 | 搜索索引、固定/收藏、条目排序、右键菜单、网页搜索、图标一致与全宽布局 |
+| REQ-UI-05 | 侧栏滚动 | 点击侧栏图标冻结滚动、Ribbon 跟随鼠标滚动全局开关、菜单跟随鼠标滚动 |
+| REQ-LIFE-01 | Life | 习惯系统、全日历、记账、倒数日、世界时钟、任务收件箱、库记录拆分 |
+| REQ-EDITOR-02 | 原生编辑器增强 | 引述块渲染（表格/标题/代码块/折叠）、Live Preview 代码块折叠、collapsed:: 懒折叠、大纲代码块紧凑与缩进 |
+| REQ-EDITOR-03 | CSS 片段与 MyST | CSS 片段右键编辑、MyST 渲染、drawio 原生嵌入路由 |
+| REQ-MSG-02 | 消息与任务提醒 | Obsidian 消息中心、任务提醒双通道、红点与提醒修复 |
+| REQ-OPS-01 | 运维与维护中心 | 诊断、库巡检、版本冲突、待处理、回收站、安全模式、更新保险、保养、设备对齐、看门狗 |
+| REQ-MAINT-01 | 重复文件 | 重复扫描、体积/文件夹/正则筛选、按文件夹折叠、硬链接与性能 |
+| REQ-SHELL-01 | Shell Commands | 脚本命令菜单、扩展名过滤、CMD 输出 GBK 解码、docx 内嵌提取脚本 |
+| REQ-WORD2MD-01 | word2md 服务 | Word→Markdown 转换服务（文档型 + Tine 大纲、公式、PPT 页面、嵌入提取） |
+| REQ-COMMUNITY-01 | 社区插件市场 | 市场页性能、已合并徽标与样式、描述重复修复 |
+| REQ-STARTUP-01 | 启动与视图 | 延迟模块启动、鬼图标修复、视图类型去 `my-` 前缀 |
+| REQ-HOST-05 | 模块收编 | 上游插件并入宿主模块的统一规范、清单与适配边界 |
+| REQ-FILEPROPS-01 | 文件属性 | 文件属性浏览器与 md-editor 生命周期解耦，按需连接索引内核 |
+| REQ-DESIGN-01 | 设计范式 | AutoHideChrome 顶部栏自动收起共享范式与 Abstract Folder 接入 |
+| REQ-DELIVERY-04 | 会话交付约定 | 每次写完代码自动验证、部署主库、提交推送；主库/测试库哈希一致 |
 
 ---
 
@@ -515,10 +538,380 @@
 | 2026-12-13 | `2811cc4d2` | Better Manager 模块和多配置方案切换 |
 | 2026-12-12 | `ddbbd42cd`、`50d23837b`、`009fc8d52` | Save Control 文件/文件夹/全部历史、批量删除和全局历史入口 |
 | 2026-12-12 | `cc822daa4`、`aa807b409` | 局域网发送文件/文件夹、同步外部文件夹和同步历史 |
+| 2026-12-06 | `5051b40ca`、`556ec6d0f`、`23c42ed39` | 原生编辑器：按 `collapsed::` 懒折叠大纲；大纲代码块紧凑渲染并按层级缩进 |
+| 2026-12-06 | `b56b7a988`、`173dc0aff`、`e9e9d654d`、`099d518dc`、`01e1d6114`、`22662b7b2`、`082b76661` | 维护中心「重复」：大小粗筛 + SHA-256、范围/文件夹/黑白名单筛选、按文件夹折叠、硬链接和性能/滚动优化 |
+| 2026-12-06 | `36f71273a`、`5459200ae`、`9e06482ce`、`2b80d45b7` | 收编 Style Settings / Editing Toolbar / Blue Topaz（含可选 snippets）；Ribbon 跟随鼠标滚动开关；修复更新集合和 vault-log 设置访问异常 |
+| 2026-12-06 | `d69b575cf`、`5c308295b`、`c142aa791` | AutoHideChrome 顶部栏自动收起共享范式、Abstract Folder 空 aliases 回退、file-props 与 md-editor 生命周期解耦 |
+| 2026-12-05 | `c562afdc4`、`6e8b38086`、`946962c34`、`a23f25740` | MyST 渲染并入原生编辑器；社区插件市场详情页「✓ 已合并」标记、样式与描述重复修复 |
+| 2026-12-05 | `1800cff92`、`52e5cd46c`、`a0c102b35`、`2f8bad95d` | HOME 日历明细点击完成/撤销任务和计划；word2md 转换服务及文档型 Markdown 输出位置修正 |
+| 2026-12-04 | `1efcf2160`、`45f9d352f` | Life：习惯系统升级、日面板补齐、任务收件箱/日历议程/时间面板合并 |
+| 2026-12-04 | `c24431e66`、`426a503e9`、`b730b2486`、`397156162` | 运维模块（诊断/库巡检/版本冲突/库记录）、移除会议记录、待处理中心、维护中心/回收站/安全模式、数据片治理；库记录拆分为 `vault-log` |
+| 2026-12-04 | `2cf3be6f0`、`f7dda787a`、`dda78e2bd` | 点击侧栏图标不自动滚动；Live Preview 围栏代码块折叠；引述块代码块/表格/标题渲染 |
+| 2026-12-04 | `0d2c7b989`、`eac893f6b`、`48ddf3b95`、`d517b7202`、`d9494c39d` | HOME 今日概览纳入重复任务；关闭文件清除虚拟树高亮；今日红点与提醒时长；任务提醒双通道；Obsidian 消息中心 |
+| 2026-12-03 | `ff17902c0`、`09e3e232e`、`33aa5682e`、`e5cc75c84` | 模块移出 onload 关键路径；启动鬼图标修复；视图类型 `logseq-* → my-* → 去前缀` |
+| 2026-12-03 | `b71287b82`、`59d77c7a9`、`cd8956d72`、`b822b25ab`、`af14e2ffb`、`582f3ad26`、`322d7509f`、`fe3fc127a` | 收编 fold-anywhere / excalidraw；菜单滚动提升为宿主设置；移动端 git-save 含 Life/Momentum；忽略 Office 锁文件；Ribbon Organizer 误报修复；社区市场卡顿修复 |
+| 2026-12-03 | `6b916666f`、`d65eda945`、`1f30bd839` | 收编 CSS Editor 1.15.0；片段编辑改宿主 Monaco 并修正 deferred 叶子可编辑状态；设置页 CSS 片段右键编辑 |
+| 2026-12-02 | `6c07e1fa1`、`8fa75ba2e`、`08cad9576` | 虚拟树合并挂载：两个物理文件夹虚拟合并（后续支持本地/百度网盘与远程 Git 来源） |
+| 2026-12-02 | `5080a277c`、`49ed05ea2`、`b39dec19b` | split_out.py 拆分目录脚本；Shell Commands 扩展名过滤与 cmd 中文 GBK 解码；收编 Templater 2.27.0 |
+| 2026-12-02 | `b28bb5852`、`f5b4ccd80`、`ea8013b5f` | 收编 Sync Engine 3.4.3（多后端，含 OAuth 凭据的 GDrive 模块移出公开仓库）；spaced-repetition 设置子页修复；合并附件管理器（Attachment Manager）并接入 Commander / Office Suite / OnlyOffice |
+| 2026-12-01 | `9bac98315`、`552404548`、`ad5da92f6`、`df6e9456b`、`4978a26e6` | 自绘标题栏：最大化拖动还原、右键按住空白区拖窗、原生 PowerShell 窗口操作（撤销标签标题拖窗）；虚拟树新建文件聚焦；收编 drawio-editor |
+| 2026-12-01 | `06eb18cf6`、`1394a8bcb`、`6080937c0`、`94aaceee0`、`a12069cd4`、`c57165f5a`、`41d299a31` | 收编 current-view / FleurDict；新标签页完善与 HOME/未引用面板全宽、图标复用、网页搜索及纯图标按钮 |
+| 2026-12-01 | `bdce8cff8`、`29d69406b`、`abe5cc087`、`c056b2a7d` | 模块设置页每次进入重建；按文件夹存放附件规则、优先级（文件夹规则最高）与相对附件链接 |
+| 2026-11-30 | `59f465087`、`3e32b7c0a`、`8af91dc7e`、`6f302ce21` | 收编 find-unlinked-files v1.11.0：未引用文件标签页面板、库内重叠挂载接入、库外扫描与整树链接索引 |
 
 ---
 
-## 17. 文档维护规则
+## 17. 2026-11-30 – 2026-12-06 会话需求增补
+
+> 本章依据本会话 2026-11-30 至 2026-12-06 的历史对话（用户请求、助手实现结论与验证记录）整理，覆盖该阶段新增或修复、并经类型检查、单测和隐藏/测试实例验证的需求。用户明确“撤销/回退/关闭/暂停”的内容不作为需求（在对应条目的“边界”中说明）。每条末尾列出代表性提交。
+
+### REQ-UNLINK-01 未引用文件面板（find-unlinked-files）
+
+**需求**
+
+- 虚拟文档树中，库内文件夹、库根、库内挂载头/挂载内子文件夹、库外挂载头、真正的库外文件夹，右键菜单均提供「查找未引用文件（面板）」；remote/云盘等无本地可读路径的挂载不提供入口；形态为库外但磁盘路径在库根内的重叠挂载，按库内相对路径折回库内判定。
+- 面板在主区新标签页打开，标题 `未引用 · 文件夹名`，头部显示文件夹路径、文件数与总大小。点击文件名就地展开预览：Markdown/文本/代码显示原文，图片显示缩略图，音频/视频可播放；PDF、Office 等提供「在 Obsidian 中打开」。
+- 每行复选框支持多选；工具栏「全选」三态（部分选中显示半选）；「删除选中（N）」经确认弹窗后调用 `fileManager.trashFile`（遵循回收站/永久删除设置），删完自动重扫；大目录按 200 条/批渲染。
+- 库内引用判定：`resolvedLinks` + `frontmatterLinks` + Canvas 自解析（file 节点与文本节点内 wiki/Markdown 链接，按 path+mtime 缓存）；忽略规则沿用 find-unlinked-files 模块设置，`.css` 仍按上游口径排除。
+- 库外引用判定：维护整棵虚拟文档树的文本链接索引（`md/markdown/mdx/txt/org/canvas`），解析 wiki、Markdown、Canvas file 节点与 org 双括号链接，按「源目录 → 范围根 → basename」解析成绝对路径；索引落盘 `unreferenced-external-links.json`，按 mtime 增量更新，8000 源 / 64MB 预算，超出在状态栏提示「索引已截断」。
+- 设置项「库外『查找未引用文件』范围」：当前文件夹 / 父文件夹 / 祖父文件夹（不越过挂载根）/ 整个虚拟文档树（默认）。范围只决定去哪里找引用来源；候选始终是被点文件夹内的文件（含图片/音视频）。
+- 库外条目支持展开文本预览、用系统程序打开、复选框多选、三态全选、确认删除；删除按虚拟树「删除方式」走插件回收站或系统回收站，系统回收站不可用时自动回落插件回收站。
+
+**代表性提交**：`59f465087`、`3e32b7c0a`、`8af91dc7e`、`6f302ce21`。
+
+### REQ-ATTACH-01 按文件夹指定附件位置（Custom Attachment Location）
+
+**需求**
+
+- 修复模块设置页「打开一次→返回→再打开点不开」：每次进入模块设置页重新构建二级页，挂载时清空模块 tab 旧 DOM 并重置框架 `renderedItems`，连续 6 轮进出均正常。
+- 新增二级页「按文件夹存放附件」：每条规则包含「文件夹」（相对库根，如 `Projects`、`Projects/2026`）与「附件位置模板」（支持原有 token，如 `./assets/{{noteFileName}}`）。规则对文件夹及其所有子文件夹生效；多条匹配时文件夹路径最长者优先；不区分大小写，`\` 和 `/` 视为同一路径；编辑时文件夹留空的规则暂不生效。
+- 优先级从高到低：**按文件夹规则 → Collect attachments 专用目录（`collectedAttachmentFolderPath`）→ 全局 `attachmentFolderPath` / Obsidian 自带附件目录**；`Collect attachments` 系列命令同样优先走文件夹规则；专用目录留空时正常走规则。
+- 支持按文件夹使用相对附件链接，并提供对应的转换命令。
+
+**代表性提交**：`bdce8cff8`、`29d69406b`、`abe5cc087`、`c056b2a7d`。
+
+### REQ-ATTACH-02 附件管理器（Attachment Manager）
+
+**需求**
+
+- 将 `attachments-library`、`obsidian-binary-file-manager-plugin`、`obsidian-image-context` 三个附件相关插件合并为宿主模块 `attachment-manager`（Attachment Manager）。
+- 设置页「元数据笔记放哪里」支持两种模式：
+  - **原文件旁边**：`Attachments/Papers/foo.pdf` → `Attachments/Papers/foo.pdf.md`；
+  - **专门文件夹**：`Attachments/Papers/foo.pdf` → `Attachments Library/Papers/foo.pdf.md`（镜像原文件子目录）。
+- 默认：监控目录 `Attachments`（留空则全库）、专门文件夹 `Attachments Library`、镜像原文件子目录开启、笔记文件名格式 `{{FULLNAME}}`（完整原文件名 + `.md`，即 `foo.pdf.md`）、自动创建/自动删除/修改原文件时更新日期开启；支持 `{{NAME}}`、`{{CDATE:YYYY-MM-DD}}-{{NAME}}` 等格式。
+- 合并功能：自动建/删/重命名侧车笔记、PDF 元数据（标题/作者/关键词）、图片 EXIF、回填、未链接二进制扫描、图片/PDF 导入（标签/来源/描述/位置临时选择）、可选 Bases 索引；三条旧插件的自动建笔记逻辑统一到 `SidecarManager`，不重复创建。
+- 冷启动 Obsidian 会给已有文件补发 `create` 事件：跳过启动时已存在的附件，避免首次启用全库生成；已有附件用「回填附件元数据笔记」命令处理。
+
+**已知边界**：三个旧插件的 `data.json` 未自动映射到新模块，升级后需在 Attachment Manager 设置页确认一次位置与开关。
+
+**代表性提交**：`ea8013b5f`。
+
+### REQ-WINDOW-01 自绘标题栏与原生窗口操作
+
+**需求**
+
+- 主窗口顶栏空白区支持右键按住移动拖窗：原地右键仍弹自绘窗口菜单，拖动超过 4px 才进入拖窗，拖完不补弹菜单（右键菜单抑制使用 500ms 时间窗，不永久吞下一次右键）。
+- 最大化时按住空白区移动超过 4px 先还原为最大化前尺寸，再继续跟手拖动；单击不误还原，双击仍可最大化/还原；缓存最大化前窗口尺寸避免越拖越小。
+- 拖动逻辑改为事件驱动同步执行 + 时间戳节流（rAF 仅同帧合并兜底），窗口隐藏时也跟手；还原时纵向坐标按 Windows 行为让标题栏留在鼠标下（`y = 鼠标 y − 鼠标在可见顶栏内的偏移`，钳制 ≥0），不再用最大化前的 `normal.y`。
+- Windows 下由隐藏的 PowerShell 助手进程（不闪窗）执行原生窗口操作，绕开 Windows 鼠标捕获把 Electron `unmaximize/setBounds` 排到 `mouseup` 之后的问题：
+  - 拖动/菜单「移动」：`SetWindowPos + SWP_NOSIZE`，只移动不改尺寸；
+  - 菜单「大小」：原生 `SetWindowPos` 调整尺寸；
+  - 双击最大化/还原：`ShowWindow(SW_MAXIMIZE / SW_RESTORE)`；
+  - 菜单「最小化」：`ShowWindow(SW_MINIMIZE)`；
+  - 菜单「关闭」：`PostMessage(WM_CLOSE)`。
+- 原生操作只对主窗口 `id=1` 生效；设置页、新窗口等弹窗完全不接管。原生系统菜单弹窗仍只在主窗口顶栏空白区关闭，自绘菜单保留；拖动全程窗口宽高不得漂移，松手后不再用 Electron `setBounds` 补尺寸；双击第一下零位移不启动原生拖动。
+- 标签标题不接管拖窗：保持 Obsidian 原生点击切标签、拖动排序行为，设置页「最大化时按住标签标题也可拖」的说明一并回退。
+
+**边界（用户明确撤销，不作为需求）**：整条顶栏高度内任意空白兜底拖窗（`7e8a9adc3`）、最大化时标签标题也可拖动窗口（`abdc498a4`，已由 `552404548` 撤销）。
+
+**代表性提交**：`9bac98315`、`ad5da92f6`、`df6e9456b`。
+
+### REQ-VTREE-04 虚拟文档树：新建聚焦、添加附加文件、合并挂载
+
+**需求**
+
+- 新建文件/新建笔记后切换到新建文件的标签并聚焦：覆盖库内挂载「新建文件」、库外挂载「新建文件」、远程挂载「新建文件」、挂载完成后的「新建笔记」、虚拟文件管理器顶部「新建笔记」；`New drawio diagram` 创建 `.drawio` / `.drawio.svg` / `.drawio.png` 后同样切到文件标签（`Create and insert diagram` 保持不抢当前笔记焦点）。
+- 文件右键「添加附加文件」：目录不显示，远端挂载不显示（无稳定本地目录）；在源文件同目录创建空 Markdown，命名规则为把源文件名的所有 `.` 换成 `_` 再追加 `_附加.md`（`报告.pdf` → `报告_pdf_附加.md`，已存在依次 `_附加_1.md`、`_附加_2.md`）；创建后自动刷新目录并打开新文件。
+- 合并挂载（`merged`）：两个物理文件夹不复制不移动，虚拟树按相对路径叠成一个挂载项。
+  - 配置保存 `sources: [来源1, 来源2]`，`path` 仍指向第一来源，兼容旧挂载逻辑；底层数据模型支持 2 个以上来源。
+  - 同名目录递归合并；同名文件按来源顺序保留第一个；文件与目录同名时目录优先，被遮盖的条目显示「同名」并可在 tooltip 查看实际路径；根行显示「合并 2 源」，合并目录显示「合并 2」。
+  - 节点保留真实 `abs`：第二来源文件可直接打开、重命名、删除、新建；最近打开、目录搜索、定位当前文件、新标签页索引与收藏、全局库外搜索遍历全部来源。
+  - 入口：右键「合并挂载两个文件夹…」、挂载列表底部「合并挂载」、挂载头「编辑这个挂载…」进入合并弹窗；弹窗校验空路径、目录不存在、两个来源相同、父子目录互相包含、非法正则；固定两个来源输入框。
+  - 合并挂载头不提供仅作用于第一来源的 Git / 同步 / 原生文件菜单入口（改为禁用提示）；根层新建落在第一来源。
+- 合并挂载后续扩展支持本地文件夹与百度网盘来源、远程 Git 来源。
+
+**代表性提交**：`6c07e1fa1`、`8fa75ba2e`、`08cad9576`、`df6e9456b`、`4978a26e6`。
+
+### REQ-VTREE-05 当前文档高亮、锁文件忽略与菜单滚动
+
+**需求**
+
+- 设置「始终高亮当前文档」（Virtual Tree 齿轮 →「显示文件修改时间标注」下方，默认开启）：当前文档所在行、文件挂载头保持 `is-current` 高亮，切换文档时跟随；关闭后只保留点击选中与「定位当前文件」的短暂高亮；只切换行类不重绘整棵树，不重置滚动与展开状态；同一文件多个挂载副本时优先高亮已展开/已加载的一份；所在文件夹未展开/未进入虚拟滚动视口时，展开或滚动到它时补上高亮。
+- 修复关闭文件后高亮残留：监听 `layout-change` 做 80ms 去抖刷新；`lastFileLeaf()` 只在活动叶子位于侧栏时作为回退，主区切到 HOME 或新标签页后清除高亮；聚焦侧栏时高亮保留。
+- Office 临时锁文件忽略：Virtual Tree 设置「隐藏/例外名单 → 忽略 Office 临时锁文件」与 HOME「库记录 → 忽略 Office 临时锁文件」默认开启；`~$...docx`、`.~lock...#` 在新增/修改徽标计算、创建/删除/重命名刷新、库记录扫描与旧快照中均被忽略。
+- 「菜单跟随鼠标滚动」提升为宿主全局设置（`设置 → My Obsidian → 全局 → 菜单跟随鼠标滚动`），旧 `modules['virtual-tree'].data.menuFollowMouseScroll=true` 自动迁移到宿主设置并删除旧键；长右键菜单与左右 Ribbon 图标列表均跟随。
+
+**代表性提交**：`39715616`、`eac893f6b`、`582f3ad26`、`b822b25ab`。
+
+### REQ-NEWTAB-01 新标签页与 HOME 全宽布局
+
+**需求**
+
+- 参考 `E:\HOME\Code\siyuan\siyuan-virtual-tree` 的 `start-tab.ts` 完善新标签页：
+  - 顶部增加「新建笔记」「刷新索引」按钮；固定按钮在无 `activeFile` 时回退到最近打开的文件。
+  - 搜索索引补入固定、收藏、最近打开条目，精确文件名优先；建议尾部增加「在 Obsidian 中搜索」「新建笔记」「网页搜索」，无匹配时不再出现空白下拉。
+  - 新增「条目排序」设置：时间倒序 / 名称 / 类型；最近打开最多显示 20 条；分区顺序未写出的项自动补到末尾。
+  - 右键菜单：在新标签页打开、右侧分栏、复制路径、文件列表定位、固定/收藏切换、从最近打开中移除。
+  - 固定区为竖向卡片；搜索建议为单行名称 + 右侧路径；空状态文案按分区完整铺开；网页搜索 URL 可在设置中修改，留空即关闭该入口；思源专属块内容搜索用 Obsidian 原生全文搜索替代。
+- 文件/文件夹图标与虚拟文档树一致：使用 `iconForEntry`（优先 Material/扩展图标主题，无主题时回退 `📄 / 📁`），覆盖列表、搜索建议和固定卡片。
+- 顶部「网页搜索」按钮直接使用搜索框关键词，支持 `Ctrl+Enter`；默认模板 Bing。「新建笔记」「网页搜索」按钮去掉文字只保留图标，宽度统一 34px，保留悬浮提示和无障碍标签。
+- HOME 与「未引用文件」面板改为真正全宽：去掉 `.view-content` / `.hearth-scroll` 左右留白，用 `max-width: none !important` 覆盖内联 `1600px` 上限，`.fur-panel` 100% 宽并去掉左右外边距；主库 HOME 实际是 Life 的 `life-home` 视图，同样改为 `width: 100%; max-width: none`，并保留左右 16px 内边距（普通宽度与 2200px 宽窗口均无横向溢出）。
+
+**代表性提交**：`6080937c0`、`94aaceee0`、`a12069cd4`、`c57165f5a`、`41d299a31`。
+
+### REQ-UI-05 侧栏图标滚动与点击稳定
+
+**需求**
+
+- 全局设置「点击侧栏图标不自动滚动」（默认开启）：点击左右侧栏顶部标签栏和 Ribbon 图标列表时冻结滚动位置，并在 scroll 事件中同步复位；滚轮滚动或拖拽超过 6px 立即解除冻结；不得出现先跳到顶部再拉回的抖动；关闭后恢复 Obsidian 原生自动滚动。
+- 全局设置「Ribbon 图标跟随鼠标滚动」（默认关闭）：开启后左右 Ribbon 图标列表按光标 Y 位置自动滚动；关闭后只响应滚轮；布局变化后自动重新扫描 `.side-dock-actions` / `.side-dock-settings`；移动端不适用；与「点击侧栏图标不自动滚动」互不影响。
+- 旧的 Ribbon 悬停跟随逻辑（把 `scrollTop` 算成 0 导致点击后滚到最前）已移除，上面两个开关分别负责点击保护与悬停跟随；「菜单跟随鼠标滚动」保持独立。
+- 两个设置项需可被设置搜索索引搜到。
+
+**代表性提交**：`39715616`、`2cf3be6f0`、`9e06482ce`。
+
+### REQ-LIFE-01 Life 模块（习惯、日面板、合并入口与库记录）
+
+**需求**
+
+- **习惯系统**：频率支持每天 / 指定星期（如每周一三五）/ 每周 N 次（连续按周计）；每日目标 1–99（点今日逐次 +1，达标后再点清零，Shift+点击 −1）；今日状态（打卡、进行中、休息、跳过、本周达标、未开始、已归档）各有样式；统计当前连续、历史最长、近 N 天/周完成率、累计达标（跳过日与非安排日不断签、不进分母）；18 周热力图按完成比例 5 档颜色（跳过日斜纹、未开始与未来日期淡化）；里程碑（3/7/14/21/30/60/100/180/365 天；周习惯 2/4/8/12/26/52 周）弹 Notice，当日全部完成弹 🎉；管理操作含展开详情、编辑、今日跳过、归档/恢复、上移/下移、删除二次确认；顶栏分「进行中 / 已归档」；HOME 习惯卡只列今天要做的并显示 `done/total`、emoji 和 `n/target`；每日提醒按频率/跳过/归档统计，大日历不统计归档习惯；旧 `{name,start,logs}` 数据结构自动清洗兼容。
+- **日面板补齐**：
+  - 代办：全部/未完成筛选与计数；清空已完成、单条删除二次确认；右键重命名；输入框回车连续录入。
+  - 计划：全部/今天/未来/过去筛选与计数；备注显示在第二行；「今天 +」快速添加；删除确认；分组标题显示今天/明天/昨天或「月日 · 周几」。
+  - 倒数日：`ddayModel` 支持每年重复、闰年 2/29 落到 2/28、置顶排序、按下一次到期日算 D-x；显示「每年 M 月 D 日 · 下次 yyyy-mm-dd」、备注、编辑和删除确认。
+  - 记账：修复支出分类横条混入收入的统计 bug；金额统一两位小数；编辑条目、支出/收入分类下拉、删除确认、「本月」跳转与笔数显示；分类横条按占比填充。
+  - 时钟：世界时钟内置 14 个常用城市（北京、东京、首尔、新加坡、伦敦、巴黎、纽约、洛杉矶、悉尼等），可增删持久化；显示时分秒、日期、星期、UTC 偏移和「昨天/今天/明天」。
+  - 侧栏导航：代办、今日任务、今日习惯、今日计划显示数量徽标，每分钟及切换标签时刷新。
+- **合并入口（不动数据模型）**：导航从 11 项收敛为 7 项（习惯 / 任务 / 日历 / 时间 / 倒数日 / 记账 / HOME）。
+  - 任务面板顶部新增「任务 / 收件箱」切换，收件箱复用原代办视图的全部能力；任务徽标合并未完成代办；HOME 的「收件箱」卡打开任务页并切到收件箱。
+  - 日历顶部新增「月视图 / 议程」切换，议程内嵌原计划视图；日历徽标显示今日未完成计划。
+  - 原计时面板改名「时间」，标签为倒计时 / 正计时 / 番茄钟 / 时钟（内嵌原世界时钟）。
+  - 倒数日、记账保持独立；库记录从生活导航移出但 HOME 库记录列表与设置仍在；`life-todo` / `life-plans` / `life-clock` / `life-vaultlog` 旧视图类型保留注册，已有 workspace 布局不会开空白标签，但不再出现在命令和 ribbon 菜单里。
+- **合并后优化**：
+  - 标签切换保持状态（任务/收件箱筛选与输入草稿、议程筛选、时间四标签）。
+  - 隐藏标签暂停定时器（离开时钟标签关闭子时钟视图并停 250ms ticker，切回恢复）。
+  - 旧 workspace 叶子 `life-todo` / `life-plans` / `life-clock` 就地重定向到合并后目标视图和正确的 state。
+  - 抽取 `EmbeddedViewHost` 统一日历议程与时间时钟的 attach/detach/close 生命周期；HOME 收件箱卡改为 `plugin.openTasksInbox()`。
+  - 标签补齐 `role="tablist"/"tab"`、`aria-selected` 与左右键/Home/End 键盘操作，增加 focus-visible 样式。
+  - `todos` 正式并入 `tasks`：`TaskItem.inbox`、旧数据一次性迁移、id 冲突避让、迁移前备份、幂等写入。
+- **库记录独立模块 `vault-log`**：记录引擎、两个视图（`life-vaultlog` 面板、`life-vault-diff` 对比视图）、行内渲染、CM6 装点、设置页、启动逻辑、30s 调度（0 点/每日/周期/退出打点）与手动记录整体迁入；记录与设置归自己的数据片；life 降级为消费方（HOME 通过 `vaultLogApi()` 按需获取，取不到显示「(库记录模块未启用)」）；一次性迁移 `modules.life.data` 的 `vaultLogRecords / vaultLog / vaultLogLast*` 到 `modules['vault-log'].data`；快照文件路径与视图类型串保持不变。
+- **HOME 今日概览与日历修复**：今日任务卡不再只判断 `t.due === today`，统一用 `taskOccursOn` 展开重复规则（排除收件箱和已完成），`openTasksDueOn(tasks, key)`；每日摘要「今日到期任务」计数同步修正；今日格红点不再 `visibility: hidden` 并加 1px 白描边；HOME 日历下方明细的任务和计划整行可点击完成/撤销（☐/☑，支持 Enter/空格），重复任务从明细日期推进下一实例。
+
+**代表性提交**：`1efcf2160`、`45f9d352f`、`c24431e66`、`0d2c7b989`、`48ddf3b95`、`d517b7202`、`1800cff92`、`52e5cd46c`。
+
+### REQ-EDITOR-02 原生 Markdown 编辑器增强
+
+**需求**
+
+- **引述块折叠**：连续引述块首行显示折叠指示器，点击整块折叠为 `…`，再次点击展开。
+- **引述块表格**：`> | ... |` 用 `MarkdownRenderer` 渲染为阅读视图同款 `<blockquote><table>`；光标进入表格源码范围自动恢复 `> | ... |` 源文本，移开重新渲染；支持嵌套引述与单列表格；跳过引述内代码块里的 `> |`，不误渲染。
+- **引述块标题**：`> # 标题` ~ `> ###### 标题` 渲染对应级别字号字重；支持嵌套引述（`> > ### 三级标题`）；非活动行隐藏 `#` 标记与末尾闭合 `#`，光标进入恢复并可直接编辑；代码块内 `> #`、转义 `\#`、无空格 `#标题`、七级 `#######` 不误判；修正前缀字号导致的缩进，使标题与引述正文对齐；Setext 下划线标题未覆盖。
+- **引述块代码块**：`quoteCodeBlockExtension` 用 `StateField` 跨行替换围栏区域，通过 `MarkdownRenderer` 渲染成 `<blockquote><pre>`；支持反引号/波浪线、最多 3 个前导空格、`>>` 嵌套引述、引述内空行；光标进入范围恢复 `> ``` ` 源码，离开重新渲染；未闭合围栏、引述提前结束、顶层代码块不误渲染；复制/运行按钮加 `mousedown` 守卫；与引述表格共存；源码模式不生效；渲染态不显示引述代码块折叠箭头（进入源码仍可按原生方式折叠）。
+- **Live Preview 代码块折叠**：`findFenceFoldRange` 支持反引号/波浪线围栏、块引用 `> ```ts`、列表内缩进围栏、最多 3 个前导空格；未闭合围栏不折叠，避免吞掉文档后续内容；通过 `editorLivePreviewField` 只在 Live Preview 生效（源码模式与 md-editor 块编辑器不显示）；折叠指示器不被语言徽标遮挡，折叠后显示 `JavaScript …` 占位符，`▶` 运行按钮仍可用，开启行号时避让。
+- **collapsed:: 大纲懒折叠**（参考 `E:\HOME\Code\tine\tine` 的块级语义）：
+  - 解析列表块、缩进层级、子树范围与 `collapsed:: true`，跳过 frontmatter 与围栏代码，纯函数可测。
+  - 向原生 CM6 注册 `foldService`，首次打开大纲型页面且超过 400 行的文件自动提交折叠范围；嵌套折叠范围同时保留，父块展开后子块仍折叠；新增命令「按 collapsed:: 折叠当前大纲」。
+  - 实测 `Tine/pages/llm.md` 折叠 66 个有子内容的 `collapsed` 块，滚动高度 `94,497 → 10,213`，只渲染 52 个可见行；阅读视图不走 CM6 折叠，不在本功能范围；`- ---` 横线是 Tine 分割块，与折叠逻辑无关。
+- **大纲内代码块渲染**：
+  - 紧凑样式：语言栏压为 18px 紧凑栏（保留语言/复制按钮），隐藏列表块缩进/圆点/大段空白，结束围栏行 6px + 透明背景；折叠占位符和激活行编辑行为保留。
+  - 缩进：开栅栏行、代码正文、结束围栏行按所属大纲层级整体缩进（0 级 1.9rem，每级 +2.25rem，覆盖 1–6 级）；行级 `margin-left` 必须带 `!important`，因为 Obsidian `app.css` 有 `.markdown-source-view.mod-cm6 .cm-content > * { margin-left: 0 !important }`；激活行恢复原始缩进。
+
+**代表性提交**：`dda78e2bd`、`f7dda787a`、`39715616`、`23c42ed39`、`556ec6d0f`、`5051b40ca`。
+
+### REQ-EDITOR-03 CSS 片段、MyST 与原生嵌入
+
+**需求**
+
+- 设置 → 外观 → CSS 样式代码片段：右键任意片段行出现带铅笔图标的「编辑」，点击后关闭设置窗口并用宿主 Monaco 在新标签打开该 `.css` 片段；监听器绑定 `app.setting.win.document`，Menu 渲染在设置窗口内；只处理 CSS 片段页，行名归一化为 `xxx.css` 后匹配 `app.customCss.snippets`；打开视图为 `md-external-code`、`readOnly=false`。
+- 收编 `css-editor` 1.15.0，修复 deferred 叶子先加载再纠正可编辑状态。
+- MyST：并入 `myst-reader` 1.0.5，原生 Markdown 的阅读模式与 Live Preview 渲染 MyST，源码模式保持原文；独立版 `myst-reader` 启用时通过 `skipWhenPluginEnabled` 自动让位；35 个测试纳入根测试。
+- Drawio：`md-editor` 的 `renderTree.ts` 对 `embedRegistry` 已注册的扩展名（PDF、canvas、Drawio 等）走原生嵌入渲染，不再当作 page-embed 显示 `page not found`；`.md` 页面嵌入保持原逻辑。
+- `my-theme.css`（主库 CSS 片段）：窗口按钮隐藏规则收窄到 `html[data-myobsidian-titlebar] .titlebar-button-container.mod-right`，只隐藏主窗口的窗口按钮，设置弹窗/新窗口保留自己的按钮。
+
+**代表性提交**：`6b916666f`、`d65eda945`、`1f30bd839`、`c562afdc4`、`df6e9456b`。
+
+### REQ-MSG-02 任务提醒与 Obsidian 消息中心
+
+**需求**
+
+- 任务提醒：命中提醒时 Notice 显示 20 秒并带提醒时刻（原约 5 秒过短）；应用启动后 1.5 秒补查一次即可触发，不必等满 30 秒。
+- 在 `设置 → My Obsidian → Life 齿轮 → 任务提醒` 新增两个开关：
+  - **Obsidian 提示**：在 Obsidian 内弹出 20 秒任务提醒；
+  - **系统提示**：发送 Windows 系统通知，点击可回到 Obsidian；与 Obsidian 提示互不影响，两者都开时两条都发；两个都关时不发送提醒也不标记「已提醒」，重新开启后当天仍可补提醒。
+- 新增 `obsidian-messages` 模块（Obsidian 消息）：
+  - 通过 `MutationObserver` 监听 `.notice`，自动记录插件提示、错误、同步状态、任务提醒等 Obsidian 消息，不要求其他插件改代码。
+  - 消息中心面板按日期分组、未读圆点、全部已读、单条删除、清空；设置页提供「记录 Obsidian 消息」开关与 200 / 500 / 1000 / 2000 条保留上限。
+  - 入口：左侧 Ribbon 的 `message-square` 图标，或命令「打开 Obsidian 消息」；消息仅保存在本地 `data.json`，不记录 Windows 系统通知栏里的外部通知。
+- 修复两条启动报错：
+  - 维护中心更新保险把 `app.plugins.updates` / `app.customCss.updates` 的空对象当数组遍历 → 同时兼容数组和以 id 为键的对象，空对象返回空列表；
+  - Life 每日摘要读 `vl.settings.remindTime`，而 vault-log 设置实际在 `vl.data.settings` → 改为读取 `data.settings`，设置未加载时跳过，`markReminded` 加函数检查。
+
+**代表性提交**：`48ddf3b95`、`d517b7202`、`d9494c39d`、`2b80d45b7`。
+
+### REQ-OPS-01 运维能力与维护中心
+
+**需求**
+
+- 运维基础模块（`c24431e66`）：新增 `diagnostics` 体检、`vault-lint` 库巡检、`time-machine` 版本与冲突中心、`vault-log` 库记录、`triage` 待处理中心；`startModule` 的 `addCommand` 包装层加入集中改名表 `COMMAND_ID_REMAP`，处理 8 组命令 id 冲突（模板类命令统一加前缀，保留原名的一方原有快捷键继续有效），体检面板冲突数清零。
+- 移除会议记录模块 `meeting`：个人生活插件不加工作相关功能；仅删除模块及其数据与 13 条样式，会议纪要笔记不删除。
+- **待处理中心（triage）**：侧栏入口和命令；集中列出启动失败/加载慢模块、同步冲突副本、库巡检规则级问题；每条支持「处理」（跳对应面板或文件）和「忽略 7/30 天」（按模块数据片持久化）；读库巡检缓存不重复全库扫描；面板可手动「扫描库问题」。
+- **启动性能守护（diagnostics）**：体检面板顶部启动瀑布图（宿主 onload + 耗时前 12 个模块，按 150ms / 3000ms 预算标红）；每条带「停用」按钮（确认后写 `enabled=false` 并立即卸载）；companion 不再算独立模块。
+- **库巡检修复（vault-lint）**：新增「修复…」弹窗，空笔记、孤立附件移到 `_trash/vault-lint/<时间戳>/files/`，断链按来源目录补建目标笔记；每次写 `undo.json`，「撤销上次修复」可放回文件并删除补建笔记；时间戳毫秒级避免覆盖。
+- **同步冲突合并台（time-machine）**：冲突行「合并…」按差异块逐处选「当前/副本」，实时预览最终内容，确认后写回正本，副本归档到 `_trash/time-machine/`；冲突扫描与巡检排除 `_trash/`。
+- **回收站管理器 / 安全模式 / 数据片治理与设置快照**：
+  - 回收站管理器按来源和时间列出 `_trash` 归档，支持预览、还原原路径、批量清理、保留 N 天后自动清理、显示占用大小；
+  - 安全模式 / 启动熔断：上次启动未完成或连续失败时，下次自动跳过非核心模块并弹恢复面板（仅本次安全启动 / 禁用最近出错模块）；安全模式横幅提供「回滚最近快照 / 打开维护中心 / 退出安全模式」；
+  - 数据片治理：找出 descriptor 已不存在的孤儿数据片、超大 slice、旧版遗留键；每次启动/迁移前备份 `data.json`，保留最近 N 份并一键回滚。
+- **维护中心**（单一入口，内部标签页「概览 / 备份 / 空间 / 同步 / 计划 / 设备与运行」，不新增 Ribbon 图标）：
+  - 更新保险：拦截社区插件安装/更新、主题安装、snippets/themes 文件写入，在动作前自动快照；插件更新只备份受影响插件目录；快照保留更新前版本，不被常规修剪删除；安全模式回滚优先选最近的更新前快照。
+  - 同步/挂载体检：Git、Sync Engine、冲突副本、LiveSync/EasySync 状态；挂载路径、来源可用数、外接盘/卷离线提示；Sync Engine 超过 24 小时未成功同步标黄；每个同步工具和挂载支持重试、暂停/启用、日志。
+  - 空间管家：库/附件/插件数据/快照/回收站/缓存分类统计；大文件、重复附件哈希、零字节、孤立附件；清理前列表预览，执行时进系统回收站。
+  - 定期保养：每周/每月、闲置 2 分钟后执行；七项任务可单独开关；新增「恢复演练（每 25 天）」；失败写入报告并进入待处理中心「定期保养失败」。
+  - 设备配置对齐：导出配置包；读取另一设备配置包并显示插件版本/启用状态/核心配置/主题 snippets 差异；支持「以本机为准」「按配置包对齐」；应用前自动快照，不把本机未安装的插件写进启用表；虚拟树路径迁移支持 Windows 大小写不敏感。
+  - 运行看门狗：长任务、未捕获错误与重复次数、JS 堆峰值/增长、启动耗时、慢模块；只提示并建议禁用，不自动禁用。
+  - 边界：Obsidian 本体更新器没有稳定前置钩子，插件/主题/片段为真正“更新前”快照，本体版本变化由启动 8 秒后的基线兜底；所有会改笔记的操作必须先 diff 预览并自动留快照；不自动修改同步文件，冲突由人工确认。
+
+**代表性提交**：`c24431e66`、`426a503e9`、`b730b2486`、`39715616`。
+
+### REQ-MAINT-01 重复文件发现、硬链接与性能
+
+**需求**
+
+- 「维护中心」新增「重复」标签页；命令「维护中心：发现重复文件」直达并扫描；总览页增加「查重复文件」快捷按钮；「空间」页重复附件区块可跳转到该页。
+- 扫描：先用文件大小粗筛，再对同尺寸候选做流式 SHA-256，只找出内容完全相同的文件；范围可选「仅附件」或「全部文件」；支持体积下限/上限、限定文件夹（下拉添加标签，留空全库，父目录包含子目录）、白名单正则、黑名单正则（黑名单优先），完整路径不区分大小写；非法正则当场标红并禁止启动扫描；筛选同时作用于「同名文件」列表；`_trash/`、`.trash/` 不参与；单文件超过 2 GB 跳过；扫描显示进度、可随时取消。
+- 结果：每组文件标出建议保留的一份（默认修改时间最早），可针对单个文件「保留此份」「移入回收站」；支持「每组保留最早一份」批量清理，清理后内存结果就地更新；支持「同时列出同名文件」。
+- 交互：进入「重复」页默认**不自动扫描**，选好范围/体积/名单后点「开始扫描」（有结果后显示「重新扫描」）；结果按「建议保留那份所在文件夹」分组，每个文件夹为可折叠区并显示组数与可省空间；支持全部展开/收起；切换标签页后折叠状态保持；组内文件行显示各自真实目录。
+- 硬链接：每组卡片右上角「硬链接」逐个把副本替换为指向保留份的硬链接；同一 inode 记「已是硬链接」跳过；跨磁盘文件自动跳过；先改名备份→建链成功→删备份，失败还原原名；扫描器识别 inode，同物理数据的多条路径只算一份、界面每组只显示代表路径；硬链接清理只从「内容重复」移除不删路径（同名文件列表保留）；确认框明确提示限制（共用数据、同磁盘、百度网盘/OneDrive 等同步盘可能重新上传成多份，主库在百度同步目录需谨慎）。
+- 性能：≤ 4MB 文件走内存 `readFile` 后算 SHA-256，大文件流式读取并用 1MB 缓冲；同尺寸组 4 路并发哈希；inode 预筛 32 路并发 `stat`；进度条节流到最多 120ms 一次；不引入哈希缓存（同步盘可能保留原 mtime，过期缓存会误判）。
+- 滚动性能：内容重复组和同名文件组默认只渲染前 12 行，其余收进「显示其余 N 份」，点击就地追加剩余行不整页重渲染、保持滚动位置；切走再切回保留展开状态；重新扫描清空展开状态；卡片增加 `contain: layout style`；不使用会导致滚动条跳动的 `content-visibility: auto`。
+
+**代表性提交**：`b56b7a988`、`173dc0aff`、`e9e9d654d`、`099d518dc`、`01e1d6114`、`22662b7b2`、`082b76661`。
+
+### REQ-SHELL-01 Shell Commands 与脚本
+
+**需求**
+
+- 宿主 `src/scriptMenu.ts` 的「脚本命令」子菜单：默认目录 `scripts/obsidian`；文件树右键和编辑器右键都会出现；每次右键动态扫描（新增/改名/删除下一次右键即生效）；`.js/.mjs/.cjs` 在应用内执行，`.py/.ps1/.sh/.bat/.cmd` 走代码运行器，其他文件作为普通文件打开。
+- Shell Commands `file-menu` 事件新增 `extensions` 过滤：空数组不过滤，`*` 表示全部，其他按扩展名匹配（自动去点、忽略大小写）；右键菜单在创建菜单项前过滤；事件设置新增「File extensions」输入框（逗号、分号或空白分隔）；过滤只影响右键菜单显示，命令面板执行路径不受影响。
+- 修复 cmd 中文输出乱码：Shell 增加 `getOutputEncoding()`，内置 `CMD.EXE` 返回 `gbk`；`ShellCommandExecutor` 对 CMD 的 stdout/stderr 用二进制流 + `TextDecoder` 按 GBK 解码（buffered 与 realtime 均覆盖）；PowerShell 5 / PowerShell Core 仍按 UTF-8；不通过命令前加 `chcp 65001` 的方式规避。
+- 脚本 `scripts/extract-embedded-office.ps1`：从 `.docx/.docm` 的 ZIP 结构读取 `word/embeddings/`，按内部文件结构判断是 Word 还是 PowerPoint 并提取，重名自动加 `-1`/`-2`；不依赖 Office、不启动 Word、不改原文件；遇到旧式 OLE `oleObject*.bin` 提示并跳过。
+- 主库 Shell Commands 配置命令（不属于仓库代码）：`extract-embedded-office`（`file-menu`，`extensions: ["docx","docm"]`，「提取内嵌 Word/PPT」，脚本移至 `E:\HOME\BaiduSyncdisk\scripts\obsidian\extract-embedded-office.ps1`）；`split_out.py` 右键文件夹命令（以当前文件夹为 `-s`，弹窗填写目标目录、文件名正则、目录名正则、复制/移动，优先 `D:\programs\anaconda3\python.exe`，回退 `python.exe`）。
+- 脚本 `scripts/split_out.py`：按正则将源文件夹中的文件/文件夹拆到目标文件夹，保留相对结构，目标只创建命中项所需父目录；`-r` 匹配文件名、`-R` 匹配目录名（命中整目录搬走不再向下递归）；默认复制、`--move` 才移动；清理目标端空子目录（`--move` 时源端变空目录自底向上清理）；支持 `--dry-run`、`-i` 忽略大小写、`-f` 全字符串匹配、`-o` 覆盖、`-k` 保留源端空目录。
+
+**代表性提交**：`49ed05ea2`、`5080a277c`。
+
+### REQ-WORD2MD-01 word2md 转换服务
+
+**需求**
+
+- 新增 `services/word2md`：Word 转 Markdown 的 Python 项目，可复用为 Python 库（`from word2md import convert_file`）和本地 HTTP 服务（`python -m word2md serve --host 127.0.0.1 --port 8765`），支持 JSON、multipart、`application/octet-stream` 三种调用方式；`examples/obsidian-client.ts` 给出 Obsidian 插件调用示例。
+- 输出结构：
+  - 文档型 Markdown 放在输出根目录（`<outDir>/<文档名>.md`）；Tine 大纲 Markdown 放在 `pages/` 下（`pages/<文档名>（Tine 大纲）.md`）；两者共用同一份 `assets/<文档名>/`，图片相对链接分别为 `assets/...` 与 `../assets/...`；`manifest.json` 记录转换清单。
+  - 文档型为普通文档 Markdown；Tine 页使用 `title:: 标题` + bullet 层级，正文、图片、表格、代码挂在对应标题下。
+- 内容规则：
+  - DOCX 解析、匿名 Word 样式识别、标题/代码/表格/列表/图片；参数列表、加粗正文等非标题内容不得误判为标题；代码块识别语言（如 `python`）。
+  - OMML → LaTeX，表格中的公式与独立公式块均保留；解析异常回退字面文本，公式不能消失。
+  - 嵌入的 Word/PPT 文件单独提取、递归转换并独立生成页面，嵌入内容也加入对应 Markdown。
+  - PPT：内容完整，整页 PNG 图片替代，文字/表格单元格/备注写在图片下方的引述块；`--no-slides` 可在没有 PowerPoint 的机器上只提取 PPT 文字。
+- 限制：旧版 `.doc` / `.ppt` 需先另存为 `.docx` / `.pptx`；PPT 整页图片依赖 Windows 上的 Microsoft PowerPoint；复杂 SmartArt、图表细节以整页图片为准。
+- 9 个单元测试通过；已用上传文档验证两套 Markdown 生成。
+
+**代表性提交**：`a0c102b35`、`2f8bad95d`。
+
+### REQ-COMMUNITY-01 社区插件市场性能、徽标与去重
+
+**需求**
+
+- 修复社区插件市场页卡顿：11,122 张卡片场景下，「我的标签」区块每次 `empty()` 重建 + MutationObserver 互相触发约每 120ms 一轮循环；改为签名比对，内容不变不再重建 DOM；无标签/评价/旧徽标时跳过全量筛选扫描；空壳填充改用原始下标去掉 `indexOf` 的 O(n²)；空壳检测用 `:has` 只找第一张；只有实际填充过卡片才清理重复。
+- 「✓ 已合并」标记：显示在社区插件详情页 GitHub 仓库操作行「克隆」「复制」按钮右侧（未配置克隆位置也显示）；覆盖已收编的上游插件及 `advanced-uri`、`save-control`、`attachment-manager` 等组合来源；克隆/复制保持可用。
+- 徽标样式 `.lgp-pc-merged` 改为透明底 + 成功色文字与描边，并加 `white-space: nowrap`；「✓ 已合并」不再被绿色背景吞掉。
+- 修复插件描述出现两次：`cleanupShellFill()` 只要卡片带 `data-lgp-mkt-filled` 标记就继续执行（先移除补丁元素组再清标记）；搜索框有内容时 `fillShellCards()` 直接跳过；去重隐藏的副本加 `lgpMktDup` 标记，`applyFilter()` 和计数都跳过。
+
+**代表性提交**：`fe3fc127a`、`6e8b38086`、`946962c34`、`a23f25740`、`36f71273a`。
+
+### REQ-STARTUP-01 启动速度、鬼图标与视图类型命名
+
+**需求**
+
+- 消除启动时 Obsidian 核心提示「插件 “obsidian-my-obsidian” 加载时间过长。禁用」：`onload` 内不启动任何模块，只做宿主登记后立即返回；45 个启用模块全部排入后台队列，在 `onload` resolve 后的下一个宏任务里按原 boot 顺序逐个启动；保留占位叶修复（等 `layoutReady + bootFinished`）、设置页 tab 收集和停用/重载保护；不改核心 Notice，不自动禁用插件。
+- 修复启动鬼图标（`lucide-ghost`、裸 view type 写回 `workspace.json`）：核心在 `view-registered` 时跳过 DeferredView；模块全部启动后统一扫描延迟叶，只要类型已由本插件模块注册且状态图标仍是 `lucide-ghost`，就用原 state 重设一次实例化真视图并重算标题/图标；监听 `view-registered` 兜底（覆盖 `onLayoutReady` 才注册的复习面板等）；不改核心，不自动关闭标签。
+- 视图类型规范：`logseq-*` → `my-*` → 去掉 `my-` 前缀（16 个）：
+  - `md-editor`：`md-external-file`、`md-external-code`、`md-external-block`、`md-code-doc`、`md-todo-panel`、`md-tag-panel`、`md-recent-panel`、`md-flashcard-panel`、`md-content-search`、`md-backlink-panel`、`md-unlinked-mentions-panel`；
+  - `virtual-tree`：`vt-image`、`vt-video`、`vt-office`、`vt-mount-panel`、`vt-git-repo-browser`（不用裸 `image`/`video`，避免与 Obsidian 核心视图类型冲突）。
+  - 保留旧 `logseq-*` 工厂别名以兼容已有 workspace；内部 key/事件改为主插件全名 `obsidian-my-obsidian.nodePathCache`、`obsidian-my-obsidian:file-props-changed`；主插件名 `obsidian-my-obsidian` 与日志前缀 `[my-obsidian]` 保留。
+- 启动顺序：`office-suite → onlyoffice → virtual-tree`；`commander` 排在 `ribbon-organizer` 之前；`templater` 排在 Current View 之前。
+
+**代表性提交**：`ff17902c0`、`09e3e232e`、`33aa5682e`、`e5cc75c84`。
+
+### REQ-HOST-05 上游插件并入模块的统一规范与清单
+
+**需求**
+
+- 每个上游插件收编到 `modules/<id>/`：保留上游源码、构建配置、许可证、`NOTICE.md` 与上游版本来源；运行时通过 require 桥加载预构建 `main.cjs` 或源码直连；根 `src/main.ts` 注册 descriptor（`id`、`manifest.version`、`migrateFrom`、`skipWhenPluginEnabled`、`bootBefore`、`restartOnEnable` 等）；样式通过独立 `scripts/merge-<module>-styles.mjs` 幂等并入根 `styles.css`；更新 `README.md` 模块表与许可表。
+- 独立版与内置版冲突保护：独立版仍启用时内置模块自动让位（`skipWhenPluginEnabled`：Templater、myst-reader、fold-anywhere）；主库迁移完独立版 `data.json` 后，独立版目录移入 `.obsidian/plugins-disabled/`（如 current-view），避免双重启用；Sync Engine 与独立 `sync-engine` 不得同时启用。
+- 本会话并入的模块与关键适配：
+  - `current-view` 1.6.4：源码直连；迁移独立 `data.json`；只作用于原生 `MarkdownView`（被 md-editor 接管的笔记不生效）。
+  - `drawio-editor` 0.7.2：预构建 `main.cjs`；支持 ` ```drawio ` 代码块（GraphViewer 渲染 SVG）、`![[x.drawio]]` 原生嵌入、独立 `.drawio` 文件 `drawio-file-view`；离线编辑需安装约 53MB drawio webapp（`offline` 模式），也可切 `online`/自定义 URL；drawio 样式并入根 `styles.css`。
+  - `fleurdict` 1.5.11：预构建 `main.cjs`，`migrateFrom: fleurdict`，生词本视图 `fleurdict-wordbook-view`、设置页被宿主接管、歌词/词典查询正常。
+  - `sync-engine` 3.4.3：首版源码收编于 modules/sync-engine（去掉上游 `.git`），接入宿主统一设置与数据片；上游 Bun/tsdown 工程以 `dist/main.cjs` 通过 require 桥加载；运行时模块放 `dist/modules/`（S3、WebDAV、GDrive、Dropbox、Encryption、Smart Merge、i18n、rclone-s3-timestamp 等 10 个），`deploy.mjs` 自动部署并保留用户升级的更高版本；新增 `scripts/merge-sync-engine-styles.mjs`；`minAppVersion` 提至 1.13.0。**公开仓库不得提交含第三方 OAuth 凭据的 `modules/sync-engine/dist/modules/gdrive.js`**（推送时被 GitHub 拦截后重写本地提交，`b28bb5852`、`f5b4ccd80`）；`dist/main.cjs` 与 `dist/styles.css` 仍需保留。
+  - **Sync Engine 启用状态**：S3 凭据曾填入（Endpoint `https://s3.bitiful.net/`、Region `cn-east-1`、Bucket `obsidian-alvis`，Secret 存 Obsidian 密钥环 `obsidian-alvis-s3-secret`，不写 `data.json`；键前缀隔离到 `sync-engine/` 以免误同步 LiveSync 的 `.jsonl.gz`），随后按用户要求**关闭宿主 sync-engine 开关、清空 remoteFs、不改 LiveSync**，当前不发起同步。
+  - `onlyoffice` 1.0.2：桌面专属；`bootBefore` 先于 virtual-tree；`restartOnEnable`；部署 `embedded-editor.html` 与 `assets/Start.*`；本地 Docker 场景 API 地址用 `127.0.0.1:8080`（替换上游 `host.docker.internal`）；修复中文文件名乱码（base64 → `Uint8Array + TextDecoder('utf-8')` 后再 `JSON.parse`）；文档服务器 `onlyoffice/documentserver:latest` 容器实测 DOCX/XLSX 打开与保存回调。
+  - `onlyoffice` 只读规则（`设置 → My Obsidian → OnlyOffice 设置`）：只读文件夹（库内相对路径，子目录继承，`.` 表示全库）、只读白名单正则、只读黑名单正则（优先级最高，命中强制可编辑）；路径不区分大小写，非法正则忽略；命中后以 `view` 模式打开并关闭 `edit/fillForms/review/modifyContent/comment`，保留下载、打印、复制；规则仅对之后打开或重新打开的文档生效。
+  - `office-suite` 1.4.1：预构建 `main.cjs`；117KB 样式经 `scripts/merge-office-suite-styles.mjs` 幂等合并（不影响后面 OnlyOffice 样式段）；**Office Suite 作为默认点击编辑器**：`.docx → docx-editor-view`、`.xlsx/.csv/.tsv → spreadsheet-editor-view`、`.pptx → pptx-view`、`.pdf → pdf-editor-view`，并按上游设计接管核心 `.pdf`；OnlyOffice 保留为右键「Open with OnlyOffice」。
+  - `office-suite` 只读规则（`设置 → My Obsidian → Office Suite → 只读规则`）：同 OnlyOffice 的文件夹 + 白名单正则 + 黑名单正则（黑名单最高优先，`.` 全库，不区分大小写，非法正则忽略）；覆盖 `.docx/.xlsx/.csv/.tsv/.pptx/.pdf`；只读时隐藏工具栏/公式栏/编辑控件、禁止编辑与拖放保存、显示「只读」横幅；打开时计算，改规则需重新打开文件；改后文件 SHA256 不变。
+  - `commander` 0.7.1：启动排在 `ribbon-organizer` 前；`migrateFrom: cmdr`；`updateMacroCommands` 前缀适配 `${plugin.manifest.id}:macro-`；已知差异：独立版「Open Commander Settings」命令在宿主会打开聚合设置根页（可从模块齿轮进入 Commander 设置页）。
+  - `attachment-manager`：见 REQ-ATTACH-02。
+  - `templater` 2.27.0：源码直连 + 上游 esbuild `main.js`；`migrateFrom: templater-obsidian`，挂载 `app.plugins.plugins["templater-obsidian"]` 兼容别名；启动排在 Current View 之前；`skipWhenPluginEnabled`。
+  - `css-editor` 1.15.0：见 REQ-EDITOR-03。
+  - `fold-anywhere` 2.1.1：源码直连；`migrateFrom`、`skipWhenPluginEnabled`；通用 `.button-container` 限定到 `.fold-anywhere-ask-modal`；修复已有其他文件折叠数据但当前文件无保存折叠时启动不自动折叠；自定义折叠图标改 `currentColor` 适配暗色主题；已知限制：`md-editor` 块编辑器每个块是独立 CM 文档，跨块 region 不能整段折叠，原生 Markdown 实时预览完整可用。
+  - `excalidraw` 2.29.4：release 预构建 `main.cjs`、样式、manifest 及 tag 源码快照；旧 id 别名只覆盖 `app.plugins.plugins`；214 个设置项、26 个宿主前缀命令；迁移独立版 6MB `data.json`；主库已关闭 `showReleaseNotes`（欢迎/发布说明弹窗）避免启动提示。
+  - `myst-reader` 1.0.5：见 REQ-EDITOR-03。
+  - `style-settings` 1.0.9、`editing-toolbar` 4.1.15、`blue-topaz` 2026120101.0.2（含可选 CSS snippets，`5459200ae`）：三模块接入并验证；Blue Topaz 支持「安装/更新」「应用」「恢复」，默认不自动安装、不自动切换；Editing Toolbar 在 `md-editor` 块编辑器中拿不到 Obsidian `Editor`，已从默认白名单移除并写入 NOTICE。
+- 移动端：Life 与 Momentum 加入 `git-save` 组合包（`MOBILE_BUILD=git-save`），修复裁剪插件误删 Momentum 内部相对导入，Life 的 `openRecordDiffInVscode()` 在移动端回落内置对比标签页（`af14e2ffb`）；移动 manifest 版本仍需单独升版打包 BRAT Release。
+- 模块设置页每次进入重建（`bdce8cff8`）；视图类型见 REQ-STARTUP-01；命令 id 冲突见 REQ-OPS-01。
+
+**代表性提交**：`06eb18cf6`、`df6e9456b`、`1394a8bcb`、`b28bb5852`、`ea8013b5f`、`b39dec19b`、`6b916666f`、`b71287b82`、`cd8956d72`、`c562afdc4`、`36f71273a`、`af14e2ffb`。
+
+### REQ-FILEPROPS-01 文件属性浏览器与索引内核解耦
+
+**需求**
+
+- 文件属性浏览器与 md-editor 生命周期解耦，md-editor 关闭时也能正常读写文件属性。
+- 新增 `modules/file-props/src/kernel.ts`：按需连接已有 MyKernel，找不到则自行拉起；只走 `propsSet / propsDelete / propsList / propsQuery`，不触发块索引 `turboSync`。
+- 新增 `modules/shared/kernelPaths.ts`：file-props 与 md-editor 共用同一套 `dbPath` 计算，避免拉起不同内核。
+- `file-props` 不再读取 `md-editor.daemonIndex`；视图、编辑弹窗、标签编辑、虚拟树标签读写改为 `ensureDaemon()` 惰性等待内核；移除「md-editor 模块开启后自动可用」的提示，仅保留桌面端/启动失败的真实错误。
+
+**代表性提交**：`c142aa791`。
+
+### REQ-DESIGN-01 AutoHideChrome 顶部栏自动收起设计范式
+
+**需求**
+
+- Abstract Folder 设置页 `Toolbar & search` 新增 **Auto-hide top bars**（默认关闭）：开启后工具栏与搜索栏作为整体默认收起；鼠标在 host 顶部 `topZonePx`（默认 16px）内停留 `expandDelayMs`（默认 600ms）展开；鼠标位于展开区域 target 内或搜索框等 target 内元素聚焦时保持展开；鼠标移出 target/host 后延迟 `collapseDelayMs`（默认 280ms）收起；关闭开关或销毁时立即展开并移除 `inert`、`aria-hidden` 和收起类。
+- 共享实现 `modules/shared/autoHideChrome.ts`（传入 `host` 与 `target` 即可复用，计时器/焦点/边界判断不重复写）；设计文档 `docs/design-patterns/auto-hide-chrome.md` 包含行为契约、接入示例、CSS 约定与验证清单。
+- Abstract Folder 显示名回退修复：`aliases: ""`、纯空格、`[""]`、空数组均忽略，继续按 `displayNameOrder` 往后找；库内文件与库外挂载统一逻辑；最终兜底为文件 basename。
+
+**代表性提交**：`d69b575cf`、`5c308295b`。
+
+### REQ-DELIVERY-04 本会话交付约定与已知边界
+
+- 每次写完代码后自动完成类型检查、相关单测、构建、测试库/隐藏桌面验证、主库部署、commit + push，不再逐次询问（用户 2026-12-04 明确要求）。
+- 测试统一在独立测试库 `E:\HOME\Local\logseq-e2e-vault` 和隐藏 Win32 桌面（`OBSIDIAN-NOFLASH-TEST` 等）进行，不切换用户当前虚拟桌面；隐藏实例只通过 CDP 验证/截帧；收尾只清理测试实例与临时 fixture。
+- 已知边界：OnlyOffice 与 Office Suite 各保留一套只读规则，尚未共享宿主级规则；`attachment-manager` 旧三插件配置未自动迁移；`editing-toolbar` 在 md-editor 块编辑器中不可用；`blue-topaz` 最初只收编 `theme.css`/manifest，后续提交 `5459200ae` 补充可选 CSS snippets；Sync Engine GDrive 运行时模块因 OAuth 凭据不入库；Obsidian 本体更新无前置钩子（由启动基线兜底）。
+
+---
+
+## 18. 文档维护规则
 
 1. 新增用户可见功能时，在对应需求编号下补充“需求描述”和“验收要点”，并在变更记录表追加提交。
 2. 修复用户明确反馈的问题时，记录触发条件、根因、修复方式、验证方式和代表性提交，避免后续回退。
