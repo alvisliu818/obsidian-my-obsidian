@@ -3,9 +3,9 @@
 > **适用仓库**：`E:\HOME\Code\obsidian\obsidian-my-obsidian`
 > **文档基线**：`49c6f4bd3`（`fix(lan-sync): find the desktop when the phone hosts the hotspot`，2026-12-20）
 > **记录日期**：2026-12-28
-> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06 会话历史对话（见第 17 章增补）
+> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）
 > **状态**：持续维护。本仓库此前没有独立需求文档，本文件依据历史对话和仓库现状首次建立；后续功能、修复、验收口径和架构决策应同步更新。
-> **本轮增补**：2026-12-28，根据 2026-11-30 至 2026-12-06 会话历史对话补充第 17 章、需求总览条目与变更记录；第 1–16 章、第 18 章既有内容保持不变。
+> **本轮增补**：2026-12-28，根据 2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话补充第 17、18 章、需求总览条目、架构决策与变更记录；其余既有章节同步更新需求细节，第 19 章维护规则保持不变。
 
 ---
 
@@ -53,13 +53,16 @@
 | REQ-SYNC-01 | 局域网同步 | 设备发现、热点自动切换、实时同步、暂停恢复、进度、冲突和回收站 |
 | REQ-SYNC-02 | 局域网传输 | 大文件和移动端二进制分块传输、暂存、哈希缓存、文件/文件夹发送 |
 | REQ-SYNC-03 | 云盘与对象存储 | EasySync OneDrive、Sync Engine、S3/R2/MinIO/WebDAV/GDrive/Dropbox 等能力共存 |
-| REQ-TINE-01 | Tine 嵌入 | Tine 大纲编辑器、Kernel RPC、块链接、页面属性 YAML、资源路径和后退历史 |
-| REQ-TINE-02 | Tine 保存 | Ctrl+S、修改态、手动保存保持、Save Control 对接和切换前保存 |
-| REQ-INDEX-01 | 统一索引 | Rust 常驻 Kernel、HTTP RPC/SSE、SQLite FTS、惰性队列、索引面板和右键重建 |
+| REQ-TINE-01 | Tine 嵌入 | Tine 大纲编辑器、Kernel RPC、块链接、页面属性 YAML、资源路径、标签图标和后退历史 |
+| REQ-TINE-02 | Tine 保存 | Ctrl+S、修改态、慢保存直写与超时重试、滚动不标脏、手动保存保持、Save Control 对接和切换前保存 |
+| REQ-INDEX-01 | 统一索引 | Rust 常驻 Kernel、HTTP RPC/SSE、SQLite FTS/Dataview/ext、惰性队列、索引面板和右键重建 |
+| REQ-INDEX-02 | 索引边界 | 统一索引进 Rust Kernel 后的覆盖范围、渲染端/移动端回落与辅助索引缓存边界 |
 | REQ-SEARCH-01 | 搜索与查询 | 统一搜索、Omnisearch、Dataview、SQL/属性查询和索引结果融合 |
 | REQ-EDITOR-01 | 编辑器 | Monaco 代码视图、代码链接、外部代码打开、滚动条样式和编辑器扩展 |
 | REQ-MSG-01 | 消息与诊断 | 消息中心、运行状态栏、运行面板、更新检查失败降噪和错误诊断 |
 | REQ-ARCH-01 | 架构边界 | 明确 Obsidian 与思源架构差异，不把“复刻 UI”误判为“复刻内核” |
+| REQ-ARCH-02 | 移动端内核 | Obsidian 社区插件、原生 Tine 移动端与思源移动端的内核形态与能力边界 |
+| REQ-HOME-01 | HOME | 最近文件区块、默认排序、库内过滤与切回自动刷新 |
 | REQ-DELIVERY-01 | 交付验证 | 类型检查、构建、独立测试库/虚拟桌面验证、主库部署、提交推送和文档更新 |
 | REQ-UNLINK-01 | 未引用文件 | 虚拟树右键未引用文件面板、预览与多选删除、库外链接索引与查找范围 |
 | REQ-ATTACH-01 | 按文件夹附件 | 按文件夹存放附件规则、优先级、相对链接与转换命令 |
@@ -105,9 +108,10 @@
 ### REQ-HOST-02 设置、运行态与外部存储隔离
 
 - 插件设置写入 Obsidian 插件数据目录；设置保存采用原子写入，`loadData()` 返回 `undefined` 或文件损坏时自动恢复，不能导致插件无法启动。
-- 全局外部存储根目录可配置；各模块按 `<外部存储根>/<库名或库标识>/<功能目录>` 隔离，避免多个 Vault 共用索引、回收站、浏览器扩展、版本快照和同步状态。
-- 旧版本共享目录需要自动迁移或兼容读取，迁移前不得直接删除原数据。
-- 索引数据库、LAN Sync 基线/运行记录、`.vt` 回收站、浏览器扩展目录、Save Control 快照等运行态应纳入统一目录策略。
+- 全局外部存储根目录可配置，默认 `E:\HOME\Runtime`；各模块统一按 `<外部存储根>\<库名>\<功能目录>` 隔离（如 `E:\HOME\Runtime\BaiduSyncdisk\save-control-versions`、`...\unified-index`、`...\.lan-vault-sync`、`...\.vt`、`...\extensions`、`...\scrolling`），不同 Vault 必须落在不同 `<库名>` 子目录，避免多个库共用索引、回收站、浏览器扩展、版本快照、LAN 配置和同步状态。
+- 只需在插件总设置中配置一次“库外存储根目录”，所有模块共享该根；模块级“库外路径”绝对路径覆盖也按 `<配置根>\<库名>\<功能目录>` 追加库名，不能把数据直接写到配置根下的裸目录。
+- 旧版本直接落在 `E:\HOME\Runtime` 根目录的单个文件/目录必须清理并迁移到 `<库名>` 子目录；旧共享目录需要自动迁移或兼容读取，迁移前不得直接删除原数据。
+- 索引数据库、LAN Sync `.lan-vault-sync`/基线/运行记录、`.vt` 回收站、浏览器扩展目录、Save Control 快照、`scrolling` 状态等运行态全部纳入统一目录策略。
 
 **代表性提交**：`27c984bf6`、`78e814fd6`、`fc6b01a90`、`bec92cd3f`、`eca0e7bd8`、`263708841`、`9f05b81ec`。
 
@@ -280,9 +284,11 @@
 - 切换到 Markdown、属性面板、其他标签页或关闭标签前，应先保存未提交修改；用户选择丢弃时才允许放弃。
 - Tine 内核支持 `hold_saves` 时，插件可在用户手动保存前保持自动保存，避免后台防抖保存与 Save Control 版本语义冲突；停止保持或显式保存后恢复自动保存。
 - 内核写盘后需要通过文件保存事件、时间戳回声窗口和哈希 LRU 避免重复版本和重复刷新。
+- Tine 保存不得因 iframe 长任务或回环网络抖动长时间卡住：`host.wait`/`host.owed`/`host.saveNow` 等可重入 RPC 遇 `Failed to fetch`、`ERR_CONNECTION_TIMED_OUT`、`ERR_NO_BUFFER_SPACE`、Socket 等瞬态网络错误时按退避重试；`document.flush` 最多等待前端 1.5s，超时后直接调用 `host.saveNow` 落盘并轮询 `host.owed` 直到清空，前端 flush 完成后仅刷新 dirty 状态，不阻塞当前保存。
+- 仅阅读/滚动/切换软件不得把未修改页面标记为 dirty：Obsidian 嵌入模式（`?host=obsidian`）下跳过 Tine `scrollMemory.ts` 把 `tine.scroll` 写入笔记，只有真实内容编辑或显式保存才写入/标脏。
 - 已知收尾项：Tine 保存对接、修改态、`Ctrl+S`、切换/关闭拦截与 Save Control 快照的完整回归仍需按任务 `#112` / `#113` 验收；不能仅以内核 smoke test 代替真实编辑器验证。
 
-**代表性提交**：`d8f1b9977`、`44b6cc7c3`、`44b6cc7c3` 对应的 `host.hold` 能力、`603caddcf` 前后的 Tine 集成。
+**代表性提交**：`d8f1b9977`、`44b6cc7c3`、`4fc5d7a4d`、`603caddcf` 前后的 Tine 集成；Tine fork `8a3475c`（`host.hold` 能力与嵌入模式跳过滚动记忆写入）。
 
 ---
 
@@ -325,14 +331,16 @@
 ### REQ-TINE-01 Tine 嵌入与链接文件
 
 - Tine Outline Editor 作为 Obsidian 内自定义视图运行，支持页面打开、编辑、属性面板、标签页、后退/前进和资源路径解析。
-- Tine 中的相对图片、附件和资源路径应按当前页面相对位置解析，不能错误地按 Vault 根目录解析。
+- Tine 中的相对图片、附件和资源路径应按所属页面目录解析，不能错误地按 Vault 根目录解析：`./`、`../`、`/root`（图根/Vault 根）与 `assets/...` 均按页面相对语义解析；缺失资源给出可定位的 `Asset not found: <path>` 错误，不能静默丢图。
 - `.tinelink` 是块链接文件：记录目标页面、块位置、属性和打开方式；支持资源管理器双击、虚拟树打开、跨块定位、高亮和失效提示。
+- 虚拟文档树中 `.tinelink` 必须显示专属图标；右键“打开方式”提供 Obsidian 内置 Monaco 代码编辑器，并保留 VS Code、PyCharm、系统应用和自定义应用入口。
 - 跨块定位需要等待目标页面就位，再按命中行或块 ID 滚动并高亮；超长块应按命中行对齐。
 - 链接窗口支持复制绝对路径、新建笔记并复制链接文件、全局热键和托盘入口。
-- Tine 标签页切换不得白屏闪烁，不得让旧标签页的异步渲染抢占共享编辑器；重复标签页需要去重。
+- Tine 标签页切换不得白屏闪烁：新路由加载期间保留上一个已加载页面，不卸载旧页面改显全屏“正在加载页面”；首次加载、切图/换图或加载失败仍显示对应加载/错误态。不得让旧标签页的异步渲染抢占共享编辑器；重复标签页需要去重。
+- Tine 标签页图标必须保持视图原生 `getIcon()`（通常为 `list-tree`），Material Icon Theme 与虚拟树 `tabIcon` 不得按 `leaf.view.file` 把 `tine-outline-editor-view` 误贴成 Markdown/主题图标；已误贴时保留/还原原生图标并清除候选标记，反复切换标签图标不得跳变。
 - Tine fork 源码和开发构建产物位于 `E:\HOME\Code\tine`；主仓只保留插件模块、宿主桥接和必要构建脚本，避免把嵌套 Git、`node_modules`、`target/`、`dist/` 提交进主仓。
 
-**代表性提交**：`3126872c8`、`61671ff64`、`262c6ea81`、`b5ed3f937`、`46fba6f46`、`46fba6f46`、`99e8373a8`、`177bd00e7`、`b1d4270b3`、`4adcee447`。
+**代表性提交**：`3126872c8`、`5930b2ddc`、`603caddcf`、`61671ff64`、`262c6ea81`、`b5ed3f937`、`46fba6f46`、`99e8373a8`、`177bd00e7`、`b1d4270b3`、`4adcee447`；Tine fork `bd5b262`。
 
 ### REQ-TINE-03 页面属性格式
 
@@ -348,7 +356,10 @@
 
 ### REQ-INDEX-01 常驻索引 Kernel
 
-- 统一索引由 `tine-kernel.exe` 提供本地 HTTP RPC + SSE 服务，使用 SQLite 存储文件属性、FTS、Dataview 读面和块索引。
+- 统一索引由 `tine-kernel.exe --index --http` 提供本地 HTTP RPC + SSE 服务，使用同一个 SQLite 存储文件属性、FTS、Dataview 读面和块索引；2026-12-08 已完成 Rust 迁移，`MyKernel.cjs` 及旧 `--stdio` 内核已从构建、部署、客户端和运行路径删除。
+- Rust 内核独占统一索引读面/写面：SQLite 表包括 `files`、`blocks`、`blocks_fts`、`props`、`tags`、`links`、`refs`、`page_props`、`eff_refs`、`cards`、`supertags`、`ext_files`、`ext_fts`、`file_props`、`dv_pages`；解析器 `markdown_facts.rs` 负责 Logseq outline、属性/frontmatter、code fence、math、tag、wiki/Markdown 链接、HTML `src/href`、`((uuid))`、`#card`、Canvas；写入含 `sync/rebuild/turbo/upsert/delete/setExt/extSearch/setConfig/vacuum`，读写连接分离。
+- Dataview 主路径由 Rust 原生复刻 `CachedMetadata + parsePage`，随主索引同事务写 `dv_pages`（`DV_PARSE_VERSION = "0.5.70"`）；文件属性走 `file_props` 权威表；ext 域按 mtime/size 写 `ext_files/ext_fts` 并支持 30 分钟周期重扫与热切换。
+- Tine 的 `WholeGraph`、`PageHost`、全部 `/api/tine.*` op 与事件 SSE 也在同一索引内核进程内，不再启动第二个 Tine 内核；托盘动作直接调用进程内 `IndexWriter`。
 - Kernel 仅绑定 `127.0.0.1`，使用随机端口、discovery 文件和 token 认证；discovery 文件按 Vault 和数据库路径生成唯一 slug。
 - 客户端启动时先探活，存活则复用，失效才重新拉起；插件卸载或 Obsidian 退出时默认只断开 SSE，不强制杀掉常驻 Kernel。
 - 无 SSE 客户端、无请求且无写入任务超过空闲时间后，Kernel 可自动退出；部署后若 discovery 带 `stopping:true`，需要重载或重启 Obsidian 才能恢复自动拉起。
@@ -357,12 +368,24 @@
 
 **设计文档**：`docs/kernel-separation-design.md`、`docs/kernel-rust-migration.md`、`docs/unified-index-design.md`。
 
+### REQ-INDEX-02 索引覆盖边界与“全部进内核”评估
+
+- **已在内核的权威内容索引**：统一块/文件/标签/链接/属性/FTS、`file_props`、Dataview `dv_pages`、ext 文件索引与 Tine 图/PageHost；Omnisearch 默认 `useIndexDaemon: true` 时只查内核，不在渲染进程维护 `minisearch`/`documents`。
+- **仍在内核外的辅助索引/缓存**：
+  - Dataview 在桌面内核不可达或移动端环境回落到上游 worker 解析 + IndexedDB 缓存；
+  - Omnisearch 在关闭 daemon 的兼容模式构建本地 MiniSearch + Dexie/IndexedDB；统一模式下 daemon 不在时不会悄悄重建本地索引；
+  - AI 图片分析仍使用图片旁 `*_index.json` sidecar，由渲染端 `getAllIndexEntries()` 读取并参与搜索；
+  - Text Extractor 的 `.text-extractor.json` 文件级提取缓存尚未进内核；
+  - Frontmatter Markdown Links 等模块仍有自己的文件链接缓存；
+  - Easy Sync 同步状态、external-rename inode 映射、分词 WASM 缓存、Excalidraw 图片缓存等属于模块运行态/资源缓存，不是内容索引。
+- **可行性结论**：桌面端可以把内容类索引（AI 图片索引、Text Extractor 文本、Frontmatter Markdown Links）迁入内核表 + FTS/专用 op，并移除 Omnisearch/MiniSearch 与 Dataview 的桌面回落；但同步状态/UI 缓存不建议强行进内核（增加耦合、RPC 与故障面，无检索收益）。移动端 Obsidian 插件无法加载原生内核，删掉回落会导致移动端不可用，除非改为连接桌面远程内核或另做内嵌内核的独立 App。当前仅完成盘点与方案评估，未实施，见 `TODO-INDEX-MIGRATE`、`TODO-MOBILE-KERNEL`。
+
 ### REQ-SEARCH-01 统一搜索与查询
 
 - 统一搜索支持文件名、可读文本、标签、属性、块内容和附件文本提取结果，并按路径权重、修改时间和匹配类型排序。
 - Omnisearch、Dataview、Super Useful SQL、文件属性和索引 Kernel 的查询结果应尽量复用同一套文件事实和缓存，避免重复解析。
-- 搜索结果支持跳转到文件、行号、块或属性；搜索索引损坏、Kernel 未启动或 FTS 不可用时应降级到内存/JSON 搜索并给出状态。
-- 大库首次索引、重建和大文件提取不得阻塞输入；任务进度可取消。
+- 搜索结果支持跳转到文件、行号、块或属性；内核不可用时，Dataview/Omnisearch 仅按其明确回落策略工作（Dataview worker/IndexedDB、非统一模式本地 MiniSearch），桌面默认统一模式不得静默构建第二套索引，应显示错误/空结果状态。
+- 大库首次索引、重建和大文件读取不得阻塞输入；任务进度可取消。
 
 ### REQ-EDITOR-01 Monaco 与代码文件
 
@@ -442,6 +465,13 @@
 
 因此，自研聚合模块应优先把业务逻辑与 Obsidian API 解耦到内部适配器；只有在明确需要复用某个第三方插件时，才按插件逐个适配，不承诺通用兼容宿主。
 
+### 13.4 移动端内核形态与能力边界
+
+- **本插件（Obsidian 社区插件）**：`tine-kernel.exe` 仅桌面端可由 Node 子进程拉起并经 `127.0.0.1` HTTP/SSE 通信；`tine-outline-editor` 模块 `isDesktopOnly: true`，移动端直接跳过整个 Tine 模块。Obsidian 移动端社区插件不能加载原生二进制，无法内嵌 Rust 内核；把内核做成独立 App 也不能稳定解决 iOS 后台/跨 App 服务限制和 Android 权限/保活问题。
+- **原生 Tine 移动端**：Tauri 2 应用，`tine-core`/`tine-store` 以 `staticlib/cdylib` 编入 iOS/Android App，Rust 后端与前端在同一 App 进程内通过 Tauri IPC 通信，不是独立 exe，也没有本地 HTTP 常驻内核；`lsdoc-wasm` 仅用于前端解析渲染，不是存储/索引内核。
+- **思源移动端**：Go Kernel 经 gomobile 打成 AAR/XCFramework 编入 APK/IPA，在 App 进程内运行，但仍启动本地 HTTP 服务（`127.0.0.1`）供 WebView/局域网伺服访问；桌面端则是 Electron + 独立 `SiYuan-Kernel` 子进程。与原生 Tine 的共同点是移动端内嵌原生核心，差别是 Tauri IPC 进程内调用 vs Go 本地 HTTP B/S 层。
+- **结论**：桌面端继续采用外挂 Rust 内核；移动端只能保留 JS 回落、按需连接桌面内核（尚未实现），或另做内嵌 Rust 内核的独立 App / Fork Obsidian；不能通过“把内核编译成移动 App”直接解决官方 Obsidian 插件移动端问题。
+
 ---
 
 ## 14. 交付、测试与文档维护
@@ -503,6 +533,8 @@
 | TODO-TINE-TITLE | `kernelGraph=true` 时 YAML `title:` 与 Tine `title::` 页面身份冲突 | 已知边界 | 统一页面身份解析，避免重命名、属性保存和双链指向不一致 |
 | TODO-CROSS-MOUNT | 跨挂载父级关系/parent mount | 设计级待用户拍板 | 明确多挂载副本的父级、属性、同步和删除语义后再实现 |
 | TODO-MOBILE-FULL | 移动端完整包各模块真机验证 | 已支持构建，未逐模块真机验收 | 桌面专属模块正确隐藏，移动端同步、树、编辑器和保存链路通过真机测试 |
+| TODO-INDEX-MIGRATE | 将剩余辅助内容索引迁入 Rust 内核（AI 图片索引、Text Extractor、Frontmatter Markdown Links）并清理 Omnisearch/Dataview 桌面回落 | 仅完成盘点与可行性评估，未实施 | 桌面端搜索/索引统一走内核；不迁移 EasySync/UI 状态缓存；移动端明确降级或远程内核策略 |
+| TODO-MOBILE-KERNEL | Obsidian 移动端接入原生内核 | 不可由社区插件实现；远程桌面内核/独立 App 方案未拍板未实现 | 不将 exe/原生库塞进移动插件；明确移动端是保留 JS 回落、连接桌面内核还是独立 App |
 | TODO-CDP-UI | 当前运行的 Obsidian 未开启 CDP 调试端口时，无法脚本自动验证菜单/弹窗 | 环境限制 | 需要自动化 UI 验证时，以调试端口重启独立测试实例；不得影响用户当前实例 |
 
 ---
@@ -513,6 +545,11 @@
 | --- | --- | --- |
 | 2026-12-20 | `49c6f4bd3` | 手机开启热点时，桌面端可自动发现并连接手机 |
 | 2026-12-17 | `4adcee447`、`b1d4270b3` | Tine fork 与开发构建产物迁移到 `E:\HOME\Code\tine`，主仓保留插件桥接 |
+| 2026-12-16 | `3126872c8`、`5930b2ddc` | Tine 相对路径资源解析覆盖 `./`、`../`、`/root` 与 `assets/`，缺失资源错误可定位 |
+| 2026-12-16 | `44b6cc7c3` | Tine 内核 RPC 保活、瞬态网络重试与 `document.flush` 超时直写，修复保存慢/超时 |
+| 2026-12-16 | `4fc5d7a4d`（fork `8a3475c`） | Obsidian 嵌入模式滚动记忆不写笔记，切换软件/滚动不再产生脏标记 |
+| 2026-12-16 | `ce4de6477` | 修复自绘窗口拖动时变小（原生移动助手编码修复，`SWP_NOSIZE` 保持尺寸） |
+| 2026-12-16 | `eca0e7bd8` | Life HOME 新增“最近文件”区块与切回自动刷新 |
 | 2026-12-16 | `6dc9c5d99` | 加宽 Git 历史弹窗外层，修复 VS Code 差异按钮被裁切 |
 | 2026-12-16 | `3a8504f3b` | Git 历史每条提交行内显示“用 VSCode 打开差异” |
 | 2026-12-16 | `a70fa8971` | 右键“打开方式”新增 VS Code、PyCharm |
@@ -524,7 +561,7 @@
 | 2026-12-16 | `27c984bf6`、`78e814fd6`、`263708841` | 外部存储根和运行时状态按 Vault 隔离 |
 | 2026-12-16 | `9c37b4c63` | 清理不可达手动 LAN 对端并静默重复连接错误 |
 | 2026-12-16 | `aa213055c` | PDF++ 更新检查 403 错误静默降级 |
-| 2026-12-16 | `b5ed3f937`、`61671ff64`、`262c6ea81` | Tine 标签切换白屏、异步抢占和链接后退历史修复 |
+| 2026-12-16 | `b5ed3f937`、`61671ff64`、`262c6ea81` | Tine 标签切换白屏、异步抢占、原生标签图标跳变和链接后退历史修复 |
 | 2026-12-15 | `d8f1b9977` | Tine 保存对接 Save Control，支持手动保存保持与内存/性能优化 |
 | 2026-12-15 | `f06a760a6`、`1feaa1109` | LAN Sync 面板改标签页，完善实时同步、加密传输、冲突和日志 |
 | 2026-12-15 | `955306af3` | 新增语音朗读模块，合并 Edge/系统语音与 AI 摘要 |
@@ -620,11 +657,12 @@
   - 菜单「最小化」：`ShowWindow(SW_MINIMIZE)`；
   - 菜单「关闭」：`PostMessage(WM_CLOSE)`。
 - 原生操作只对主窗口 `id=1` 生效；设置页、新窗口等弹窗完全不接管。原生系统菜单弹窗仍只在主窗口顶栏空白区关闭，自绘菜单保留；拖动全程窗口宽高不得漂移，松手后不再用 Electron `setBounds` 补尺寸；双击第一下零位移不启动原生拖动。
+- 修复按住标题栏稍微拖动窗口就变小：原生移动助手脚本改为纯 ASCII 并写 UTF-8 BOM，避免 Windows PowerShell 5.1 按 ANSI 读取无 BOM 中文注释吞掉 `$flags` 行、导致 `SetWindowPos` 收到 flags=0 按传入宽高改尺寸；所有移动分支始终带 `SWP_NOSIZE`，拖动过程与松手后窗口宽高不变。
 - 标签标题不接管拖窗：保持 Obsidian 原生点击切标签、拖动排序行为，设置页「最大化时按住标签标题也可拖」的说明一并回退。
 
 **边界（用户明确撤销，不作为需求）**：整条顶栏高度内任意空白兜底拖窗（`7e8a9adc3`）、最大化时标签标题也可拖动窗口（`abdc498a4`，已由 `552404548` 撤销）。
 
-**代表性提交**：`9bac98315`、`ad5da92f6`、`df6e9456b`。
+**代表性提交**：`9bac98315`、`ad5da92f6`、`df6e9456b`、`ce4de6477`。
 
 ### REQ-VTREE-04 虚拟文档树：新建聚焦、添加附加文件、合并挂载
 
@@ -911,7 +949,52 @@
 
 ---
 
-## 18. 文档维护规则
+## 18. 2026-12-16 – 2026-12-28 会话需求与架构决策增补
+
+> 本章依据 2026-12-16 至 2026-12-28 会话历史对话（用户请求、修复验证与架构问答）整理，对应前文需求编号；讨论中未实施的方案仅记录于第 15 章遗留待办。
+
+### REQ-HOME-01 HOME 最近文件区块
+
+**需求**
+
+- Life 管理的 HOME 区块注册表新增 `recentFiles`（“最近文件”），默认排在“今日库变化”之后、“库记录”之前。
+- 旧配置的区段顺序清洗/补齐时，缺失的新区块插入其默认相邻区段旁，保留已有区块的相对顺序，不把新块追加到页面末尾。
+- 列表优先读取 md-editor 持久化的最近使用列表（与侧栏最近面板同源，重启后保留）；md-editor 不可用或列表为空时回落到 `workspace.getLastOpenFiles()`；只显示当前仍在库内的文件，点击打开，悬停显示完整路径。
+- 提供“刷新”按钮；切换回 HOME 或触发 `file-open` 后延迟 80ms 刷新可见 HOME，确保最近列表拿到最新数据。
+
+**代表性提交**：`eca0e7bd8`。
+
+### REQ-TINE-01/02（补充）资源路径、标签图标与保存稳定性
+
+- 相对资源解析补充：`assets/` 与 `./`、`../`、`/root` 一样按所属页面目录解析；虚拟树 `.tinelink` 专属图标与 Obsidian 内置 Monaco 打开入口已落地（`3126872c8`、`5930b2ddc`、`603caddcf`）。
+- 标签页切换：新路由加载期间保留旧页面避免白屏；Tine 标签图标保持原生 `list-tree`，不被 Material Icon Theme / virtual-tree `tabIcon` 误贴成 Markdown 图标（`b5ed3f937`，fork `bd5b262`）。
+- 保存：回环 HTTP 瞬态错误退避重试；`document.flush` 最长等待前端 1.5s，超时后直接 `host.saveNow` 落盘并轮询 `host.owed`，避免保存慢/`tine.host.wait` 超时（`44b6cc7c3`）；Obsidian 嵌入模式滚动记忆不写 `tine.scroll`，切换软件/滚动不产生脏标记（`4fc5d7a4d`，fork `8a3475c`）。
+
+### REQ-HOST-02（补充）库外存储根一次配置与 Runtime 清理
+
+- 总设置 `externalStorageRoot` 默认 `E:\HOME\Runtime`，只需配置一次；所有库外模块统一落盘 `<根>\<库名>\<功能目录>`（`save-control-versions`、`unified-index`、`.lan-vault-sync`、`.vt`、`extensions`、`scrolling` 等），模块自身库外路径覆盖同样追加库名。
+- 清理 `E:\HOME\Runtime` 根目录遗留的散落单文件，并将旧共享目录迁移到 `<库名>` 子目录或兼容读取（`27c984bf6`、`263708841`、`bec92cd3f`、`fc6b01a90`、`de98347f8`）。
+
+### REQ-WINDOW-01（补充）拖动窗口不改变窗口尺寸
+
+- 修复按住标题栏稍微拖动窗口就变小：原生移动助手脚本在 Windows PowerShell 5.1 下因无 BOM 中文注释吞掉 `$flags` 行，导致 `SetWindowPos` 用 flags=0 按传入宽高改尺寸；脚本改为纯 ASCII + UTF-8 BOM，移动分支始终带 `SWP_NOSIZE`，拖动过程与松手后窗口宽高不变（`ce4de6477`）。
+
+### REQ-INDEX-01/02（补充）索引全量进内核的范围与边界
+
+- 统一索引已由 `tine-kernel.exe --index --http` 独占，`MyKernel.cjs` 已删除；Dataview `dv_pages`、`file_props`、ext 域与 Tine `WholeGraph`/`PageHost` 均在同一 Rust 内核进程内。
+- 仍在内核外的为兼容回落与辅助缓存：Dataview worker/IndexedDB、Omnisearch 非统一模式 MiniSearch/Dexie、AI 图片分析 `*_index.json`、Text Extractor `.text-extractor.json`、Frontmatter Markdown Links 缓存及同步/UI 状态缓存。
+- 全部内容索引进内核在桌面端可行，但移动端 Obsidian 社区插件不能加载原生内核；执行策略见 `TODO-INDEX-MIGRATE` / `TODO-MOBILE-KERNEL`，未拍板前不实施。
+
+### REQ-ARCH-02 移动端内核形态与能力边界
+
+- **Obsidian 插件移动端**：`tine-outline-editor` 标记 `isDesktopOnly: true`，移动端跳过整个 Tine 模块；社区插件不能加载原生二进制，也没有 `tine-kernel.exe`；移动端仅保留 Dataview/Omnisearch 等 JS 回落。
+- **原生 Tine 移动端**：Tauri 2，Rust `tine-core`/`tine-store` 以 `staticlib/cdylib` 编入 iOS/Android App，通过 Tauri IPC 在 App 进程内运行，不是独立 exe，也没有本地 HTTP 常驻内核；`lsdoc-wasm` 只做前端解析渲染。
+- **思源移动端**：Go Kernel 经 gomobile 打成 AAR/XCFramework 编入 APK/IPA，在 App 进程内运行，但仍启动本地 HTTP 服务供 WebView/局域网伺服访问；桌面端是 Electron + 独立 `SiYuan-Kernel` 子进程。与原生 Tine 的共同点是移动端内嵌原生核心，差别是 Tauri IPC 直连 vs Go 本地 HTTP B/S 层。
+- **结论**：桌面端继续外挂 Rust 内核；移动端要离线全内核只能另做内嵌 Rust 内核的独立 App 或 Fork Obsidian；仅把内核做成独立 App 供 Obsidian 连接不足以在 iOS/Android 上稳定解决后台/跨 App/权限问题；远程连接桌面内核是备选方向但尚未实现。
+
+---
+
+## 19. 文档维护规则
 
 1. 新增用户可见功能时，在对应需求编号下补充“需求描述”和“验收要点”，并在变更记录表追加提交。
 2. 修复用户明确反馈的问题时，记录触发条件、根因、修复方式、验证方式和代表性提交，避免后续回退。
