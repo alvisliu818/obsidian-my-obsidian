@@ -1,11 +1,11 @@
 # obsidian-my-obsidian 需求文档
 
 > **适用仓库**：`E:\HOME\Code\obsidian\obsidian-my-obsidian`
-> **文档基线**：`f135720ef`（2027-01-02 文档提交）；本次增补见第 23 章
+> **文档基线**：`949f73015`（2027-01-02 文档提交）；本次增补见第 24–27 章
 > **记录日期**：2027-01-02
-> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）；2026-11-30 面包屑/查找条与 EasySync 设置页布局会话（见第 17 章末补记）；2026-11-24 会话历史对话（见第 20 章增补）；2026-10-29 会话历史对话（见第 6、10 章补记与第 16 章变更记录）；2026-11-27 会话历史对话（见第 21 章补记）；2026-10-21 会话历史对话（见第 22 章补记：ARDH 收编与 Yarn PnP 工程迁移）；2026-10-18 会话历史对话（见第 23 章补记：混合编辑器注释区六项改造与库内外入口合流）
+> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）；2026-11-30 面包屑/查找条与 EasySync 设置页布局会话（见第 17 章末补记）；2026-11-24 会话历史对话（见第 20 章增补）；2026-10-29 会话历史对话（见第 6、10 章补记与第 16 章变更记录）；2026-11-27 会话历史对话（见第 21 章补记）；2026-10-21 会话历史对话（见第 22 章补记：ARDH 收编与 Yarn PnP 工程迁移）；2026-10-18 会话历史对话（见第 23 章补记：混合编辑器注释区六项改造与库内外入口合流）；2026-12-10 会话历史对话（见第 24 章补记：Tine 页面属性 Obsidian 格式的设置开关、落盘格式与 Rust 内核/桌面端读写）；2026-11-23 插件社区/全局代理/设置复制/移动端包会话（见第 25 章补记）；2026-11-29 会话历史对话（正文补充 REQ-SYNC-06、REQ-VTREE-02 与第 16 章变更记录：EasySync 大文件例外、范围白名单例外与虚拟树右键同步到 OneDrive）；2026-11-30 至 2026-12-01 会话历史对话（见第 26 章补记：find-unlinked-files 并入、文件视图活动文件、库记录时间与基线、块索引链接语法与 Canvas）；2026-11-25 会话历史对话（见第 27 章补记：浏览器崩溃修复、虚拟树/编辑器修复与发布会话）
 > **状态**：持续维护。本仓库此前没有独立需求文档，本文件依据历史对话和仓库现状首次建立；后续功能、修复、验收口径和架构决策应同步更新。
-> **本轮增补**：2027-01-02 第三轮，根据 2026-11-27 会话补记第 21 章：虚拟文档树「回收站位置」可配置并对库内删除生效、插件镜像命名与索引直接落位、旧 `.vt` 布局迁移；右键菜单不追光标、滚轮滚动、隐藏滚动条（后于 2026-12-03 提升为宿主「菜单跟随鼠标滚动」，默认关闭即该行为）。同步补充需求总览、变更记录与遗留风险，文档维护规则顺延为第 22 章。此前同轮已补记第 19、20 章，2026-12-28 一轮已补充第 17、18 章及既有章节细节。本轮（第四轮）据 2026-10-21 会话历史对话补记第 22 章：收编 Advanced Rename and Delete Handler v2.3.0 打通 Custom Attachment Location 依赖门禁（ModuleDescriptor manifest 覆盖机制）、上游 git 历史嫁接、Yarn 4 Plug'n'Play 工程迁移（该基线已于 2026-11-24 被 pnpm 取代，历史边界保留）；同步新增 REQ-BUILD-02、补充 REQ-BUILD-01、第 12 章矩阵与第 16 章变更记录，文档维护规则顺延为第 23 章。本轮（第五轮）据 2026-10-29 会话历史对话补记 REQ-UI-02（面包屑下一级 `›` 合一、`hoverDelayMs` 悬浮延时设置）与 REQ-EDITOR-01（代码视图右缘空白带定案——`.view-content` 12px 内边距归零、概览标尺三连关、`monaco.css` 滑块圆角细条、头部「切换为混合模式」按钮移除）及第 16 章变更记录（`69d847ccb`、`393edc601`）。本轮（第六轮）据 2026-10-18 会话历史对话新增第 23 章补记：REQ-EDITOR-01（补充）混合代码编辑器注释区六项体验改造（`d0143533`）与库内外代码文件入口合流（`e9340622`）；同步 REQ-EDITOR-01 正文补混合模式默认行为一句、第 16 章变更记录两行，文档维护规则顺延为第 24 章。
+> **本轮增补**：2027-01-02 第三轮，根据 2026-11-27 会话补记第 21 章：虚拟文档树「回收站位置」可配置并对库内删除生效、插件镜像命名与索引直接落位、旧 `.vt` 布局迁移；右键菜单不追光标、滚轮滚动、隐藏滚动条（后于 2026-12-03 提升为宿主「菜单跟随鼠标滚动」，默认关闭即该行为）。同步补充需求总览、变更记录与遗留风险，文档维护规则顺延为第 22 章。此前同轮已补记第 19、20 章，2026-12-28 一轮已补充第 17、18 章及既有章节细节。本轮（第四轮）据 2026-10-21 会话历史对话补记第 22 章：收编 Advanced Rename and Delete Handler v2.3.0 打通 Custom Attachment Location 依赖门禁（ModuleDescriptor manifest 覆盖机制）、上游 git 历史嫁接、Yarn 4 Plug'n'Play 工程迁移（该基线已于 2026-11-24 被 pnpm 取代，历史边界保留）；同步新增 REQ-BUILD-02、补充 REQ-BUILD-01、第 12 章矩阵与第 16 章变更记录，文档维护规则顺延为第 23 章。本轮（第五轮）据 2026-10-29 会话历史对话补记 REQ-UI-02（面包屑下一级 `›` 合一、`hoverDelayMs` 悬浮延时设置）与 REQ-EDITOR-01（代码视图右缘空白带定案——`.view-content` 12px 内边距归零、概览标尺三连关、`monaco.css` 滑块圆角细条、头部「切换为混合模式」按钮移除）及第 16 章变更记录（`69d847ccb`、`393edc601`）。本轮（第六轮）据 2026-10-18 会话历史对话新增第 23 章补记：REQ-EDITOR-01（补充）混合代码编辑器注释区六项体验改造（`d0143533`）与库内外代码文件入口合流（`e9340622`）；同步 REQ-EDITOR-01 正文补混合模式默认行为一句、第 16 章变更记录两行。本轮（第七轮）据 2026-11-23 插件社区/全局代理/设置复制/移动端包会话新增第 24 章补记：REQ-COMMUNITY-02 插件社区模块（克隆/模板复制/详情可选中、数据片迁移）、REQ-UI-07 设置页文字可选中复制、REQ-HOST-06 全局代理与 hostServices 注入、REQ-BUILD-01（补充）pnpm 全量构建复核、REQ-HOST-04（补充）移动端专用包与桌面模块跳过、REQ-DELIVERY-06 v0.2.11 发布与主库部署；同步需求总览、第 16 章变更记录与第 15 章待办，文档维护规则顺延为第 25 章。本轮（第八轮）据 2026-11-29 会话历史对话新增第 25 章补记：REQ-SYNC-06 EasySync 大文件例外与范围白名单例外（大文件例外支持纯路径/正则模式并同时约束本地上传与云端下载；范围白名单例外命中即放行，并最终统一为同时越过范围过滤与大小闸门），以及 REQ-VTREE-02（补充）虚拟树文件/文件夹右键「同步到 OneDrive」/「已同步 OneDrive」；同步 REQ-SYNC-03、第 4 章、需求总览、第 16 章变更记录与第 15 章待办，文档维护规则顺延为第 26 章。本轮（第九轮）据 2026-11-30 至 2026-12-01 会话历史对话新增第 26 章补记：REQ-VIEW-01 自定义文件视图继承 `FileView` 并暴露活动文件（图片/视频/Office/代码/Notebook；重叠 external mount 的 abs 反查库内 TFile）、REQ-LIFE-03 库记录本地时间显示与今日基线保护、REQ-INDEX-03 块索引补齐 Markdown 图片/引用式/HTML/含空格路径与 `.canvas` 解析及反链面板合并、REQ-UNLINK-01（补充）find-unlinked-files 模块并入；同步需求总览、第 16 章变更记录，文档维护规则顺延为第 28 章。
 
 ---
 
@@ -40,7 +40,7 @@
 | REQ-HOST-01 | 聚合宿主 | 单 manifest、启动壳、bundle 懒加载、模块开关与设置迁移 |
 | REQ-HOST-02 | 配置与运行态 | 设置原子写入、损坏恢复、按 Vault 隔离运行时目录和外部存储 |
 | REQ-HOST-03 | 启动与内存 | 减少启动阻塞、空闲释放编辑器/iframe、Kernel 按需启动 |
-| REQ-HOST-04 | 移动端 | 支持精简包与完整包构建，桌面专属能力运行时跳过或隐藏 |
+| REQ-HOST-04 | 移动端 | 支持精简包与完整包构建，桌面专属能力运行时跳过或隐藏；独立移动端专用包 `vX.Y.Z-mobile`（`isDesktopOnly:false`） |
 | REQ-VTREE-01 | 虚拟文档树 | 文件/文件夹/外部挂载浏览、展开状态、当前文件高亮、最近使用和工具栏 |
 | REQ-VTREE-02 | 虚拟文档树 | 隐藏/例外规则、聚集视图、标签属性、原生文件菜单和同步入口 |
 | REQ-VTREE-03 | 虚拟文档树 | `.tinelink` 专属图标、Tine 链接新建、Monaco/外部 IDE 打开 |
@@ -55,10 +55,12 @@
 | REQ-SYNC-03 | 云盘与对象存储 | EasySync OneDrive、Sync Engine、S3/R2/MinIO/WebDAV/GDrive/Dropbox 等能力共存；库外同步根总开关/范围/移动端映射与设置页整块布局 |
 | REQ-SYNC-04 | EasySync 协议迁移 | V2/V3 世代协议：迁移审阅只用 v3 加入，v2 仅作前驱字节证据；v2 scope 过期不再阻塞、不再清审阅 |
 | REQ-SYNC-05 | EasySync 计划审阅 | 重新暂存的 V2 激活审阅必定弹「同步计划已更新」，不被「计划未变」去重吞掉 |
+| REQ-SYNC-06 | EasySync 范围与大小例外 | 大文件例外支持路径/正则模式；范围白名单例外命中即越过范围过滤与大小闸门；右键菜单只写范围白名单例外 |
 | REQ-TINE-01 | Tine 嵌入 | Tine 大纲编辑器、Kernel RPC、块链接、页面属性 YAML、资源路径、标签图标和后退历史 |
 | REQ-TINE-02 | Tine 保存 | Ctrl+S、修改态、慢保存直写与超时重试、滚动不标脏、手动保存保持、Save Control 对接和切换前保存 |
 | REQ-INDEX-01 | 统一索引 | Rust 常驻 Kernel、HTTP RPC/SSE、SQLite FTS/Dataview/ext、惰性队列、索引面板和右键重建 |
 | REQ-INDEX-02 | 索引边界 | 统一索引进 Rust Kernel 后的覆盖范围、渲染端/移动端回落与辅助索引缓存边界 |
+| REQ-INDEX-03 | 块索引 | Markdown 图片/引用式/HTML/含空格路径解析、`.canvas` 节点入索引、反链面板异步块级查询与 metadataCache 文件级合并 |
 | REQ-SEARCH-01 | 搜索与查询 | 统一搜索、Omnisearch、Dataview、SQL/属性查询和索引结果融合 |
 | REQ-SEARCH-02 | 图片 AI 索引 | 索引 sidecar 与图片同目录、`{名}_{扩展名}_index.json`、按索引内容反查图片、旧命名迁移与统一索引桥修复 |
 | REQ-EDITOR-01 | 编辑器 | Monaco 代码视图、代码链接、外部代码打开、滚动条样式和编辑器扩展；代码视图右缘贴边无空白带（内边距归零/概览标尺关/滑块细条），头部混合模式切换按钮移除；混合模式注释区六项体验（类思源注释区、无圆点、背景对齐、`#` 不渲染标题、动态行号、加/删标记重切分），库内外代码文件入口合流 |
@@ -68,6 +70,7 @@
 | REQ-HOME-01 | HOME | 最近文件区块、默认排序、库内过滤与切回自动刷新 |
 | REQ-DELIVERY-01 | 交付验证 | 类型检查、构建、独立测试库/虚拟桌面验证、主库部署、提交推送和文档更新 |
 | REQ-UNLINK-01 | 未引用文件 | 虚拟树右键未引用文件面板、预览与多选删除、库外链接索引与查找范围 |
+| REQ-VIEW-01 | 文件视图 | 图片/视频/Office/代码/Notebook 自定义视图继承 `FileView`、同步活动文件；重叠挂载 abs 反查库内 TFile |
 | REQ-ATTACH-01 | 按文件夹附件 | 按文件夹存放附件规则、优先级、相对链接与转换命令 |
 | REQ-ATTACH-02 | 附件管理器 | 侧车元数据笔记、PDF/图片元数据、回填、未链接扫描、导入与 Bases |
 | REQ-WINDOW-01 | 原生窗口框架 | 自绘标题栏右键拖窗、最大化拖动还原、原生窗口操作与窗口尺寸稳定 |
@@ -77,8 +80,10 @@
 | REQ-NEWTAB-01 | 新标签页 | 搜索索引、固定/收藏、条目排序、右键菜单、网页搜索、图标一致与全宽布局 |
 | REQ-UI-05 | 侧栏滚动 | 点击侧栏图标冻结滚动、Ribbon 跟随鼠标滚动全局开关、菜单跟随鼠标滚动（默认关：不追光标/滚轮/无滚动条） |
 | REQ-UI-06 | 侧栏图标 | EasySync 云图标点击回执（面板已开时描边脉冲），冷启动点击不丢失 |
+| REQ-UI-07 | 设置页文字 | 设置页宿主页/模块二级页/搜索结果文字可选中复制，按钮保持不可选 |
 | REQ-LIFE-01 | Life | 习惯系统、全日历、记账、倒数日、世界时钟、任务收件箱、库记录拆分 |
 | REQ-LIFE-02 | HOME 大日历 | 日期可点击切换、月导航、按日展示新增/修改文件与显示开关 |
+| REQ-LIFE-03 | 库记录 | `at` 按本地时区显示 HH:mm；主快照缺失时回退今日基线不重置；刷新占位视图守卫 |
 | REQ-EDITOR-02 | 原生编辑器增强 | 引述块渲染（表格/标题/代码块/折叠）、Live Preview 代码块折叠、collapsed:: 懒折叠、大纲代码块紧凑与缩进 |
 | REQ-EDITOR-03 | CSS 片段与 MyST | CSS 片段右键编辑、MyST 渲染、drawio 原生嵌入路由 |
 | REQ-MSG-02 | 消息与任务提醒 | Obsidian 消息中心、任务提醒双通道、红点与提醒修复 |
@@ -88,8 +93,10 @@
 | REQ-SHELL-01 | Shell Commands | 脚本命令菜单、扩展名过滤、CMD 输出 GBK 解码、docx 内嵌提取脚本 |
 | REQ-WORD2MD-01 | word2md 服务 | Word→Markdown 转换服务（文档型 + Tine 大纲、公式、PPT 页面、嵌入提取） |
 | REQ-COMMUNITY-01 | 社区插件市场 | 市场页性能、已合并徽标与样式、描述重复修复 |
+| REQ-COMMUNITY-02 | 插件社区 | plugin-market 抽为 plugin-community 模块；GitHub 链接旁「克隆/复制模板」、详情信息区文字可选中、评价数据片迁移 |
 | REQ-STARTUP-01 | 启动与视图 | 延迟模块启动、鬼图标修复、视图类型去 `my-` 前缀、延迟视图不阻塞打开 |
 | REQ-HOST-05 | 模块收编 | 上游插件并入宿主模块的统一规范、清单与适配边界 |
+| REQ-HOST-06 | 全局代理 | 宿主 `proxy` 设置、`hostServices.getProxy()` 实时注入、插件社区克隆按仓库注入 git 代理 |
 | REQ-EMBED-01 | sync 嵌入 | 独立插件并入宿主模块、CJS 模块声明、`activeLeaf` 补丁描述符兼容 |
 | REQ-EMBED-02 | sync 嵌入 | 代码围栏内嵌入语法保留、源笔记以原生 Markdown 视图打开 |
 | REQ-FILEPROPS-01 | 文件属性 | 文件属性浏览器与 md-editor 生命周期解耦，按需连接索引内核 |
@@ -98,6 +105,9 @@
 | REQ-DELIVERY-05 | 发布记录 | v0.2.19 构建、双库部署、annotated tag 推送；只打 tag 不创建 GitHub Release |
 | REQ-BUILD-01 | 工程基线 | 统一 pnpm、移除根 npm 锁文件/空 `.npmrc`、构建与部署命令改 pnpm |
 | REQ-BUILD-02 | 工程基线（历史） | Yarn 4 Plug'n'Play 迁移：PnP 严格解析、unplug 清单、cm-bundle 类型面、收编 SOP PnP 化；2026-11-24 起被 pnpm 基线取代 |
+| REQ-BROWSER-01 | 内置浏览器 | favicon 宿主侧抓取、DOMContentLoaded 安全补发、bad Mojo 三修（原生清单空 marker / SW 垫片 alarms 门控 / 非法 @match 自动修复）与会话级 nativeId |
+| REQ-VTREE-07 | 虚拟文档树 | 移动端滚动容器自适应与几何归零降级绘制；git 远端挂载深层子目录相对路径累积与链式展开 |
+| REQ-DELIVERY-07 | 发布记录 | v0.2.21 桌面版与 `v0.2.23-mobile-git-save` 移动端组合包发布、双库增量部署与 BRAT 散文件资产 |
 
 ---
 
@@ -148,6 +158,7 @@
 - 移动端虚拟文档树需要能处理 `FileSystemAdapter.getBasePath()` 不可用的场景，不能因活动文件缺少本地绝对路径而白屏。
 - 移动端外部 IDE、本地 Git、PyCharm、VS Code、Docker、本地脚本进程等能力隐藏或给出明确不支持提示。
 - 移动端二进制同步、分块上传/下载和共享目录访问需单独验证，不能只复用桌面端路径。
+- **移动端专用包（2026-11-23 起）**：独立 `vX.Y.Z-mobile` 版本线与 Release 资产，`isDesktopOnly:false`；`bootModule` 在 `Platform.isMobileApp` 下无条件跳过全部 `desktopOnly` 模块（即使桌面同步来的设置把它们置为开启）；发布与 BRAT 安装口径见第 24 章 REQ-HOST-04（补充）。
 
 **代表性提交**：`e89a622a4`、`11be3ab6d`、`8fb105bb1`、`133f04d5a`、`0b36cd98d`、`a1aa2607b`。
 
@@ -176,7 +187,7 @@
 - 支持“聚集”视图：在某个文件或目录上设置运行态聚集目标后，只显示目标所在兄弟组、目标自身和必要祖先链/子树；目标仅保存在运行态，重启清空，可同时设置多个。
 - 标签可作为属性使用：右键可添加标签，树行显示标签；旧 `settings.tags` / `fileTags` 作为读侧兜底和配色表，不强制迁移旧数据。
 - 库内节点右键菜单应接入 Obsidian 原生文件列表菜单，使核心插件和其他插件注册的文件菜单项可见；库外挂载行继续使用受控的 `file-menu` 转发逻辑。
-- 文件/文件夹右键提供 EasySync 同步入口：未同步时可加入同步范围，已同步时显示“已同步 OneDrive”；加入范围时需处理祖先排除目录、路径黑名单和白名单冲突。
+- 文件/文件夹右键提供 EasySync 同步入口：未同步时显示「同步到 OneDrive」，点击只把精确路径写入设备本地「范围白名单例外」（不改动排除文件夹/黑名单/白名单，也不再写大文件例外）；已在同步范围内（含大小闸门）时显示「已同步 OneDrive」并禁用。
 - 虚拟树中的同步状态圆点应只显示一个综合提示，悬浮提示不得与文件名原生 tooltip 重叠。
 
 **代表性提交**：`8efb607c0`、`f2d95d3fe`、`529d8d648`、`9b497f4e3`、`e97bbcdf8`。
@@ -335,7 +346,7 @@
 ### REQ-SYNC-03 云盘与对象存储
 
 - EasySync 继续提供 OneDrive 双向同步、冲突保护、移动端支持、暂停/继续、配额展示、范围配置和设置/插件同步。
-- EasySync 支持库外文件与子目录范围；加入同步时需处理祖先排除、黑名单、白名单和大文件例外。
+- EasySync 支持库外文件与子目录范围；库内路径加入同步统一通过设备本地「范围白名单例外」（`sync-path-scope-exceptions`）实现——命中即同时越过排除文件夹、黑名单、白名单等范围规则与大小闸门，不再通过删除既有排除条目或写大文件例外实现；EasySync 内部路径与 `.obsidian/plugins/` 范围开关不可被例外绕过。
 - EasySync「库外同步根」提供总开关；关闭后所有根暂停参与扫描与计划、云端文件保留。每个根可把同步范围收窄到根内指定文件/子目录，空范围=整根，未选中的云端文件保留。
 - 移动端不扫描设备绝对路径；可把云端 `_external/...` 映射到库内文件夹（默认 `external`）参与双向同步，映射关闭时零动作且不删云端。
 - 设置页「库外同步根」是整块设置行：必须纵向全宽、内容左对齐，分组标题与行标题不重复；不得沿用宿主两栏 `.setting-item`（控件列会把 `.setting-item-info` 压成 0 宽，长说明折成隐形高列，整块贴右）。
@@ -555,12 +566,14 @@
 | TODO-CRDT-MOBILE | 大文本经 CRDT 同步导致手机 OOM 闪退；`260817` 全量同步 | 任务 `#116` 进行中 | 手机端大文件分块/限流、内存峰值可控，全量同步可完成并可恢复 |
 | TODO-TINE-TITLE | `kernelGraph=true` 时 YAML `title:` 与 Tine `title::` 页面身份冲突 | 已知边界 | 统一页面身份解析，避免重命名、属性保存和双链指向不一致 |
 | TODO-CROSS-MOUNT | 跨挂载父级关系/parent mount | 设计级待用户拍板 | 明确多挂载副本的父级、属性、同步和删除语义后再实现 |
-| TODO-MOBILE-FULL | 移动端完整包各模块真机验证 | 已支持构建，未逐模块真机验收 | 桌面专属模块正确隐藏，移动端同步、树、编辑器和保存链路通过真机测试 |
+| TODO-MOBILE-FULL | 移动端完整包各模块真机验证 | `v0.2.11-mobile` 已发布（完整包 + 跳过桌面模块），后续 `MOBILE_BUILD` 精简包见第 17 章；仍未逐模块真机验收 | 桌面专属模块正确隐藏，移动端同步、树、编辑器和保存链路通过真机测试 |
+| TODO-MOBILE-RELEASE | 移动端包是否取消独立 `mobile` 分支 | 用户已提出「只构建不单独开分支」；可行方案已给出（守卫合回 main、`mobile/manifest.json` 随 main、tag 直接打 main commit），未实施；当前 `v0.2.11-mobile` 基于独立 `mobile` 分支 | 后续移动端包发布不再新开分支，且桌面正式版 manifest/main.js 不受影响 |
 | TODO-INDEX-MIGRATE | 将剩余辅助内容索引迁入 Rust 内核（AI 图片索引、Text Extractor、Frontmatter Markdown Links）并清理 Omnisearch/Dataview 桌面回落 | 仅完成盘点与可行性评估，未实施 | 桌面端搜索/索引统一走内核；不迁移 EasySync/UI 状态缓存；移动端明确降级或远程内核策略 |
 | TODO-MOBILE-KERNEL | Obsidian 移动端接入原生内核 | 不可由社区插件实现；远程桌面内核/独立 App 方案未拍板未实现 | 不将 exe/原生库塞进移动插件；明确移动端是保留 JS 回落、连接桌面内核还是独立 App |
 | TODO-CDP-UI | 当前运行的 Obsidian 未开启 CDP 调试端口时，无法脚本自动验证菜单/弹窗 | 环境限制 | 需要自动化 UI 验证时，以调试端口重启独立测试实例；不得影响用户当前实例 |
 | TODO-VTREE-ADAPTER-UPDATE | 库内删除/恢复后依赖未公开 API `app.vault.adapter.update` 触发 Obsidian 索引重扫（Obsidian 不监听文件系统） | 已落地并通过 e2e 验证；未公开 API 可能在 Obsidian 升级后变化，缺失时静默跳过、等重载校正 | 升级 Obsidian 后回归：删除/恢复库内文件应即时反映到文件树、搜索与反链；API 失效时需补公开等价方案或明确提示 |
 | TODO-SRCDOC | 控制台警告 `Blocked script execution in 'about:srcdoc' … the 'allow-scripts' permission is not set.` | 未闭环；用户要求全部回滚，当前不处理 | 见下方“排查结论”；复现时先确认是否为新产生日志，再从备份标签恢复探针定位 |
+| TODO-SCOPE-EXCEPTION-UI | 范围白名单例外目前没有设置页管理列表 | 仅虚拟树右键菜单可写入，诊断报告列出条目；移除需改配置或后续补 UI | 设置页可查看/移除例外，且不改动既有黑/白名单与排除文件夹 |
 
 **TODO-SRCDOC 排查结论（2026-11-22 – 2026-11-23）**
 
@@ -576,6 +589,12 @@
 
 | 日期 | 提交 | 需求/变更 |
 | --- | --- | --- |
+| 2026-11-25 | `f8f7f97d` | 浏览器模块对齐思源崩溃修复：favicon 宿主抓取、DOMContentLoaded 安全补发、bad Mojo 三修、`autoFixScriptMatch` 设置与会话级 nativeId；35 项单测通过 |
+| 2026-11-25 | `12600249`（`v0.2.21`） | 发布 v0.2.21：直连推送 origin main + annotated tag，主库/测试库增量部署 sha256 校验一致 |
+| 2026-11-25 | `6d441f64` | 虚拟树移动端展开文件夹后下方行消失：滚动容器识别不依赖 data-type、几何归零降级绘制前 400 行 |
+| 2026-11-25 | `9d1ba4bc` | 虚拟树 git 远端挂载深层子目录空白：`accumulateGitChildRel` 累积父 rel、异步层链式推进展开 |
+| 2026-11-25 | `7caee430` | 移动端 git-save 组合包恢复 breadcrumb 模块、块编辑器 view-content padding 归零；发布 `v0.2.23-mobile-git-save` prerelease |
+| 2026-11-25 | `c5225c6b` | md-editor 原文保真：`srcLines`/`srcSig` 块级快路径，未编辑块逐字节保留、不动空格与列表标记；1396 测试通过 |
 | 2026-12-20 | `49c6f4bd3` | 手机开启热点时，桌面端可自动发现并连接手机 |
 | 2026-12-17 | `4adcee447`、`b1d4270b3` | Tine fork 与开发构建产物迁移到 `E:\HOME\Code\tine`，主仓保留插件桥接 |
 | 2026-12-16 | `3126872c8`、`5930b2ddc` | Tine 相对路径资源解析覆盖 `./`、`../`、`/root` 与 `assets/`，缺失资源错误可定位 |
@@ -608,6 +627,7 @@
 | 2026-12-13 | `2811cc4d2` | Better Manager 模块和多配置方案切换 |
 | 2026-12-12 | `ddbbd42cd`、`50d23837b`、`009fc8d52` | Save Control 文件/文件夹/全部历史、批量删除和全局历史入口 |
 | 2026-12-12 | `cc822daa4`、`aa807b409` | 局域网发送文件/文件夹、同步外部文件夹和同步历史 |
+| 2026-12-10 | `5c960b5`（Tine fork `2d32a88`） | Tine 页面属性 Obsidian YAML 读写：`pagePropertiesFormat` 设置三处同步；Rust 侧 YAML 头 ⇄ `key::` 前导转换、内核按文件语法读写、新建页属性丢失修复 |
 | 2026-12-06 | `5051b40ca`、`556ec6d0f`、`23c42ed39` | 原生编辑器：按 `collapsed::` 懒折叠大纲；大纲代码块紧凑渲染并按层级缩进 |
 | 2026-12-06 | `b56b7a988`、`173dc0aff`、`e9e9d654d`、`099d518dc`、`01e1d6114`、`22662b7b2`、`082b76661` | 维护中心「重复」：大小粗筛 + SHA-256、范围/文件夹/黑白名单筛选、按文件夹折叠、硬链接和性能/滚动优化 |
 | 2026-12-06 | `36f71273a`、`5459200ae`、`9e06482ce`、`2b80d45b7` | 收编 Style Settings / Editing Toolbar / Blue Topaz（含可选 snippets）；Ribbon 跟随鼠标滚动开关；修复更新集合和 vault-log 设置访问异常 |
@@ -629,12 +649,25 @@
 | 2026-12-01 | `bdce8cff8`、`29d69406b`、`abe5cc087`、`c056b2a7d` | 模块设置页每次进入重建；按文件夹存放附件规则、优先级（文件夹规则最高）与相对附件链接 |
 | 2026-11-30 | `09d0f1e6`、`a9e003d3` | 原生视图查找条不再遮挡吸顶面包屑；EasySync「库外同步根」设置页改为纵向全宽布局，消除左侧/下方大片空白 |
 | 2026-11-30 | `59f465087`、`3e32b7c0a`、`8af91dc7e`、`6f302ce21` | 收编 find-unlinked-files v1.11.0：未引用文件标签页面板、库内重叠挂载接入、库外扫描与整树链接索引 |
+| 2026-11-30 | `5624b4f0`、`c4082cba`、`537ca072`、`2844a7de` | 自定义文件视图改继承 `FileView` 并同步 `file`/`file-open`；重叠 external mount 的 abs 反查库内 TFile，图片/视频/Office/代码/Notebook 打开后反链/出链指向当前文件 |
+| 2026-11-30 | `f9e567b3`、`e2041e9c` | 库记录时间改本地 `HH:mm`；主快照缺失回退今日基线不重置；`refreshHomeViews` 占位视图守卫与单测 |
+| 2026-11-30 | `46098172`、`417528b4`、`ba3fc254` | 块索引补齐 Markdown 图片/引用式/HTML/含空格路径与 `.canvas` 节点解析；daemon 异步反链 + metadataCache 文件级合并 |
+| 2026-11-29 | `86841145` | 范围白名单例外同时越过大小闸门：本地 `isLargeFile` 与远端下载 `gatedDownload` 均认 `pathScopeExceptions`；虚拟树右键菜单不再写 `largeFileExceptions` |
+| 2026-11-29 | `08a76c2c` | 新增设备本地范围白名单例外 `sync-path-scope-exceptions`：扫描器命中即放行（越排除文件夹/黑名单/白名单），目录保守放行；菜单只补该列表，不再删改既有排除条目 |
+| 2026-11-29 | `b498a6d9` | 虚拟树文件/文件夹右键新增「同步到 OneDrive」/「已同步 OneDrive」入口（初版曾删除命中排除文件夹/黑名单并写大文件例外，已被 `08a76c2c`/`86841145` 取代，历史边界保留） |
+| 2026-11-29 | `d0820422` | EasySync 大文件例外：设备本地路径/正则模式列表，本地上传与云端下载双侧大小闸门同时识别，设置页「同步范围」新增「大文件例外」行 |
 | 2026-11-27 | `9b226dff`、`fe3ffa02`、`a3c69983` | 虚拟树回收站：自定义位置对库内删除生效并收编进插件回收站、镜像命名（不经 Obsidian `.trash` 扁平命名）、索引与镜像直接铺在位置根下（不建 `.vt`）并自动迁移旧布局 |
 | 2026-11-27 | `f179f595`、`bce891ae` | 虚拟树右键菜单：不随光标自动滚动、滚轮可滚、隐藏滚动条（2026-12-03 `b822b25ab` 提升为宿主「菜单跟随鼠标滚动」，默认关闭即此行为） |
 | 2026-11-24 | `363a1b4e`、`bccaabec`、`a2a231e8` | Omnisearch 图片 AI 索引 sidecar 改为同目录 `{名}_{扩展名}_index.json`；搜索命中索引内容时展示/打开图片；统一索引桥按 `md-editor` 取 daemon（旧 `logseq` 回退） |
 | 2026-11-24 | `245a015d` | HOME 大日历支持点日期切换、月导航与按日新增/修改文件列表，并提供「显示新增/修改文件」开关 |
 | 2026-11-24 | `a2dd9247` | 音频录制 What's new 更新说明弹窗默认关闭，保留「Show what's new」手动命令与版本记账 |
 | 2026-11-24 | `33a1d756`、`bfb5a6ca`、`74ce7e25` | 统一 pnpm 工程基线：移除根 `package-lock.json` 与空 `.npmrc`，README/部署提示改 pnpm；发布 v0.2.19（构建、双库部署、tag 推送） |
+| 2026-11-23 | `b2179681` | 宿主全局代理（`MyObsidianSettings.proxy`）与 `hostServices.getProxy()` 注入；插件社区克隆以每仓库 `-c http.proxy/-c https.proxy` 走代理，不改全局 git 配置 |
+| 2026-11-23 | `a7070e0e` | plugin-market → plugin-community「插件社区」模块：GitHub 链接旁一键克隆与模板复制、详情信息区可选中、评价数据片随迁；修复 store `reviews` 浅拷贝跨实例共享 |
+| 2026-11-23 | `4da50a5f` | 设置页文字可选中复制（`.myobsidian-settings-page`），按钮保持不可选 |
+| 2026-11-23 | `44d5eb6e`、`fcc592d2`、`c43a92ff` | yarn PnP → pnpm 迁移；node:sqlite ambient 声明修复 5 处 TS2307 并更正 shim 注释；`pnpm build` 全量链复核通过（tsc + esbuild） |
+| 2026-11-23 | `83e8406b`（`v0.2.11`） | 发布 v0.2.11：manifest 0.2.10→0.2.11，主库增量部署 main.js/manifest.json/styles.css（sha256 一致），push origin main + tag |
+| 2026-11-23 | `d5a946b5`（`v0.2.11-mobile`） | 首个移动端专用包：`mobile/manifest.json`（isDesktopOnly:false，0.2.11-mobile）+ `bootModule` 跳过 desktopOnly 模块；GitHub prerelease 上传三件套，测试库 E2E 6/6 |
 | 2026-11-23 | `1ef90a9b` | sync-embeds 并入后的嵌入可用性修复（围栏内嵌入语法保留、源笔记走原生 Markdown 视图、独立版回落 `openFile`）；启动期延迟视图超时不阻塞、占位叶跳过 Obsidian 延迟视图；srcdoc 相关防御性改动按用户要求回滚（标签 `backup/srcdoc-cleanup-20261123`） |
 | 2026-11-22 | `a3fb2c30`、`d561c01d` | sync-embeds 收入 `modules/sync-embeds`：补 `type: commonjs` 修复加载失败；`activeLeaf` 补丁兼容 data 描述符 |
 | 2026-11-22 | `a012581ae`、`6387063c0`、`d90d87587` | EasySync：侧栏云图标点击回执、V2 审阅弹框去重修复、迁移审阅改用 v3 加入（v2 scope 过期不再死循环） |
@@ -1428,10 +1461,295 @@
 
 ---
 
-## 24. 文档维护规则
+## 24. 2026-12-10 Tine 页面属性 Obsidian 格式会话增补（补记）
+
+> 本章补记 2026-12-10 会话（2027-01-02 整理）：Tine 页面属性写回 `.md` 的 Obsidian YAML 格式设置开关，以及 Rust 内核/桌面端按文件语法读写 YAML 前导与 `key::` 属性。
+
+### REQ-TINE-03（补充）页面属性格式开关与双端读写
+
+**需求**
+
+- Tine 页面属性写回 `.md` 默认使用 Obsidian YAML frontmatter；Tine 自身设置页与 Obsidian「Tine 大纲编辑器」模块设置页都提供格式开关，设备偏好键 `tineEditor.pagePropertiesFormat`（`obsidian` 默认 / `tine`）。
+- 模块侧（`modules/tine-outline-editor/src/properties.ts`）：`mergeProperties(original, saved, format)` 接受格式参数，`tine` 分支走 `preambleLines()`（属性块表达不了的键丢弃）；`normalizePagePropertyFormat()` 归一非法值。
+- 宿主侧（`src/bridge.ts`）：`propertiesFormat` 选项，`pageDtoForSubmit`/`writeFile` 按格式折算；删除 `tine.journal-sections` 单行保留 `key::` 的特例，统一写 YAML `tine.journal-sections: true`（宿主 `graph.journalSections` 扫描正则同时认 `::`/`:`；内核 `markdown_facts` 索引 frontmatter 属性）。
+- 两处入口同步：Tine 设置页（`tine-upstream/src/pagePropertyFormat.ts`、`Settings.tsx` files 分区、`settingDefinitions.ts`、`settings.ftl` en/zh-CN、`messages.gen.ts` 由 `i18n-gen.mjs` 生成）与插件模块设置页（`src/settings.ts` 下拉）。iframe→宿主走 `editor.prefs.patch`，宿主→iframe 走 `editor.prefs`（像 wideMode 一样回声抑制）。
+- Rust 侧读写改用 Obsidian 语法：`crates/tine-core/src/page_properties_yaml.rs` 提供 YAML 头 ⇄ `key::` 前导转换（`preamble`/`fold`/`has_header`/`preamble_pairs`），覆盖标量、空值、flow/block 列表、引号项、`tags/aliases/cssclasses` 列表键；嵌套 map、块标量、带注释值、list of lists 不出现在前导里、原样留在文件；未改动保存字节级不变。
+- `tine-store/src/model/obsidian_properties.rs` 在 `page_parse::page_dto` 读（YAML→前导给编辑器）与 `model::prepare_page_content` 写（前导折回原头）两个 DTO 边缘按文件自身语法检测，Logseq 页不动；`tine-core/src/page_header.rs` 的 `page_property_lines`/`header_alias_spellings` 先走转换，使 `(property …)` 查询、页级 tags、`alias:` 在 YAML 页可用。
+
+**验收要点**
+
+- `properties-format-probe.mjs` 19 项通过（含真实点击 Tine 设置页按钮切格式）；`tine-kernel-props-smoke.mjs` 无头内核断言 `pre_block` 为前导；`properties-probe.mjs` 的 metadataCache 断言改轮询。
+- 内核 release 重编并部署到测试库与主库（sha `286017e4…`）；新建页带 `alias::` 属性不丢（修复 `pre_block_for_disk` 在 `existing=None` 时吞前导的回归：`match existing { Some(has_header) => fold, _ => 原样 }`）。
+
+**边界/已知**
+
+- 桌面端 Tauri 壳写盘在 Rust 内核里只认 `key::`，`pagePropertiesFormat` 偏好桌面端目前只保存不生效（模块 README 已说明）。
+- 常驻内核模式下已有 YAML 头的页面即使选 `tine` 也保持 YAML（内核按文件语法）；`tine` 只对无头新页/Logseq 页生效。
+- Windows 下直接 `node scripts/i18n-gen.mjs` 不执行（`import.meta.url === file://${argv[1]}` 路径不成立），需 `node --input-type=module -e "import('./scripts/i18n-gen.mjs').then(m => m.generate())"` 手动跑。
+
+**代表性提交**：主仓 `5c960b5`、Tine fork `2d32a88`。
+
+---
+
+## 25. 2026-11-23 插件社区、全局代理、设置复制与移动端包会话增补（补记）
+
+> 本章补记 2026-11-23 会话（2027-01-02 整理）：社区页增强抽出为独立模块 `plugin-community`（GitHub 链接旁克隆/模板复制、评价数据片迁移）、设置页文字可选中复制、宿主全局代理与 `hostServices` 注入、pnpm 全量构建复核、v0.2.11 正式版发布，以及首个移动端专用包 `v0.2.11-mobile` 与 BRAT 安装口径。移动端构建后续演进（`MOBILE_BUILD` 精简包）见第 17 章与仓库 `scripts/mobile-*.mjs`。
+
+### REQ-COMMUNITY-02 插件社区模块：克隆源码与模板复制
+
+**需求**
+
+- 社区页增强由 `plugin-market` 抽出并更名 `plugin-community`（显示名「插件社区」），`git mv` 保留文件历史；首次启动一次性把数据片 `modules['plugin-market']` 迁到 `modules['plugin-community']`，已有评价（reviews）随迁，旧键删除；已有 `plugin-community` 数据不覆盖。
+- 社区市场弹窗详情页 GitHub 仓库链接旁新增操作区 `.lgp-pc-actions`（`data-lgp-repo` 记录 `owner/repo`），仅桌面端注入：
+  - 「⚙ 克隆」：`git clone https://github.com/<owner>/<repo>.git` 到 `<克隆位置>/<仓库名>`；克隆位置在「插件社区」设置二级页配置；按 `<目录>/.git` 是否存在判定已克隆，已克隆时按钮显示「✓ 已克隆」并禁用；克隆中显示「克隆中…」且防重复点击；失败弹「克隆失败：…」通知，成功后重绘操作区。
+  - 「复制」：克隆前禁用；克隆后可用，按模板复制插件目录，模板占位符 `{dir}`（插件目录）、`{repo}`、`{name}`、`{id}`，默认模板 `{dir}`；成功后 Notice「已复制：<dir>」。
+- 详情信息区 `.community-modal-meta` 文字可选中（`user-select: text`），不继承 Obsidian 核心的 `user-select: none`。
+- 模块设置二级页提供「克隆位置」「复制模板」两项，改动即时写入 `data.json`。
+- 修复 `store` 的 `reviews` 浅拷贝跨实例共享（类字段显式 `{ ...DEFAULT, reviews: {} }`），避免测试与实例间污染。
+
+**验收要点**
+
+- 测试库 `E:/HOME/Local/logseq-e2e-vault` 真实 Obsidian（CDP）执行 `tests/e2e/_pc-vault-test.mjs` 6 项全过：插件加载、数据片迁移（1 条评价随迁且旧键消失）、设置页文字可选中、模块二级页设置落库（`cloneDir`/`template`）、社区弹窗注入与真实 `git clone` 成功 + 复制 Notice、详情 `meta` 区 `user-select: text`。
+- 克隆产物 `<cloneDir>/<repoName>/.git` 在磁盘实际存在；克隆按钮 title 标注当前代理地址（若有）。
+
+**边界/已知**
+
+- E2E 驱动 `_*.mjs` 按仓库约定为本地探针，不入库。
+- 搜索 `hotkeys` 的首张卡片不固定（曾为 pane-relief）；驱动优先点击 Hotkeys++，并从 `.lgp-pc-actions` 的 `data-lgp-repo` 动态推导期望目录，克隆等待上限 240s。
+
+**代表性提交**：`a7070e0e`。
+
+### REQ-UI-07 设置页文字可选中复制
+
+**需求**
+
+- 设置页宿主页、模块二级页与搜索结果容器（`.myobsidian-settings-page`）的文字可选中复制（`user-select: text`），说明文字 `.setting-item-description` 同样可选中。
+- 按钮保持不可选（`user-select: none`），不改变点击行为与布局。
+
+**验收要点**
+
+- 测试库打开宿主设置页：`.myobsidian-settings-page` 计算样式 `user-select` 为 `text`，描述节点可选中，宿主介绍段正常渲染。
+
+**代表性提交**：`4da50a5f`。
+
+### REQ-HOST-06 全局代理与宿主服务注入
+
+**需求**
+
+- 宿主设置新增顶层 `proxy`（`MyObsidianSettings.proxy`，默认空字符串 = 直连），宿主设置页提供「代理」字段（placeholder `http://127.0.0.1:7890`），说明支持 http/https/socks5；改动即时保存到 `data.json`。
+- `startModule` 向每个模块实例注入 `hostServices: { getProxy(): string }`（实时读取宿主设置，改动即时生效，无需重启模块）；接口 `HostServices` 定义在 `src/settings.ts`，模块经 `inst.hostServices` 读取。
+- 插件社区克隆使用 `getProxy()`：有代理时每次克隆以 `-c http.proxy=<proxy> -c https.proxy=<proxy>` 注入 git（只影响本次 clone，不改全局 git 配置）；代理为空时直连；按钮 title 显示代理地址。
+- 其他模块不受影响；未使用 `hostServices` 的模块保持原有行为。
+
+**验收要点**
+
+- 测试库宿主页真实填入 `http://127.0.0.1:7897` → `data.json.proxy` 落库；社区弹窗克隆按钮 title 含该代理；真实 `git clone` 经代理成功。
+
+**边界/经验**
+
+- 本机 Windows 上 git 经 7897 代理时 `schannel` 后端曾报 `failed to receive handshake`，命令行 push/clone 需加 `-c http.sslBackend=openssl`；插件侧不写死该参数。
+- 本机实测仅 7897 在监听，常见端口 7890/10809/1080 未开；E2E 驱动通过 TCP 探测常见端口自动选代理。
+
+**代表性提交**：`b2179681`。
+
+### REQ-BUILD-01（补充）pnpm 全量构建链复核
+
+**需求**
+
+- pnpm 迁移（`44d5eb6e`：yarn PnP → pnpm@12.6.0，`pnpm-lock.yaml` 为准，pnpm 12 配置落 `pnpm-workspace.yaml`）后，根级 `pnpm build` 全量链（`scripts/build-parallel.mjs`：tsc 增量 ∥ icons→esbuild 并行，覆盖全部模块）必须可跑通，不能只验证 `build:fast` 单趟 esbuild。
+- node:sqlite 类型问题以 `typings/node-sqlite.d.ts` ambient 声明兜底，修复 `index-core`/`md-editor` 5 处 TS2307；并在注释中更正根因为真实布局下的类型解析问题（`fcc592d2`）。
+
+**验收要点**
+
+- `pnpm build` exit 0：tsc exit 0、esbuild exit 0；仅既有 40 条 warning（direct-eval、Svelte a11y、sideEffects），无模块缺失或掉队。
+- `pnpm typecheck` exit 0；`modules/plugin-community` 测试 9/9 通过。
+
+**代表性提交**：`44d5eb6e`、`c43a92ff`、`fcc592d2`。
+
+### REQ-HOST-04（补充）移动端专用包与桌面模块跳过
+
+**需求**
+
+- 首个移动端专用包基于 v0.2.11：`mobile/manifest.json` 使用同 id `obsidian-my-obsidian`、`isDesktopOnly: false`、版本 `0.2.11-mobile`；根桌面 `manifest.json` 保持 `0.2.11` 与 `isDesktopOnly: true`。
+- `bootModule` 增加守卫：当 `Platform.isMobileApp` 且模块 `desktopOnly` 时，无论 `settings.modules[id].enabled` 是否由桌面同步为开启，一律跳过启动（记入 `bootlog`），不调用 Node/Electron API；桌面端 `Platform.isMobileApp` 恒 false，行为不变。
+- 移动端包走独立版本线与发布渠道：annotated tag `v0.2.11-mobile`、GitHub prerelease，上传 `main.js`、`manifest.json`、`styles.css` 三个 Release 资产。
+- BRAT 移动端安装口径（2027-01-02 核对 BRAT 2.2.0 源码）：BRAT 自身 `isDesktopOnly:false`（minAppVersion 1.11.4），可在移动端插件市场直接安装；Add beta plugin 填仓库 `alvisliu818/obsidian-my-obsidian`，**版本下拉必须明确选择 `v0.2.11-mobile`**——留 `Latest version` 会按 semver 解析到桌面 `v0.2.11`（`0.2.11` > `0.2.11-mobile`），拿到 `isDesktopOnly:true` 的 manifest 导致移动端无法启用。BRAT 从 Release 资产下载三件套。
+
+**验收要点**
+
+- `dist-release/mobile/` 三个资产与 GitHub Release 远端 digest（sha256）一致；`main.js` 含移动端守卫。
+- 未做移动端真机逐模块验收（见 TODO-MOBILE-FULL）。
+
+**边界/未实施**
+
+- 当前 `v0.2.11-mobile` 基于从 v0.2.11 切出的独立 `mobile` 分支（提交 `d5a946b5`）。用户随后提出「能否只构建、不单独开分支」；可行方案为守卫合回 main、`mobile/manifest.json` 随 main 维护、tag 直接打 main commit，但截至本记录未实施（见 TODO-MOBILE-RELEASE）。
+- 后续演进：仓库已引入 `MOBILE_BUILD` 构建模式（`vt`/`core`/`git-save`/`full` 等裁剪包，见第 17 章与 `scripts/mobile-vt-build-plugin.mjs`、`scripts/mobile-full-node-plugin.mjs`），并发布过 `v0.2.12-mobile`、`v0.2.13-mobile`（精简版只含 EasySync）；移动端 manifest 版本需单独升版。
+
+**代表性提交/标签**：`d5a946b5`、`v0.2.11-mobile`（`17f91771`）。
+
+### REQ-DELIVERY-06 v0.2.11 发布与主库部署
+
+**记录**
+
+- 版本 `0.2.10` → `0.2.11`（只改 `manifest.json`，`package.json` 保持 0.1.0）；提交 `83e8406b chore: 发布 v0.2.11`；annotated tag `v0.2.11`（`ef37878a`）。
+- 推送：经本机代理 7897（`-c http.sslBackend=openssl`）推 `origin main`（`867aa914..83e8406b`，9 个提交）及 tag；远端 HEAD/tag 与本地一致。
+- 部署：发布前重跑 `pnpm build`（exit 0）；`node scripts/deploy.mjs --vault "E:/HOME/BaiduSyncdisk" --only main.js,manifest.json,styles.css` 增量部署；三文件源/目标 sha256 一致，主库 manifest = 0.2.11。主库 Obsidian 运行时磁盘已更新但需重启加载新版。
+- 独立副本 `obsidian/obsidian-ai-image-analyzer` 按约定未动。
+
+**代表性提交/标签**：`83e8406b`、`v0.2.11`（`ef37878a`）。
+
+---
+
+## 26. 2026-11-30 – 2026-12-01 会话需求增补
+
+> 本章补记 2026-11-30 至 2026-12-01 会话（2027-01-02 整理）：`find-unlinked-files` v1.11.0 作为模块并入、图片/视频/Office/代码/Notebook 自定义视图的活动文件修复、库记录本地时间与今日基线保护、块索引对 Markdown 图片/引用式/HTML/Canvas 的解析与反链面板合并。注：2026-12-08 索引内核迁入 Rust 后，链接与 Canvas 解析的实现位置以 REQ-INDEX-01 的 `markdown_facts.rs` 为准，本章保留行为口径与历史基线。
+
+### REQ-VIEW-01 自定义文件视图的活动文件与反链联动
+
+**需求**
+
+- 所有承载库内文件的自定义视图（图片 `logseq-image`、视频 `logseq-video`、Office `logseq-office`、代码 `logseq-external-code`、Jupyter `jupyter-notebook-view`）必须继承 Obsidian `FileView`（`navigation=true`、`allowNoFile=true`），并暴露当前库内文件为 `view.file`。仅继承 `ItemView` 时，即使自定义 `file` 字段，宿主 `getActiveFile()` 仍返回空/旧文件。
+- 打开文件、切换上一张/下一张时同步 `file`；同视图内换文件需补发 `file-open`，`setViewState` 路径由宿主发事件，避免重复。视图切到库外文件时 `file=null`。
+- 外部挂载（external mount）指向库内子目录时（如主库 `260817` 的重叠挂载），绝对路径 `abs` 落在本库根目录下必须反查为库内 `TFile`；真库外文件仍按库外处理。覆盖 ImageView、VideoView、ExternalCodeView。
+- 验收：打开图片/视频/Office/代码/Notebook 后 `getActiveFile()` 与 `view.file` 均指向当前文件，核心反链/出链与 `Linked references` 显示当前文件的引用而非上一份笔记；重叠挂载路径可被识别；库外文件不误报为库内。
+
+**代表性提交**：`5624b4f0`、`c4082cba`、`537ca072`、`2844a7de`。
+
+### REQ-LIFE-03 库记录时间显示与今日基线保护
+
+**需求**
+
+- 库记录 `at` 以 UTC ISO 存储，界面一律按本地时区 `HH:mm` 显示（记录行、摘要行、「今日库变化」基线标签），不得直接截取 UTC 字符串导致 GMT+8 下出现「12 小时制」错觉。
+- `recordVaultChanges` 读取主快照失败（缺失/损坏/瞬时错误）时，不得按「首次记录」把当前库写成今日基线；应回退到 `vault-log-day-baseline.json` 做真实 diff，并保留旧基线。
+- `refreshHomeViews` 对布局恢复期尚未初始化 `refresh()` 的占位视图做函数守卫；打点写盘成功不得因刷新抛错被误报为失败。
+- 验收：构造主快照缺失 + 今日新增文件场景，打点后基线日期保持昨日、新增文件被识别、记录时间显示本地时间；life 单元测试覆盖 `localClockFromIso`。
+
+**边界**：主库 2026-11-30 20:44 的基线已被旧逻辑覆盖，本地无历史副本，只能按当前快照 + 文件 mtime 一次性重建（记录补为 +256 新增 / ~3 修改），非原始精确 diff；后续记录恢复正常。
+
+**代表性提交**：`f9e567b3`、`e2041e9c`。
+
+### REQ-INDEX-03 块索引链接语法与 Canvas 解析
+
+**需求**
+
+- 块索引链接收集在 `[[wiki]]` 之外覆盖：Markdown 内联链接/图片（含未编码空格、嵌套括号、`<...>` 路径与尾部标题）、引用式 `[x][ref]` / `![alt][ref]` 与文件级定义、原始 HTML `img/a/video/audio/source/iframe/embed` 的 `src/href`；外部 URL、同页锚点、`mailto/data/obsidian` 跳过，`file:` / `app://local` 仍按 basename 匹配。
+- `.canvas` 是块索引一等文件：`file` 节点贡献目标文件链接，`text` 节点按 Markdown 规则收集链接/标签/块引用，`group` 节点作为文本；损坏 JSON 当空文件；画布坐标与连线不索引。内存 `BlockIndex`、daemon `listMarkdownFiles/statFile`、客户端文件事件均纳入 `.canvas`；页面名归一将 `.md` / `.canvas` 视为同类扩展名（`[[board.canvas]]` 与 `[[board]]` 归一）。
+- 派生 facts 语义或文件范围变化必须提升 `SCHEMA_VERSION` 触发整库重算（本会话经历 2→3→4）；`MyKernel.cjs` 必须与 `main.js` 一起部署。
+- 反链面板：daemon 模式下块级结果走异步 `daemonIndex.backlinksTo`，再与宿主 `metadataCache.getBacklinksForFile` 的文件级来源按路径去重合并，覆盖 Canvas/图片/附件等非块级来源；异步返回需校验活动文件未切换。
+- 验收：`ft-img01.png` 等 Markdown 图片链接、`file (1).png` 未编码空格、引用式链接、HTML `<img>/<a>`、`board.canvas` 引用均在块索引/反链面板出现；49 项索引单测通过。
+
+**注**：2026-12-08 Rust 内核迁移后解析实现位于 `markdown_facts.rs`（REQ-INDEX-01），本节作为 JS 侧历史基线与行为验收口径保留。
+
+**代表性提交**：`46098172`、`417528b4`、`ba3fc254`。
+
+### REQ-UNLINK-01（补充）find-unlinked-files 模块并入
+
+**需求**
+
+- `find-unlinked-files` v1.11.0（Vinzent03，MIT）作为 `modules/find-unlinked-files` 模块并入，源码直连、零修改；`descriptor` 保留 `id=find-unlinked-files`、`manifest.version=1.11.0`、`migrateFrom=find-unlinked-files`（继承独立版 `data.json`），设置页由宿主截获内嵌。
+- 保留上游 10 条命令、5 个 TS 源文件及 `NOTICE` 来源许可说明；模块源码纳入宿主严格 tsconfig。
+- 验收：typecheck/build 通过；测试库 CDP 实测模块加载、设置页 14 项、10 条命令注册，运行 `find-unlinked-files` 生成输出笔记并清理。面板侧行为见第 17 章 REQ-UNLINK-01。
+
+**代表性提交**：`59f46508`。
+
+---
+
+## 27. 2026-11-25 浏览器崩溃修复、虚拟树/编辑器修复与发布会话增补（补记）
+
+> 本章补记 2026-11-25 会话（2027-01-02 整理）：内置浏览器对齐 `siyuan-plugin-browser` 当日知乎闪退/白屏/bad Mojo 三层修复并发布 v0.2.21；虚拟树移动端绘制窗口与 git 远端深层挂载修复；md-editor 块级原文保真；移动端 git-save 组合包恢复 breadcrumb 并发布 `v0.2.23-mobile-git-save`。
+
+### REQ-BROWSER-01 内置浏览器：崩溃修复与原生扩展加固
+
+**需求**
+
+- 用户要求「Obsidian 版要跟 `siyuan-plugin-browser` 一样，只精简思源特有部分」。浏览器模块 `modules/browser` 对等实现思源 2026-11-25 全部 Chromium/Electron 层修复，只省略思源宿主特有部分（petal 目录、内核 `reloadPlugin` 广播、`syncignore`、`/api/file` 运行态存储；Obsidian `DataStore` 原有 800ms 防抖已等价覆盖）。
+- **favicon 宿主侧抓取**：`WebviewController.loadFaviconAsDataUrl` 不再 `webview.executeJavaScript` 注入 guest 页内 `fetch + FileReader` 异步 IIFE（Electron 44 / Chromium 152 上真实页内网络请求回传会令整个宿主进程静默崩溃，无 WER/JS 退出栈）；改为 guest `webContents.session.fetch`（回退 `sessionFromPartition`），6s 超时、512KB 上限、按 `content-type` 生成 `data:<mime>;base64,...`，`page-favicon-updated` 与 `/favicon.ico` 兜底共用。
+- **DOMContentLoaded 安全补发**：`cs-runtime.ts` 垫片在宿主注入晚到内容脚本的窗口期内临时拦截 `document.addEventListener`，把本插件脚本登记的 `DOMContentLoaded` 回调收进 `__obDomReadyCbs` 并立即恢复原函数；`extensionHost.injectDocumentEnd` 注入完成后调用 `__obFireDomReady` 直接执行回调。绝不向共享 `document` 派发合成事件（隔离/主世界共享 DOM，知乎 React 引导二次初始化会先显示后白屏）。
+- **bad Mojo（reason 123 / unauthorized extension ID）三修**：① 原生扩展清单收敛 `neutralizeManifest`——普通扩展清空 `content_scripts`，带 `userScripts` 权限的扩展改为 `sy-noop-marker.js` 空注入 marker（`<all_urls>`、`document_start`、`all_frames`）完成 `ScriptInjectionTracker` 授权登记，首次改写备份 `manifest.orig.json`；② 新增 `backgroundShim.ts` 落盘 MV3 SW 垫片（版本哈希标记 + 尾标记换版剥离）：`chrome.alarms` 保活先按扩展自身 `manifest.permissions` 门控，无授权扩展不调用原生事件；包装 `chrome.userScripts.register` 把非法 `@match` 收敛为合法写法并记 `__obUsFixLog`；③ 新增设置 `autoFixScriptMatch`（默认 true、即时生效），`main.ts` 镜像注册到暴力猴前做同样收敛，SW 日志与镜像修复由宿主按脚本去重弹 Notice。
+- **会话级原生 id**：`DataStore` 读写快照均剔除 `ExtensionRecord.nativeId`（会话重建/插件 reload 会变更，持久化会导致误判「已加载」而不重新 `loadExtension`），并做快照文本去重，内容未变不再写盘。
+
+**验收要点**
+
+- 模块与全仓 `pnpm exec tsc --noEmit --skipLibCheck` 通过；`vitest run --root modules/browser` 35/35 通过；`node esbuild.mjs production` 构建通过；新增 `backgroundShim.test.ts`、`cs-runtime.test.ts` 校验垫片可解析、权限门控、旧垫片剥离与不派发共享 DOM 事件。
+- 首次启动会重写已装扩展的 manifest 与 SW 文件并清 SW 缓存重载一次；两库部署 bundle 均含 `__obFireDomReady`、`ob-bg-shim`、`autoFixScriptMatch`、`collectMatchFixLogs`。
+- 未做 Obsidian 实机知乎崩溃/白屏复验（思源侧已 12 轮冷启动验证，此侧为架构对等实现）。
+
+**边界/经验**
+
+- TS/JSDoc 块注释里写 `*://**/*` 会因子串 `*/` 提前闭合注释造成大段语法错；注释中改用文字描述，字面量只放字符串或行注释。
+
+**代表性提交**：`f8f7f97d`。
+
+### REQ-VTREE-07 虚拟树：移动端绘制窗口与 git 远端深层挂载
+
+**需求**
+
+- **移动端展开文件夹后下方行消失**（用户实报 Android + git-save 组合包）：`findScrollEl` 不再依赖 `styles.css` 的 `[data-type="file-explorer"] .view-content.logseq-mount-panel` 放开 overflow（移动端 `data-type`/DOM 不同导致规则不命中、找不到滚动祖先、展开不重绘），改为直接认 `contentEl` 自身 + inline `overflow-y:auto`；根 `styles.css` 与移动端 `styles.css` 加不依赖 `data-type` 的兜底规则；`renderRows.paint` 在抽屉开合动画导致几何高度 0 时降级绘制前 400 行（`MOUNT_GEOMETRY_FALLBACK_ROWS`），不再 `band.empty()` 清空。
+- **git 远端挂载深层子目录空白**（主库实报 `gitee://.../atguigu/import_process`）：`gitRepoApi.toNode` 的 `rel` 是「直接子名」，而 `MountNode.rel` 契约是「相对挂载根的完整路径」。新增 `accumulateGitChildRel(parentRel, childRel)` 在远端子项落地前累积父 rel；远端层异步返回后链式推进「已展开未加载」子层，修复冷启动 `reloadOpenLayers` 短路。
+
+**验收要点**
+
+- 移动端探针（自包含隔离 profile）：滚动容器识别、滚动重绘、展开后 `文件-00~29` 均绘制、几何归零画 250 行而非清空全过。
+- 主库 CDP 只读验证：`import_process` 下 `base.py`/`main_graph.py`/`state.py`/`__init__.py`/`nodes`/`__pycache__` 全渲染；`remoteApi.test.ts` 新增 20 行单测。
+
+**边界/经验**
+
+- 虚拟树「状态树正确但 DOM `rowCount:0`」时，先 `scrollIntoView` 再查 DOM：行可能只是排在视口外（如 `spacerRect.top=1167 > contentH=822`），不要把「虚拟化只画视口」误判成数据没加载。
+- 先验证再叠加：曾为追冷启动展开态恢复做过度设计反而破坏正常渲染，回退到最小两处改动即解决。
+
+**代表性提交**：`6d441f64`、`9d1ba4bc`。
+
+### REQ-EDITOR-01（补充）md-editor 原文保真——未编辑块逐字节保留
+
+**需求**
+
+- 用户实报保存自动去 `- `、删空格（Gitee diff 出现大量未编辑行变动），明确要求「不要动原文，真实修改了什么就修改什么」。
+- `Block` 增加 `srcLines`（原文行）与 `srcSig`（语义快照 `blockSemanticSig`）；parser 在 `flushRaw`/`flushBare`/list item/soft line/props/fence（含 in-block fence、math、`consumeFenceBody`）各点逐行记录原文（bare 行用未 trim 的 `bareSrcBuf`）。
+- `serializeBlock` 快路径：`srcSig` 匹配且 `srcLinesFaithful` 时直接吐 `srcLines`（children 递归），编辑过的块签名变化才走规范化。`srcLinesFaithful` 排除 parser 语义决策块（`TODO x`、`[]todo`、缩进层级错误），避免保真丢语义。`serializeCurrent` 预览覆盖恢复 `savedBare`/`savedMarker`/`savedTask`。
+
+**验收要点**
+
+- 真实文件 `notes/pages/掌柜智库.md` 往返 0 差异（此前 3644 字节中 10+ 行被规范化）；编辑单块仅目标行变动；md-editor 全套 1396 测试通过；新增 5 个 `verbatim-preserve.test.ts` 用例，4 个旧规范化期望用例相应调整（fence 改为原文 8 空格）。
+
+**边界/经验**
+
+- `serialize(parse(x))` 不再恒等于 canonical 形态，验收口径以「未编辑行逐字节保真、编辑行最小化改动」为准。
+
+**代表性提交**：`c5225c6b`。
+
+### REQ-HOST-04（补充）移动端 git-save 组合包：breadcrumb 恢复与块编辑器顶部空白
+
+**需求**
+
+- 用户实报移动端 md editor 顶部大片空白，并指示「breadcrumb 模块加上」。
+- 根因两条：`scripts/mobile-vt-build-plugin.mjs` 的 `KEEP_CORE` 不含 `modules/breadcrumb`，`.bcn-bar` 无人渲染而自带 `.block-editor-breadcrumb` 被全局 CSS 隐藏；`.view-content:has(> .block-editor-container)` 只 flex 化未归零 padding，主题上 padding（移动端更大）裸露。
+- `KEEP_CORE` 加 `/modules/breadcrumb/`，新增 `ENTRY.crumb` descriptor 并挂进 core/git-save 模块列表（只加 KEEP 不注册不会被 `bootModule` 启动）；根 `styles.css` 与 `modules/md-editor/styles.css` 给块编辑器 `.view-content` 加 `padding:0`（双写类压主题特异性）。
+
+**验收要点**
+
+- `MOBILE_BUILD=git-save node esbuild.mjs production` 产物含 `bcn-bar`/`bcn-item`/`renderLogseqBar`/`id:"breadcrumb"` 与两条 padding 归零规则；tsc 通过。
+- 移动端包只产出 `main.js`，样式改动需手动同步进移动端 `styles.css`。
+
+**代表性提交**：`7caee430`。
+
+### REQ-DELIVERY-07 v0.2.21 桌面版与 v0.2.23-mobile-git-save 组合包发布
+
+**记录**
+
+- **v0.2.21**：`manifest.json` 0.2.20 → 0.2.21（`package.json` 恒 0.1.0）；提交 `12600249 chore: 发布 v0.2.21`；annotated tag `v0.2.21`；GitHub 直连推送 `origin main` 与 tag 成功（无需 7897 代理）。构建后 `node scripts/deploy.mjs --vault <库> --only main.js,manifest.json,styles.css` 增量部署至主库 `E:/HOME/BaiduSyncdisk` 与测试库 `E:/HOME/Local/logseq-e2e-vault`，三文件 sha256（`bba3af25`/`76b4a8ef`/`d871cdcc`）回读一致，需重启 Obsidian 加载。
+- **v0.2.23-mobile-git-save**：汇总 `6d441f64`（移动端滚动）、`9d1ba4bc`（git 深层挂载）、`7caee430`（breadcrumb + padding）三轮修复，推 `origin/main` HEAD `7caee430`；annotated tag `v0.2.23-mobile-git-save` 与 prerelease 已发布，资产 4 个（zip + `main.js`/`manifest.json`/`styles.css` 散文件供 BRAT）。桌面 manifest `0.2.21` 不动。
+
+**代表性提交/标签**：`12600249`、`v0.2.21`、`7caee430`、`v0.2.23-mobile-git-save`。
+
+---
+
+## 28. 文档维护规则
 
 1. 新增用户可见功能时，在对应需求编号下补充“需求描述”和“验收要点”，并在变更记录表追加提交。
 2. 修复用户明确反馈的问题时，记录触发条件、根因、修复方式、验证方式和代表性提交，避免后续回退。
 3. 架构决策发生变化时，保留旧决策的适用边界，不直接删除历史结论；例如“不能完整复刻思源内核”与“可以外挂 Kernel 做桌面增强”并不冲突。
+4. 需求文档只记录已确认或已落地的能力；讨论中的方案、未拍板的设计和已知风险放入“遗留待办与风险”，不得写成已完成。
+5. 若本文件与代码、`README.md` 或模块设计文档冲突，以当前代码和最新用户明确指令为准，并立即修正文档。
+�时，保留旧决策的适用边界，不直接删除历史结论；例如“不能完整复刻思源内核”与“可以外挂 Kernel 做桌面增强”并不冲突。
 4. 需求文档只记录已确认或已落地的能力；讨论中的方案、未拍板的设计和已知风险放入“遗留待办与风险”，不得写成已完成。
 5. 若本文件与代码、`README.md` 或模块设计文档冲突，以当前代码和最新用户明确指令为准，并立即修正文档。
