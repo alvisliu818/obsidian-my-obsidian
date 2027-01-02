@@ -1,11 +1,11 @@
 # obsidian-my-obsidian 需求文档
 
 > **适用仓库**：`E:\HOME\Code\obsidian\obsidian-my-obsidian`
-> **文档基线**：`949f73015`（2027-01-02 文档提交）；本次增补见第 24–28 章
+> **文档基线**：`949f73015`（2027-01-02 文档提交）；本次增补见第 24–29 章
 > **记录日期**：2027-01-02
 > **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）；2026-11-30 面包屑/查找条与 EasySync 设置页布局会话（见第 17 章末补记）；2026-11-24 会话历史对话（见第 20 章增补）；2026-10-29 会话历史对话（见第 6、10 章补记与第 16 章变更记录）；2026-11-27 会话历史对话（见第 21 章补记）；2026-10-21 会话历史对话（见第 22 章补记：ARDH 收编与 Yarn PnP 工程迁移）；2026-10-18 会话历史对话（见第 23 章补记：混合编辑器注释区六项改造与库内外入口合流）；2026-12-10 会话历史对话（见第 24 章补记：Tine 页面属性 Obsidian 格式的设置开关、落盘格式与 Rust 内核/桌面端读写）；2026-11-23 插件社区/全局代理/设置复制/移动端包会话（见第 25 章补记）；2026-11-29 会话历史对话（正文补充 REQ-SYNC-06、REQ-VTREE-02 与第 16 章变更记录：EasySync 大文件例外、范围白名单例外与虚拟树右键同步到 OneDrive）；2026-11-30 至 2026-12-01 会话历史对话（见第 26 章补记：find-unlinked-files 并入、文件视图活动文件、库记录时间与基线、块索引链接语法与 Canvas）；2026-11-25 会话历史对话（见第 27 章补记：浏览器崩溃修复、虚拟树/编辑器修复与发布会话）；2026-12-17 会话历史对话（见第 18 章 REQ-TINE-01（补充）：Tine fork 外迁到 `E:\HOME\Code\tine` 与插件构建产物边界）；2026-11-29 至 2026-11-30 会话历史对话（见第 28 章补记：Life 任务七件套与重复规则、LMath 模块、代码块运行输出持久化、自绘标题栏拖窗与双击）
 > **状态**：持续维护。本仓库此前没有独立需求文档，本文件依据历史对话和仓库现状首次建立；后续功能、修复、验收口径和架构决策应同步更新。
-> **本轮增补**：2027-01-02 第三轮，根据 2026-11-27 会话补记第 21 章：虚拟文档树「回收站位置」可配置并对库内删除生效、插件镜像命名与索引直接落位、旧 `.vt` 布局迁移；右键菜单不追光标、滚轮滚动、隐藏滚动条（后于 2026-12-03 提升为宿主「菜单跟随鼠标滚动」，默认关闭即该行为）。同步补充需求总览、变更记录与遗留风险，文档维护规则顺延为第 22 章。此前同轮已补记第 19、20 章，2026-12-28 一轮已补充第 17、18 章及既有章节细节。本轮（第四轮）据 2026-10-21 会话历史对话补记第 22 章：收编 Advanced Rename and Delete Handler v2.3.0 打通 Custom Attachment Location 依赖门禁（ModuleDescriptor manifest 覆盖机制）、上游 git 历史嫁接、Yarn 4 Plug'n'Play 工程迁移（该基线已于 2026-11-24 被 pnpm 取代，历史边界保留）；同步新增 REQ-BUILD-02、补充 REQ-BUILD-01、第 12 章矩阵与第 16 章变更记录，文档维护规则顺延为第 23 章。本轮（第五轮）据 2026-10-29 会话历史对话补记 REQ-UI-02（面包屑下一级 `›` 合一、`hoverDelayMs` 悬浮延时设置）与 REQ-EDITOR-01（代码视图右缘空白带定案——`.view-content` 12px 内边距归零、概览标尺三连关、`monaco.css` 滑块圆角细条、头部「切换为混合模式」按钮移除）及第 16 章变更记录（`69d847ccb`、`393edc601`）。本轮（第六轮）据 2026-10-18 会话历史对话新增第 23 章补记：REQ-EDITOR-01（补充）混合代码编辑器注释区六项体验改造（`d0143533`）与库内外代码文件入口合流（`e9340622`）；同步 REQ-EDITOR-01 正文补混合模式默认行为一句、第 16 章变更记录两行。本轮（第七轮）据 2026-11-23 插件社区/全局代理/设置复制/移动端包会话新增第 25 章补记：REQ-COMMUNITY-02 插件社区模块（克隆/模板复制/详情可选中、数据片迁移）、REQ-UI-07 设置页文字可选中复制、REQ-HOST-06 全局代理与 hostServices 注入、REQ-BUILD-01（补充）pnpm 全量构建复核、REQ-HOST-04（补充）移动端专用包与桌面模块跳过、REQ-DELIVERY-06 v0.2.11 发布与主库部署；同步需求总览、第 16 章变更记录与第 15 章待办。本轮（第八轮）据 2026-11-29 会话历史对话补充 REQ-SYNC-06 EasySync 大文件例外与范围白名单例外（大文件例外支持纯路径/正则模式并同时约束本地上传与云端下载；范围白名单例外命中即放行，并最终统一为同时越过范围过滤与大小闸门），以及 REQ-VTREE-02（补充）虚拟树文件/文件夹右键「同步到 OneDrive」/「已同步 OneDrive」（正文展开，不单列章节）；同步 REQ-SYNC-03、第 4 章、需求总览、第 16 章变更记录与第 15 章待办并保留本章下文编号。本轮（第九轮）据 2026-11-30 至 2026-12-01 会话历史对话新增第 26 章补记：REQ-VIEW-01 自定义文件视图继承 `FileView` 并暴露活动文件（图片/视频/Office/代码/Notebook；重叠 external mount 的 abs 反查库内 TFile）、REQ-LIFE-03 库记录本地时间显示与今日基线保护、REQ-INDEX-03 块索引补齐 Markdown 图片/引用式/HTML/含空格路径与 `.canvas` 解析及反链面板合并、REQ-UNLINK-01（补充）find-unlinked-files 模块并入；同步需求总览、第 16 章变更记录，文档维护规则顺延为第 28 章。本轮（第十轮）据 2026-12-17 会话历史对话补充第 18 章 REQ-TINE-01（补充）：Tine fork 源码、dev 构建产物（`target/`、`dist/`、`node_modules/`）与 `Tine Dev Fast.cmd` 迁出 `modules/`，集中到 `E:\HOME\Code\tine`；Obsidian 插件自身的构建产物（`modules/tine-kernel/target/`、`modules/tine-kernel/tools/tine-seen.exe`、`modules/tine-outline-editor/web-dist/`）仍保留在 `modules/`，同步更新构建/部署引用与第 16 章变更记录。本轮（第十一轮）据 2026-11-29 至 2026-11-30 会话历史对话新增第 28 章补记：REQ-LIFE-01（补充）任务七件套、重复规则与提醒、大日历周期展开；REQ-EDITOR-04 代码块运行输出（matplotlib 出图、缩放/高度设置、同级 sidecar 持久化）；REQ-HOST-05（补充）LMath 模块并入与纵向布局；REQ-WINDOW-01（补充）自绘标题栏拖窗尺寸稳定/跟手与空白区双击最大化（后续 2026-12-01 由原生 PowerShell 窗口方案取代）；同步需求总览与第 16 章变更记录，文档维护规则顺延为第 29 章。
+> **本轮增补**：2027-01-02 第十一轮，据 2026-11-24/25 会话历史对话新增第 29 章补记：REQ-EDITOR-01（补充）Monaco 滚动条样式设置、REQ-MENU-02 标签页 ⋮ 文件操作与「打开方式」子菜单、REQ-LIFE-04 侧边导航面板、REQ-VTREE-08 新建无扩展名文件、REQ-VTREE-09 定位当前文件系列修复、REQ-BUILD-03 移动端四条构建线与 REQ-ARCH-02（补充）思源移动端 require 调研；同步需求总览与第 16 章变更记录，文档维护规则顺延不变。2027-01-02 第三轮，根据 2026-11-27 会话补记第 21 章：虚拟文档树「回收站位置」可配置并对库内删除生效、插件镜像命名与索引直接落位、旧 `.vt` 布局迁移；右键菜单不追光标、滚轮滚动、隐藏滚动条（后于 2026-12-03 提升为宿主「菜单跟随鼠标滚动」，默认关闭即该行为）。同步补充需求总览、变更记录与遗留风险，文档维护规则顺延为第 22 章。此前同轮已补记第 19、20 章，2026-12-28 一轮已补充第 17、18 章及既有章节细节。本轮（第四轮）据 2026-10-21 会话历史对话补记第 22 章：收编 Advanced Rename and Delete Handler v2.3.0 打通 Custom Attachment Location 依赖门禁（ModuleDescriptor manifest 覆盖机制）、上游 git 历史嫁接、Yarn 4 Plug'n'Play 工程迁移（该基线已于 2026-11-24 被 pnpm 取代，历史边界保留）；同步新增 REQ-BUILD-02、补充 REQ-BUILD-01、第 12 章矩阵与第 16 章变更记录，文档维护规则顺延为第 23 章。本轮（第五轮）据 2026-10-29 会话历史对话补记 REQ-UI-02（面包屑下一级 `›` 合一、`hoverDelayMs` 悬浮延时设置）与 REQ-EDITOR-01（代码视图右缘空白带定案——`.view-content` 12px 内边距归零、概览标尺三连关、`monaco.css` 滑块圆角细条、头部「切换为混合模式」按钮移除）及第 16 章变更记录（`69d847ccb`、`393edc601`）。本轮（第六轮）据 2026-10-18 会话历史对话新增第 23 章补记：REQ-EDITOR-01（补充）混合代码编辑器注释区六项体验改造（`d0143533`）与库内外代码文件入口合流（`e9340622`）；同步 REQ-EDITOR-01 正文补混合模式默认行为一句、第 16 章变更记录两行。本轮（第七轮）据 2026-11-23 插件社区/全局代理/设置复制/移动端包会话新增第 25 章补记：REQ-COMMUNITY-02 插件社区模块（克隆/模板复制/详情可选中、数据片迁移）、REQ-UI-07 设置页文字可选中复制、REQ-HOST-06 全局代理与 hostServices 注入、REQ-BUILD-01（补充）pnpm 全量构建复核、REQ-HOST-04（补充）移动端专用包与桌面模块跳过、REQ-DELIVERY-06 v0.2.11 发布与主库部署；同步需求总览、第 16 章变更记录与第 15 章待办。本轮（第八轮）据 2026-11-29 会话历史对话补充 REQ-SYNC-06 EasySync 大文件例外与范围白名单例外（大文件例外支持纯路径/正则模式并同时约束本地上传与云端下载；范围白名单例外命中即放行，并最终统一为同时越过范围过滤与大小闸门），以及 REQ-VTREE-02（补充）虚拟树文件/文件夹右键「同步到 OneDrive」/「已同步 OneDrive」（正文展开，不单列章节）；同步 REQ-SYNC-03、第 4 章、需求总览、第 16 章变更记录与第 15 章待办并保留本章下文编号。本轮（第九轮）据 2026-11-30 至 2026-12-01 会话历史对话新增第 26 章补记：REQ-VIEW-01 自定义文件视图继承 `FileView` 并暴露活动文件（图片/视频/Office/代码/Notebook；重叠 external mount 的 abs 反查库内 TFile）、REQ-LIFE-03 库记录本地时间显示与今日基线保护、REQ-INDEX-03 块索引补齐 Markdown 图片/引用式/HTML/含空格路径与 `.canvas` 解析及反链面板合并、REQ-UNLINK-01（补充）find-unlinked-files 模块并入；同步需求总览、第 16 章变更记录，文档维护规则顺延为第 28 章。本轮（第十轮）据 2026-12-17 会话历史对话补充第 18 章 REQ-TINE-01（补充）：Tine fork 源码、dev 构建产物（`target/`、`dist/`、`node_modules/`）与 `Tine Dev Fast.cmd` 迁出 `modules/`，集中到 `E:\HOME\Code\tine`；Obsidian 插件自身的构建产物（`modules/tine-kernel/target/`、`modules/tine-kernel/tools/tine-seen.exe`、`modules/tine-outline-editor/web-dist/`）仍保留在 `modules/`，同步更新构建/部署引用与第 16 章变更记录。本轮（第十一轮）据 2026-11-29 至 2026-11-30 会话历史对话新增第 28 章补记：REQ-LIFE-01（补充）任务七件套、重复规则与提醒、大日历周期展开；REQ-EDITOR-04 代码块运行输出（matplotlib 出图、缩放/高度设置、同级 sidecar 持久化）；REQ-HOST-05（补充）LMath 模块并入与纵向布局；REQ-WINDOW-01（补充）自绘标题栏拖窗尺寸稳定/跟手与空白区双击最大化（后续 2026-12-01 由原生 PowerShell 窗口方案取代）；同步需求总览与第 16 章变更记录，文档维护规则顺延为第 29 章。
 
 ---
 
@@ -40,7 +40,7 @@
 | REQ-HOST-01 | 聚合宿主 | 单 manifest、启动壳、bundle 懒加载、模块开关与设置迁移 |
 | REQ-HOST-02 | 配置与运行态 | 设置原子写入、损坏恢复、按 Vault 隔离运行时目录和外部存储 |
 | REQ-HOST-03 | 启动与内存 | 减少启动阻塞、空闲释放编辑器/iframe、Kernel 按需启动 |
-| REQ-HOST-04 | 移动端 | 支持精简包与完整包构建，桌面专属能力运行时跳过或隐藏；独立移动端专用包 `vX.Y.Z-mobile`（`isDesktopOnly:false`） |
+| REQ-HOST-04 | 移动端 | 支持精简包与完整包构建，桌面专属能力运行时跳过或隐藏；独立移动端专用包 `vX.Y.Z-mobile`（`isDesktopOnly:false`）；MOBILE_BUILD 四条构建线 easy/vt/core/full（见第 29 章 REQ-BUILD-03） |
 | REQ-VTREE-01 | 虚拟文档树 | 文件/文件夹/外部挂载浏览、展开状态、当前文件高亮、最近使用和工具栏 |
 | REQ-VTREE-02 | 虚拟文档树 | 隐藏/例外规则、聚集视图、标签属性、原生文件菜单和同步入口 |
 | REQ-VTREE-03 | 虚拟文档树 | `.tinelink` 专属图标、Tine 链接新建、Monaco/外部 IDE 打开 |
@@ -64,10 +64,10 @@
 | REQ-INDEX-03 | 块索引 | Markdown 图片/引用式/HTML/含空格路径解析、`.canvas` 节点入索引、反链面板异步块级查询与 metadataCache 文件级合并 |
 | REQ-SEARCH-01 | 搜索与查询 | 统一搜索、Omnisearch、Dataview、SQL/属性查询和索引结果融合 |
 | REQ-SEARCH-02 | 图片 AI 索引 | 索引 sidecar 与图片同目录、`{名}_{扩展名}_index.json`、按索引内容反查图片、旧命名迁移与统一索引桥修复 |
-| REQ-EDITOR-01 | 编辑器 | Monaco 代码视图、代码链接、外部代码打开、滚动条样式和编辑器扩展；代码视图右缘贴边无空白带（内边距归零/概览标尺关/滑块细条），头部混合模式切换按钮移除；混合模式注释区六项体验（类思源注释区、无圆点、背景对齐、`#` 不渲染标题、动态行号、加/删标记重切分），库内外代码文件入口合流 |
+| REQ-EDITOR-01 | 编辑器 | Monaco 代码视图、代码链接、外部代码打开、滚动条样式和编辑器扩展；代码视图右缘贴边无空白带（内边距归零/概览标尺关/滑块细条），头部混合模式切换按钮移除；混合模式注释区六项体验（类思源注释区、无圆点、背景对齐、`#` 不渲染标题、动态行号、加/删标记重切分），库内外代码文件入口合流；滚动条样式设置 `scrollbarStyle`（custom=细圆角半透明 / native=Monaco 默认） |
 | REQ-MSG-01 | 消息与诊断 | 消息中心、运行状态栏、运行面板、更新检查失败降噪和错误诊断 |
 | REQ-ARCH-01 | 架构边界 | 明确 Obsidian 与思源架构差异，不把“复刻 UI”误判为“复刻内核” |
-| REQ-ARCH-02 | 移动端内核 | Obsidian 社区插件、原生 Tine 移动端与思源移动端的内核形态与能力边界 |
+| REQ-ARCH-02 | 移动端内核 | Obsidian 社区插件、原生 Tine 移动端与思源移动端的内核形态与能力边界；思源移动端 `require` 调研：`window.require` 仅桌面 Electron 存在，插件内 `require` 形参只识别 `siyuan`（见第 29 章） |
 | REQ-HOME-01 | HOME | 最近文件区块、默认排序、库内过滤与切回自动刷新 |
 | REQ-DELIVERY-01 | 交付验证 | 类型检查、构建、独立测试库/虚拟桌面验证、主库部署、提交推送和文档更新 |
 | REQ-UNLINK-01 | 未引用文件 | 虚拟树右键未引用文件面板、预览与多选删除、库外链接索引与查找范围 |
@@ -86,6 +86,11 @@
 | REQ-LIFE-02 | HOME 大日历 | 日期可点击切换、月导航、按日展示新增/修改文件与显示开关 |
 | REQ-LIFE-03 | 库记录 | `at` 按本地时区显示 HH:mm；主快照缺失时回退今日基线不重置；刷新占位视图守卫 |
 | REQ-EDITOR-02 | 原生编辑器增强 | 引述块渲染（表格/标题/代码块/折叠）、Live Preview 代码块折叠、collapsed:: 懒折叠、大纲代码块紧凑与缩进 |
+| REQ-MENU-02 | 标签页 ⋮ | 库外文件标签页 pane menu 接入文件操作与「打开方式」子菜单（重命名/删除/复制链接/绝对路径/同步到库/系统打开/新窗口/重新加载/混合切换；openWithApps 过滤与空配置系统项兜底） |
+| REQ-LIFE-04 | Life | 侧边导航面板 `life-nav`：常用/更多两组 11 项，点击主区标签页打开，当前面板行高亮 |
+| REQ-VTREE-08 | 虚拟文档树 | 新建文件支持无扩展名（Dockerfile/Makefile 勾选、清空扩展名自动勾选、会话记忆） |
+| REQ-VTREE-09 | 虚拟文档树 | 定位当前文件：多挂载候选按已展开/加载评分、`revealPrefer` 可配置（expanded/vault/external）、恢复标签页与图片/视频视图可定位 |
+| REQ-BUILD-03 | 移动端构建 | `MOBILE_BUILD=easy/vt/core/full` 四条线；Node/Electron 无害替身；core 保留真实 codeFileView 并把 Monaco 静态进包 |
 | REQ-EDITOR-03 | CSS 片段与 MyST | CSS 片段右键编辑、MyST 渲染、drawio 原生嵌入路由 |
 | REQ-EDITOR-04 | 代码块运行输出 | matplotlib 出图（Agg + 哨兵）、输出图片缩放/高度设置、按笔记同级 `.run-output.json` 持久化与重启恢复 |
 | REQ-MSG-02 | 消息与任务提醒 | Obsidian 消息中心、任务提醒双通道、红点与提醒修复 |
@@ -162,6 +167,7 @@
 - 移动端外部 IDE、本地 Git、PyCharm、VS Code、Docker、本地脚本进程等能力隐藏或给出明确不支持提示。
 - 移动端二进制同步、分块上传/下载和共享目录访问需单独验证，不能只复用桌面端路径。
 - **移动端专用包（2026-11-23 起）**：独立 `vX.Y.Z-mobile` 版本线与 Release 资产，`isDesktopOnly:false`；`bootModule` 在 `Platform.isMobileApp` 下无条件跳过全部 `desktopOnly` 模块（即使桌面同步来的设置把它们置为开启）；发布与 BRAT 安装口径见第 25 章 REQ-HOST-04（补充）。
+- **移动端四条构建线（2026-11-24/25 起，详见第 29 章 REQ-BUILD-03）**：`MOBILE_BUILD=easy`（2.0MB，仅 EasySync）/ `vt`（4.1MB，+虚拟树）/ `core`（11MB，+MD Editor+Code Editor，Monaco 静态进包）/ `full`（42MB，真机闪退弃用）；`src/mobile-node-stub.ts` 提供 electron/fs/path/os/child_process/sqlite 等顶层 import 的无害替身；core 保留真实 `codeFileView` 并把 `lazyMonaco` 别名到 `src/mobile-monaco-static.ts`，不再依赖 `lazy/monaco.js` 懒包。
 
 **代表性提交**：`e89a622a4`、`11be3ab6d`、`8fb105bb1`、`133f04d5a`、`0b36cd98d`、`a1aa2607b`。
 
@@ -487,6 +493,7 @@
 - **概览标尺关闭（2026-10-29）**：文件视图 `createEditor` 基础选项统一 `overviewRulerLanes: 0` + `hideCursorInOverviewRuler: true` + `overviewRulerBorder: false`（块内 pooled 路径此前已具备），消除标尺边线与 14px 标尺画布叠在滚动条区上的空带；搜索命中仍在正文高亮，不损失功能。
 - **Monaco 滑块观感（2026-10-29，注入 `monaco.css`）**：滚动条滑块收窄为圆角细条（`border-radius:4px` + `opacity:.45`，垂直滑块 `left:4px; width:calc(100% - 8px)`），悬停/拖动恢复不透明；轨道本透明，浅色主题下不再呈现「贴边平直灰板」。
 - **视图头部「切换为混合模式」按钮移除（2026-10-29）**：ExternalCodeView 头部不再提供混合模式切换按钮及其高亮态（`.logseq-external-hybrid-on`）；混合默认值仍可在设置开启，打开入口的 `state.hybrid` 与布局恢复的持久化 `state` 继续生效，`hybridOverride` 语义不变。
+- **滚动条样式设置（2026-11-24，`bf33bf74`）**：设置页「代码编辑器（Monaco）」新增「滚动条样式」（`scrollbarStyle: custom|native`，默认 custom 保留细圆角半透明观感）；native 时 body 挂 `lgp-monaco-native-scrollbar`，`monaco.css` 两条高特异性覆盖撤掉 4px 圆角/0.45 半透明/4px 内缩；`applyScrollbarStyle()` 在模块 onload、首次 `createEditor`、`applyEditorSettings` 三处落地，`disposeMonaco` 摘类；纯样式开关不影响滚动行为，旧 settings.json 缺键回落 custom。
 
 ---
 
@@ -564,6 +571,7 @@
 - **本插件（Obsidian 社区插件）**：`tine-kernel.exe` 仅桌面端可由 Node 子进程拉起并经 `127.0.0.1` HTTP/SSE 通信；`tine-outline-editor` 模块 `isDesktopOnly: true`，移动端直接跳过整个 Tine 模块。Obsidian 移动端社区插件不能加载原生二进制，无法内嵌 Rust 内核；把内核做成独立 App 也不能稳定解决 iOS 后台/跨 App 服务限制和 Android 权限/保活问题。
 - **原生 Tine 移动端**：Tauri 2 应用，`tine-core`/`tine-store` 以 `staticlib/cdylib` 编入 iOS/Android App，Rust 后端与前端在同一 App 进程内通过 Tauri IPC 通信，不是独立 exe，也没有本地 HTTP 常驻内核；`lsdoc-wasm` 仅用于前端解析渲染，不是存储/索引内核。
 - **思源移动端**：Go Kernel 经 gomobile 打成 AAR/XCFramework 编入 APK/IPA，在 App 进程内运行，但仍启动本地 HTTP 服务（`127.0.0.1`）供 WebView/局域网伺服访问；桌面端则是 Electron + 独立 `SiYuan-Kernel` 子进程。与原生 Tine 的共同点是移动端内嵌原生核心，差别是 Tauri IPC 进程内调用 vs Go 本地 HTTP B/S 层。
+- **思源移动端 `require` 调研（2026-11-24，源码实证 `app/src/plugin/loader.ts` 与 `app/electron/window/windowPreferences.ts`）**：桌面主窗口 `nodeIntegration:true + contextIsolation:false`，`window.require` 为 Node require；Android 仅注入 `JSAndroid` JS 桥、无 require；插件代码以 `(function anonymous(require, module, exports){…})` eval，`require` 形参恒为函数但只识别 `"siyuan"`（返回 `getAPI()`），其余键经 `window.require?.(key)` 返回 undefined —— 移动端 `typeof require === "function"` 恒真（不能据此判 Node），判桌面应查 `typeof window.require === "function"`；`require("fs")` 不抛错而是返回 undefined，解构/调用时才炸，懒包/副作用 require 模式在思源移动端同样不可用。
 - **结论**：桌面端继续采用外挂 Rust 内核；移动端只能保留 JS 回落、按需连接桌面内核（尚未实现），或另做内嵌 Rust 内核的独立 App / Fork Obsidian；不能通过“把内核编译成移动 App”直接解决官方 Obsidian 插件移动端问题。
 
 ---
@@ -650,6 +658,18 @@
 
 | 日期 | 提交 | 需求/变更 |
 | --- | --- | --- |
+| 2026-11-25 | `499269a1`、`v0.2.20-mobile-easy` | 移动端极简包（仅 EasySync，main.js 2.0MB）：`MOBILE_BUILD=easy`；测试库 6/6 |
+| 2026-11-25 | `12437d05`、`v0.2.20-mobile-core` | 移动端核心包（+MD Editor/Code Editor，11MB）：Monaco 静态进包、保留 codeFileView、无 lazy 依赖；测试库 8/8 |
+| 2026-11-25 | `62250ab8`、`v0.2.20-mobile-vt` | 移动端精简包（EasySync+虚拟树，4.1MB）：`MOBILE_BUILD=vt`；测试库 7/7 |
+| 2026-11-25 | `bf6c4717`、`6cc131ea`、`v0.2.20-mobile` | 移动端整包（42MB，Node/Electron 替身 + desktopOnly 运行时跳过）；真机闪退弃用，转精简线 |
+| 2026-11-25 | `da8ebaef` | 图片/视频视图加入定位名单、外部 abs 视图优先：duck.jpg 等图片文件可定位 |
+| 2026-11-25 | `6bf103d2` | 恢复的库外标签页定位修复（TExternalFile `file:` 伪路径还原、`lastFileLeaf` 按 activeTime 兜底） |
+| 2026-11-25 | `f0308852` | 定位当前文件多挂载候选评分 + `revealPrefer` 可配置（默认已展开路径优先） |
+| 2026-11-24 | `4cf87cf1` | 虚拟树新建文件支持无扩展名（Dockerfile/Makefile 勾选、会话记忆） |
+| 2026-11-24 | `0d6755d5` | Life 侧边导航面板 `life-nav`：11 项两组、点击主区标签页打开、当前行高亮 |
+| 2026-11-24 | `6aa22267` | 标签页 ⋮「打开方式」子菜单空壳修复：`openWithApps` 为空时系统项兜底 |
+| 2026-11-24 | `a7fd7b3e` | 标签页 ⋮ 接入文件操作与「打开方式」子菜单（`onPaneMenu` + `addOpenWithSubmenu`） |
+| 2026-11-24 | `bf33bf74` | Monaco 滚动条样式设置（`scrollbarStyle` custom/native，body 类 CSS 开关） |
 | 2026-11-25 | `f8f7f97d` | 浏览器模块对齐思源崩溃修复：favicon 宿主抓取、DOMContentLoaded 安全补发、bad Mojo 三修、`autoFixScriptMatch` 设置与会话级 nativeId；35 项单测通过 |
 | 2026-11-25 | `12600249`（`v0.2.21`） | 发布 v0.2.21：直连推送 origin main + annotated tag，主库/测试库增量部署 sha256 校验一致 |
 | 2026-11-25 | `6d441f64` | 虚拟树移动端展开文件夹后下方行消失：滚动容器识别不依赖 data-type、几何归零降级绘制前 400 行 |
@@ -1958,7 +1978,157 @@
 
 ---
 
-## 29. 文档维护规则
+## 29. 2026-11-24/25 会话需求与交付增补（补记）
+
+> 本章节补记 2026-11-24 晚间至 2026-11-25 凌晨会话（2027-01-02 整理）：Monaco 滚动条样式设置、
+> 标签页 ⋮ 文件操作与「打开方式」子菜单、Life 侧边导航面板、虚拟树新建无扩展名文件、
+> 定位当前文件系列修复与移动端四条构建线；另含思源移动端 `require` 源码调研结论。
+
+### REQ-EDITOR-01（补充）Monaco 滚动条样式设置
+
+**需求**
+
+- 设置页「代码编辑器（Monaco）」新增「滚动条样式」：`scrollbarStyle: 'custom' | 'native'`
+  （默认 `custom` = 现有细圆角半透明观感；`native` = Monaco 自带默认贴边不透明）。
+- 纯 CSS 开关：`native` 时 `document.body` 挂 `lgp-monaco-native-scrollbar`，
+  `monaco.css` 追加两条高特异性覆盖（`body.<class> .monaco-scrollable-element > .scrollbar…`）
+  撤掉美化规则的 4px 圆角 / 0.45 半透明 / 4px 内缩；不重建编辑器、不影响滚动行为。
+- `applyScrollbarStyle()` 在模块 onload、首次 `createEditor`、`applyEditorSettings`（改设置/重载）三处落地，
+  `disposeMonaco` 摘类；旧 settings.json 缺键回落 `custom`，非法值同回落；该键不进 `IEditorOptions`。
+
+**验收要点**
+
+- 测试库 CDP 实测：custom 滑块宽 6px、`opacity .45`、`left 4px`；native 14px 满宽贴右缘、`opacity 1`、radius 0；
+  下拉切换即时生效并写回 settings.json；单测覆盖清洗/缺键/不进覆盖表。
+
+**代表性提交**：`bf33bf74`。
+
+### REQ-MENU-02 标签页 ⋮ 文件操作与「打开方式」子菜单
+
+**需求**
+
+- 库外文件标签页的 ⋮（`ItemView.onPaneMenu`，非 addAction）接入文件操作。ExternalCodeView 复用
+  virtual-tree 的 `buildExternalPaneMenu`（重命名 / 删除 / 复制链接 / 复制绝对路径 / 同步到库 /
+  在系统资源管理器中显示 / 用系统默认应用打开 / 在新窗口中打开 + 其他插件 `file-menu` 转发），
+  另加「重新从磁盘加载」与 md 文件的混合/纯源码切换（`openWithExtras`）；重命名落盘后把未落盘缓冲
+  写到**新路径**并更新视图状态/标题/面包屑。
+- 新增 `addOpenWithSubmenu`：子菜单 = 视图应用内路由（`openWithExtras`）→（可选）系统默认应用与文件管理器 →
+  `settings.openWithApps` 按 `openWithMatches` 过滤的自定义应用；`buildExternalPaneMenu` 支持
+  `openWithExtras` / `extraItems` 两个视图钩子；`PaneMenuHost.openWithApps()` 透出 virtual-tree 同一份配置。
+- ExternalBlockView / CodeDocView 的 ⋮ 只给安全项（打开方式子菜单 + 复制绝对路径）：内部编辑器持有 abs
+  闭包，改文件身份的重命名/删除仍走面包屑右键完整链路。
+- **空配置兜底（`6aa22267`）**：`openWithApps` 为空且视图未加条目时，子菜单以「用系统默认应用打开 /
+  在文件管理器中显示」兜底——判空必须在跑完 `openWithExtras` 之后按子菜单实际条目数判断，
+  不能只看回调是否存在；否则第三方 file-menu 转发的同名「打开方式」会被 LAST-wins 去重留下点不开的空壳。
+
+**验收要点**
+
+- 测试库 CDP：代码文件 ⋮ 含六类核心文件操作 + 「打开方式」（VS Code/Cursor/Typora/记事本）+ 重新从磁盘加载；
+  配置 4 应用时子菜单仅 4 项（顶层系统项不重复）；空配置场景子菜单 2 项系统项可见；另两视图入口不抛异常（8/8）。
+
+**代表性提交**：`a7fd7b3e`、`6aa22267`。
+
+### REQ-LIFE-04 Life 侧边导航面板
+
+**需求**
+
+- 新增 `life-nav` ItemView：常用组（习惯/代办/任务/计划/计时）+ 更多组（HOME/库记录/时钟/倒数日/大日历/记账）
+  共 11 项；点击调用 `openPanelInTab(viewType)` 在**主工作区标签页**打开对应面板——只复用主区已开的同类型叶
+  （`leaf.getRoot() === workspace.rootSplit`），侧栏里的同类叶不复用，行为与老 `activatePanel`（首开右侧栏）解耦。
+- 当前面板对应行随 `active-leaf-change` 高亮；ribbon `life-buoy` 左键开侧栏（`openNavSidebar` 左栏优先）、
+  右键保留原面板菜单；新增命令 `open-life-nav`。
+
+**验收要点**
+
+- 测试库 CDP 8/8：命令注册、侧栏单叶、11 项两组、点「计划」「计时」均进主区标签页、重复点击复用同叶、高亮正确。
+
+**代表性提交**：`0d6755d5`。
+
+### REQ-VTREE-08 新建无扩展名文件
+
+**需求**
+
+- 新建文件弹窗（文件名 + 扩展名双输入）新增「无扩展名（Dockerfile、Makefile 等）」勾选：勾选清空并禁用
+  扩展名框；手动清空扩展名框自动勾选；取消勾选恢复上次输入。
+- 会话内记忆上次选择（模块级 `lastNewFileNoExt`），连续创建同类文件无需反复勾选；
+  `newFileLastExt` 设置语义不变（只记非空扩展名），普通文件仍正常带扩展名。
+
+**验收要点**
+
+- 测试库 CDP 8/8：勾选创建 `Dockerfile`/`Makefile` 落盘无后缀、二次打开记住勾选、取消勾选恢复 `.md` 并创建 `notes.md`。
+
+**代表性提交**：`4cf87cf1`。
+
+### REQ-VTREE-09 定位当前文件
+
+**需求**
+
+- **多挂载候选统一评分（`features/revealTarget.ts`）**：同一文件同时命中内置库根与库外挂载
+  （主库 `260817/.../STEP1.md` 双份）时，不再「先命中库内就 return」，而是收集全部候选、
+  按父目录 loaded/open 评分优先**已展开/已加载**路径，同分按更具体的挂载根兜底；
+  纯选择逻辑抽为 `pickRevealTarget` 便于单测。
+- **优先策略可配置**：设置页「外部挂载 → 定位当前文件 → 多处命中时优先定位到」
+  `revealPrefer: expanded（默认）/ vault / external`，清洗非法值回落 expanded。
+- **恢复的库外标签页可定位**：workspace 恢复的 TExternalFile `getActiveFile().path` 是 `file:E:/...` 伪路径，
+  旧逻辑拼出 `<库根>/file:E:/...` 全部挂载不命中；`activeAbsPath` 还原真实绝对路径，
+  库内相对路径改由 `vaultRelFromAbs(abs)` 反查（验证 TFile 存在），不信任残留 TFile。
+- **侧栏抢焦点后仍可定位**：点侧栏工具栏会把 activeLeaf 抢成面板，第二次点定位失效；
+  `lastFileLeaf()` 按叶子 `activeTime` 兜底取回最近文件标签页（markdown / block-editor / 外部 abs 视图）。
+- **图片/视频可定位**：`logseq-image`/`logseq-video` 加入 `EXTERNAL_ABS_VIEW_TYPES`；
+  外部 abs 视图优先，库内候选改由 abs 反查——`getActiveFile()` 残留旧 TFile 不再污染候选。
+
+**验收要点**
+
+- 测试库：多挂载场景三种 `revealPrefer` 分别落到对应挂载行（7/7）；主库临时实例（不主动开文件、仅用恢复标签页）
+  三种偏好均高亮 STEP2 文件且行可见；`logseq-image` 视图定位到图片行（主库 duck.jpg 实测）。
+
+**代表性提交**：`f0308852`、`6bf103d2`、`da8ebaef`。
+
+### REQ-BUILD-03 移动端四条构建线
+
+**需求**
+
+- `MOBILE_BUILD` 模式族（`node esbuild.mjs production` 前置环境变量，只产主 bundle、不动 daemon/lazy）：
+  - `easy`：仅 EasySync，main.js 2.0MB；
+  - `vt`：EasySync + 虚拟树，4.1MB；
+  - `core`：EasySync + 虚拟树 + MD Editor + Code Editor，11MB；
+  - `full`：全部模块，42MB——**真机闪退，弃用**。
+- 产物输出 `dist-release/mobile[-vt|-core]`，manifest 版本 `0.2.20-mobile*`、`isDesktopOnly:false`，
+  GitHub prerelease `v0.2.20-mobile` / `-vt` / `-core` / `-easy`。
+- 全部模式共用：`src/mobile-node-stub.ts` 无害替身（electron/fs/path/os/child_process/sqlite/events/stream/zlib…）
+  解析顶层 import，避免移动端加载时 `require("electron")` 抛错；`bootModule` 跳过 desktopOnly 模块。
+- core 两个关键点：
+  1. 保留真实 `codeFileView`（库内 `.py` 等扩展名的 CodeMirror 视图），stub 掉会落 empty 占位视图；
+  2. 移动端无 Node `require`，`modules/code-editor/src/editor/lazyMonaco` 的全部引用
+     （含 `./lazyMonaco` 短路径）别名到 `src/mobile-monaco-static.ts`，Monaco 静态进主 bundle，
+     不再依赖 `lazy/monaco.js`；dataview 伪装成裸 `util` 的本地模块仍交回 `dataviewUtilResolver`。
+
+**验收要点**
+
+- 测试库临时安装实测：vt 7/7；core **移除 `lazy` 目录**后 8/8（四模块 booted、挂载面板可开、
+  `.py` 走 ExternalCodeView 且 Monaco 实际挂载、monaco.css 注入）；easy 6/6（仅 easy-sync、无挂载面板命令）。
+
+**代表性提交**：`bf6c4717`+`6cc131ea`（full）、`62250ab8`（vt）、`12437d05`（core）、`499269a1`（easy）。
+
+### REQ-ARCH-02（补充）思源移动端 `require` 调研结论
+
+**结论（源码实证：`siyuan/app/src/plugin/loader.ts`、`app/electron/window/windowPreferences.ts`、
+`siyuan-android/.../MainActivity.java`）**
+
+- 桌面主窗口 `nodeIntegration:true + contextIsolation:false` → `window.require` 为 Node require，
+  桌面插件可以 `require("fs")`、懒加载 sidecar。
+- Android 仅注入 `JSAndroid` JS 桥（`addJavascriptInterface`），无 require；iOS WKWebView 同理。
+- 插件代码以 `(function anonymous(require, module, exports){…})` eval 执行：`require` 形参恒为函数，
+  但只识别 `"siyuan"`（返回 `getAPI()`），其余键 `window.require?.(key)` → undefined。
+- 推论：移动端 `typeof require === "function"` **恒真**，不能据此判 Node；判桌面查
+  `typeof window.require === "function"`；`require("fs")` 不抛错而是返回 undefined，
+  解构/调用时才炸——懒包/副作用 require 模式（如 `lazy/monaco.js`）在思源移动端同样不可用，
+  必须静态进主 bundle 或按平台裁剪（与本项目 core 包的 Monaco 静态化同理）。
+
+---
+
+
+## 30. 文档维护规则
 
 1. 新增用户可见功能时，在对应需求编号下补充“需求描述”和“验收要点”，并在变更记录表追加提交。
 2. 修复用户明确反馈的问题时，记录触发条件、根因、修复方式、验证方式和代表性提交，避免后续回退。
