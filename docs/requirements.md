@@ -1,11 +1,11 @@
 # obsidian-my-obsidian 需求文档
 
 > **适用仓库**：`E:\HOME\Code\obsidian\obsidian-my-obsidian`
-> **文档基线**：`49c6f4bd3`（`fix(lan-sync): find the desktop when the phone hosts the hotspot`，2026-12-20）
-> **记录日期**：2026-12-28
-> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）
+> **文档基线**：`0ed8f4423`（`docs: update requirements from session history`，2026-12-28）
+> **记录日期**：2027-01-02
+> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）
 > **状态**：持续维护。本仓库此前没有独立需求文档，本文件依据历史对话和仓库现状首次建立；后续功能、修复、验收口径和架构决策应同步更新。
-> **本轮增补**：2026-12-28，根据 2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话补充第 17、18 章、需求总览条目、架构决策与变更记录；其余既有章节同步更新需求细节，第 19 章维护规则保持不变。
+> **本轮增补**：2027-01-02，根据 2026-11-22 至 2026-11-23 会话历史对话补记第 19 章（sync-embeds 并入、启动期稳定性、EasySync V2/V3 同步协议迁移与侧栏图标回执）、需求总览条目、遗留待办与变更记录；第 20 章维护规则保持不变。此前 2026-12-28 一轮已补充第 17、18 章及既有章节细节。
 
 ---
 
@@ -53,6 +53,8 @@
 | REQ-SYNC-01 | 局域网同步 | 设备发现、热点自动切换、实时同步、暂停恢复、进度、冲突和回收站 |
 | REQ-SYNC-02 | 局域网传输 | 大文件和移动端二进制分块传输、暂存、哈希缓存、文件/文件夹发送 |
 | REQ-SYNC-03 | 云盘与对象存储 | EasySync OneDrive、Sync Engine、S3/R2/MinIO/WebDAV/GDrive/Dropbox 等能力共存 |
+| REQ-SYNC-04 | EasySync 协议迁移 | V2/V3 世代协议：迁移审阅只用 v3 加入，v2 仅作前驱字节证据；v2 scope 过期不再阻塞、不再清审阅 |
+| REQ-SYNC-05 | EasySync 计划审阅 | 重新暂存的 V2 激活审阅必定弹「同步计划已更新」，不被「计划未变」去重吞掉 |
 | REQ-TINE-01 | Tine 嵌入 | Tine 大纲编辑器、Kernel RPC、块链接、页面属性 YAML、资源路径、标签图标和后退历史 |
 | REQ-TINE-02 | Tine 保存 | Ctrl+S、修改态、慢保存直写与超时重试、滚动不标脏、手动保存保持、Save Control 对接和切换前保存 |
 | REQ-INDEX-01 | 统一索引 | Rust 常驻 Kernel、HTTP RPC/SSE、SQLite FTS/Dataview/ext、惰性队列、索引面板和右键重建 |
@@ -72,6 +74,7 @@
 | REQ-VTREE-05 | 虚拟文档树 | 当前文档常驻高亮、关闭清除、Office 临时锁文件忽略 |
 | REQ-NEWTAB-01 | 新标签页 | 搜索索引、固定/收藏、条目排序、右键菜单、网页搜索、图标一致与全宽布局 |
 | REQ-UI-05 | 侧栏滚动 | 点击侧栏图标冻结滚动、Ribbon 跟随鼠标滚动全局开关、菜单跟随鼠标滚动 |
+| REQ-UI-06 | 侧栏图标 | EasySync 云图标点击回执（面板已开时描边脉冲），冷启动点击不丢失 |
 | REQ-LIFE-01 | Life | 习惯系统、全日历、记账、倒数日、世界时钟、任务收件箱、库记录拆分 |
 | REQ-EDITOR-02 | 原生编辑器增强 | 引述块渲染（表格/标题/代码块/折叠）、Live Preview 代码块折叠、collapsed:: 懒折叠、大纲代码块紧凑与缩进 |
 | REQ-EDITOR-03 | CSS 片段与 MyST | CSS 片段右键编辑、MyST 渲染、drawio 原生嵌入路由 |
@@ -81,8 +84,10 @@
 | REQ-SHELL-01 | Shell Commands | 脚本命令菜单、扩展名过滤、CMD 输出 GBK 解码、docx 内嵌提取脚本 |
 | REQ-WORD2MD-01 | word2md 服务 | Word→Markdown 转换服务（文档型 + Tine 大纲、公式、PPT 页面、嵌入提取） |
 | REQ-COMMUNITY-01 | 社区插件市场 | 市场页性能、已合并徽标与样式、描述重复修复 |
-| REQ-STARTUP-01 | 启动与视图 | 延迟模块启动、鬼图标修复、视图类型去 `my-` 前缀 |
+| REQ-STARTUP-01 | 启动与视图 | 延迟模块启动、鬼图标修复、视图类型去 `my-` 前缀、延迟视图不阻塞打开 |
 | REQ-HOST-05 | 模块收编 | 上游插件并入宿主模块的统一规范、清单与适配边界 |
+| REQ-EMBED-01 | sync 嵌入 | 独立插件并入宿主模块、CJS 模块声明、`activeLeaf` 补丁描述符兼容 |
+| REQ-EMBED-02 | sync 嵌入 | 代码围栏内嵌入语法保留、源笔记以原生 Markdown 视图打开 |
 | REQ-FILEPROPS-01 | 文件属性 | 文件属性浏览器与 md-editor 生命周期解耦，按需连接索引内核 |
 | REQ-DESIGN-01 | 设计范式 | AutoHideChrome 顶部栏自动收起共享范式与 Abstract Folder 接入 |
 | REQ-DELIVERY-04 | 会话交付约定 | 每次写完代码自动验证、部署主库、提交推送；主库/测试库哈希一致 |
@@ -536,6 +541,15 @@
 | TODO-INDEX-MIGRATE | 将剩余辅助内容索引迁入 Rust 内核（AI 图片索引、Text Extractor、Frontmatter Markdown Links）并清理 Omnisearch/Dataview 桌面回落 | 仅完成盘点与可行性评估，未实施 | 桌面端搜索/索引统一走内核；不迁移 EasySync/UI 状态缓存；移动端明确降级或远程内核策略 |
 | TODO-MOBILE-KERNEL | Obsidian 移动端接入原生内核 | 不可由社区插件实现；远程桌面内核/独立 App 方案未拍板未实现 | 不将 exe/原生库塞进移动插件；明确移动端是保留 JS 回落、连接桌面内核还是独立 App |
 | TODO-CDP-UI | 当前运行的 Obsidian 未开启 CDP 调试端口时，无法脚本自动验证菜单/弹窗 | 环境限制 | 需要自动化 UI 验证时，以调试端口重启独立测试实例；不得影响用户当前实例 |
+| TODO-SRCDOC | 控制台警告 `Blocked script execution in 'about:srcdoc' … the 'allow-scripts' permission is not set.` | 未闭环；用户要求全部回滚，当前不处理 | 见下方“排查结论”；复现时先确认是否为新产生日志，再从备份标签恢复探针定位 |
+
+**TODO-SRCDOC 排查结论（2026-11-22 – 2026-11-23）**
+
+- 触发时机：出现在所有 `plugin:obsidian-my-obsidian:*` 日志之前，即插件加载前，来源为 Obsidian 核心而非各模块。
+- 唯一候选：Obsidian 1.15 的启动快照机制——核心退出时 `ipcRenderer.send("startup-snapshot-save", { html })` 把上一会话整页 DOM 落盘，下次启动回放进 `<iframe id="startup-snapshot" sandbox="allow-same-origin">` 的 `srcdoc`；核心 bundle 中设置 `srcdoc` 的位置仅此一处（论坛 2026-11-16 有同类复现报告）。
+- 反证：对真实快照（约 200 万字符）做体检，`on*`/`<script>`/`javascript:`/嵌套 `iframe` 计数均为 0；把同一份快照 HTML 放进独立 Chromium 的同等 sandbox iframe 也无法复现该消息。
+- 已回滚的防御性改动（保留于标签 `backup/srcdoc-cleanup-20261123`）：jupyter HTML 输出递归净化、退出前清理全页 `on*`、包装 `startup-snapshot-save` 落盘前清洗、`srcdoc` iframe 创建探针与体检日志。回滚后部署基线为 `1ef90a9b`。
+- 后续若复现：先清空控制台观察是否作为新行出现（排除历史日志），再从上述标签恢复探针，取得 `on*` 元素样本或创建栈后再定位；未拿到该证据前不再改动快照相关代码。
 
 ---
 
@@ -595,6 +609,9 @@
 | 2026-12-01 | `06eb18cf6`、`1394a8bcb`、`6080937c0`、`94aaceee0`、`a12069cd4`、`c57165f5a`、`41d299a31` | 收编 current-view / FleurDict；新标签页完善与 HOME/未引用面板全宽、图标复用、网页搜索及纯图标按钮 |
 | 2026-12-01 | `bdce8cff8`、`29d69406b`、`abe5cc087`、`c056b2a7d` | 模块设置页每次进入重建；按文件夹存放附件规则、优先级（文件夹规则最高）与相对附件链接 |
 | 2026-11-30 | `59f465087`、`3e32b7c0a`、`8af91dc7e`、`6f302ce21` | 收编 find-unlinked-files v1.11.0：未引用文件标签页面板、库内重叠挂载接入、库外扫描与整树链接索引 |
+| 2026-11-23 | `1ef90a9b` | sync-embeds 并入后的嵌入可用性修复（围栏内嵌入语法保留、源笔记走原生 Markdown 视图、独立版回落 `openFile`）；启动期延迟视图超时不阻塞、占位叶跳过 Obsidian 延迟视图；srcdoc 相关防御性改动按用户要求回滚（标签 `backup/srcdoc-cleanup-20261123`） |
+| 2026-11-22 | `a3fb2c30`、`d561c01d` | sync-embeds 收入 `modules/sync-embeds`：补 `type: commonjs` 修复加载失败；`activeLeaf` 补丁兼容 data 描述符 |
+| 2026-11-22 | `a012581ae`、`6387063c0`、`d90d87587` | EasySync：侧栏云图标点击回执、V2 审阅弹框去重修复、迁移审阅改用 v3 加入（v2 scope 过期不再死循环） |
 
 ---
 
@@ -909,6 +926,7 @@
   - `office-suite` 只读规则（`设置 → My Obsidian → Office Suite → 只读规则`）：同 OnlyOffice 的文件夹 + 白名单正则 + 黑名单正则（黑名单最高优先，`.` 全库，不区分大小写，非法正则忽略）；覆盖 `.docx/.xlsx/.csv/.tsv/.pptx/.pdf`；只读时隐藏工具栏/公式栏/编辑控件、禁止编辑与拖放保存、显示「只读」横幅；打开时计算，改规则需重新打开文件；改后文件 SHA256 不变。
   - `commander` 0.7.1：启动排在 `ribbon-organizer` 前；`migrateFrom: cmdr`；`updateMacroCommands` 前缀适配 `${plugin.manifest.id}:macro-`；已知差异：独立版「Open Commander Settings」命令在宿主会打开聚合设置根页（可从模块齿轮进入 Commander 设置页）。
   - `attachment-manager`：见 REQ-ATTACH-02。
+  - `sync-embeds`：源码直连 `modules/sync-embeds`；目录单独声明 `type: commonjs`；`activeLeaf` 补丁按描述符还原以避免 `Invalid property descriptor`；聚合环境适配见 REQ-EMBED-01/02。
   - `templater` 2.27.0：源码直连 + 上游 esbuild `main.js`；`migrateFrom: templater-obsidian`，挂载 `app.plugins.plugins["templater-obsidian"]` 兼容别名；启动排在 Current View 之前；`skipWhenPluginEnabled`。
   - `css-editor` 1.15.0：见 REQ-EDITOR-03。
   - `fold-anywhere` 2.1.1：源码直连；`migrateFrom`、`skipWhenPluginEnabled`；通用 `.button-container` 限定到 `.fold-anywhere-ask-modal`；修复已有其他文件折叠数据但当前文件无保存折叠时启动不自动折叠；自定义折叠图标改 `currentColor` 适配暗色主题；已知限制：`md-editor` 块编辑器每个块是独立 CM 文档，跨块 region 不能整段折叠，原生 Markdown 实时预览完整可用。
@@ -994,7 +1012,96 @@
 
 ---
 
-## 19. 文档维护规则
+## 19. 2026-11-22 – 2026-11-23 会话需求与故障处理增补（补记）
+
+> 本章补记 2026-11-22 至 2026-11-23 会话：把独立插件 `sync-embeds` 并入宿主模块，并处理并入后在主库暴露的启动报错；同一窗口还排查了主库 EasySync 同步失败的 V2/V3 协议问题与侧栏云图标点击反馈。该阶段早于第 17、18 章，当时未同步文档，故在此补记。用户明确要求“全撤回”的排查性改动不写成已完成能力，只记入第 15 章 `TODO-SRCDOC`。
+
+### REQ-EMBED-01 sync-embeds 并入宿主模块
+
+**需求**
+
+- 原独立插件 `sync-embeds` 收入 `modules/sync-embeds/`，与其它模块一样由宿主统一加载、统一设置入口；保留上游 `sync` 代码块、嵌入渲染、命令与设置语义，旧文档无需迁移。
+- 模块目录单独声明 `type: "commonjs"`：宿主根 `package.json` 为 `type: "module"` 时，CJS 源码会被当 ESM 解析，导致模块加载失败。
+- 兼容宿主对 `Workspace.activeLeaf` 的补丁：上游用属性展开加 `get` 重定义描述符，遇到实例上的影子属性会抛 `Invalid property descriptor`；模块改为先读取原描述符（含 `value`/`get`/`set`）再还原，使宿主补丁与模块补丁可共存。
+
+**验收要点**
+
+- 宿主启用后 `sync` 代码块正常渲染：每个 `![[笔记]]` 对应一个嵌入，嵌入内是真实编辑器；在嵌入内编辑会在数秒内写回源笔记（增量落盘），无重复写盘、无光标跳动。
+- 模块开关关闭时与并入前行为一致，不残留补丁或监听。
+
+**代表性提交**：`a3fb2c30`、`d561c01d`。
+
+### REQ-EMBED-02 聚合环境下的嵌入适配
+
+**需求**
+
+- 块编辑器静态渲染阶段会把整块文本里的 `![[X]]` 换成 `LGPAGEEMBED` 占位符；该替换必须跳过代码围栏内部（`tokenizePageEmbedsOutsideFences`），否则 `` ```sync `` 处理器收到的源码里已没有嵌入语法，误报 “No embeds found”。
+- md-editor 在 `WorkspaceLeaf.setViewState` 上把 `.md` 接管为块编辑器；sync-embeds 需要真正的 `MarkdownView` 整文件 editor 做 reparent。宿主为此提供 `openNativeMarkdownInLeaf()`（经 `bypassingSetViewState` 绕过接管补丁），模块打开源笔记时优先调用它；独立版宿主回落 `openFile`。
+
+**验收要点**
+
+- 测试库 `logseq-e2e-vault`：`host.md` 的 `` ```sync `` 块内 `![[source]]` 渲染出真实 `.cm-editor`，内容为源笔记全文；在嵌入内修改后 4 秒内源文件落盘更新。
+- 围栏外的 `![[X]]` 仍按块编辑器原有逻辑渲染为页面嵌入，行为不变；围栏内的代码块语言处理（含非 sync 语言）不受影响。
+
+**代表性提交**：`1ef90a9b`。
+
+### REQ-STARTUP-01（补充）启动期延迟视图与占位叶治理
+
+**需求**
+
+- 可见延迟视图的 `onOpen` 不得长时间 `await`：Obsidian `setLayout` 对可见延迟视图有 10 秒超时，55k 文件库冷启动时 `ensureStateLoaded()` 可能超过它，触发 `Failed to load deferred view Error: Timeout`。easy-sync 详情视图改为“不阻塞打开、状态就绪后补渲染”。
+- `repairPlaceholderLeaves` 必须跳过 `leaf.isDeferred`：Obsidian 会自行替换延迟视图，把它们当作坏占位会在启动时强拉十几个后台标签页的真实视图；只修真正的未知视图。
+
+**验收要点**
+
+- 大库冷启动不再出现 deferred view 超时；占位修复日志从 12 条降到仅剩真实未知视图。
+- 可见标签（含 `easy-sync-detail`）在状态未就绪时先出现骨架，就绪后自动补内容，不闪空白。
+
+**代表性提交**：`1ef90a9b`。
+
+### REQ-SYNC-04 V2/V3 世代协议：迁移审阅只用 v3 加入
+
+**背景（实测）**
+
+- 主库云端 `应用/EasySync/vaults/<库名>/.easy-sync/` 同时存在 `protocol-v2.json` 与 `protocol-v3.json`，二者同一 `migrationGeneration`、同一 `createdAt`，v3 的 `predecessor.contentSha256` 等于 v2 记录字节摘要（血缘健康）。
+- 但 v2 记录写入的 scope 停留在旧文件夹：`vaultFolderId !s9f7531…`、`filesRootId !s3ca6fa…`；本机当前 scope 为 `!sbb9b63c…` / `!s70961b…`（OneDrive 文件夹被还原/重建后 ID 变化）。
+- V2 协议对象按设计不可变且 scope 精确比对，迁移审阅（`reviewKind: v2-migration`）每次授权提交前都以 `scope-mismatch` 失败；失败恢复把待审阅 hold 取消（实测 revision 8 → 12、`phase: cancelled`），下次同步重新生成计划 → 再失败，形成“改用新版同步方式”弹窗反复出现的死循环。
+
+**需求**
+
+- 迁移审阅（`v2-migration`）在授权提交前**只用 v3**：读取云端 v2+v3，校验同一 `migrationGeneration`、同一 `createdAt`、`v3.predecessor.contentSha256 === sha256(v2 记录字节)`；通过即以 **V3 binding** 确认 hold 并提交 authority。v2 记录只作为 v3 的前驱字节证据，**不参与 scope 比对**。
+- 没有可加入的 v3 时停在协议闸门（`result.v2ProtocolBlocked` / `remoteReadUnavailable`），不回落 v2 加入，也不再反复清理审阅（清理不会修云端对象，只会造成循环）。
+- 首次同步 / Remotely Save 采纳 / 云端加入等非迁移路径保持原有精确绑定语义：携带本地 V2 检查点的路径必须精确匹配那份 V2 记录。
+- 计划与审阅仍以本机当前 scope 的远端枚举为准；v3 本身不存 scope，只锁世代与前驱字节。
+- **“改用新版同步方式”弹窗的触发口径**：仅当 `legacyAutoSyncAllowed && !isV2StateActive && hasPublic113MigrationEvidence(...)` 三条同时成立——本机仍在旧版（public 1.1.3）状态、从未提交 V2 authority、旧状态确有同步证据（旧 remote-state / baseEntries / lastSyncTime / 待处理项 / mutation ledger 任一存在）。它是每台设备一次的协议迁移确认，不是插件更新提示（上游更新检查已在构建期禁用）；迁移成功后不再出现。
+
+**验收要点**
+
+- 主库点“继续升级并同步”：日志出现 `joined the existing scope-free V3 protocol`，hold 确认 → authority 提交 → 进入文件传输；不再出现 `shared V2 sync protocol could not be joined safely` 或“已清理失效的同步升级审阅”。
+- 无 v3 且 v2 scope 不匹配时只报协议阻止，审阅保持可继续，不产生取消/重排循环。
+
+**代表性提交**：`d90d87587`（后续 `deab337da` 继续修复迁移死循环并统一模块 id 去 `my-` 前缀）。
+
+### REQ-SYNC-05 V2 激活审阅提示不被「计划未变」去重吞掉
+
+- 触发：V2 激活类审阅的 hold 在 `publishPreview` 之前就已重新暂存，`showPlanAlert` 读到的“上一份计划身份”正是本次身份，比较恒等 → 判定“计划没变” → 弹框永不出现（实测重新暂存 hold rev 8 后侧栏无“同步计划已更新”提示）。
+- 需求：`plan.reviewKind` 存在（迁移 / 云端加入 / 首次同步 / RS 采纳）时不做该去重；普通（非 V2）计划保留“字节相同就跳过重复弹框”语义。重新暂存后必须弹“同步计划已更新”并提供“查看计划”入口。
+- 代表性提交：`6387063c0`。
+
+### REQ-UI-06 EasySync 侧栏云图标点击回执
+
+- 触发：attention 态（cloud-alert）点击走 `activateSyncView`；面板已展开且可见时 `revealLeaf` / `setActiveLeaf` 不改变画面，读成“点了没反应”（用户 2026-11-22 反馈）。
+- 需求：面板已存在时给视图容器 800ms 强调色内描边脉冲（`pulseRibbonEntry`，重复点击重启动画，关闭时清类名与定时器）；`_stateLoaded=false` 的冷启动点击不再静默 return，先 `ensureStateLoaded()` 再按点击本意执行，读取失败弹“同步未能开始”。
+- 代表性提交：`a012581ae`。
+
+### REQ-HOST-05（补充）上游 EasySync 基线复核
+
+- 上游 `jiaoyingxing/easy-sync` 最新 release **1.7.1**（2026-11-13 发布），main HEAD `40b0b1dd`（2026-11-13“1.7.1 账号验证故障恢复与界面修正”），其后无新提交；本模块收编同为 1.7.1。
+- 2027-01-02 复核方式：下载 main 全量源码逐文件 SHA256 比对，172 个 TS 文件中 159 个逐字节一致；13 个差异全部为本仓改动（路径黑白名单/正则、require 桥与 descriptor 版本钉、更新检查构建期禁用、Graph 元数据分块并发、上述协议与 UI 修复），没有需要合并的上游补丁。
+
+---
+
+## 20. 文档维护规则
 
 1. 新增用户可见功能时，在对应需求编号下补充“需求描述”和“验收要点”，并在变更记录表追加提交。
 2. 修复用户明确反馈的问题时，记录触发条件、根因、修复方式、验证方式和代表性提交，避免后续回退。
