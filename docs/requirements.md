@@ -1,11 +1,11 @@
 # obsidian-my-obsidian 需求文档
 
 > **适用仓库**：`E:\HOME\Code\obsidian\obsidian-my-obsidian`
-> **文档基线**：`8aa2cb8d6`（2027-01-02 文档提交）；本次增补见第 17 章末与第 20 章
+> **文档基线**：`8aa2cb8d6`（2027-01-02 文档提交）；本次增补见第 21 章
 > **记录日期**：2027-01-02
-> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）；2026-11-30 面包屑/查找条与 EasySync 设置页布局会话（见第 17 章末补记）；2026-11-24 会话历史对话（见第 20 章增补）
+> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）；2026-11-30 面包屑/查找条与 EasySync 设置页布局会话（见第 17 章末补记）；2026-11-24 会话历史对话（见第 20 章增补）；2026-11-27 会话历史对话（见第 21 章补记）
 > **状态**：持续维护。本仓库此前没有独立需求文档，本文件依据历史对话和仓库现状首次建立；后续功能、修复、验收口径和架构决策应同步更新。
-> **本轮增补**：2027-01-02，根据 2026-11-22 至 2026-11-23 会话历史对话补记第 19 章（sync-embeds 并入、启动期稳定性、EasySync V2/V3 同步协议迁移与侧栏图标回执）；同轮据 2026-11-30 会话补记原生视图吸顶面包屑与查找条、EasySync「库外同步根」整块布局（第 17 章末），并扩充 REQ-UI-02 / REQ-SYNC-03 与变更记录；并据 2026-11-24 会话新增第 20 章（Omnisearch 图片 AI 索引 sidecar 与搜索反查、HOME 大日历日期切换与文件变化、音频录制更新说明默认关闭、pnpm 工程基线与 npm 遗留清理、v0.2.19 发布）。文档维护规则顺延为第 21 章。此前 2026-12-28 一轮已补充第 17、18 章及既有章节细节。
+> **本轮增补**：2027-01-02 第三轮，根据 2026-11-27 会话补记第 21 章：虚拟文档树「回收站位置」可配置并对库内删除生效、插件镜像命名与索引直接落位、旧 `.vt` 布局迁移；右键菜单不追光标、滚轮滚动、隐藏滚动条（后于 2026-12-03 提升为宿主「菜单跟随鼠标滚动」，默认关闭即该行为）。同步补充需求总览、变更记录与遗留风险，文档维护规则顺延为第 22 章。此前同轮已补记第 19、20 章，2026-12-28 一轮已补充第 17、18 章及既有章节细节。
 
 ---
 
@@ -72,9 +72,10 @@
 | REQ-ATTACH-02 | 附件管理器 | 侧车元数据笔记、PDF/图片元数据、回填、未链接扫描、导入与 Bases |
 | REQ-WINDOW-01 | 原生窗口框架 | 自绘标题栏右键拖窗、最大化拖动还原、原生窗口操作与窗口尺寸稳定 |
 | REQ-VTREE-04 | 虚拟文档树 | 新建文件聚焦、添加附加文件、合并挂载（本地/网盘/远程 Git） |
-| REQ-VTREE-05 | 虚拟文档树 | 当前文档常驻高亮、关闭清除、Office 临时锁文件忽略 |
+| REQ-VTREE-05 | 虚拟文档树 | 当前文档常驻高亮、关闭清除、Office 临时锁文件忽略；右键菜单默认不追光标、滚轮滚动、无滚动条（宿主「菜单跟随鼠标滚动」默认关闭） |
+| REQ-VTREE-06 | 虚拟文档树 | 回收站位置可配置（自定义目录直接用）、库内/库外删除统一进插件回收站、镜像与 index.json、旧 `.vt` 布局迁移 |
 | REQ-NEWTAB-01 | 新标签页 | 搜索索引、固定/收藏、条目排序、右键菜单、网页搜索、图标一致与全宽布局 |
-| REQ-UI-05 | 侧栏滚动 | 点击侧栏图标冻结滚动、Ribbon 跟随鼠标滚动全局开关、菜单跟随鼠标滚动 |
+| REQ-UI-05 | 侧栏滚动 | 点击侧栏图标冻结滚动、Ribbon 跟随鼠标滚动全局开关、菜单跟随鼠标滚动（默认关：不追光标/滚轮/无滚动条） |
 | REQ-UI-06 | 侧栏图标 | EasySync 云图标点击回执（面板已开时描边脉冲），冷启动点击不丢失 |
 | REQ-LIFE-01 | Life | 习惯系统、全日历、记账、倒数日、世界时钟、任务收件箱、库记录拆分 |
 | REQ-LIFE-02 | HOME 大日历 | 日期可点击切换、月导航、按日展示新增/修改文件与显示开关 |
@@ -96,6 +97,7 @@
 | REQ-DELIVERY-04 | 会话交付约定 | 每次写完代码自动验证、部署主库、提交推送；主库/测试库哈希一致 |
 | REQ-DELIVERY-05 | 发布记录 | v0.2.19 构建、双库部署、annotated tag 推送；只打 tag 不创建 GitHub Release |
 | REQ-BUILD-01 | 工程基线 | 统一 pnpm、移除根 npm 锁文件/空 `.npmrc`、构建与部署命令改 pnpm |
+| REQ-BUILD-02 | 工程基线（历史） | Yarn 4 Plug'n'Play 迁移：PnP 严格解析、unplug 清单、cm-bundle 类型面、收编 SOP PnP 化；2026-11-24 起被 pnpm 基线取代 |
 
 ---
 
@@ -434,7 +436,7 @@
 | 能力域 | 代表模块 |
 | --- | --- |
 | 笔记编辑与增强 | `md-editor`、`tine-outline-editor`、`editing-toolbar`、`fold-anywhere`、`latex-delimiter-renderer`、`myst-reader`、`heading-tools`、`quickadd`、`templater` |
-| 文件与属性 | `virtual-tree`、`vault-explorer`、`file-props`、`nested-properties`、`tag-pages`、`attachment-manager`、`custom-attachment-location`、`find-unlinked-files` |
+| 文件与属性 | `virtual-tree`、`vault-explorer`、`file-props`、`nested-properties`、`tag-pages`、`attachment-manager`、`custom-attachment-location`、`advanced-rename-and-delete-handler`、`find-unlinked-files` |
 | 搜索与数据查询 | `unified-search`、`omnisearch`、`dataview`、`super-useful-sql`、`index-core`、`tine-kernel`、`unified-index` |
 | 版本与保存 | `save-control`、`obsidian-git`、`time-machine`、`vault-log`、`trash` |
 | 同步与网络 | `lan-vault-sync`、`easy-sync`、`sync-engine`、`livesync`、`sync-embeds` |
@@ -550,6 +552,7 @@
 | TODO-INDEX-MIGRATE | 将剩余辅助内容索引迁入 Rust 内核（AI 图片索引、Text Extractor、Frontmatter Markdown Links）并清理 Omnisearch/Dataview 桌面回落 | 仅完成盘点与可行性评估，未实施 | 桌面端搜索/索引统一走内核；不迁移 EasySync/UI 状态缓存；移动端明确降级或远程内核策略 |
 | TODO-MOBILE-KERNEL | Obsidian 移动端接入原生内核 | 不可由社区插件实现；远程桌面内核/独立 App 方案未拍板未实现 | 不将 exe/原生库塞进移动插件；明确移动端是保留 JS 回落、连接桌面内核还是独立 App |
 | TODO-CDP-UI | 当前运行的 Obsidian 未开启 CDP 调试端口时，无法脚本自动验证菜单/弹窗 | 环境限制 | 需要自动化 UI 验证时，以调试端口重启独立测试实例；不得影响用户当前实例 |
+| TODO-VTREE-ADAPTER-UPDATE | 库内删除/恢复后依赖未公开 API `app.vault.adapter.update` 触发 Obsidian 索引重扫（Obsidian 不监听文件系统） | 已落地并通过 e2e 验证；未公开 API 可能在 Obsidian 升级后变化，缺失时静默跳过、等重载校正 | 升级 Obsidian 后回归：删除/恢复库内文件应即时反映到文件树、搜索与反链；API 失效时需补公开等价方案或明确提示 |
 | TODO-SRCDOC | 控制台警告 `Blocked script execution in 'about:srcdoc' … the 'allow-scripts' permission is not set.` | 未闭环；用户要求全部回滚，当前不处理 | 见下方“排查结论”；复现时先确认是否为新产生日志，再从备份标签恢复探针定位 |
 
 **TODO-SRCDOC 排查结论（2026-11-22 – 2026-11-23）**
@@ -619,6 +622,8 @@
 | 2026-12-01 | `bdce8cff8`、`29d69406b`、`abe5cc087`、`c056b2a7d` | 模块设置页每次进入重建；按文件夹存放附件规则、优先级（文件夹规则最高）与相对附件链接 |
 | 2026-11-30 | `09d0f1e6`、`a9e003d3` | 原生视图查找条不再遮挡吸顶面包屑；EasySync「库外同步根」设置页改为纵向全宽布局，消除左侧/下方大片空白 |
 | 2026-11-30 | `59f465087`、`3e32b7c0a`、`8af91dc7e`、`6f302ce21` | 收编 find-unlinked-files v1.11.0：未引用文件标签页面板、库内重叠挂载接入、库外扫描与整树链接索引 |
+| 2026-11-27 | `9b226dff`、`fe3ffa02`、`a3c69983` | 虚拟树回收站：自定义位置对库内删除生效并收编进插件回收站、镜像命名（不经 Obsidian `.trash` 扁平命名）、索引与镜像直接铺在位置根下（不建 `.vt`）并自动迁移旧布局 |
+| 2026-11-27 | `f179f595`、`bce891ae` | 虚拟树右键菜单：不随光标自动滚动、滚轮可滚、隐藏滚动条（2026-12-03 `b822b25ab` 提升为宿主「菜单跟随鼠标滚动」，默认关闭即此行为） |
 | 2026-11-24 | `363a1b4e`、`bccaabec`、`a2a231e8` | Omnisearch 图片 AI 索引 sidecar 改为同目录 `{名}_{扩展名}_index.json`；搜索命中索引内容时展示/打开图片；统一索引桥按 `md-editor` 取 daemon（旧 `logseq` 回退） |
 | 2026-11-24 | `245a015d` | HOME 大日历支持点日期切换、月导航与按日新增/修改文件列表，并提供「显示新增/修改文件」开关 |
 | 2026-11-24 | `a2dd9247` | 音频录制 What's new 更新说明弹窗默认关闭，保留「Show what's new」手动命令与版本记账 |
@@ -626,6 +631,8 @@
 | 2026-11-23 | `1ef90a9b` | sync-embeds 并入后的嵌入可用性修复（围栏内嵌入语法保留、源笔记走原生 Markdown 视图、独立版回落 `openFile`）；启动期延迟视图超时不阻塞、占位叶跳过 Obsidian 延迟视图；srcdoc 相关防御性改动按用户要求回滚（标签 `backup/srcdoc-cleanup-20261123`） |
 | 2026-11-22 | `a3fb2c30`、`d561c01d` | sync-embeds 收入 `modules/sync-embeds`：补 `type: commonjs` 修复加载失败；`activeLeaf` 补丁兼容 data 描述符 |
 | 2026-11-22 | `a012581ae`、`6387063c0`、`d90d87587` | EasySync：侧栏云图标点击回执、V2 审阅弹框去重修复、迁移审阅改用 v3 加入（v2 scope 过期不再死循环） |
+| 2026-10-21 | `fec48e274`、`2bee2ba4`、`5a3025665` | 收编 advanced-rename-and-delete-handler v2.3.0 打通 Custom Attachment Location 依赖门禁；ModuleDescriptor manifest 覆盖机制；上游 git 历史嫁接（219 提交血统保留） |
+| 2026-10-21 | `fdd31b05` | Yarn 4 Plug'n'Play 工程迁移：PnP 严格解析、unplug 清单、cm-bundle 类型面、依赖统一版本上提根（2026-11-24 起被 pnpm 基线取代，见 REQ-BUILD-01/02） |
 
 ---
 
@@ -718,7 +725,7 @@
 - 设置「始终高亮当前文档」（Virtual Tree 齿轮 →「显示文件修改时间标注」下方，默认开启）：当前文档所在行、文件挂载头保持 `is-current` 高亮，切换文档时跟随；关闭后只保留点击选中与「定位当前文件」的短暂高亮；只切换行类不重绘整棵树，不重置滚动与展开状态；同一文件多个挂载副本时优先高亮已展开/已加载的一份；所在文件夹未展开/未进入虚拟滚动视口时，展开或滚动到它时补上高亮。
 - 修复关闭文件后高亮残留：监听 `layout-change` 做 80ms 去抖刷新；`lastFileLeaf()` 只在活动叶子位于侧栏时作为回退，主区切到 HOME 或新标签页后清除高亮；聚焦侧栏时高亮保留。
 - Office 临时锁文件忽略：Virtual Tree 设置「隐藏/例外名单 → 忽略 Office 临时锁文件」与 HOME「库记录 → 忽略 Office 临时锁文件」默认开启；`~$...docx`、`.~lock...#` 在新增/修改徽标计算、创建/删除/重命名刷新、库记录扫描与旧快照中均被忽略。
-- 「菜单跟随鼠标滚动」提升为宿主全局设置（`设置 → My Obsidian → 全局 → 菜单跟随鼠标滚动`），旧 `modules['virtual-tree'].data.menuFollowMouseScroll=true` 自动迁移到宿主设置并删除旧键；长右键菜单与左右 Ribbon 图标列表均跟随。
+- 「菜单跟随鼠标滚动」提升为宿主全局设置（`设置 → My Obsidian → 全局 → 菜单跟随鼠标滚动`），旧 `modules['virtual-tree'].data.menuFollowMouseScroll=true` 自动迁移到宿主设置并删除旧键；长右键菜单跟随；Ribbon 图标列表跟随由独立开关「Ribbon 图标跟随鼠标滚动」控制（2026-12-06 恢复独立开关），两者互不影响。开关默认关闭时即第 21 章 REQ-VTREE-05（补充）的「不追光标 + 滚轮 + 无滚动条」形态。
 
 **代表性提交**：`39715616`、`eac893f6b`、`582f3ad26`、`b822b25ab`。
 
@@ -1224,6 +1231,7 @@
 **需求**
 
 - 工程统一使用 pnpm（`packageManager: pnpm@12.6.0`，依赖以 `pnpm-lock.yaml` 为准）。
+- 本基线由 2026-10-21 的 Yarn 4 Plug'n'Play 基线（`fdd31b05`）演进而来：`yarn.lock`、`.yarnrc.yml` 已随本次 pnpm 迁移移除，历史决策边界见第 22 章 REQ-BUILD-02。
 - 移除根目录 npm 遗留：`package-lock.json` 与空 `.npmrc`；不删除各模块目录下上游自带的 `.npmrc` 和嵌套 `package-lock.json`（单独开发/上游构建仍可能需要）。
 - README 构建命令、`scripts/deploy.mjs` 缺少产物提示统一改为 pnpm；类型检查使用 `pnpm run typecheck`。
 
@@ -1243,7 +1251,68 @@
 
 ---
 
-## 21. 文档维护规则
+## 21. 2026-11-27 会话需求与交付增补（补记）
+
+> 本章补记 2026-11-27 会话（2027-01-02 整理）：虚拟文档树「回收站位置」从固定 `<库根>/.trash` 升级为可配置并支持库外目录，库内挂载删除同步收编进插件回收站；随后把右键菜单滚动从「跟随光标」改为「滚轮滚动 + 不显示滚动条」。两项在后续会话中继续演进：回收站默认位置于 2026-12-16 跟随宿主总库外根落到 `<根>\<库名>\.vt`；菜单滚动语义于 2026-12-03 提升为宿主级「菜单跟随鼠标滚动」开关（默认关闭即本章行为）。原始提交 `9b226dff`–`bce891ae`。
+
+### REQ-VTREE-06 回收站位置与删除通道
+
+**需求**
+
+- 设置新增「回收站位置」（虚拟文档树设置）：留空 = 与 Obsidian 共用 `<库根>/.trash`；可填任意绝对路径（含库外，如 `E:\HOME\Runtime\.trash`），也可填库内相对路径。
+- 插件回收站条目统一「按原路径镜像 + `index.json`」：库外与库内文件都把绝对路径去掉盘符冒号后逐级铺开（`E:\OUT\docs\a.md` → `<位置>/E/OUT/docs/a.md`）；`index.json` 记录 `origin`（原绝对路径）、回收站内路径、是否目录与删除时间，供管理器一键恢复/彻底删除/清空。
+- 自定义位置即根目录：索引与镜像直接放在设置目录下，不再创建 `.vt` 子目录（2026-11-27 用户明确要求）。与 Obsidian 共用 `.trash` 时，插件镜像（盘符顶层目录）与 `index.json` 和 Obsidian 自己的条目同处一根，管理器列出 Obsidian 条目时跳过插件镜像顶层与 `index.json`。
+- 删除方式：`plugin` = 移入插件回收站；`system` = 移入系统回收站（`shell.trashItem`）；不提供「直接删除」选项，两种模式都失败时二次确认后才允许永久删除。
+- 库内挂载删除（修复用户反馈「回收站设置到外部无效，还是放到了库内 `.trash`」）：
+  - 位置留空或等于 `<库根>/.trash` 时保持原有行为，走 `fileManager.trashFile`（尊重库自身的回收站设置）；
+  - 配置了自定义位置且删除方式为 `plugin` 时，库内删除也收编到该位置，与库外文件同一套镜像命名，不经过 Obsidian `.trash` 的扁平命名；
+  - Obsidian 不监听文件系统：移走文件后显式调用适配器 `update` 触发索引/反链重扫（未公开 API，缺失时由重载校正）；回收站管理器恢复库内条目后同样重扫，恢复的文件立即回到库索引；
+  - 自定义位置写入失败时不改走不可恢复路径：条目留在 Obsidian `.trash`（或原文件保持不动），并在提示中说明原因。
+- 「清空回收站」只删索引内条目：共用 `.trash` 时连 Obsidian 条目一起清（保留 `index.json`）；自定义位置只动回收站条目并收掉变空的镜像父目录，不影响目录里的其它文件。
+- 旧布局自动迁移：`<位置>/.vt/{index.json,external/…}` 在首次访问（管理器/删除/恢复）时合并到 `<位置>/{index.json,镜像}`；新旧索引按 id 去重合并，搬不动的条目原样保留，不覆盖不丢。
+- 默认库外位置的后续演进（2026-12-16，`27c984bf6`、`fc6b01a90`）：旧共享 `E:\HOME\Runtime\.vt` 或旧按库默认目录视为「受管默认」，自动迁移并跟随宿主总设置「库外存储根目录」落到 `<根目录>\<库名>\.vt`；用户自定义的绝对路径原样使用，不做重写。
+
+**验收要点**
+
+- 单测：路径解析（留空/绝对/相对）、镜像与恢复、同名二次删除并存、位置不可写时原文件不动、索引同步失败不丢条目、共用 `.trash` 时跳过插件条目、清空保留无关文件、旧 `.vt` 迁移（含与新索引并存）。
+- e2e 测试库（`E:\HOME\Local\logseq-e2e-vault`）CDP 实测：配置自定义位置后删除库内文件——文件从 Obsidian 索引消失、`.trash` 无残留、条目落在 `<位置>/E/HOME/Local/logseq-e2e-vault/...`、`index.json` 记录原路径；旧 `.vt` 夹具同时迁移成功；位置留空时行为与原生一致。
+- 删除确认弹窗与设置页描述如实显示实际回收站位置；自定义位置时管理器分组显示「库内/库外删除（插件记录）」。
+
+**边界**
+
+- 自定义位置目录会被回收站条目与 `index.json` 直接占用，不应用于存放其它文件（设置页已提示）。
+- `system` 模式由操作系统管理，插件无法枚举恢复；库内挂载在位置留空时仍服从 Obsidian 自身的回收站设置，插件「删除方式」只对库外文件与自定义位置的库内删除生效。
+- Obsidian 本地 `.trash` 是扁平命名，管理器按 `.trash` 内路径恢复到库根，原相对路径无法还原（Obsidian 未保留该信息）。
+
+**代表性提交**：`9b226dff`、`fe3ffa02`、`a3c69983`；后续演进 `27c984bf6`、`fc6b01a90`。
+
+### REQ-VTREE-05（补充）右键菜单滚动：不追光标、滚轮滚动、无滚动条
+
+**需求**
+
+- 桌面版 Obsidian 在 `Menu.showAtPosition` 里给 `.menu-scroll` 注册 mousemove（光标 Y → `scrollTop`），并在悬停选中时对菜单项 `scrollIntoView({ block: 'nearest' })`；长菜单里表现为「菜单跟着光标自动滚动」，而桌面 `.menu-scroll` 默认 `overflow: hidden`，滚轮反而滚不动。
+- 虚拟文档树右键菜单（库内、库外、远端三支，含挂载头菜单）默认不跟随光标：吞掉该 mousemove，并把菜单项与子菜单项的 `scrollIntoView` 置空；滚动只由滚轮负责。
+- 滚动容器改为 `overflow-y: auto` + `max-height: calc(100vh - 16px)`，并加 `overscroll-behavior: contain`，滚轮可滚动。
+- 不显示滚动条：内联 `scrollbar-width: none` + 一次性注入 `.lgp-menu-wheel-scroll .menu-scroll::-webkit-scrollbar { display: none }`；只作用于插件自己的菜单（带 `lgp-menu-wheel-scroll` 类），移动端底部抽屉菜单不动。
+- 2026-12-03 起该行为提升为宿主级全局设置「菜单跟随鼠标滚动」（`b822b25ab`，代码迁至 `src/menuScroll.ts`）：开关默认关闭 = 「不追光标 + 滚轮 + 无滚动条」；开启后恢复 Obsidian 原生跟随并可退出时还原原生样式与监听。虚拟树旧子设置 `menuFollowMouseScroll` 自动迁移到宿主设置并删除旧键。
+
+**验收要点**
+
+- e2e CDP（提交时实测）：挂载头右键菜单 13 项全部打上「无 `scrollIntoView`」补丁；真实鼠标移到菜单底部，`scrollTop` 保持 0；真实滚轮把 `scrollTop` 从 0 滚到 180；`scrollbarWidth` 为 `none`、样式只注入一次；菜单宽度因滚动条消失变窄（224 → 212px）。
+- 单测：mousemove 被吞、其它事件照常注册、滚动容器样式、子菜单递归、移动端跳过、样式去重注入；提升宿主设置后补充「关闭→开启可还原原生监听/样式/菜单项滚动」用例。
+- 开启宿主「菜单跟随鼠标滚动」后恢复原生跟随；Ribbon 跟随由独立开关控制，两者互不影响。
+
+**边界**
+
+- 只处理菜单容器滚动；菜单项的悬停选中、子菜单展开与点击逻辑保持 Obsidian 原生。
+- 移动端菜单是底部抽屉（自带 60vh 限高与滑动），不套用桌面样式。
+- 键盘方向键仍可切换选中项，但不会再把选项滚入视野（滚动交给滚轮）。
+
+**代表性提交**：`f179f595`、`bce891ae`；提升宿主设置 `b822b25ab`。
+
+---
+
+## 22. 文档维护规则
 
 1. 新增用户可见功能时，在对应需求编号下补充“需求描述”和“验收要点”，并在变更记录表追加提交。
 2. 修复用户明确反馈的问题时，记录触发条件、根因、修复方式、验证方式和代表性提交，避免后续回退。
