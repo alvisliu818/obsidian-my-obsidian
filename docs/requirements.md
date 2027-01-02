@@ -1,11 +1,11 @@
 # obsidian-my-obsidian 需求文档
 
 > **适用仓库**：`E:\HOME\Code\obsidian\obsidian-my-obsidian`
-> **文档基线**：`f894686a8`（2027-01-02 文档提交）；本次增补见第 32 章
+> **文档基线**：`17447b1da`（2027-01-02 最新提交基线）；本次增补见第 40–41 章（第 33–40 章等前序增补在整理时可能仍为本地未提交状态，以 git 记录为准）
 > **记录日期**：2027-01-02
-> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）；2026-11-30 面包屑/查找条与 EasySync 设置页布局会话（见第 17 章末补记）；2026-11-24 会话历史对话（见第 20 章增补）；2026-10-29 会话历史对话（见第 6、10 章补记与第 16 章变更记录）；2026-11-27 会话历史对话（见第 21 章补记）；2026-10-21 会话历史对话（见第 22 章补记：ARDH 收编与 Yarn PnP 工程迁移）；2026-10-18 会话历史对话（见第 23 章补记：混合编辑器注释区六项改造与库内外入口合流）；2026-12-10 会话历史对话（见第 24 章补记：Tine 页面属性 Obsidian 格式的设置开关、落盘格式与 Rust 内核/桌面端读写）；2026-11-23 插件社区/全局代理/设置复制/移动端包会话（见第 25 章补记）；2026-11-29 会话历史对话（正文补充 REQ-SYNC-06、REQ-VTREE-02 与第 16 章变更记录：EasySync 大文件例外、范围白名单例外与虚拟树右键同步到 OneDrive）；2026-11-30 至 2026-12-01 会话历史对话（见第 26 章补记：find-unlinked-files 并入、文件视图活动文件、库记录时间与基线、块索引链接语法与 Canvas）；2026-11-25 会话历史对话（见第 27 章补记：浏览器崩溃修复、虚拟树/编辑器修复与发布会话）；2026-12-17 会话历史对话（见第 18 章 REQ-TINE-01（补充）：Tine fork 外迁到 `E:\HOME\Code\tine` 与插件构建产物边界）；2026-11-29 至 2026-11-30 会话历史对话（见第 28 章补记：Life 任务七件套与重复规则、LMath 模块、代码块运行输出持久化、自绘标题栏拖窗与双击）；2026-11-23 parent 属性挂载两处显示修复会话（见第 30 章补记）；2026-10-11 会话历史对话（见第 31 章补记：虚拟文档树懒加载、不截断、挂载过滤与数据库索引默认关闭）；2026-11-28 会话历史对话（见第 32 章补记：浏览器模块对齐思源 0.3.14、扩展数据目录与扩展 ID 固化、v0.2.27 发布）
+> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）；2026-11-30 面包屑/查找条与 EasySync 设置页布局会话（见第 17 章末补记）；2026-11-24 会话历史对话（见第 20 章增补；同日上午属性浏览器打不开排障、标签即 tags 属性与 v0.2.17 发布会话见第 41 章补记）；2026-10-29 会话历史对话（见第 6、10 章补记与第 16 章变更记录）；2026-11-27 会话历史对话（见第 21 章补记）；2026-10-21 会话历史对话（见第 22 章补记：ARDH 收编与 Yarn PnP 工程迁移）；2026-10-18 会话历史对话（见第 23 章补记：混合编辑器注释区六项改造与库内外入口合流）；2026-12-10 会话历史对话（见第 24 章补记：Tine 页面属性 Obsidian 格式的设置开关、落盘格式与 Rust 内核/桌面端读写）；2026-11-23 插件社区/全局代理/设置复制/移动端包会话（见第 25 章补记）；2026-11-29 会话历史对话（正文补充 REQ-SYNC-06、REQ-VTREE-02 与第 16 章变更记录：EasySync 大文件例外、范围白名单例外与虚拟树右键同步到 OneDrive）；2026-11-30 至 2026-12-01 会话历史对话（见第 26 章补记：find-unlinked-files 并入、文件视图活动文件、库记录时间与基线、块索引链接语法与 Canvas）；2026-11-25 会话历史对话（见第 27 章补记：浏览器崩溃修复、虚拟树/编辑器修复与发布会话）；2026-12-17 会话历史对话（见第 18 章 REQ-TINE-01（补充）：Tine fork 外迁到 `E:\HOME\Code\tine` 与插件构建产物边界）；2026-11-29 至 2026-11-30 会话历史对话（见第 28 章补记：Life 任务七件套与重复规则、LMath 模块、代码块运行输出持久化、自绘标题栏拖窗与双击）；2026-11-23 parent 属性挂载两处显示修复会话（见第 30 章补记）；2026-10-11 会话历史对话（见第 31 章补记：虚拟文档树懒加载、不截断、挂载过滤与数据库索引默认关闭）；2026-11-28 会话历史对话（见第 32 章补记：浏览器模块对齐思源 0.3.14、扩展数据目录与扩展 ID 固化、v0.2.27 发布）；2026-10-21 晚间块编辑器标签页保护与打开卡顿会话（见第 33 章补记：touched 信号、open-tab-settings 回退分支保护、save-control 圆点、空引述行合并、块索引增量更新与启动分片）；2026-12-07 新建 Tine 大纲编辑器与完整复用会话（见第 34 章补记：完整编辑器与整库能力、手动打开默认、隔离与保存安全）；2026-10-27 思源源码学习批次 22–27 会话（见第 35 章补记：GFM 任务 checkbox、标题编号、重载滚动与光标恢复、callout 交互与类型切换、行内备注）；2026-10-23 统一索引编辑卡顿修复会话（见第 36 章补记：links.ts `lower(path)` 全表扫根因、schema v3 `files(lower(path))` 表达式索引、存量库自动迁移与防回归测试）；2026-10-12 Python 环境/代码运行/真 PTY 终端/LSP/扩展市场/jupyter 设置与挂载入口会话历史对话（见第 37 章补记）；2026-11-29 Monaco 滚动条光标位置标记恢复与竖条宽度对齐会话历史对话（见第 38 章补记）；2026-11-27 虚拟文档树库内隐藏项可见与打开、展开空白需重启、隐藏/例外名单与只读名单统一、v0.2.23/v0.2.24 发布会话历史对话（见第 39 章补记）；2026-11-26 会话历史对话（见第 40 章补记：移动端工具栏、只读默认、代码面包屑与默认关闭项）；2026-11-28 README「待并入」章节清理（见第 39 章补记：My Terminal/obsidian-myterminal 第二阶段迁入计划移出）
 > **状态**：持续维护。本仓库此前没有独立需求文档，本文件依据历史对话和仓库现状首次建立；后续功能、修复、验收口径和架构决策应同步更新。
-> **本轮增补**：2027-01-02 第十四轮，据 2026-11-28 会话历史对话新增第 32 章补记：REQ-BROWSER-02（浏览器模块对齐思源 0.3.14：菜单关闭链、隐藏/显示高亮、选区气泡开关、右键常驻标注、扩展数据目录与 CRX 公钥钉 ID 及存储迁移）与 REQ-DELIVERY-08（v0.2.27 发布）；同步需求总览与第 16 章变更记录，文档维护规则顺延为第 33 章。2027-01-02 第十三轮，据 2026-10-11 会话历史对话新增第 31 章补记：REQ-VTREE-11（外部挂载逐层懒加载、不截断与视口渲染）、REQ-VTREE-12（挂载过滤默认关闭与设置页开关）、REQ-INDEX-04（SQLite 数据库索引默认关闭，内存块索引保留）；同步需求总览、第 16 章变更记录，文档维护规则顺延为第 32 章。2027-01-02 第十二轮，据 2026-11-23 parent 属性挂载两处显示修复会话新增第 30 章补记：REQ-VTREE-10（parent 自动挂载与原位保留两处显示）、`vaultScanLayer` 不再摘出浮动笔记、`findNodes` 支持链式同名行挂子层、定位改走普通 ancestors 路径；同步需求总览与第 16 章变更记录，文档维护规则顺延为第 31 章。2027-01-02 第十一轮，据 2026-11-24/25 会话历史对话新增第 29 章补记：REQ-EDITOR-01（补充）Monaco 滚动条样式设置、REQ-MENU-02 标签页 ⋮ 文件操作与「打开方式」子菜单、REQ-LIFE-04 侧边导航面板、REQ-VTREE-08 新建无扩展名文件、REQ-VTREE-09 定位当前文件系列修复、REQ-BUILD-03 移动端四条构建线与 REQ-ARCH-02（补充）思源移动端 require 调研；同步需求总览与第 16 章变更记录，文档维护规则顺延不变。2027-01-02 第三轮，根据 2026-11-27 会话补记第 21 章：虚拟文档树「回收站位置」可配置并对库内删除生效、插件镜像命名与索引直接落位、旧 `.vt` 布局迁移；右键菜单不追光标、滚轮滚动、隐藏滚动条（后于 2026-12-03 提升为宿主「菜单跟随鼠标滚动」，默认关闭即该行为）。同步补充需求总览、变更记录与遗留风险，文档维护规则顺延为第 22 章。此前同轮已补记第 19、20 章，2026-12-28 一轮已补充第 17、18 章及既有章节细节。本轮（第四轮）据 2026-10-21 会话历史对话补记第 22 章：收编 Advanced Rename and Delete Handler v2.3.0 打通 Custom Attachment Location 依赖门禁（ModuleDescriptor manifest 覆盖机制）、上游 git 历史嫁接、Yarn 4 Plug'n'Play 工程迁移（该基线已于 2026-11-24 被 pnpm 取代，历史边界保留）；同步新增 REQ-BUILD-02、补充 REQ-BUILD-01、第 12 章矩阵与第 16 章变更记录，文档维护规则顺延为第 23 章。本轮（第五轮）据 2026-10-29 会话历史对话补记 REQ-UI-02（面包屑下一级 `›` 合一、`hoverDelayMs` 悬浮延时设置）与 REQ-EDITOR-01（代码视图右缘空白带定案——`.view-content` 12px 内边距归零、概览标尺三连关、`monaco.css` 滑块圆角细条、头部「切换为混合模式」按钮移除）及第 16 章变更记录（`69d847ccb`、`393edc601`）。本轮（第六轮）据 2026-10-18 会话历史对话新增第 23 章补记：REQ-EDITOR-01（补充）混合代码编辑器注释区六项体验改造（`d0143533`）与库内外代码文件入口合流（`e9340622`）；同步 REQ-EDITOR-01 正文补混合模式默认行为一句、第 16 章变更记录两行。本轮（第七轮）据 2026-11-23 插件社区/全局代理/设置复制/移动端包会话新增第 25 章补记：REQ-COMMUNITY-02 插件社区模块（克隆/模板复制/详情可选中、数据片迁移）、REQ-UI-07 设置页文字可选中复制、REQ-HOST-06 全局代理与 hostServices 注入、REQ-BUILD-01（补充）pnpm 全量构建复核、REQ-HOST-04（补充）移动端专用包与桌面模块跳过、REQ-DELIVERY-06 v0.2.11 发布与主库部署；同步需求总览、第 16 章变更记录与第 15 章待办。本轮（第八轮）据 2026-11-29 会话历史对话补充 REQ-SYNC-06 EasySync 大文件例外与范围白名单例外（大文件例外支持纯路径/正则模式并同时约束本地上传与云端下载；范围白名单例外命中即放行，并最终统一为同时越过范围过滤与大小闸门），以及 REQ-VTREE-02（补充）虚拟树文件/文件夹右键「同步到 OneDrive」/「已同步 OneDrive」（正文展开，不单列章节）；同步 REQ-SYNC-03、第 4 章、需求总览、第 16 章变更记录与第 15 章待办并保留本章下文编号。本轮（第九轮）据 2026-11-30 至 2026-12-01 会话历史对话新增第 26 章补记：REQ-VIEW-01 自定义文件视图继承 `FileView` 并暴露活动文件（图片/视频/Office/代码/Notebook；重叠 external mount 的 abs 反查库内 TFile）、REQ-LIFE-03 库记录本地时间显示与今日基线保护、REQ-INDEX-03 块索引补齐 Markdown 图片/引用式/HTML/含空格路径与 `.canvas` 解析及反链面板合并、REQ-UNLINK-01（补充）find-unlinked-files 模块并入；同步需求总览、第 16 章变更记录，文档维护规则顺延为第 28 章。本轮（第十轮）据 2026-12-17 会话历史对话补充第 18 章 REQ-TINE-01（补充）：Tine fork 源码、dev 构建产物（`target/`、`dist/`、`node_modules/`）与 `Tine Dev Fast.cmd` 迁出 `modules/`，集中到 `E:\HOME\Code\tine`；Obsidian 插件自身的构建产物（`modules/tine-kernel/target/`、`modules/tine-kernel/tools/tine-seen.exe`、`modules/tine-outline-editor/web-dist/`）仍保留在 `modules/`，同步更新构建/部署引用与第 16 章变更记录。本轮（第十一轮）据 2026-11-29 至 2026-11-30 会话历史对话新增第 28 章补记：REQ-LIFE-01（补充）任务七件套、重复规则与提醒、大日历周期展开；REQ-EDITOR-04 代码块运行输出（matplotlib 出图、缩放/高度设置、同级 sidecar 持久化）；REQ-HOST-05（补充）LMath 模块并入与纵向布局；REQ-WINDOW-01（补充）自绘标题栏拖窗尺寸稳定/跟手与空白区双击最大化（后续 2026-12-01 由原生 PowerShell 窗口方案取代）；同步需求总览与第 16 章变更记录，文档维护规则顺延为第 29 章。
+> **本轮增补**：2027-01-02 第二十三轮，据 2026-11-24 属性浏览器打不开排障与「标签就是属性」会话历史对话新增第 41 章补记：REQ-FILEPROPS-02（标签即 `tags` 属性：右键添加/弹窗、树行并集徽标、标签筛选对接、旧标签读侧兜底、属性变更广播）、REQ-FILEPROPS-01（补充：右侧栏折叠时属性浏览器打不开的 revealLeaf 修复）、REQ-LIFE-05（HOME 保存历史列表/按文件夹两模式，随该版发布）与 REQ-DELIVERY-12（v0.2.17 发布记录）；同步需求总览、第 15 章遗留风险（TODO-PROP-RENAME）与第 16 章变更记录，文档维护规则顺延为第 42 章。2027-01-02 第二十四轮，据 2026-11-26 会话历史对话新增第 40 章补记：移动端编辑工具栏（块编辑器 / 代码编辑器：撤销/重做/缩进/字号/折行/只读/保存）、只读按钮与「默认以只读模式打开文件」设置（`defaultReadOnly` 默认开，桌面命令 / ⋮ 菜单解锁）、代码文件缩进面包屑（`codeOutline` + `codeBreadcrumb` 设置）、文件顶部提示栏与底部链接引用区默认关闭（一次性迁移标记）；同步需求总览与第 16 章变更记录，文档维护规则顺延为第 42 章。2027-01-02 第二十二轮，据 2026-11-27 虚拟文档树隐藏项/展开空白/黑白名单会话历史对话新增第 39 章补记：REQ-VTREE-13（库内挂载同步回填 Obsidian 索引外隐藏项与伪 external 打开）、REQ-VTREE-14（展开空白与 `state.loaded` 污染修复）、REQ-VTREE-15（隐藏/例外名单三态语法与库内/库外/远端三支扫描）、REQ-VTREE-16（只读名单语法统一与生效范围）、REQ-DELIVERY-10（v0.2.23 / v0.2.24 桌面版发布，0.2.24 明确不打 Release）；同步需求总览、REQ-VTREE-02、第 15 章遗留风险与第 16 章变更记录，文档维护规则顺延为第 40 章。2027-01-02 第二十一轮，据 2026-11-29 Monaco 滚动条光标位置标记恢复与竖条宽度对齐会话历史对话新增第 38 章补记：REQ-EDITOR-01（补充）Monaco 概览标尺恢复光标位置标记并对齐原生竖条宽度（文件视图 `overviewRulerLanes` 0→1→3、`hideCursorInOverviewRuler:false`、`overviewRulerBorder:false`；lanes=0 连带隐藏标尺 canvas、lanes=1 装饰占满滚动条宽、lanes=3 中间车道装饰只占 1/3 与原生一致；14px 空白带真正来源是 border）；同步需求总览与第 16 章变更记录，文档维护规则顺延为第 39 章。2027-01-02 第二十轮，据 2026-11-27 移动端打包 Material Icon Theme 与 `v0.2.27-mobile-git-save` 发布会话历史对话增补第 21 章 REQ-HOST-04（补充）与 REQ-DELIVERY-09；同步需求总览与已收编能力矩阵（`material-icon-theme`）。2027-01-02 第十九轮，据 2026-10-12 Python 环境、代码运行、真 PTY 终端、LSP（pyright 与多语言通用化）、扩展市场与 TextMate 高亮、jupyter 环境切换与挂载树 `.ipynb` 打开会话历史对话新增第 37 章补记：REQ-PYR-01、REQ-RUN-01、REQ-TERM-01、REQ-LSP-01、REQ-LSP-02、REQ-EXT-01、REQ-TM-01、REQ-JUP-01、REQ-JUP-02、REQ-JUP-03、REQ-MDUI-01、REQ-IMG-01；同步需求总览、第 15 章遗留风险（TODO-PTY-NODE-DEP、TODO-TERMINAL-ENV、TODO-PYRIGHT-SYNC）与第 16 章变更记录，并核实各提交在 HEAD 祖先链上的归属与聚合仓现行模块落点（md-editor / code-editor / jupyter / virtual-tree），区分会话落地形态与后续演进（终端 shell 选择菜单、挂载文件进 pyright workspace、内核缓存对齐），文档维护规则顺延为第 38 章。2027-01-02 第十八轮，据 2026-10-23 统一索引编辑卡顿修复会话（「Obsidian索引卡顿问题排查」历史轮次）新增第 36 章补记：REQ-INDEX-06（links.ts resolveTarget/resolvePendingFor 的 `lower(path)` 全表扫根因、schema v3 `idx_files_path_lower` 表达式索引与 v2 存量库自动迁移、线上库离线补建与两条防回归测试；区分当时 node:sqlite 渲染端 upsert 链路与现行 daemon-only 统一搜索 + Rust Kernel 承载）；同步需求总览与第 16 章变更记录，文档维护规则顺延为第 37 章。2027-01-02 第十七轮，据 2026-10-27 思源源码学习批次 22–27 会话历史对话新增第 35 章补记：REQ-EDITOR-06（GFM 任务列表 checkbox 四态解析与 Logseq marker 互斥共存）、REQ-EDITOR-07（标题编号——思源 heading_number.go 算法本地转译、九 preset/八 counter、设置开关与格式下拉）、REQ-EDITOR-08（重载位置恢复——批次 22 滚动锚与批次 25 光标焦点同链一次性消费）、REQ-EDITOR-09（callout 折叠头交互与类型切换——标题跟随、自定义 kind、显式 -/+ 往返）、REQ-EDITOR-10（行内备注 `((自由文本))` 与块引用共享语法对）；同步需求总览与第 16 章变更记录，文档维护规则顺延为第 36 章。2027-01-02 第十六轮，据 2026-12-07 会话历史对话新增第 34 章补记：REQ-TINE-04（原样复用 Tine 编辑器、完整编辑器与整库能力、默认手动打开且不改现状、状态隔离与版本安全）；结合当前代码区分“当时的 vendored 快照 + BrowserGraph Worker 方案”与现行“外部 Tine fork + 隔离 iframe + Rust Kernel WholeGraph/PageHost 方案”，并同步需求总览、第 15 章待办与第 16 章变更记录，文档维护规则顺延为第 35 章。2027-01-02 第十五轮，据 2026-10-21 晚间会话历史对话新增第 33 章补记：REQ-UI-08（块编辑器 touched 信号、open-tab-settings `getUnpinnedLeaf` 回退分支保护已编辑标签页、save-control 补丁层级挪到 `TextFileView.prototype`）、REQ-EDITOR-05（块编辑器空引述行合并进相邻引述块）与 REQ-INDEX-05（块索引增量更新、未链接引用按文件分片 128 位字符签名、启动全量重建 16ms 分片让出与 `unlinkedScanPrewarm` 预热）；同步需求总览与第 16 章变更记录，文档维护规则顺延为第 34 章。2027-01-02 第十四轮，据 2026-11-28 会话历史对话新增第 32 章补记：REQ-BROWSER-02（浏览器模块对齐思源 0.3.14：菜单关闭链、隐藏/显示高亮、选区气泡开关、右键常驻标注、扩展数据目录与 CRX 公钥钉 ID 及存储迁移）与 REQ-DELIVERY-08（v0.2.27 发布）；同步需求总览与第 16 章变更记录，文档维护规则顺延为第 33 章。2027-01-02 第十三轮，据 2026-10-11 会话历史对话新增第 31 章补记：REQ-VTREE-11（外部挂载逐层懒加载、不截断与视口渲染）、REQ-VTREE-12（挂载过滤默认关闭与设置页开关）、REQ-INDEX-04（SQLite 数据库索引默认关闭，内存块索引保留）；同步需求总览、第 16 章变更记录，文档维护规则顺延为第 32 章。2027-01-02 第十二轮，据 2026-11-23 parent 属性挂载两处显示修复会话新增第 30 章补记：REQ-VTREE-10（parent 自动挂载与原位保留两处显示）、`vaultScanLayer` 不再摘出浮动笔记、`findNodes` 支持链式同名行挂子层、定位改走普通 ancestors 路径；同步需求总览与第 16 章变更记录，文档维护规则顺延为第 31 章。2027-01-02 第十一轮，据 2026-11-24/25 会话历史对话新增第 29 章补记：REQ-EDITOR-01（补充）Monaco 滚动条样式设置、REQ-MENU-02 标签页 ⋮ 文件操作与「打开方式」子菜单、REQ-LIFE-04 侧边导航面板、REQ-VTREE-08 新建无扩展名文件、REQ-VTREE-09 定位当前文件系列修复、REQ-BUILD-03 移动端四条构建线与 REQ-ARCH-02（补充）思源移动端 require 调研；同步需求总览与第 16 章变更记录，文档维护规则顺延不变。2027-01-02 第三轮，根据 2026-11-27 会话补记第 21 章：虚拟文档树「回收站位置」可配置并对库内删除生效、插件镜像命名与索引直接落位、旧 `.vt` 布局迁移；右键菜单不追光标、滚轮滚动、隐藏滚动条（后于 2026-12-03 提升为宿主「菜单跟随鼠标滚动」，默认关闭即该行为）。同步补充需求总览、变更记录与遗留风险，文档维护规则顺延为第 22 章。此前同轮已补记第 19、20 章，2026-12-28 一轮已补充第 17、18 章及既有章节细节。本轮（第四轮）据 2026-10-21 会话历史对话补记第 22 章：收编 Advanced Rename and Delete Handler v2.3.0 打通 Custom Attachment Location 依赖门禁（ModuleDescriptor manifest 覆盖机制）、上游 git 历史嫁接、Yarn 4 Plug'n'Play 工程迁移（该基线已于 2026-11-24 被 pnpm 取代，历史边界保留）；同步新增 REQ-BUILD-02、补充 REQ-BUILD-01、第 12 章矩阵与第 16 章变更记录，文档维护规则顺延为第 23 章。本轮（第五轮）据 2026-10-29 会话历史对话补记 REQ-UI-02（面包屑下一级 `›` 合一、`hoverDelayMs` 悬浮延时设置）与 REQ-EDITOR-01（代码视图右缘空白带定案——`.view-content` 12px 内边距归零、概览标尺三连关、`monaco.css` 滑块圆角细条、头部「切换为混合模式」按钮移除）及第 16 章变更记录（`69d847ccb`、`393edc601`）。本轮（第六轮）据 2026-10-18 会话历史对话新增第 23 章补记：REQ-EDITOR-01（补充）混合代码编辑器注释区六项体验改造（`d0143533`）与库内外代码文件入口合流（`e9340622`）；同步 REQ-EDITOR-01 正文补混合模式默认行为一句、第 16 章变更记录两行。本轮（第七轮）据 2026-11-23 插件社区/全局代理/设置复制/移动端包会话新增第 25 章补记：REQ-COMMUNITY-02 插件社区模块（克隆/模板复制/详情可选中、数据片迁移）、REQ-UI-07 设置页文字可选中复制、REQ-HOST-06 全局代理与 hostServices 注入、REQ-BUILD-01（补充）pnpm 全量构建复核、REQ-HOST-04（补充）移动端专用包与桌面模块跳过、REQ-DELIVERY-06 v0.2.11 发布与主库部署；同步需求总览、第 16 章变更记录与第 15 章待办。本轮（第八轮）据 2026-11-29 会话历史对话补充 REQ-SYNC-06 EasySync 大文件例外与范围白名单例外（大文件例外支持纯路径/正则模式并同时约束本地上传与云端下载；范围白名单例外命中即放行，并最终统一为同时越过范围过滤与大小闸门），以及 REQ-VTREE-02（补充）虚拟树文件/文件夹右键「同步到 OneDrive」/「已同步 OneDrive」（正文展开，不单列章节）；同步 REQ-SYNC-03、第 4 章、需求总览、第 16 章变更记录与第 15 章待办并保留本章下文编号。本轮（第九轮）据 2026-11-30 至 2026-12-01 会话历史对话新增第 26 章补记：REQ-VIEW-01 自定义文件视图继承 `FileView` 并暴露活动文件（图片/视频/Office/代码/Notebook；重叠 external mount 的 abs 反查库内 TFile）、REQ-LIFE-03 库记录本地时间显示与今日基线保护、REQ-INDEX-03 块索引补齐 Markdown 图片/引用式/HTML/含空格路径与 `.canvas` 解析及反链面板合并、REQ-UNLINK-01（补充）find-unlinked-files 模块并入；同步需求总览、第 16 章变更记录，文档维护规则顺延为第 28 章。本轮（第十轮）据 2026-12-17 会话历史对话补充第 18 章 REQ-TINE-01（补充）：Tine fork 源码、dev 构建产物（`target/`、`dist/`、`node_modules/`）与 `Tine Dev Fast.cmd` 迁出 `modules/`，集中到 `E:\HOME\Code\tine`；Obsidian 插件自身的构建产物（`modules/tine-kernel/target/`、`modules/tine-kernel/tools/tine-seen.exe`、`modules/tine-outline-editor/web-dist/`）仍保留在 `modules/`，同步更新构建/部署引用与第 16 章变更记录。本轮（第十一轮）据 2026-11-29 至 2026-11-30 会话历史对话新增第 28 章补记：REQ-LIFE-01（补充）任务七件套、重复规则与提醒、大日历周期展开；REQ-EDITOR-04 代码块运行输出（matplotlib 出图、缩放/高度设置、同级 sidecar 持久化）；REQ-HOST-05（补充）LMath 模块并入与纵向布局；REQ-WINDOW-01（补充）自绘标题栏拖窗尺寸稳定/跟手与空白区双击最大化（后续 2026-12-01 由原生 PowerShell 窗口方案取代）；同步需求总览与第 16 章变更记录，文档维护规则顺延为第 29 章。
 
 ---
 
@@ -40,7 +40,7 @@
 | REQ-HOST-01 | 聚合宿主 | 单 manifest、启动壳、bundle 懒加载、模块开关与设置迁移 |
 | REQ-HOST-02 | 配置与运行态 | 设置原子写入、损坏恢复、按 Vault 隔离运行时目录和外部存储 |
 | REQ-HOST-03 | 启动与内存 | 减少启动阻塞、空闲释放编辑器/iframe、Kernel 按需启动 |
-| REQ-HOST-04 | 移动端 | 支持精简包与完整包构建，桌面专属能力运行时跳过或隐藏；独立移动端专用包 `vX.Y.Z-mobile`（`isDesktopOnly:false`）；MOBILE_BUILD 四条构建线 easy/vt/core/full（见第 29 章 REQ-BUILD-03） |
+| REQ-HOST-04 | 移动端 | 支持精简包与完整包构建，桌面专属能力运行时跳过或隐藏；独立移动端专用包 `vX.Y.Z-mobile`（`isDesktopOnly:false`）；MOBILE_BUILD 四条构建线 easy/vt/core/full（见第 29 章 REQ-BUILD-03）；`vt`/`core`/`git-save` 组合包接入 Material Icon Theme（见第 21 章 REQ-HOST-04 补充） |
 | REQ-VTREE-01 | 虚拟文档树 | 文件/文件夹/外部挂载浏览、展开状态、当前文件高亮、最近使用和工具栏 |
 | REQ-VTREE-02 | 虚拟文档树 | 隐藏/例外规则、聚集视图、标签属性、原生文件菜单和同步入口 |
 | REQ-VTREE-03 | 虚拟文档树 | `.tinelink` 专属图标、Tine 链接新建、Monaco/外部 IDE 打开 |
@@ -59,12 +59,13 @@
 | REQ-TINE-01 | Tine 嵌入 | Tine 大纲编辑器、Kernel RPC、块链接、页面属性 YAML、资源路径、标签图标和后退历史 |
 | REQ-TINE-02 | Tine 保存 | Ctrl+S、修改态、慢保存直写与超时重试、滚动不标脏、手动保存保持、Save Control 对接和切换前保存 |
 | REQ-TINE-03 | Tine 页面属性 | 写盘默认 Obsidian YAML frontmatter（`obsidian`/`tine` 两处设置入口同源）；Rust 内核/桌面端按文件自身语法读写 YAML 头，属性查询与别名同步可用 |
+| REQ-TINE-04 | Tine 完整复用 | 原样复用 Tine 的 SolidJS 页面/块编辑器、文档模型、CM6、渲染、快捷键与解析序列化；范围是完整编辑器加整库引用/反链/搜索/查询；默认手动打开且不改变既有 `.md` 打开现状；多文件不串状态、保存有版本与冲突保护（见第 34 章） |
 | REQ-INDEX-01 | 统一索引 | Rust 常驻 Kernel、HTTP RPC/SSE、SQLite FTS/Dataview/ext、惰性队列、索引面板和右键重建 |
 | REQ-INDEX-02 | 索引边界 | 统一索引进 Rust Kernel 后的覆盖范围、渲染端/移动端回落与辅助索引缓存边界 |
 | REQ-INDEX-03 | 块索引 | Markdown 图片/引用式/HTML/含空格路径解析、`.canvas` 节点入索引、反链面板异步块级查询与 metadataCache 文件级合并 |
 | REQ-SEARCH-01 | 搜索与查询 | 统一搜索、Omnisearch、Dataview、SQL/属性查询和索引结果融合 |
 | REQ-SEARCH-02 | 图片 AI 索引 | 索引 sidecar 与图片同目录、`{名}_{扩展名}_index.json`、按索引内容反查图片、旧命名迁移与统一索引桥修复 |
-| REQ-EDITOR-01 | 编辑器 | Monaco 代码视图、代码链接、外部代码打开、滚动条样式和编辑器扩展；代码视图右缘贴边无空白带（内边距归零/概览标尺关/滑块细条），头部混合模式切换按钮移除；混合模式注释区六项体验（类思源注释区、无圆点、背景对齐、`#` 不渲染标题、动态行号、加/删标记重切分），库内外代码文件入口合流；滚动条样式设置 `scrollbarStyle`（custom=细圆角半透明 / native=Monaco 默认） |
+| REQ-EDITOR-01 | 编辑器 | Monaco 代码视图、代码链接、外部代码打开、滚动条样式和编辑器扩展；代码视图右缘贴边无空白带（内边距归零/概览标尺去边框保留光标位置标记/滑块细条），头部混合模式切换按钮移除；混合模式注释区六项体验（类思源注释区、无圆点、背景对齐、`#` 不渲染标题、动态行号、加/删标记重切分），库内外代码文件入口合流；滚动条样式设置 `scrollbarStyle`（custom=细圆角半透明 / native=Monaco 默认）；概览标尺光标位置标记与原生竖条宽度对齐（见第 38 章） |
 | REQ-MSG-01 | 消息与诊断 | 消息中心、运行状态栏、运行面板、更新检查失败降噪和错误诊断 |
 | REQ-ARCH-01 | 架构边界 | 明确 Obsidian 与思源架构差异，不把“复刻 UI”误判为“复刻内核” |
 | REQ-ARCH-02 | 移动端内核 | Obsidian 社区插件、原生 Tine 移动端与思源移动端的内核形态与能力边界；思源移动端 `require` 调研：`window.require` 仅桌面 Electron 存在，插件内 `require` 形参只识别 `siyuan`（见第 29 章） |
@@ -74,7 +75,7 @@
 | REQ-VIEW-01 | 文件视图 | 图片/视频/Office/代码/Notebook 自定义视图继承 `FileView`、同步活动文件；重叠挂载 abs 反查库内 TFile |
 | REQ-ATTACH-01 | 按文件夹附件 | 按文件夹存放附件规则、优先级、相对链接与转换命令 |
 | REQ-ATTACH-02 | 附件管理器 | 侧车元数据笔记、PDF/图片元数据、回填、未链接扫描、导入与 Bases |
-| REQ-WINDOW-01 | 原生窗口框架 | 自绘标题栏右键拖窗、最大化拖动还原、原生窗口操作与窗口尺寸稳定 |
+| REQ-WINDOW-01 | 原生窗口框架 | 自绘标题栏右键拖窗、最大化拖动还原、原生窗口操作与窗口尺寸稳定；顶栏右键菜单接管整条标签栏空白区并补齐还原/移动/大小/最小化/最大化/关闭六项与「关闭 Obsidian 和内核」（内核 exitAll，见第 28 章） |
 | REQ-VTREE-04 | 虚拟文档树 | 新建文件聚焦、添加附加文件、合并挂载（本地/网盘/远程 Git） |
 | REQ-VTREE-05 | 虚拟文档树 | 当前文档常驻高亮、关闭清除、Office 临时锁文件忽略；右键菜单默认不追光标、滚轮滚动、无滚动条（宿主「菜单跟随鼠标滚动」默认关闭） |
 | REQ-VTREE-06 | 虚拟文档树 | 回收站位置可配置（自定义目录直接用）、库内/库外删除统一进插件回收站、镜像与 index.json、旧 `.vt` 布局迁移 |
@@ -82,18 +83,28 @@
 | REQ-UI-05 | 侧栏滚动 | 点击侧栏图标冻结滚动、Ribbon 跟随鼠标滚动全局开关、菜单跟随鼠标滚动（默认关：不追光标/滚轮/无滚动条） |
 | REQ-UI-06 | 侧栏图标 | EasySync 云图标点击回执（面板已开时描边脉冲），冷启动点击不丢失 |
 | REQ-UI-07 | 设置页文字 | 设置页宿主页/模块二级页/搜索结果文字可选中复制，按钮保持不可选 |
-| REQ-LIFE-01 | Life | 习惯系统、全日历、记账、倒数日、世界时钟、任务收件箱、库记录拆分 |
+| REQ-UI-08 | 标签页修改保护 | 块编辑器补 `touched` 信号；open-tab-settings `getUnpinnedLeaf` 回退分支跳过已编辑标签页；save-control 补丁挪 `TextFileView.prototype`，块编辑器 Ctrl+S 圆点即时消失 |
+| REQ-LIFE-01 | Life | 习惯系统、全日历、记账、倒数日、世界时钟、任务收件箱、库记录拆分；任务七件套/重复规则与提醒、计时面板预设闪烁修复（见第 28 章） |
 | REQ-LIFE-02 | HOME 大日历 | 日期可点击切换、月导航、按日展示新增/修改文件与显示开关 |
 | REQ-LIFE-03 | 库记录 | `at` 按本地时区显示 HH:mm；主快照缺失时回退今日基线不重置；刷新占位视图守卫 |
 | REQ-EDITOR-02 | 原生编辑器增强 | 引述块渲染（表格/标题/代码块/折叠）、Live Preview 代码块折叠、collapsed:: 懒折叠、大纲代码块紧凑与缩进 |
 | REQ-MENU-02 | 标签页 ⋮ | 库外文件标签页 pane menu 接入文件操作与「打开方式」子菜单（重命名/删除/复制链接/绝对路径/同步到库/系统打开/新窗口/重新加载/混合切换；openWithApps 过滤与空配置系统项兜底） |
 | REQ-LIFE-04 | Life | 侧边导航面板 `life-nav`：常用/更多两组 11 项，点击主区标签页打开，当前面板行高亮 |
+| REQ-LIFE-05 | Life / HOME | 保存历史「列表 / 按文件夹」两模式：列表只看最近 10 个并提示余量、按文件夹逐级目录树可收起、模式按钮常显高亮（见第 41 章） |
 | REQ-VTREE-08 | 虚拟文档树 | 新建文件支持无扩展名（Dockerfile/Makefile 勾选、清空扩展名自动勾选、会话记忆） |
 | REQ-VTREE-09 | 虚拟文档树 | 定位当前文件：多挂载候选按已展开/加载评分、`revealPrefer` 可配置（expanded/vault/external）、恢复标签页与图片/视频视图可定位 |
 | REQ-VTREE-10 | 虚拟文档树 | parent 属性挂载：带 `parent:` 的笔记在真实目录原位**与**父笔记名下虚拟子行两处同时显示，两处指向同一真实文件；链式 parent 下同名行都挂子层，定位走原位 |
 | REQ-VTREE-11 | 虚拟文档树 | 外部挂载逐层懒加载（只扫当前层）、默认不设条数/深度截断、一律视口渲染；元信息统计改「已加载 N 文件 · M 文件夹」（见第 31 章） |
 | REQ-VTREE-12 | 虚拟文档树 | 挂载过滤设置页开关 `mountFilterEnabled`（默认关闭，挂载不过滤且不显示过滤痕迹；各挂载包含/排除正则保留，开启即生效） |
 | REQ-INDEX-04 | 索引默认值 | SQLite 二级索引 `sqliteIndexEnabled` 默认关闭（内存 BlockIndex 保留以支撑块引用/反链；需要 SQL 控制台时手动开启） |
+| REQ-INDEX-05 | 块索引性能 | 编辑后增量更新（脏路径 2s 去抖补丁）；未链接引用按文件分片 128 位字符签名；启动全量重建按 CPU 时间分片让出 + `unlinkedScanPrewarm` 后台预热；引用区折叠懒渲染与默认折叠 |
+| REQ-EDITOR-05 | 块编辑器引述块 | 空引述行并入相邻引述块：相邻直接成块、隔空行折叠向上/向下、孤立保留、往返字节稳定 |
+| REQ-EDITOR-06 | 任务 checkbox | GFM 任务列表 checkbox（`[ ]`/`[x]`/`[-]`/`[!]`）与四态解析对齐思源 taskListMarker，独立 `Block.task` 与 Logseq marker 互斥共存、round-trip 无损（见第 35 章） |
+| REQ-EDITOR-07 | 标题编号 | 思源 kernel heading_number.go 算法本地转译：九 preset/八 counter、默认关闭 + 格式下拉设置、marker 位内联渲染不进块文本、嵌入片段不编号（见第 35 章） |
+| REQ-EDITOR-08 | 重载位置恢复 | 块编辑器重载/重启后恢复滚动位置（可见序列锚 + 渐进窗口）与光标焦点（`state.focus` 同序列索引 + 块文本 offset），与滚动恢复同链一次性消费（见第 35 章） |
+| REQ-EDITOR-09 | callout 交互 | callout 原生外观渲染下补齐折叠头点击（`-`↔`+` 写回 md、不进编辑）与类型切换（标题跟随、自定义 kind 输入）（见第 35 章） |
+| REQ-EDITOR-10 | 行内备注 | `((自由文本))` 行内备注渲染 chip 与格式栏 Memo 按钮 toggle，与块引用共享 `((...))` 语法对按 UUID 形态区分（见第 35 章） |
+| REQ-INDEX-06 | index-core 链接解析性能 | schema v3 为 files 建 `lower(path)` 表达式索引 `idx_files_path_lower`，根治大库链接解析全表扫导致的编辑卡顿；v2 存量库重开自动迁移不重建索引，含 EXPLAIN 计划与升级补索引防回归测试（见第 36 章） |
 | REQ-BUILD-03 | 移动端构建 | `MOBILE_BUILD=easy/vt/core/full` 四条线；Node/Electron 无害替身；core 保留真实 codeFileView 并把 Monaco 静态进包 |
 | REQ-EDITOR-03 | CSS 片段与 MyST | CSS 片段右键编辑、MyST 渲染、drawio 原生嵌入路由 |
 | REQ-EDITOR-04 | 代码块运行输出 | matplotlib 出图（Agg + 哨兵）、输出图片缩放/高度设置、按笔记同级 `.run-output.json` 持久化与重启恢复 |
@@ -111,6 +122,7 @@
 | REQ-EMBED-01 | sync 嵌入 | 独立插件并入宿主模块、CJS 模块声明、`activeLeaf` 补丁描述符兼容 |
 | REQ-EMBED-02 | sync 嵌入 | 代码围栏内嵌入语法保留、源笔记以原生 Markdown 视图打开 |
 | REQ-FILEPROPS-01 | 文件属性 | 文件属性浏览器与 md-editor 生命周期解耦，按需连接索引内核 |
+| REQ-FILEPROPS-02 | 文件属性 | 标签即 `tags` 属性：右键添加（虚拟树三类挂载 + 原生文件菜单）、录入弹窗、树行并集徽标、标签筛选对接、旧标签读侧兜底与属性变更广播（见第 41 章） |
 | REQ-DESIGN-01 | 设计范式 | AutoHideChrome 顶部栏自动收起共享范式与 Abstract Folder 接入 |
 | REQ-DELIVERY-04 | 会话交付约定 | 每次写完代码自动验证、部署主库、提交推送；主库/测试库哈希一致 |
 | REQ-DELIVERY-05 | 发布记录 | v0.2.19 构建、双库部署、annotated tag 推送；只打 tag 不创建 GitHub Release |
@@ -122,6 +134,30 @@
 | REQ-DELIVERY-07 | 发布记录 | v0.2.21 桌面版与 `v0.2.23-mobile-git-save` 移动端组合包发布、双库增量部署与 BRAT 散文件资产 |
 | REQ-BROWSER-02 | 内置浏览器 | 菜单单例关闭（宿主 document 兜底 / `<webview>` context-menu 捕获 / 页内左键 console 桥）、隐藏/显示高亮、选区气泡开关、右键常驻标注、扩展数据目录可迁库外、CRX 公钥钉扩展 ID 与旧 ID 存储迁移 |
 | REQ-DELIVERY-08 | 发布记录 | v0.2.27 发布（manifest 0.2.26→0.2.27、annotated tag、代理 7897 推送 main+tag、两库 manifest 部署；只打 tag 不建 Release） |
+| REQ-DELIVERY-09 | 发布记录 | v0.2.27-mobile-git-save 移动端组合包发布（Material Icon Theme 接入、commit b0243fdf、annotated tag、GitHub prerelease 4 资产，见第 21 章） |
+| REQ-DELIVERY-12 | 发布记录 | v0.2.17 发布（manifest 0.2.16→0.2.17；属性浏览器折叠修复 + 标签即 tags 属性 + 保存历史两模式；双库部署、annotated tag 推送，只打 tag 不建 Release，见第 41 章） |
+| REQ-PYR-01 | Python 环境 | conda/venv/系统解释器统一探测与 `pythonEnvId` 选定（code-editor 与 jupyter 两侧），代码运行、代码块运行、pyright 与 notebook 内核跟随同一环境；`setPythonInterpreterOverride` 覆盖层（见第 37 章） |
+| REQ-RUN-01 | 代码运行 | 多语言代码文件运行（ExternalCodeView ▶）与笔记内代码块 ▶ 运行（输出面板、折叠/重跑/停止、stdin 交互、python 走选定环境）（见第 37 章） |
+| REQ-TERM-01 | 终端 | 真 PTY（系统 node.exe + node-pty 预编译二进制 + conpty helper，stdio 行 JSON 协议）+ xterm.js；纯净 shell 不注入 Python 环境 PATH；现行入口含 shell 选择菜单（见第 37 章） |
+| REQ-LSP-01 | LSP | pyright LSP 补全/悬停/诊断：环境三层传递（进程 env 前置选定环境 PATH 为关键）、workspace/configuration 按 section 回复、uri decode 归一化过滤、补全 dunder 降权稳定排序（见第 37 章） |
+| REQ-LSP-02 | LSP | 多语言通用化：`LspServerSpec` 语言→命令映射 + 多 client `lspHost` + 诊断多播；内置 pyright 专属语义与 generic 通路分层，设置页列表与 Modal 管理（见第 37 章） |
+| REQ-EXT-01 | 扩展市场 | Open VSX / VSCode Marketplace 双源搜索下载、VSIX（JSZip+gzip 兜底）解包安装/卸载/启停、`ext-store` 存储与索引、市场 Modal（见第 37 章） |
+| REQ-TM-01 | TextMate 高亮 | vscode-textmate + oniguruma wasm 内联，TextMate scope 映射 Prism 配色体系统一两态；代码块编辑态消费端（用户拍板先砍后恢复，恢复完整范围）（见第 37 章） |
+| REQ-JUP-01 | jupyter | 独立设置页；`openIpynbWithPlugin`（默认开）经防御式扩展名注册使 `.ipynb` 默认用插件打开，含 FileState setState 兼容（见第 37 章） |
+| REQ-JUP-02 | jupyter | notebook 按 `pythonEnvId` 切换 Python 环境（conda ai 等），切换销毁并重建已运行内核（见第 37 章） |
+| REQ-JUP-03 | jupyter / 虚拟树 | 虚拟文档树库外 `.ipynb` 经 `openExternalEntry` 路由到 jupyter `openExternalNotebook`，库外路径 fs 直读直写（见第 37 章） |
+| REQ-MDUI-01 | jupyter / 块编辑器 | markdown 片段（jupyter md 单元格）高度随内容自适应、去除 `.block-editor-tree` 的 `padding-bottom: 45vh` 滚动留白并紧凑化内边距（见第 37 章） |
+| REQ-IMG-01 | 块编辑器 | 阅读态原生图片渲染修复（渲染器锚定 + `nativeImgFix` 双保险），不改用户笔记内容（见第 37 章） |
+| REQ-EDITOR-11 | 移动端工具栏 | 块编辑器与代码编辑器顶部工具栏（未保存圆点 / 撤销 / 重做 / 缩进 / 字号 / 折行 / 只读 / 保存），仅 `body.is-mobile` 显示（见第 40 章） |
+| REQ-EDITOR-12 | 只读模式 | 只读按钮与「默认以只读模式打开文件」（`defaultReadOnly` 默认开）；桌面命令「切换只读/编辑」与 ⋮ 菜单解锁（见第 40 章） |
+| REQ-UI-09 | 代码面包屑 | 代码文件按缩进显示函数 / 循环层级面包屑（`codeOutline`，`codeBreadcrumb` 默认开），跟随光标、点击跳行（见第 40 章） |
+| REQ-EDITOR-13 | 默认关闭项 | 文件顶部提示栏、底部链接引用区默认关闭与一次性迁移标记（见第 40 章） |
+| REQ-DELIVERY-11 | 发布记录 | v0.2.26-mobile-git-save 移动端组合包发布（commit `70c7db4d`、annotated tag、GitHub prerelease 4 资产，见第 40 章） |
+| REQ-VTREE-13 | 虚拟文档树 | 库内挂载同步回填 Obsidian 索引外隐藏项（`mountShowHidden` 默认开），索引外文件经伪 external mount 打开且 `skipRecent` 不污染最近使用（见第 39 章） |
+| REQ-VTREE-14 | 虚拟文档树 | 修复展开文件夹偶发空白、需重启才显示：`reloadOpenLayers` 补祖先链、挂载点缺失/目录不存在时清 `state.loaded`、库内展开即重读（见第 39 章） |
+| REQ-VTREE-15 | 虚拟文档树 | 隐藏/例外名单（黑白名单正则）：`hidePatterns`/`showPatterns`，纯文本整段相等、裸正则与 `/正则/flags`，白名单优先、目录命中黑名单整棵隐藏，覆盖库内/库外/远端三支（见第 39 章） |
+| REQ-VTREE-16 | 虚拟文档树 | 只读名单 `readOnlyPatterns` 语法与隐藏名单统一（纯文本整段相等、裸正则与 `/正则/flags`）；当前仅在 `openExternalEntry` 生效，作用于库外与远端挂载（见第 39 章） |
+| REQ-DELIVERY-10 | 发布记录 | v0.2.23（隐藏项可见与展开空白修复）、v0.2.24（隐藏/例外名单 + 只读名单统一）桌面版构建、双库部署、附注 tag 与推送；0.2.24 明确不打 GitHub Release（见第 39 章） |
 
 ---
 
@@ -174,6 +210,7 @@
 - 移动端二进制同步、分块上传/下载和共享目录访问需单独验证，不能只复用桌面端路径。
 - **移动端专用包（2026-11-23 起）**：独立 `vX.Y.Z-mobile` 版本线与 Release 资产，`isDesktopOnly:false`；`bootModule` 在 `Platform.isMobileApp` 下无条件跳过全部 `desktopOnly` 模块（即使桌面同步来的设置把它们置为开启）；发布与 BRAT 安装口径见第 25 章 REQ-HOST-04（补充）。
 - **移动端四条构建线（2026-11-24/25 起，详见第 29 章 REQ-BUILD-03）**：`MOBILE_BUILD=easy`（2.0MB，仅 EasySync）/ `vt`（4.1MB，+虚拟树）/ `core`（11MB，+MD Editor+Code Editor，Monaco 静态进包）/ `full`（42MB，真机闪退弃用）；`src/mobile-node-stub.ts` 提供 electron/fs/path/os/child_process/sqlite 等顶层 import 的无害替身；core 保留真实 `codeFileView` 并把 `lazyMonaco` 别名到 `src/mobile-monaco-static.ts`，不再依赖 `lazy/monaco.js` 懒包。
+- **移动端组合包图标主题（2026-11-27 起）**：Material Icon Theme 作为纯 DOM 模块进入 `vt`/`core`/`git-save` 组合包，descriptor 排在虚拟树之前启动（详见第 21 章 REQ-HOST-04 补充）。
 
 **代表性提交**：`e89a622a4`、`11be3ab6d`、`8fb105bb1`、`133f04d5a`、`0b36cd98d`、`a1aa2607b`。
 
@@ -200,7 +237,7 @@
 
 - 支持隐藏文件/文件夹的黑名单正则，以及隐藏规则之外的例外白名单正则。
 - 支持“聚集”视图：在某个文件或目录上设置运行态聚集目标后，只显示目标所在兄弟组、目标自身和必要祖先链/子树；目标仅保存在运行态，重启清空，可同时设置多个。
-- 标签可作为属性使用：右键可添加标签，树行显示标签；旧 `settings.tags` / `fileTags` 作为读侧兜底和配色表，不强制迁移旧数据。
+- 标签可作为属性使用：右键可添加标签，树行显示标签；旧 `settings.tags` / `fileTags` 作为读侧兜底和配色表，不强制迁移旧数据。属性键、录入弹窗、并集徽标、筛选对接与事件广播细节见第 41 章 REQ-FILEPROPS-02。
 - 库内节点右键菜单应接入 Obsidian 原生文件列表菜单，使核心插件和其他插件注册的文件菜单项可见；库外挂载行继续使用受控的 `file-menu` 转发逻辑。
 - 文件/文件夹右键提供 EasySync 同步入口：未同步时显示「同步到 OneDrive」，点击只把精确路径写入设备本地「范围白名单例外」（不改动排除文件夹/黑名单/白名单，也不再写大文件例外）；已在同步范围内（含大小闸门）时显示「已同步 OneDrive」并禁用。
 - 虚拟树中的同步状态圆点应只显示一个综合提示，悬浮提示不得与文件名原生 tooltip 重叠。
@@ -496,7 +533,8 @@
 - 代码链接模块支持符号、函数、方法和 tree-sitter 标签搜索；语言解析器、wasm 和离线资源按模块策略加载。
 - 编辑器打开外部文件时应保留绝对路径、编码、换行符和未保存状态；保存后同步回原文件或库内映射文件。
 - **代码视图右缘不得有空白带（2026-10-29 用户反馈定案）**：Obsidian 给 `.view-content` 的 12px 左右内边距会让 Monaco 滚动条右侧悬空一条白带；外部代码视图通过 `.view-content.logseq-external-code-view.view-content.…`（双类名提优先级）归零内边距并 `overflow:hidden`，滚动条贴边（VS Code 观感）。外部块视图早有同款处理，新增全出血编辑器视图必须显式归零，不得遗漏。
-- **概览标尺关闭（2026-10-29）**：文件视图 `createEditor` 基础选项统一 `overviewRulerLanes: 0` + `hideCursorInOverviewRuler: true` + `overviewRulerBorder: false`（块内 pooled 路径此前已具备），消除标尺边线与 14px 标尺画布叠在滚动条区上的空带；搜索命中仍在正文高亮，不损失功能。
+- **概览标尺关闭（2026-10-29，2026-11-29 起文件视图改为下述光标标记方案）**：文件视图 `createEditor` 基础选项曾统一 `overviewRulerLanes: 0` + `hideCursorInOverviewRuler: true` + `overviewRulerBorder: false`（块内 pooled 路径此前已具备），消除标尺边线与 14px 标尺画布叠在滚动条区上的空带；搜索命中仍在正文高亮，不损失功能。
+- **概览标尺光标位置标记与竖条宽度（2026-11-29，`0b339555b`）**：文件视图改为 `overviewRulerLanes: 3` + `hideCursorInOverviewRuler: false` + `overviewRulerBorder: false`——恢复滚动条滑块上表示光标位置的小深色竖条；`lanes=0` 会让 Monaco 把标尺 canvas `display:none` 连带标记消失，过渡值 `lanes=1` 让装饰占满整条滚动条（竖条偏宽），回到默认 3 lane 后光标横线走 Full 车道满宽、中间车道装饰只占约 1/3 宽，与原生一致；14px 空白带真正来源是 border，标尺背景本就透明（minimap 关 + 主题无 `editorOverviewRulerBackground`），边框保持关闭即不复发。块内 autoHeight 分支仍为 `lanes=0`（无竖向滚动条、无消费者）。详见第 38 章。
 - **Monaco 滑块观感（2026-10-29，注入 `monaco.css`）**：滚动条滑块收窄为圆角细条（`border-radius:4px` + `opacity:.45`，垂直滑块 `left:4px; width:calc(100% - 8px)`），悬停/拖动恢复不透明；轨道本透明，浅色主题下不再呈现「贴边平直灰板」。
 - **视图头部「切换为混合模式」按钮移除（2026-10-29）**：ExternalCodeView 头部不再提供混合模式切换按钮及其高亮态（`.logseq-external-hybrid-on`）；混合默认值仍可在设置开启，打开入口的 `state.hybrid` 与布局恢复的持久化 `state` 继续生效，`hybridOverride` 语义不变。
 - **滚动条样式设置（2026-11-24，`bf33bf74`）**：设置页「代码编辑器（Monaco）」新增「滚动条样式」（`scrollbarStyle: custom|native`，默认 custom 保留细圆角半透明观感）；native 时 body 挂 `lgp-monaco-native-scrollbar`，`monaco.css` 两条高特异性覆盖撤掉 4px 圆角/0.45 半透明/4px 内缩；`applyScrollbarStyle()` 在模块 onload、首次 `createEditor`、`applyEditorSettings` 三处落地，`disposeMonaco` 摘类；纯样式开关不影响滚动行为，旧 settings.json 缺键回落 custom。
@@ -534,7 +572,7 @@
 | 浏览器与媒体 | `browser`、`media-extended`、`media-journal`、`audio-player`、`audio-recorder`、`music-player`、`tts-reader`、`pdf-plus`、`pdf-studio` |
 | 办公与绘图 | `office-suite`、`onlyoffice`、`drawio`、`excalidraw`、`kanban`、`advanced-canvas`、`advanced-tables` |
 | 生活与任务 | `life`、`momentum`、`tasks`、`task-center`、`spaced-repetition`、`fleurdict`、`planner` 相关能力 |
-| 界面与效率 | `breadcrumb`、`abstract-folder`、`scrolling`、`open-tab-settings`、`ribbon-organizer`、`commander`、`shellcommands`、`style-settings`、`css-editor`、`better-manager`、`config-profiles`、`diagnostics`、`obsidian-messages` |
+| 界面与效率 | `breadcrumb`、`abstract-folder`、`material-icon-theme`、`scrolling`、`open-tab-settings`、`ribbon-organizer`、`commander`、`shellcommands`、`style-settings`、`css-editor`、`better-manager`、`config-profiles`、`diagnostics`、`obsidian-messages` |
 | 开发与扩展 | `code-editor`、`code-link`、`terminal`、`jupyter`、`llm-hub`、`quickadd`、`plugin-community`、`smart-connections`、`ai-image-analyzer` |
 
 ---
@@ -640,6 +678,7 @@
 | TODO-CRDT-MOBILE | 大文本经 CRDT 同步导致手机 OOM 闪退；`260817` 全量同步 | 任务 `#116` 进行中 | 手机端大文件分块/限流、内存峰值可控，全量同步可完成并可恢复 |
 | TODO-TINE-TITLE | `kernelGraph=true` 时 YAML `title:` 与 Tine `title::` 页面身份冲突 | 已知边界 | 统一页面身份解析，避免重命名、属性保存和双链指向不一致 |
 | TODO-TINE-FMT-OPT | 常驻内核/桌面端模式下，`tine` 格式选项对已有 YAML 头的页面不生效（内核按文件自身语法保持 YAML） | 已按设计记录；`obsidian`（默认）方向无影响 | 若要把选项变成强制覆盖或在内核模式隐藏该选项，需另行拍板并在内核侧传入格式 |
+| TODO-TINE-REUSE | REQ-TINE-04 的“完整复用、整库能力、隔离与默认手动打开”联合验收 | 现行代码已采用外部 Tine 源码构建、隔离 iframe 与 Rust Kernel `WholeGraph`/`PageHost`；2026-12-07 会话批准的 vendored 快照 + BrowserGraph Worker 方案并未按原样完成验收，现行工作区还使用单个共享 iframe 在标签页间切换 | 以现行代码为准做真实 Obsidian 回归：不改扩展名默认注册、无显式路由规则时保持原生/MD Editor；跨页 `[[...]]` 补全、反链、搜索与查询可用；两个文件快速交替打开、编辑、关闭时正文和脏标记不串页；旧版本与外部修改不静默覆盖；保存失败不误报已保存；明确丢弃与保存两类退出语义均不丢其他页修改 |
 | TODO-CROSS-MOUNT | 跨挂载父级关系/parent mount（库内两处显示已落地，见 REQ-VTREE-10） | 设计级待用户拍板 | 明确多挂载副本的父级、属性、同步和删除语义后再实现 |
 | TODO-MOBILE-FULL | 移动端完整包各模块真机验证 | `v0.2.11-mobile` 已发布（完整包 + 跳过桌面模块），后续 `MOBILE_BUILD` 精简包见第 17 章；仍未逐模块真机验收 | 桌面专属模块正确隐藏，移动端同步、树、编辑器和保存链路通过真机测试 |
 | TODO-MOBILE-RELEASE | 移动端包是否取消独立 `mobile` 分支 | 用户已提出「只构建不单独开分支」；可行方案已给出（守卫合回 main、`mobile/manifest.json` 随 main、tag 直接打 main commit），未实施；当前 `v0.2.11-mobile` 基于独立 `mobile` 分支 | 后续移动端包发布不再新开分支，且桌面正式版 manifest/main.js 不受影响 |
@@ -647,8 +686,15 @@
 | TODO-MOBILE-KERNEL | Obsidian 移动端接入原生内核 | 不可由社区插件实现；远程桌面内核/独立 App 方案未拍板未实现 | 不将 exe/原生库塞进移动插件；明确移动端是保留 JS 回落、连接桌面内核还是独立 App |
 | TODO-CDP-UI | 当前运行的 Obsidian 未开启 CDP 调试端口时，无法脚本自动验证菜单/弹窗 | 环境限制 | 需要自动化 UI 验证时，以调试端口重启独立测试实例；不得影响用户当前实例 |
 | TODO-VTREE-ADAPTER-UPDATE | 库内删除/恢复后依赖未公开 API `app.vault.adapter.update` 触发 Obsidian 索引重扫（Obsidian 不监听文件系统） | 已落地并通过 e2e 验证；未公开 API 可能在 Obsidian 升级后变化，缺失时静默跳过、等重载校正 | 升级 Obsidian 后回归：删除/恢复库内文件应即时反映到文件树、搜索与反链；API 失效时需补公开等价方案或明确提示 |
+| TODO-PROP-RENAME | 文件改名不迁移 `file_props` 行（含 `tags` 标签）：属性表按路径主键，改名/移动后旧路径的属性与标签不跟随 | 已知边界（file-props 全模块未做 rename 迁移） | 重命名/移动后属性与标签跟随新路径（或提供显式迁移入口），旧路径行不残留 |
 | TODO-SRCDOC | 控制台警告 `Blocked script execution in 'about:srcdoc' … the 'allow-scripts' permission is not set.` | 未闭环；用户要求全部回滚，当前不处理 | 见下方“排查结论”；复现时先确认是否为新产生日志，再从备份标签恢复探针定位 |
 | TODO-SCOPE-EXCEPTION-UI | 范围白名单例外目前没有设置页管理列表 | 仅虚拟树右键菜单可写入，诊断报告列出条目；移除需改配置或后续补 UI | 设置页可查看/移除例外，且不改动既有黑/白名单与排除文件夹 |
+| TODO-PTY-NODE-DEP | 终端与 node 系语言服务器（pyright、typescript-language-server 等）依赖系统 `node.exe` | 环境依赖：无系统 node 时终端/LSP 不可用（有明确报错）；`node-pty` 预编译二进制与 `conpty` 需随插件部署完整 | 换机部署校验 `pty-helper/`（含 `node-pty/prebuilds`、`conpty.dll`、`shared/`）与 `pyright/dist`（typeshed）齐全 |
+| TODO-TERMINAL-ENV | 终端默认是纯净 shell，不预注入所选 Python 环境 PATH | 设计取舍（避免与 conda init 的 PowerShell 钩子冲突导致 conda-script 模块找不到）；用户需自行 `conda activate` | 若日后做“终端默认激活环境”，须在激活后初始化 conda 钩子而非简单前置 PATH |
+| TODO-PYRIGHT-SYNC | 主库位于网盘同步目录，`pyright/` 部署物约 28MB | 已部署主库（含 typeshed 共 5419 文件）；会进入网盘同步范围 | 若同步压力明显，可考虑忽略规则或改用全局 pyright-langserver 回退路径 |
+| TODO-VTREE-READONLY-VAULT | 只读名单 `readOnlyPatterns` 当前只在 `openExternalEntry()` 检查，库内 `openVaultNode()` 不检查 | 已知作用范围（设置页已注明）；仅库外与远端挂载生效，见 REQ-VTREE-16 | 若要求库内文件也按名单只读，需在库内打开路由接入同一 `isReadOnlyEntry()` 判定并补单测/e2e |
+| TODO-VTREE-HIDDEN-NATIVE | 库内索引外隐藏项靠桌面 Node fs `readdirSync` 同步回填，打开走伪 external mount + `skipRecent` | 已落地并通过 e2e；仅桌面端可见，且该类文件不经 `openVaultNode()`、不写最近使用、不进入 Obsidian 索引 | 移动端或非 Desktop 构建不支持；若需完整库内语义（索引/反链/原生菜单/最近使用），须让 Obsidian 纳入索引或提供正式 TFile 路径 |
+| TODO-VAULT-OLD-NOTES | 主库旧 `Obsidian/` 笔记（`Obsidian/投资/股市日记.md`、`Obsidian/公考/常识/法律常识.md`、`Obsidian/临时/临时.md` 等 13 项）在 `.obsidian/workspace-mobile.json` 有记录但磁盘已不存在 | `E:\HOME\BaiduSyncdisk\Obsidian\ObsidianNotes` 下仅剩旧版插件副本（`0.1.0`），疑似早前误部署残留；后台全盘搜索被用户取消，未恢复 | 若用户仍需要这些旧笔记，先确认备份/历史版本来源；避免再次用 `deploy.mjs --vault` 误部署到笔记目录 |
 
 **TODO-SRCDOC 排查结论（2026-11-22 – 2026-11-23）**
 
@@ -664,6 +710,8 @@
 
 | 日期 | 提交 | 需求/变更 |
 | --- | --- | --- |
+| 2026-11-26 | `70c7db4d`、`v0.2.26-mobile-git-save` | 移动端编辑工具栏（撤销/重做/缩进/字号/折行/只读/保存）、只读按钮与「默认以只读模式打开文件」设置（`defaultReadOnly` 默认开，桌面命令 / ⋮ 菜单解锁）、代码文件面包屑（`codeOutline`）、文件顶部提示栏与底部链接引用区默认关闭（一次性迁移）；发布 `v0.2.26-mobile-git-save` 移动端组合包 |
+| 2026-12-07（2027-01-02 补记） | 该会话未形成可归属的代码提交 | REQ-TINE-04：补记「完完全全复用 Tine 编辑器」、完整编辑器加整库能力与默认手动打开；区分当时方案与现行 Kernel/iframe 实现，旧方案未执行完成的事实写入 `TODO-TINE-REUSE` |
 | 2026-11-25 | `499269a1`、`v0.2.20-mobile-easy` | 移动端极简包（仅 EasySync，main.js 2.0MB）：`MOBILE_BUILD=easy`；测试库 6/6 |
 | 2026-11-25 | `12437d05`、`v0.2.20-mobile-core` | 移动端核心包（+MD Editor/Code Editor，11MB）：Monaco 静态进包、保留 codeFileView、无 lazy 依赖；测试库 8/8 |
 | 2026-11-25 | `62250ab8`、`v0.2.20-mobile-vt` | 移动端精简包（EasySync+虚拟树，4.1MB）：`MOBILE_BUILD=vt`；测试库 7/7 |
@@ -684,6 +732,7 @@
 | 2026-11-25 | `c5225c6b` | md-editor 原文保真：`srcLines`/`srcSig` 块级快路径，未编辑块逐字节保留、不动空格与列表标记；1396 测试通过 |
 | 2026-11-28 | `1162b724` | 浏览器模块对齐思源 0.3.14：菜单关闭链（`Menu.hide()` 单例 / `<webview>` context-menu 捕获 / 页内左键 console 桥）、隐藏/显示高亮、`showAnnBubble` 设置、右键常驻标注、`extensionsDir` + `crxKey` 公钥钉 ID + 旧存储迁移；39 单测通过 + 后台虚拟桌面实测 |
 | 2026-11-28 | `2d92af5e`（`v0.2.27`） | 发布 v0.2.27：manifest 0.2.26→0.2.27，annotated tag 推送 main+tag（代理 7897），两库 manifest 部署为 0.2.27 |
+| 2026-11-28 | `922816c8` | README 移除「待并入」章节：My Terminal（obsidian-myterminal）第二阶段迁入计划移出，不再作为待并入项记录 |
 | 2026-12-20 | `49c6f4bd3` | 手机开启热点时，桌面端可自动发现并连接手机 |
 | 2026-12-17 | `b1d4270b3`、`4adcee447` | Tine fork 源码、dev 构建产物与 `Tine Dev Fast.cmd` 迁到 `E:\HOME\Code\tine`；插件模块与插件自身构建产物（kernel target/web-dist/tine-seen.exe）留在 `modules/`，构建引用随迁 |
 | 2026-12-16 | `3126872c8`、`5930b2ddc` | Tine 相对路径资源解析覆盖 `./`、`../`、`/root` 与 `assets/`，缺失资源错误可定位 |
@@ -743,6 +792,8 @@
 | 2026-11-30 | `5624b4f0`、`c4082cba`、`537ca072`、`2844a7de` | 自定义文件视图改继承 `FileView` 并同步 `file`/`file-open`；重叠 external mount 的 abs 反查库内 TFile，图片/视频/Office/代码/Notebook 打开后反链/出链指向当前文件 |
 | 2026-11-30 | `f9e567b3`、`e2041e9c` | 库记录时间改本地 `HH:mm`；主快照缺失回退今日基线不重置；`refreshHomeViews` 占位视图守卫与单测 |
 | 2026-11-30 | `46098172`、`417528b4`、`ba3fc254` | 块索引补齐 Markdown 图片/引用式/HTML/含空格路径与 `.canvas` 节点解析；daemon 异步反链 + metadataCache 文件级合并 |
+| 2026-11-29 | `983b14d0b` | 虚拟树新标签页初始实现（接管主区 `+`、搜索/固定/最近打开/收藏、设置与命令）；自绘顶栏菜单只接管主窗口（弹窗原生菜单恢复，`html[data-myobsidian-titlebar]` 作用域）；同提交含 LMath 初次并入与代码块 matplotlib 出图 |
+| 2026-11-29 | `0b339555b` | REQ-EDITOR-01（补充）：恢复 Monaco 概览标尺光标位置标记并对齐原生竖条宽度（`overviewRulerLanes: 3` + `hideCursorInOverviewRuler: false` + `overviewRulerBorder: false`；lanes=0 连带隐藏标记，lanes=1 装饰满宽，3 lane 中间车道装饰 1/3 宽；14px 空白带真正来源是 border） |
 | 2026-11-29 | `58b49406b`、`c51766b09`、`f6a8c3825`、`2ecefe6ca`、`478bf1c86` | Life 任务面板七件套（重复/提醒/看板/列表/子任务/备注/标签分组筛选）；重复任务日历周期展开与无 due 锚点、提醒键、长历史快进 |
 | 2026-11-29 | `f986e397`、`e4926310` | 修复时钟模拟表盘刻度偏转与指针轴心；库记录面板去掉无关计时运行态摘要「⏱ (未运行)」 |
 | 2026-11-29 | `3c90a61b9`、`1932be3ac`、`8352534c5` | LMath v2.0.1 并入模块（require 桥、样式合并、源码+main.js 纳入宿主 git）；公式/图像改上下布局并去掉启动提示 |
@@ -752,6 +803,9 @@
 | 2026-11-29 | `d0820422` | EasySync 大文件例外：设备本地路径/正则模式列表，本地上传与云端下载双侧大小闸门同时识别，设置页「同步范围」新增「大文件例外」行 |
 | 2026-11-27 | `9b226dff`、`fe3ffa02`、`a3c69983` | 虚拟树回收站：自定义位置对库内删除生效并收编进插件回收站、镜像命名（不经 Obsidian `.trash` 扁平命名）、索引与镜像直接铺在位置根下（不建 `.vt`）并自动迁移旧布局 |
 | 2026-11-27 | `f179f595`、`bce891ae` | 虚拟树右键菜单：不随光标自动滚动、滚轮可滚、隐藏滚动条（2026-12-03 `b822b25ab` 提升为宿主「菜单跟随鼠标滚动」，默认关闭即此行为） |
+| 2026-11-27 | `b0243fdf`（`v0.2.27-mobile-git-save`） | 移动端组合包接入 Material Icon Theme（`vt`/`core`/`git-save`，图标 descriptor 先于虚拟树 boot，`easy` 不变）；发布 GitHub prerelease 4 资产 |
+| 2026-11-27（2027-01-02 补记） | `b15af1916`（`v0.2.23`） | REQ-VTREE-13/14：库内挂载同步 `vaultMissingChildren()` 回填 `.obsidian` 等索引外隐藏项、`mountShowHidden` 默认开、伪 external mount 打开且 `skipRecent`；修复 `state.loaded` 污染导致的展开空白（祖先链补齐/挂载点缺失清 `loaded`/库内展开即重读）；Manifest 0.2.22→0.2.23、双库部署、附注 tag 推送 |
+| 2026-11-27（2027-01-02 补记） | `f8fd1208c`（`v0.2.24`） | REQ-VTREE-15/16：隐藏/例外名单（`hidePatterns`/`showPatterns`、三态 `HidePattern`、白名单优先，库内/库外/远端三支统一）与只读名单复用 `compilePatterns()` 修正纯文本误伤及 `/正则/` 斜杠；设置页 400ms 去抖刷新；Manifest 0.2.23→0.2.24、构建/双库部署/附注 tag 经 7897 代理推送，按用户明确要求不打 GitHub Release |
 | 2026-11-24 | `363a1b4e`、`bccaabec`、`a2a231e8` | Omnisearch 图片 AI 索引 sidecar 改为同目录 `{名}_{扩展名}_index.json`；搜索命中索引内容时展示/打开图片；统一索引桥按 `md-editor` 取 daemon（旧 `logseq` 回退） |
 | 2026-11-24 | `245a015d` | HOME 大日历支持点日期切换、月导航与按日新增/修改文件列表，并提供「显示新增/修改文件」开关 |
 | 2026-11-24 | `a2dd9247` | 音频录制 What's new 更新说明弹窗默认关闭，保留「Show what's new」手动命令与版本记账 |
@@ -768,6 +822,16 @@
 | 2026-11-22 | `a012581ae`、`6387063c0`、`d90d87587` | EasySync：侧栏云图标点击回执、V2 审阅弹框去重修复、迁移审阅改用 v3 加入（v2 scope 过期不再死循环） |
 | 2026-10-29 | `393edc601` | 代码编辑器右缘空白带定案修复：外部代码视图 `.view-content` 内边距归零（根因 = Obsidian 12px padding，CDP 活体测量定位）、概览标尺三连关（`overviewRulerLanes:0` 等）、`monaco.css` 滑块圆角细条半透明；ExternalCodeView 头部「切换为混合模式」按钮移除（混合默认仍可设置，state.hybrid 持久化不变） |
 | 2026-10-28 | `69d847ccb` | 面包屑下一级入口与分隔箭头合并为单个 `›`（兼任分隔与下一级入口，去掉独立 `▸`）；新增悬浮弹出延时设置 `hoverDelayMs`（默认 160ms，0 = 立即） |
+| 2026-10-23（2027-01-02 补记） | `4ac8a3bab` | REQ-INDEX-06：schema v3 `files(lower(path))` 表达式索引（`idx_files_path_lower`）根治 index-core 链接解析全表扫——副本 230 条悬空链接解析 5.87s→5ms、线上 50 条 `lower(path)` 394ms→1ms；v2 存量库重开自动迁移不重建索引；补新库 EXPLAIN 计划与 v2 重开补索引两条防回归测试（index-core 53 测全过、根 tsc 干净） |
+| 2026-10-27（2027-01-02 补记） | `f62c0fcc` | REQ-EDITOR-08（前半）：批次 22 滚动位置持久化——leaf state 载体 + 渐进窗口锚恢复 |
+| 2026-10-27（2027-01-02 补记） | `84476e8c` | REQ-EDITOR-06：批次 23 GFM 任务列表 checkbox——taskListMarker 四态解析，独立 `Block.task` 与 Logseq marker 互斥共存；16 单测 + 真机冒烟 18/18 |
+| 2026-10-27（2027-01-02 补记） | `c4e4669c` | REQ-EDITOR-07：批次 24 标题编号——思源 kernel heading_number.go 本地转译，九格式 + marker 位内联渲染 + 设置开关/下拉；19 单测 + 冒烟 13/13 |
+| 2026-10-27（2027-01-02 补记） | `16cf71b4` | REQ-EDITOR-08（后半）：批次 25 重载光标恢复——`state.focus`（可见序列索引 + 块文本 offset）与滚动恢复同链消费；真实 quit→重启冒烟 10/10 |
+| 2026-10-27（2027-01-02 补记） | `9c60cf36` | REQ-EDITOR-09：批次 26 callout 折叠头交互与类型切换——显式 `-`/`+` 往返、标题跟随、Custom… 输入；冒烟 13/13 |
+| 2026-10-27（2027-01-02 补记） | `812e42df` | REQ-EDITOR-10：批次 27 行内备注——`((自由文本))` chip 与格式栏 toggle，UUID 让位块引用；9 单测 + 冒烟 8/8 |
+| 2026-10-21 | `c79e3e691`、`10550f3a0`、`5de431549` | 块编辑器标签页保护三连：`markDirty` 补 `touched` 信号；`getUnpinnedLeaf` 回退分支跳过已编辑候选（全部已编辑则新开 tab）；save-control 补丁挪 `TextFileView.prototype.save` + 手动保存认 `TextFileView`，块编辑器 Ctrl+S 后圆点即时消失 |
+| 2026-10-21 | `4f766208f` | 空引述行合并进相邻引述块：相邻直接成块、隔空行折叠向上/向下、孤立保留；`> a\n>\n> b` 往返字节稳定 |
+| 2026-10-21 | `88340bb38`、`d23e47295`、`d2aab5d90`、`a3a2035e8` | 打开标签页卡顿治理：未链接扫描 WeakMap 记忆化 + 引用区折叠懒渲染/默认折叠恢复（9.3s→600ms）；扫描迁入 BlockIndex 按文件 128 位字符签名（293ms→28ms）；块索引改增量更新（全量重建 7~8s→单文件补丁 34~61ms）；启动全量重建 16ms 分片让出（7000ms 冻结→最长 180ms）+ `unlinkedScanPrewarm` 后台预热 |
 | 2026-10-21 | `fec48e274`、`2bee2ba4`、`5a3025665` | 收编 advanced-rename-and-delete-handler v2.3.0 打通 Custom Attachment Location 依赖门禁；ModuleDescriptor manifest 覆盖机制；上游 git 历史嫁接（219 提交血统保留） |
 | 2026-10-21 | `fdd31b05` | Yarn 4 Plug'n'Play 工程迁移：PnP 严格解析、unplug 清单、cm-bundle 类型面、依赖统一版本上提根（2026-11-24 起被 pnpm 基线取代，见 REQ-BUILD-01/02） |
 | 2026-10-18 | `d0143533` | 混合代码编辑器注释区六项改造：类思源注释区、大纲圆点默认隐藏（悬停淡入）、背景对齐 Monaco、`#` 注释标记不渲染成标题（livePreviewConfig Facet）、动态行号 fileLineOf/noteFileLine、编辑时加/删注释标记自动重切分（Monaco 行⇄注释区双向搬迁）；顺手修 FragmentHost Escape 退出后块内容永久空白（未变更分支补 refreshBlockContent） |
@@ -776,6 +840,16 @@
 | 2026-10-11 | `e8575fc9d`、`279b31033` | 挂载树一律走视口渲染、移除 500 行分流与内层 420px 滚动盒；过滤关闭时隐藏过滤痕迹与文件行类型标注 |
 | 2026-10-11 | `5466ef11e` | 修 `tests/e2e/iter2.spec.ts` 末尾多余 `});`，恢复 E2E 套件加载（10 项失败经基线对比确认为预先存在） |
 | 2026-10-11 | `382431974` | 旧仓 `CHANGELOG.md` `[Unreleased]` 补记四条改造与挂载面板打磨（旧仓与 CHANGELOG 已退役，以本需求文档为准） |
+| 2026-10-12（2027-01-02 补记） | `cafd09568` | REQ-JUP-01/02：notebook 支持 Python 环境切换（conda/venv/系统、`pythonEnvId` 持久化、切环境销毁重建内核、`setPythonInterpreterOverride` 覆盖层）；设置页「点击 .ipynb 文件用 Notebook 打开」（`openIpynbWithPlugin` 默认开，防御式 `registerFreeExtensions`） |
+| 2026-10-12（2027-01-02 补记） | `8e80f1ae2` | REQ-PYR-01、REQ-RUN-01、REQ-IMG-01：Python 环境管理与多语言代码运行（`pythonEnvs.ts`、`runner.ts`、`activeEnv.ts`、代码块运行面板改环境跟随），并引入 `nativeImgFix.ts` |
+| 2026-10-12（2027-01-02 补记） | `ee08e62c4` | REQ-EXT-01、REQ-TM-01、REQ-TERM-01、REQ-LSP-01、REQ-MDUI-01：扩展市场（双源 VSIX + Modal + `ext-store`）+ TextMate 引擎（onig.wasm 内联、scope→Prism）+ 真 PTY 终端（`pty-helper.js`/node-pty/conpty + xterm）+ pyright LSP 三件套（`lspClient`/`pyrightHost`/`cmLspBridge`）与图片/高度紧凑化样式一并入库 |
+| 2026-10-12（2027-01-02 补记） | `76bfd9c34` | REQ-LSP-01（补充）：成员补全 dunder 降权稳定排序（`__` 2、`_` 1、其余 0，截断移至排序后），`np.` 头部直接出现 array 系列 |
+| 2026-10-12（2027-01-02 补记） | `6ac0f7269` | REQ-LSP-02：LSP 多语言通用化——`LspServerSpec`（语言→命令映射）+ 通用 `lspHost`（取代 `pyrightHost`，多 client + 多播诊断）+ 设置页 LSP 分组与 `LspServerEditModal` |
+| 2026-10-12（2027-01-02 补记） | `b9dafdd19`、`74efe623a` | REQ-JUP-03、REQ-MDUI-01：`openExternalNotebook` 库外 `.ipynb`（绝对路径 fs 直读直写）+ `openExternalEntry` ipynb 路由到 jupyter；补提交 `setPythonInterpreterOverride` 与 `mdview` 紧凑 padding（`2px 10px`） |
+| 2026-11-24 | `7255fb499` | REQ-FILEPROPS-01（补充）：属性浏览器在右侧栏折叠时打不开——`openView` 补 `revealLeaf` 展开所在 sidedock（+ collapsed 时 `toggle` 兜底），`getRightLeaf(true)` 不顶掉右侧栏既有标签 |
+| 2026-11-24 | `37598248a` | REQ-FILEPROPS-02：标签即 `tags` 属性——右键「添加标签…」弹窗与属性驱动「标签…」子菜单、树行并集徽标、标签筛选按属性名匹配、`my-obsidian:file-props-changed` 广播；新增 `file-props/src/tags.ts` 与 `virtual-tree/src/features/propTags.ts` |
+| 2026-11-24 | `fbbd257f1` | REQ-LIFE-05：HOME 保存历史「列表 / 按文件夹」两模式（列表只看最近 10 个 + 余量提示、按文件夹逐级目录树、模式按钮常显高亮） |
+| 2026-11-24 | `456c9ad6a`（`v0.2.17`） | REQ-DELIVERY-12：v0.2.17 发布——`node scripts/build-parallel.mjs` 构建、主库+测试库部署 main.js/manifest.json/styles.css、annotated tag `v0.2.17` 推送 origin（只打 tag 不建 Release；移动端未跟随） |
 
 ---
 
@@ -1425,7 +1499,7 @@
 
 ## 21. 2026-11-27 会话需求与交付增补（补记）
 
-> 本章补记 2026-11-27 会话（2027-01-02 整理）：虚拟文档树「回收站位置」从固定 `<库根>/.trash` 升级为可配置并支持库外目录，库内挂载删除同步收编进插件回收站；随后把右键菜单滚动从「跟随光标」改为「滚轮滚动 + 不显示滚动条」。两项在后续会话中继续演进：回收站默认位置于 2026-12-16 跟随宿主总库外根落到 `<根>\<库名>\.vt`；菜单滚动语义于 2026-12-03 提升为宿主级「菜单跟随鼠标滚动」开关（默认关闭即本章行为）。原始提交 `9b226dff`–`bce891ae`。
+> 本章补记 2026-11-27 会话（2027-01-02 整理）：虚拟文档树「回收站位置」从固定 `<库根>/.trash` 升级为可配置并支持库外目录，库内挂载删除同步收编进插件回收站；随后把右键菜单滚动从「跟随光标」改为「滚轮滚动 + 不显示滚动条」；同日后续会话把 Material Icon Theme 接入移动端组合包并发布 `v0.2.27-mobile-git-save`。两项在后续会话中继续演进：回收站默认位置于 2026-12-16 跟随宿主总库外根落到 `<根>\<库名>\.vt`；菜单滚动语义于 2026-12-03 提升为宿主级「菜单跟随鼠标滚动」开关（默认关闭即本章行为）。原始提交 `9b226dff`–`bce891ae`。
 
 ### REQ-VTREE-06 回收站位置与删除通道
 
@@ -1481,6 +1555,35 @@
 - 键盘方向键仍可切换选中项，但不会再把选项滚入视野（滚动交给滚轮）。
 
 **代表性提交**：`f179f595`、`bce891ae`；提升宿主设置 `b822b25ab`。
+
+### REQ-HOST-04（补充）移动端组合包加入 Material Icon Theme
+
+**需求**
+
+- 用户要求「移动端打包加入 Material Icon Theme」。`modules/material-icon-theme` 是纯 DOM 模块（无 Node/Electron 依赖），适合移动端；原生文件树与虚拟树都靠它出图标，虚拟树的 `iconTheme` 桥会经宿主 `moduleInstance("material-icon-theme")` 取主题实例。
+- `scripts/mobile-vt-build-plugin.mjs` 的 `KEEP_VT`/`KEEP_CORE`/`KEEP_GIT_SAVE` 统一保留 `modules/material-icon-theme/`；`easy` 极简包不变。`full` 本就包含全部模块。
+- 新增 `ENTRY.icon` descriptor，`vt`/`core`/`git-save` 三个模块列表都加 `ENTRY.icon`，且**必须排在 `ENTRY.tree` 之前**：虚拟树渲染行时经宿主 `moduleInstance` 取主题实例，先 boot 才能在首次展开挂载目录就拿到图标，不必等主题自身的延迟刷新。
+- `esbuild.mjs` 的 `vt`/`core`/`git-save` 构建日志同步标注「Material Icon Theme」；桌面与 full 构建不变。
+
+**验收要点**
+
+- `MOBILE_BUILD=git-save node esbuild.mjs production` 通过（17 条既有 direct-eval 警告）；产物 `dist-release/mobile-git-save/main.js` 13,506,208 B，含 `material-icon-theme` descriptor、`data-mfi-applied`、`mfi-icon`、`getFileIconSvg`、`getFolderIconKey`。
+- virtual-tree 32 文件 / 404 例通过；material-icon-theme 50 例通过。注意：图标主题测试必须 `cd modules/material-icon-theme && node --test tests/*.test.mjs`——在仓库根跑会把宿主 `src/main.ts` 当 `entryPoints`，误报大量 unresolved import。
+- 未做移动端真机逐模块验收（沿用 TODO-MOBILE-FULL 边界）。
+
+**代表性提交**：`b0243fdf`。
+
+### REQ-DELIVERY-09 v0.2.27-mobile-git-save 发布
+
+**记录**
+
+- 只改移动端产物 `dist-release/mobile-git-save/manifest.json` → `0.2.27-mobile-git-save`，描述加入 Material Icon Theme；桌面 `manifest.json` 未动，`package.json` 恒 0.1.0。
+- 发布说明 `dist-release/RELEASE_NOTES_MOBILE_0.2.27.md`；除图标主题外，补记 v0.2.26 之后已进 main 的虚拟树改动（库内隐藏项、隐藏/例外名单、回收站位置与命名、名称排序、右键菜单滚动等）。
+- 提交 `b0243fdf` + annotated tag `v0.2.27-mobile-git-save`；`git -c http.sslBackend=openssl -c http.version=HTTP/1.1 push origin main v0.2.27-mobile-git-save` 直连成功（`f8fd1208..b0243fdf main`，新 tag）。
+- `gh release create v0.2.27-mobile-git-save --prerelease` 上传 4 资产：`main.js`（13,506,208 B）、`manifest.json`（438 B）、`styles.css`（2,503,496 B）、`obsidian-my-obsidian-mobile-git-save-0.2.27-mobile-git-save.zip`（4,466,893 B）；远端 `main = b0243fdf`，tag 对象 `cb97c34e`。
+- Release：<https://github.com/alvisliu818/obsidian-my-obsidian/releases/tag/v0.2.27-mobile-git-save>
+
+**代表性提交/标签**：`b0243fdf`、`v0.2.27-mobile-git-save`。
 
 ---
 
@@ -1876,7 +1979,7 @@
 
 ## 28. 2026-11-29 – 2026-11-30 会话需求增补
 
-> 本章补记 2026-11-29 至 2026-11-30 会话（2027-01-02 整理）：Life 任务面板七件套与重复任务链路、时钟模拟表盘修复与库记录面板摘要清理、LMath 作为模块并入与布局调整、代码块运行输出（matplotlib 出图/缩放/高度设置/同级 sidecar 持久化）、自绘标题栏拖窗尺寸稳定与双击最大化。标题栏 JS 拖窗方案后续于 2026-12-01 被原生 PowerShell 窗口方案取代，本章保留需求演进与历史边界。
+> 本章补记 2026-11-29 至 2026-11-30 会话（2027-01-02 整理）：Life 任务面板七件套与重复任务链路、时钟模拟表盘修复与库记录面板摘要清理、LMath 作为模块并入与布局调整、代码块运行输出（matplotlib 出图/缩放/高度设置/同级 sidecar 持久化）、新标签页初始实现、自绘标题栏拖窗尺寸稳定与双击最大化、自绘顶栏菜单弹窗原生菜单作用域修复、顶栏退出菜单「关闭 Obsidian 和内核」（内核 exitAll）、顶栏右键菜单接管范围/原生六项/设置搜索收录宿主项、计时面板时间预设闪烁修复。标题栏 JS 拖窗方案后续于 2026-12-01 被原生 PowerShell 窗口方案取代，本章保留需求演进与历史边界。
 
 ### REQ-LIFE-01（补充）任务七件套、重复规则与提醒
 
@@ -1952,6 +2055,7 @@
 **边界**
 
 - 旧全局 `run-output-cache.json` 不再读写；历史缓存不迁移。
+- 无 `sourcePath` 的片段渲染不落盘，实际只涉及 `FragmentHost`（Jupyter 的 markdown 单元格预览、代码文件注释区）这类非 markdown 容器；Jupyter 代码单元格输出由 `.ipynb` 自身 `outputs` 持久化，不依赖本缓存；普通 markdown 阅读/编辑/嵌入预览均有 `ctx.sourcePath`，缓存照常落到被渲染笔记的同级文件。
 - 图片 base64 以 JSON 文本存放，文件体积会明显大于原始 PNG；暂不做压缩/清理。
 
 **代表性提交**：`983b14d0b`、`5b13c9021`、`8352534c5`。
@@ -1985,6 +2089,31 @@
 
 **代表性提交**：`983b14d0b`、`3c90a61b9`、`1932be3ac`、`8352534c5`；Tine 外迁不涉及本节。
 
+### REQ-NEWTAB-01（补充）新标签页初始实现（2026-11-29）
+
+**需求**
+
+- 参考 `E:\HOME\Code\siyuan\siyuan-virtual-tree` 的 `start-tab.ts`：接管主工作区标签条的「+」，打开自定义新标签页，不另加按钮。
+- 页面包含四块：搜索（库内文件 + 已挂载库外文件，模糊匹配，↑↓ 选择、Enter 打开、Esc 收起）、固定、最近打开、收藏；固定独立分组，收藏/最近打开复用虚拟树已有数据。
+- 设置支持：是否接管「+」、三个分区显隐、分区顺序、启动时自动打开；命令面板提供「打开新标签页」。
+- 代码块树行右键提供「固定到新标签页 / 从新标签页取消固定」；页内「固定当前文件」覆盖库内 `TFile` 与库外活动视图的 `abs`。
+
+**实现**
+
+- 视图注册于虚拟树模块：`modules/virtual-tree/src/panels/newTab.ts`，`viewType = vt-new-tab`；设置字段 `newTabReplacePlus`（默认 true）、`newTabShowPinned/Recent/Favorites`、`newTabSectionOrder`、`newTabOpenOnStartup`、`newTabPinned`（与 favorites 同形状，`favoritesFrom` 消毒）。
+- 接管：`document` 捕获阶段监听 `.workspace-tab-header-new-tab`，排除侧栏 `.mod-left-split/.mod-right-split`，带修饰键/中键放行；从点击的标签条按 `leaf.tabHeaderEl.closest('.workspace-tab-header-container')` 反查 `leaf.parent`，调用 `workspace.createLeafInTabGroup` 在对应分屏建叶；命令/启动走单例复用。
+- 搜索：库内 `vault.getFiles()` + 库外启用挂载 `scanExternal`（初始版限 1500 条/深度 4）懒建索引，`prepareFuzzySearch` + includes 回退，最多 12 条建议；结果文本走 DOM API 而非 innerHTML。
+- 样式：`.vt-newtab__*` 分段追加根 `styles.css`（模块 CSS 仍为 empty loader）。
+- 该提交同时包含 LMath 初次并入、matplotlib 代码块出图、以及自绘顶栏菜单弹窗作用域修复；后续 2026-12-01 会话在 `REQ-NEWTAB-01` 正文继续扩展排序、网页搜索、图标与全宽布局，本节保留初始落点。
+
+**验收要点**
+
+- 测试库 CDP：主区「+」点击后开出 `vt-new-tab`，渲染固定/最近打开/收藏三分区、搜索框与固定按钮；命令注册存在且打开单例。
+- 搜索建议能命中库内文件；注入固定条目后固定区出现；关闭 `newTabReplacePlus` 后点「+」不再打开新标签页。
+- `pnpm typecheck` 0；virtual-tree 单测（含设置清洗）通过；根样式 `maxWidth:880px` 生效。
+
+**代表性提交**：`983b14d0b`。
+
 ### REQ-WINDOW-01（补充）自绘标题栏拖窗与双击最大化（历史方案）
 
 **需求**
@@ -2009,7 +2138,97 @@
 - 本 JS 拖窗方案后续于 2026-12-01 `9bac98315` 被原生 PowerShell 窗口操作取代（最大化拖动还原、右键按住空白区拖窗、`SWP_NOSIZE` 等，见第 17 章 REQ-WINDOW-01）；本章保留的是尺寸偏移与跟手问题的历史根因，避免后续重复踩坑。
 - 后台虚拟桌面会节流 rAF，e2e 探针需临时将 `requestAnimationFrame` 换成 `setTimeout` 才能覆盖真实前台路径；正式实现不做此替换。
 
-**代表性提交**：`24389c336`、`0d74c38d3`、`63a706743`（后由 `9bac98315` 取代）。
+**弹窗原生菜单作用域修复（2026-11-29）**
+
+- 现象：开启「顶栏右键窗口菜单」后，设置页、打开到新窗口的标签页等弹窗的原生系统菜单消失。
+- 根因有两层：① Obsidian 1.15 的弹窗是独立渲染进程，笔记弹窗同样会加载插件，原实现无差别注入 no-drag 样式与 `contextmenu` 捕获监听；② Obsidian 会把主文档的 `<style>` 节点与 `body.className` 同步到弹窗，即使设置页不跑插件也会继承主窗口的 `.titlebar { no-drag }`。
+- 修复：`src/windowFrame.ts` 入口同时要求 `location.href` 为主窗口 `app://obsidian.md/index.html` 且 Electron `getCurrentWindow().id === 1`；样式改用 `html[data-myobsidian-titlebar]` 作用域（自定义 data 属性实测不同步到弹窗），开关关闭时移除属性与样式；弹窗完全不装监听、不注入样式。
+- 验收：开启开关后主窗口 `.titlebar` 右键被 `preventDefault`，笔记弹窗与设置页弹窗不拦截右键、设置页 `.titlebar` 计算 `app-region: drag`；探针 `_probe-titlebar-popout.mjs`；该作用域约束后续原生 PowerShell 方案继续沿用。
+
+**代表性提交**：`24389c336`、`0d74c38d3`、`63a706743`（后由 `9bac98315` 取代；作用域修复见 `983b14d0b`）。
+
+### REQ-WINDOW-01（补充）顶栏退出菜单「关闭 Obsidian 和内核」与内核 exitAll（2026-11-29）
+
+**需求**
+
+- 用户要求顶栏右键窗口菜单增加「关闭 Obsidian 和内核」：点击后先让 Obsidian 正常退出（保存拦截/保存三选一照常生效），再优雅停止索引内核。
+- 原生 Windows 系统菜单无法从网页代码加项，沿用「顶栏右键窗口菜单」开关接管后自绘菜单加项；同时注册命令面板条目「关闭 Obsidian 和内核」，开关关闭（原生菜单）时也能执行同一动作。
+
+**实现**
+
+- 内核：`modules/unified-search/src/daemon/kernelApi.ts` 新增 `{ op: 'exitAll' }` 与 `OP_TIMEOUT_MS.exitAll = 12_000`；`daemonMain.ts` 的 `handle` 新增 `case 'exitAll'`，调用托盘第 5 项同一个 `exitKernelWithHost()`（广播 `quitApp` → 宿主断连或 10s 超时 → `gracefulStop()`），先回包 `{ ok: true }` 再异步停机。
+- 客户端：`daemonClient.ts` 新增公共 `exitAll()`（12s 超时，失败返回 `null`）。
+- `modules/md-editor/src/main.ts` 新增 `closeHostAndKernel()`：有 `daemonIndex` 且 `exitAll()` 返回 `ok` 时由内核广播 `quitApp` → `onQuitRequest` → `quitHostFromKernel()`（`remote.app.quit()`，保存链路照常）；内核不在/失败时退化为只调用 `quitHostFromKernel()`。
+- 宿主：`src/main.ts` 注入 `setExitAllHandler(() => this.closeHostAndKernel())` 并 `addCommand({ id: 'close-obsidian-and-kernel', name: '关闭 Obsidian 和内核' })`；md-editor 未启用时 `quitHostFallback()` 只退宿主（`remote.app.quit()` → `window.close()`）。
+- `src/windowFrame.ts` 自绘菜单在「关闭」上方加入「关闭 Obsidian 和内核」（`power` 图标）；「关闭」补 `x` 图标。
+- `src/mobile-stub.ts` 同步 `setExitAllHandler` 空实现；设置页「顶栏右键窗口菜单」描述同步。
+
+**验收要点**
+
+- 开启开关后顶栏右键菜单出现「关闭 Obsidian 和内核」；点击后宿主正常退出（未保存内容照常弹保存提示），内核在宿主断连后或 10s 超时后优雅停机；关闭开关时命令面板可执行同一动作。
+- `pnpm typecheck`、esbuild 构建通过；本次三件产物均部署（新增内核 op 时必须同时部署 `MyKernel.cjs`，`--only main.js,styles.css` 不含它）——main.js `996b9689`、styles.css `fa8469d1`、MyKernel.cjs `90e59ae5`；部署脚本会停旧内核，新版于下次启动/退避重启生效。
+
+**边界**
+
+- 原生 Windows 系统菜单不能直接加项；需开启「顶栏右键窗口菜单」开关才在菜单中可见，关闭时用命令面板条目。
+- md-editor 未启用或内核未运行时只退宿主（无内核可停）。
+
+**代表性提交**：`a4fb11761`。
+
+### REQ-WINDOW-01（补充）顶栏右键菜单接管范围、原生六项与设置搜索收录（2026-11-29）
+
+**需求**
+
+- 开启「顶栏右键窗口菜单」后仍弹原生系统菜单，或右键不同位置时「有时原生有时自绘」；需接管整条标签栏空白区并稳定弹自绘菜单。
+- 自绘菜单补齐 Windows 系统菜单六项：还原(R) / 移动(M) / 大小(S) / 最小化(N) / 最大化(X) / 关闭(C) Alt+F4，另加「关闭 Obsidian 和内核」。
+- 设置页搜索「顶栏右键窗口菜单」应能搜到该设置项。
+
+**根因**
+
+- 接管范围过窄：初版只把 `.workspace-tab-header-spacer` 改 `no-drag`；Obsidian 1.14 标签栏还有 `.workspace-tab-header-container-inner` 与 frameless 下 `.workspace-tab-header-container` 也是 drag 区，右键落在它们上时 `inSpacer()` 为 false → 原生菜单照弹。
+- 「有时原生有时自绘」：上一版为保留标签拖动把 `.workspace-tab-header` 强制 `drag !important`，但 Obsidian 自身 CSS 里标签本来就是 `no-drag`——右键标签弹原生系统菜单、右键空白弹自绘菜单，看似随机。
+- 设置搜索只爬 `capturedTabs`（模块设置页），宿主 `display()` 直接铺的「顶栏右键窗口菜单」不在索引；搜索时宿主列表还会被隐藏，因此搜不到也看不到。
+
+**实现**
+
+- `src/windowFrame.ts`：`no-drag` 覆盖 `.titlebar`、`.workspace-tabs.mod-top .workspace-tab-header-container-inner`、`.workspace-tabs.mod-top .workspace-tab-header-container`、`.workspace-tab-header-spacer`、`.workspace-tabs.mod-top .workspace-tab-header-tab-list`；不再对 `.workspace-tab-header` 设 drag（标签本体保持 Obsidian 原生 `no-drag`/标签右键菜单）。`inBlank()`：目标在 `.titlebar` 或 `.mod-top .workspace-tab-header-container` 内，且不在交互元素（`.workspace-tab-header`、`button`、`.clickable-icon`、`.titlebar-button-container`、`input`、`select`、`textarea`、`[role="button"]`）内。
+- 菜单六项：还原（`isMinimized`→`restore()`、`isMaximized`→`unmaximize()`，否则置灰）、移动（`mouseMode='move'` 鼠标跟随）、大小（`mouseMode='size'`，最小 400×300）、最小化、最大化（已最大化置灰）、关闭；移动/大小用 `lastMouse` 跟踪，单击或 Esc 结束，`body` 加 `life-titlebar-mouse-mode` 光标类；置灰走 `setDisabled`（try/catch 兼容老版）。
+- `src/settings.ts`：新增 `collectHostEntries()`——用 detached 节点重建同款「顶栏右键窗口菜单」toggle（`onChange` 与显示页一致），`moduleId='__host__'`、`moduleLabel='My Obsidian'` 并入 `crawlSettingIndex()`；搜索结果里 `__host__` 组不渲染跳转齿轮。
+
+**验收要点**
+
+- 开关开启后，右键标签栏任意空白处弹自绘菜单、不再弹原生菜单；右键标签本体与按钮仍走 Obsidian 原生标签菜单/按钮行为。
+- 菜单显示六项（还原/最大化按窗口状态置灰）；移动/大小在鼠标跟随模式下调整窗口；关闭 Obsidian 和内核/关闭可用。
+- 设置搜索「顶栏」「右键」「窗口菜单」命中「顶栏右键窗口菜单」并可直接切换开关。
+
+**边界**
+
+- 原生菜单无法扩展，必须走接管；关闭开关恢复原生系统菜单与原生拖窗。
+- 本次仍保留标签本体原生右键/拖动，不接管标签。
+
+**代表性提交**：`6e1c3ccee`、`71bae9499`。
+
+### REQ-LIFE-01（补充）计时面板时间预设闪烁消失修复（2026-11-29）
+
+**需求/触发**
+
+- 切换到「计时」面板时，时间预设按钮闪一下就消失，时间选项不显示（倒计时 5/10/25/45/60 分与自定义输入、正计时/番茄钟的开始按钮均受影响）。
+
+**根因**
+
+- `modules/life/src/views/timer.ts` 的 `renderStage()` 把预设/操作按钮建在 `bigEl` 内，而 250ms 的 `onTick()` 用 `this.bigEl.setText(big)` 更新数字——Obsidian 的 `El.setText()` 会先清空全部子节点，预设按钮刚渲染即被下一 tick 抹掉；`subEl` 的静态提示同样被 `setText('')` 冲掉。
+
+**修复**
+
+- 拆分 DOM 职责：`bigEl > digitsEl`（大数字）+ `stateEl`（已暂停）；`subEl` 专放 idle 静态提示；新增 `stageHostEl` 专放 stage 预设/操作控件。
+- `onTick` 只更新 `digitsEl / stateEl`；`renderStage` 只清 `subEl / stageHostEl` 并重建 stage。CSS 把 56px 字号从 `.life-timer__big` 挪到 `.life-timer__digits`，新增 `.life-timer__state`、`.life-timer__stage-host`。
+
+**验收要点**
+
+- 切到计时面板，倒计时预设按钮（5/10/25/45/60 分）与自定义输入稳定显示；正计时/番茄钟开始按钮不被 tick 清掉；运行中数字照常每秒更新。
+- life 单测 85/85 通过；`timer.ts` 严格 tsc 无错；esbuild 成功；双库部署 main.js `61e88315`、styles.css `cafbe359`。
+
+**代表性提交**：`b749e62b0`。
 
 ---
 
@@ -2294,7 +2513,914 @@
 ---
 
 
-## 33. 文档维护规则
+## 33. 2026-10-21 晚间块编辑器标签页保护与打开卡顿修复（补记）
+
+> 本章补记 2026-10-21 晚间会话（2027-01-02 整理）：用户先后报告「打开标签页很慢/像死循环」「一个标签页修改后打开另一个文件很卡」，并怀疑与 open-tab-settings 及「修改过的标签页被新文件顶掉」的修复有关。排查落在 md-editor（当时目录名 `modules/logseq/`，2026-10-29 起更名为 `modules/md-editor/`，`daa98dac1`）块编辑器、save-control、open-tab-settings 与 BlockIndex 四条链路，共 8 个提交。2027-01-02 复核时在主库真实数据（8382 md / 66.1MB / 98 万 block）上复测：全量重建 8443ms、单文件增量补丁 23~44ms、未链接扫描冷 952ms / 热 139ms，与下述实测口径一致。
+
+### REQ-UI-08（补充）标签页修改保护与手动保存圆点
+
+**需求/根因**
+
+- open-tab-settings 的 `reuseUnmodifiedTab` 靠两条信号识别「修改中的 tab」：`editor-change → touched`（只为原生 MarkdownView 触发）与 `TextFileView.dirty`（save-control 落盘后复位）。块编辑器不走 Obsidian 编辑器事件链，`touched` 永远缺位；自动落盘后 `dirty` 也复位——两个信号全灭，修改过的 tab 失去保护，被新打开的文件复用顶掉。
+- 真实点击文件列表打开文件时，焦点先移到侧边栏，`getActiveViewOfType(View)` 返回 file-explorer 叶子（`canNavigate=false`），代码落入 `getUnpinnedLeaf` 回退循环，直接挑「最近可导航叶子」——正是正在编辑的块编辑器标签页。程序内 `openLinkText`（块编辑器仍 active）走的是受保护分支，所以旧探针全绿、用户实测复现，矛盾根源在此。
+- 块编辑器（`BlockEditorView extends TextFileView`，不是 MarkdownView）里编辑后按 Ctrl+S：文件落盘、dirty 复位，但标签页「修改标注圆点」常亮。根因是 save-control 两处只认 MarkdownView：save 补丁打在 `MarkdownView.prototype.save` 上形成遮蔽属性（块编辑器的 `super.save()` 命中未包装的 `TextFileView.prototype.save`，待保存队列条目永不清理）；`markActiveFileManualSaveRequested` 只查 `getActiveViewOfType(MarkdownView)`，手动保存请求漏标记后被非手动分支压制。
+
+**实现**
+
+- `BlockEditorView.markDirty()`（所有用户编辑的汇聚点）设置 `leaf.openTabSettings.touched=true`，语义对齐原生 md——编辑过即保持，落盘不清；`onExternalModify` 的 `requestSave` 不经 `markDirty`，文件回环不误标（`c79e3e691`）。
+- open-tab-settings `getUnpinnedLeaf` 回退循环与 `canNavigate` 分支语义对齐：`reuseUnmodifiedTab` 开启时跳过已编辑候选（`isLeafEdited`），全部已编辑则 `createNewLeaf`；未编辑标签页仍正常复用（`10550f3a0`）。
+- save-control 补丁层级改为 `TextFileView.prototype.save`（MarkdownView 经原型链继承行为不变；块编辑器的 `super.save()` 进入包装器手动分支：放行原生 save → 清理待保存队列 → 圆点即消）；`markActiveFileManualSaveRequested` 改认 `TextFileView` 并顺带 `clearBaseline`，对齐 markdown 路径的 `EditActivityTracker.handleManualSaveShortcut`，避免显式保存后「不保存并关闭」把已存内容回滚掉（`5de431549`）。
+
+**验收要点**
+
+- e2e（`_diag-tab-replace.mjs`）：键入后 `touched=true`；3s 自动落盘后 `touched` 仍 true；此后 `getLeaf(false).openFile(B)` 开新 tab，A tab 保留；打字回归探针全过，`tsc` 0 error。
+- open-tab-settings 探针 Phase2 由 BUG 转绿，Phase3/4a/4b 符合预期。
+- e2e 库切持有模式、真实 Ctrl+S 按键：修复前两轮复现「文件已写、dirty 复位但圆点仍亮」；修复后块编辑器 528ms 圆点消失且 3s 静默不复亮，原生 markdown 532ms 无回归；「不保存并关闭」后磁盘保留两次显式保存内容并回滚未存编辑。
+
+**边界/已知取舍**
+
+- `touched` 一旦置位即随叶子存活（对齐原生 md 语义），落盘不清——代价是被编辑过的标签页此后不再进入复用池，长编辑会话会累积新 tab；该行为是保护语义的有意取舍，不是回归。
+
+**代表性提交**：`c79e3e691`、`10550f3a0`、`5de431549`。
+
+### REQ-EDITOR-05（补充）空引述行合并进相邻引述块
+
+**需求**
+
+- 没有内容的引述块（`>` 行）如果上面或下面是引述块，应该合并成一个引述块。
+
+**实现**
+
+- parser 删除「空引述行独自成块」特例：空 `>` 行作为普通 structural 行处理，直接相邻的引述行天然合成一个 raw 块；隔着空行的情况由后处理折叠进上/下方的引述块（优先向上），两侧都没有引述块时维持独立块现状。
+- 渲染侧沿用引述行间距与 `min-height` 规则，合并后块内的空引述行仍可见。
+- 往返稳定：`> a\n>\n> b` 字节稳定（此前 raw/raw 间插空行会把文件改写成 `> a\n\n>\n\n> b`）；`> a\n\n>\n\n> b` 首次保存归一化为 `> a\n>\n\n> b`，之后稳定。
+
+**验收要点**
+
+- parser 测试重写空引述行用例（合并行为），新增空行分隔向上/向下合并、孤立空引述行保持独立、非空引述间空行仍分块、字节稳定等用例；往返样本数组补 `> a\n>\n> b`。
+
+**代表性提交**：`4f766208f`。
+
+### REQ-INDEX-05（补充）块索引增量更新、未链接引用签名扫描与启动分片
+
+**需求/根因**
+
+- 主库（8.7k 笔记 / 98 万 block）下「打开标签页慢/像死循环」的第一层根因：块编辑器每次打开文件都全库线性扫描所有 block 找「未链接提及」（标题作子串逐块匹配 + 每块两次 `toLowerCase` 分配），稀有标题无早退时实测冻结 9.3s；10-17 同步独立插件线（`b1a09d2e`）还把 10-14 的折叠懒渲染优化连设置一起冲掉，两个引用区无条件跑查询。
+- 「一个标签页修改后打开另一个文件很卡」的第二层根因：`vault.on('modify')` 挂的是 `debounce(buildAll, 2000)`——每次停止输入两秒后把整个库重新解析一遍，实测 7~8 秒且是硬冻结（`vault.cachedRead` 命中内存缓存时返回已 resolve 的 promise，`await` 只让出微任务、不让宏任务，浏览器既不能绘制也不能处理输入）。
+- 启动时那次 `buildAll` 同样是 7~8 秒硬冻结，需要单独治理。
+
+**实现（四步）**
+
+- **打开卡顿首修（`88340bb38`）**：`unlinkedMentions` 改 per-block WeakMap 记忆化小写形式（索引重建整体换对象故永不失效），判断重排为文本子串优先（合取条件、语义保持），实测热扫描 9.3s→600ms、常见标题 179ms→15ms；`pageReferences` 恢复折叠懒渲染（折叠区不查询）+ 初始态改由设置决定；恢复 `refsLinkedDefaultCollapsed` / `refsUnlinkedDefaultCollapsed` 两个设置（未链接默认折叠，大库上默认展开不可接受），旧单开关迁移仅在旧键真实持久化时生效；`BlockEditorView` 的 `onLoadFile` 与索引重建监听两处引用区渲染改 `setTimeout(0)`，`refsEpoch` + 文件路径双守卫防陈旧/死视图渲染。
+- **未链接引用签名扫描（`d23e47295`）**：先分解测量再选方案——瓶颈是「每个块都得被摸到」（遍历 + WeakMap.get + includes 合计 132~224ms），不是字符串运算。给每个文件的块算 128 位字符签名（4×u32，每字符置 2 位）：候选必须含有查询里每个字符的位，签名只产生假阳性、不产生假阴性，候选恒为超集、结果精确；宽度实测选定（64 位假阳性 1.3~7.1%、128 位 0.1~2.2%、256 位几乎无提升却翻倍内存）。分片（per-FILE）是必需的：整块签名每次再索引都要整体重建 160ms+，分片后编辑一个文件只重建那一片。扫描逻辑从渲染层移入 `BlockIndex.unlinkedMentions()`——数据归索引，查询也归索引。实测 293ms→28ms（约 10 倍）；5 个真实标题与朴素全扫逐项一致；链接过该标题的判定按 block 而非按文件（同一文件里没带 `[[链接]]` 的块仍应命中）。
+- **块索引增量更新（`d2aab5d90`）**：modify/create/rename 一律只记脏路径，2s 去抖后只对这些路径做 `forgetFile + indexContent`；新增 `enqueue()` 串行队列保证全量重建与增量补丁不并发（补丁落进重建中途会被 `clear()` 抹掉或重复添加）；delete/rename 旧路径走同一队列；抽出统一 `notify()`；`notePath()` 用鸭子类型判断 md 而非 `instanceof TFile`（obsidian-stub 里 TFile 是空类）。增量成立的前提：backlinks/refsTo 按 target 建 map、按 sourcePath 过滤，忘掉一个文件只移除它自己贡献的条目。实测全量重建 6983ms→单文件补丁 34~61ms，一次 flush 补 5 个文件 186ms；等价性用逐块比对锁住（98.3 万 block + 28987 条反向索引条目与干净重建完全一致）。
+- **启动分片 + 预热（`a3a2035e8`）**：`doBuildAll` 按**已耗 CPU 时间**分片（不是按文件数——大文件会超支、空文件会疯狂让出），每 16ms 让出一次；`yieldToBrowser()` 三档 `requestIdleCallback`（真机 Electron，带 timeout 保证推进）> `MessageChannel` > `setTimeout`。预算 16ms 有实测依据：8ms 时 996 片/总 15.7s，16ms 时 587 片/14.9s——总时长几乎不变（最长片由最大单文件决定，~170ms），缩到 8ms 纯属白付一倍时间。实测 1 个 ~7000ms 冻结变成 587 个分片、最长 180ms（约 40 倍）。新增 `BlockIndex.lastBuild` 诊断字段（外部探针在 vitest 下不可靠，让被测代码自己记录分片时长才是硬证据）。另加设置 `unlinkedScanPrewarm`（默认开）：布局就绪后延迟 1.5s 在后台把签名分片建好（1.1s，同样分片所以无感），首次展开 Unlinked references 也是 ~10ms 而不是 0.5s；预热中若索引被重建会按 version 中止重来。
+
+**验收要点**
+
+- `tsc` 0 错误；vitest 全绿（`88340bb38` 时点 1074/1074，67 文件）；构建通过；测试库与主库部署产物一致。
+- 新增 `blockIndexIncremental.test.ts`（增量补丁与全量重建等价）、`unlinkedScan.test.ts`（以朴素全扫为 oracle 的 8 例）；启动分片以 `lastBuild.longestSliceMs` 为硬证据。
+- 设置页三个入口：链接引用默认折叠、未链接引用默认折叠（两者独立）、后台预热未链接引用索引（默认开，关闭则回到「第一次展开时才建」，主库约 0.5s，之后每次查询仍十几毫秒）。
+
+**边界/经验**
+
+- 全量重建只保留给启动与显式命令，**绝不可从编辑路径触达**——这是本系列修复的核心约束。
+- Node 基准里总时长从 ~7s 变 ~14.9s 是测试环境假象：Node 没有 `requestIdleCallback`，走 MessageChannel 回退每次 ~8-12ms（浏览器只有 ~0.1ms）；真机走空闲调度总时长基本不变。
+- 签名是惰性的：默认折叠意味着不展开就不付构建成本与内存（约 15.7MB）；预热开启则用后台分片把这笔成本挪出用户感知路径。
+
+**代表性提交**：`88340bb38`、`d23e47295`、`d2aab5d90`、`a3a2035e8`。
+
+---
+
+## 34. 2026-12-07 完整复用 Tine 大纲编辑器会话增补（补记）
+
+> 本章补记 2026-12-07 会话「新建大纲型Markdown编辑器模块」（2027-01-02 整理）。用户原话为：「新建一个大纲型markdown编辑器模块, 完完全全复用`E:\HOME\Code\tine\tine`的编辑器」。其后用户通过结构化选择确认了两项口径，并对方案要求「直接执行」；选项结果结合会话上下文核对如下。该会话在首次实现阶段遇到模型服务异常（最终为 `40901`）而中断，没有形成一套可按原方案验收的实现。按本文件维护规则第 4 条，下文把**用户确认的需求**、**后续现行实现事实**和**当时未按原样完成的设计方案**分开记录。
+
+### REQ-TINE-04 完整复用 Tine 编辑器与整库能力
+
+**需求（用户明确确认）**
+
+- **复用对象不是单个输入框或某种视觉风格**：以当时的 `E:\HOME\Code\tine\tine` 编辑器为源头，复用完整的大纲编辑链路。Tine 实际由 SolidJS 块编辑器、页面/文档状态、块与页面组件、CM6 集成、快捷键、渲染、解析与保存协议共同组成；不能退化为另写一套纯 textarea，或拿现有 `md-editor` 的编辑器逻辑冒称 Tine。
+- **复用范围选择为「完整编辑器与整库能力」**：用户没有选择「完整编辑器与当前文件」，也没有选择「完整 Tine 应用界面」。必须保留块编辑、折叠、快捷键、引用补全，以及面向整个库的 `[[...]]` 补全/引用、反链、搜索和查询能力；不要求把 Tine 的完整应用壳、图库选择器、Git、发布、快速分享、社区插件管理或 Tauri 原生窗口搬进 Obsidian。
+- **默认打开方式选择为「手动打开，保留现状」**：当时用户明确选择的描述是「通过命令面板和文件菜单『用 Tine 大纲编辑器打开』，不抢占现有 MD Editor 或 Obsidian 默认视图」。因此基础默认行为不得注册 `.md` 默认扩展名视图来争抢文件，也不得改变 MD Editor 的默认行为。
+- **源码位置与修改边界**：当时明确的外部来源是绝对路径 `E:\HOME\Code\tine\tine`，并且执行时说明不修改这个源项目。后续 Tine fork 外迁的正式边界见 REQ-TINE-01（补充）和第 18 章：源码与构建依赖迁到 `E:\HOME\Code\tine`，插件只把它作为**构建时依赖**，部署后的 Obsidian 插件不能在运行时依赖这个开发机绝对路径。
+- **多文件与保存的安全底线**：Tine 的 document/store 含模块级或窗口级状态，多个页面之间不能串正文、串 dirty 标记或互相抢占异步渲染。外部修改、多标签编辑和过期提交必须进入版本检查/冲突处理，不得静默覆盖新内容；Vault 写盘失败不得显示为已保存。关闭、切页或放弃修改时，应遵守当前保存策略并向用户提供明确的「保存」或「丢弃」语义，而不是悄悄丢失内容。
+- **许可与来源**：复用 Tine 源码和样式必须保留 AGPL-3.0-only 许可、`NOTICE`、上游版本/提交及本地适配说明；Tine 的 Logseq 衍生 CSS/资源说明继续有效。必要的嵌入补丁只能落在明确记录的适配层或 fork 说明中，不能让后续维护者误以为那是未修改的上游行为。
+
+**与现行实现的关系（2027-01-02 代码核对）**
+
+- 当前模块已存在且比本补记会话走得更远。`modules/tine-outline-editor/web/src/main.tsx` 直接渲染上游 `App`，按 Tine 桌面入口同样的顺序加载样式，挂载同一个 provider tree、router、panes、块编辑器和 renderer；只外加嵌入样式、当前路径打开、资源解析与宿主桥接。这满足「不是另写一个简化编辑器」的方向。
+- 当前 `web/vite.config.ts` 把构建源码指向 `E:\HOME\Code\tine\src`（模块内相对路径 `../../../../../tine/src`），通过别名引入；只把浏览器 `mockGraph` 边界替换成 `graphRemote.ts`，并处理字体积和嵌入默认项。部署产物来自 `web-dist`，运行时不读取开发机上的 Tine 源码目录。这个路线与 12 月 7 日「把源码复制到模块 `vendor/`」的方案不同，但已经属于后续正式实现演进。
+- 当前整库和页面写盘走常驻 Rust Kernel 的 `WholeGraph` 与 `tine_store::PageHost`；前端 `pageHostRemote.ts` 把 page 方法接到宿主 RPC，`onPageMail` 订阅 Kernel 事件，宿主侧 `bindHost()` 后才发 `page.ready`。因此「整库引用、反链和查询」的现行承载者是 Kernel 图库，不是 12 月 7 日方案中的独立 `BrowserGraph Worker`。
+- 当前为了省内存只有一个工作区共享 iframe（`src/editorHost.ts`），通过覆盖式显示、`showToken` 和串行 `showQueue` 在视图间切换，并不是「每个 Obsidian 视图一个 iframe」。因此不能据 12 月 7 日方案把「每视图独立 iframe」写成现行事实；需求层面要验的是「不串页、不串脏状态」，具体采用共享隔离宿主还是每视图实例，以不破坏性能和既有保存策略为准。
+- 当前默认打开与用户当时选择相容：模块注册视图、命令、Ribbon 和文件菜单，`registerExtensions` 只用于 `.tinelink` 块链接文件，不用于 `.md`；`src/routing.ts` 在没有页面 `editor` 属性且文件夹清单为空时不改变原打开方式。现行还提供**显式可选**的自动路由：页面 `editor: tine` / `editor:: tine` 优先，其次用户填写的文件夹清单，支持 `logseq`/`native` 例外，并有退出 Tine 命令与一次性放行。它们属于后续功能，不回溯抹掉「默认手动打开」的历史决策。
+- 当前保存口径以第 7 章 `REQ-TINE-02` 和模块 README 为准：PageHost manual-save hold、Save Control dirty/自动保存调度、`Ctrl+S` flush/saveNow、切换与显式退出前保存，以及用户明确选择「不保存并关闭/退出」时的 `discardPendingChanges()`。12 月 7 日方案里「关闭前一律先刷新写盘」的笼统表述不能覆盖后来确立的「明确丢弃」语义。
+
+**通用验收要点**
+
+- 对照固定上游基线验证编辑器构成：页面属性、块属性/任务/代码/数学/引用、CM6 输入、折叠、缩进、块选择、快捷键、右键菜单、日期/链接补全等来自同一套 Tine 组件与 document 操作，而不是宿主旧块编辑器。
+- 准备两篇以上互相链接、引用或查询的笔记：在 Tine 内编辑当前文件时，另一篇的引用补全、反链、搜索和查询能看到最新可见结果；页面/块链接能正确导航。验证范围必须跨文件，不能只测当前文件。
+- 在任意目录层级放置 `.md` 与 `.markdown`，不要求迁成 `pages/` 或 `journals/`；保存回原 Vault 路径，不把开发机绝对路径写进笔记。
+- 默认设置下不配置 `editor` 属性、文件夹清单为空时，命令与文件菜单能打开 Tine，普通 `.md` 仍走原默认编辑器；显式开启 `editor: tine` 或文件夹规则后才发生相应路由，`logseq`/`native` 和「退出 Tine」能按规则返回。`.tinelink` 扩展注册不影响这个结论。
+- 两个标签页快速交替打开 A/B、编辑、撤销、保存、关闭，以及外部改文件与旧提交并发时，A 的内容不会写进 B，B 的 dirty 不会冒充 A 的状态，旧请求不会覆盖新路由或新磁盘版本。
+- 源码 fork、构建源码路径和模块内补丁有 `UPSTREAM.md` / `NOTICE` 可追溯；断开开发机源码目录只影响重新构建，不影响已部署插件运行。
+
+**历史方案与执行边界（不写成已交付能力）**
+
+- 12 月 7 日批准的方案还包含：把上游运行源码快照复制到模块 `vendor/tine/`、每视图独立 iframe、宿主集中式 Vault 图服务、专用 Worker 内运行 `BrowserGraph`、保存失败回滚 Worker 文本，以及这些方案的独立 Vite 构建。这些是当时针对「完整复用 + 整库」提出的实现路径，用户以「直接执行」授权开始实施。
+- 实际执行只开始创建/收录第一批目录与配置后即遇到服务异常中断；此后仓库沿另一条路线形成了现行的 `E:\HOME\Code\tine` 构建依赖 + Rust Kernel 方案。当前工作区没有那个方案的 `vendor/tine` 交付事实，也没有与其对应的测试/提交证据，不能把两种架构拼接成一份虚构的已完成清单。
+- 后续验收应以现行 Kernel 路线为主体检查上述功能与隔离目标；不应为了匹配旧文档而强制重写回 BrowserGraph Worker 或重新 vendoring。若确要更换图引擎或每视图实例模型，需要新的用户决策与性能/内存对比，而不是把历史备选方案自动当成未完成前置条件。
+
+**代表性提交**：本会话没有形成可归属的代码提交。现行能力的既有代表提交与后续演进见 `REQ-TINE-01～03`、第 18 章、第 24 章及模块 README。
+
+---
+
+## 35. 2026-10-27 块编辑器思源能力批次 22–27（任务勾选、标题编号、重载位置恢复、callout、行内备注）会话补记（补记）
+
+> 本章补记 2026-10-27 思源源码学习会话（2027-01-02 整理）：从 `E:\HOME\Code\siyuan\siyuan` 思源源码按批次把编辑器能力移植到块编辑器模块（当时目录 `modules/logseq/`，2026-10-29 起更名为 `modules/md-editor/`）。本章只覆盖该会话历史摘要明确承载的批次 22（批次 25 的滚动恢复机制前置）与批次 23–27；同日晚间的后续批次 28（语法树选区判定 `7b0217b31`）、29（任务状态四态菜单 `ff9c268ee`）、30（任务标记输入即转换 `48a13da32`）、32、34 属后续其他会话，不在本次补记范围，仅在与本批需求衔接处点到其影响。工程基线说明：批次发生时为 Yarn 4 Plug'n'Play 口径（该基线后于 2026-11-24 被 pnpm 取代，见 REQ-BUILD-01/02），属历史边界。
+>
+> 现行代码与验证复核（2027-01-02）：下列五个批次的实现与测试文件在当前 `modules/md-editor/` 全部在位；当日在现行 pnpm 工程下实跑 `npx vitest run --root modules/md-editor` 覆盖 `taskMarker.test.ts`、`headingNumber.test.ts`、`scrollRestore.test.ts`、`blockTypes.test.ts`、`inlineMemo.test.ts` 五个文件，共 102 项测试全部通过（其中 `taskMarker.test.ts` 现行 20 项，含后续批次增补用例）。本章各条写的历史冒烟成绩来自批次当时记录。写入本章前 6 个提交哈希均已 `git cat-file -t` 验证为真实 commit。
+
+### REQ-EDITOR-06 GFM 任务列表 checkbox 与 Logseq 任务标记共存
+
+**需求**
+
+- 块编辑器支持 GFM 任务复选框，语义对齐思源 `protyle/wysiwyg/taskListMarker.ts`：两态切换（`[ ]`↔`[x]`）、四态循环（`[ ]`→`[x]`→`[-]`→`[!]`）与前缀解析。
+- 与既有 Logseq 任务标记（TODO/DOING/NOW/LATER/DONE 等 `Block.marker`）互斥共存：GFM 勾选态存独立 `Block.task` 字段，不占用 `marker`；序列化往返无损。
+
+**实现**
+
+- `src/core/taskMarker.ts`：`nextTaskListMarker`（两态切换）、`nextTaskListStatus`（四态循环）、`isTaskListMarker`、`getTaskListMarker`（解析标记并给出状态与正文起点，兼容 `[x]`/`[X]`、`[]` 短写）与 `taskStatusClass`（`' '`→`empty`、`'/'`→`slash`、`'-'`→`dash`）。
+- 数据链：`types.ts` 增加 `Block.task`；`parser.ts` 的 `stripTaskPrefix` 只在 list 块调用点剥离任务前缀（bare 段落里的 `[ ]` 保持纯文本，不被误剥）；`serializer.ts` 把 `task` 拼回列表项前缀保证 round-trip 保真。
+- 渲染与交互：`renderTree.ts` 中 task checkbox 优先于 Logseq `marker` 渲染（else-if 分支保留后者）；点击 checkbox 走 `host.toggleTask` 更新模型；样式在模块与根 `styles.css` 同步。
+- 分隔空格勘误：思源解析器返回的 contentStartIndex 只跳过 `[X]` 三个字符——标准写法 `[X] text` 在 `]` 后还有一个分隔空格，剥离标记后须再吃一个空格，否则正文多出前导空格（批次当时 5 个单测失败的根因，已修）。
+
+**验收要点**
+
+- 批次 23 单测 16 项通过；真机冒烟 18/18 PASS（任务列表四态、渲染勾选态、点击切换与文本纯净断言）。
+- 冒烟环境口径（后续测试可复用）：测试库接管要求 fixture 放在 `test/` 内（当时设置 `scopeMode='folders'`、`includedFolders='test'`）；窗口被遮挡时 `view.save()` 的 debounce timer 不执行，探针落盘改用 `vault.modify(file, view.getViewData())`（与原生写盘内容同源）；页面内 `vault.create`/`modify` 写 fixture 消除索引竞态。
+
+**边界与后续演进**
+
+- 批次 23 时四态循环只有纯函数 `nextTaskListStatus`，UI 上只接了点击复选框的两态切换。后续批次 29（`ff9c268ee`）已在 `taskMarker.ts` 补 `getTaskStatusItems`（Todo ` `、In Progress `/`、Done `X`、Canceled `-` 四态加 Custom status 回显，1:1 去 UI 化自思源 `taskStatusDialog.ts`），由 `blockTypeMenu.ts` 消费；批次 30（`48a13da32`）补输入即转换（均属后续会话，此处仅标注衔接状态）。
+
+**代表性提交**：`84476e8c`（批次 23）。
+
+### REQ-EDITOR-07 标题编号（思源服务端算法本地转译）
+
+**需求**
+
+- 在块编辑器渲染态显示标题编号（思源编辑器「标题编号」能力）：支持多种层级/非层级格式，可开关、可选预设格式；编号只是显示装饰，不写入笔记文本；嵌入片段不编号。
+
+**实现**
+
+- 架构来源：思源把标题编号计算放在服务端（`kernel/model/heading_number.go` 361 行，前端走 `/api/outline/getDocHeadingNumbers` 拿 label map），本地插件无此服务端——本地转译为纯函数模块 `src/core/headingNumber.ts`：`headingNumberPresetByID`、`formatHeadingCounter`、`formatHeadingNumber`、`collectHeadings`、`buildHeadingNumbers`、`headingNumberNeedsSpacing`。
+- 算法：栈式 levels/counters 逐级累积、进入浅层标题时弹出截断；九种 preset（六种 hierarchical 递进式 + `decimal-parenthesized`「{1}）」+ `chinese-document`「一、（一）1.（1）① A.」+ 默认 `decimal-hierarchical`）；非递进式的中文公文格式每层取**单个模板**（不向前累积，例如 depth=5 只含 `{6}`），中文段内编号每段重新计数是思源原语义（1.1 与 2.1 下一层都显示「（一）」）；八系 counter 含双射 base-N 字母（1=A、26=Z、27=AA）、罗马数字（3999 上限）、中文数字（万/亿分段、段间补零、「一十」作「十」）、圈数（20 上限），超界回落十进制。
+- 设置：`headingNumberEnabled`（默认 `false`）、`headingNumberFormat`（默认 `'decimal-hierarchical'`），含配置迁移与设置页 toggle + dropdown（当前默认值已在 `types.ts` 核对一致）。
+- 渲染：`BlockEditorView` 维护 `headingNumberMap`（`Map<Block, string>` 对象引用 key——新建块可无 id prop 仍按引用查到），在 `mutate` 的 patch 渲染**之前**刷新防旧编号、并挂 `renderInner` 双挂点；`renderTree` 在 marker 位内联渲染 `.block-heading-number`（`aria-hidden`，纯展示装饰）；`renderHost` 的 `headingNumberOf` 为可选接口，嵌入片段宿主不提供实现即不编号（对应思源排除 embed 容器）。
+
+**验收要点**
+
+- 单测 19 项通过；真机冒烟 13/13 PASS（九格式抽样、嵌套层级弹出、开关与设置切换、编号不进块文本）。
+- 思源原语「中文每段重计」在探针初稿中曾被误当作失败预期，按源码语义核实为正确行为，已记录防后续误判。
+
+**边界与已知取舍**
+
+- 渲染位置采用 marker 位内联而非思源 `::before` 悬挂 + DOM 测宽排版（有意简化：round-trip 零污染优先）；因此多字符编号不单独占悬挂缩进列。
+- 块内标题识别取首行 `#` 前缀（与引述/callout 等 raw 块天然排除一致）。
+
+**代表性提交**：`c4e4669c`（批次 24）。
+
+### REQ-EDITOR-08 块编辑器重载位置恢复（滚动锚与光标焦点同链）
+
+**需求**
+
+- 块编辑器在 reload/重启重建标签页后恢复用户的阅读与编辑位置：先恢复滚动位置（批次 22），再恢复到具体编辑块内的光标位置（批次 25），两者共用同一套“就绪后一次性消费”链路。
+- 对应思源滚动/焦点持久化语义（`IScrollAttr` 与 `focusRestore.ts` 的 `focusId`/`focusStart`/`focusEnd` 职责），但不依赖不稳定的块 id。
+
+**实现**
+
+- 滚动锚（批次 22）：`src/core/scrollRestore.ts` 以 leaf state（`state.scroll`）为载体，锚定可见块序列并支持渐进窗口的就绪恢复（`applyPendingScroll` 的就绪分支与超限尽力恢复分支）。
+- 光标锚（批次 25）：同文件追加 `PersistedFocus { idx, pos }` 与纯函数 `planFocusRestore`（形状校验：非对象、`idx`/`pos` 非有限数或负数返回 null；`idx` 取 `Math.floor`，`pos` 保留小数）。
+  - `idx` = `flattenVisible(this.visibleRoots)` 可见扁平序列索引——与滚动锚同一序列（不用思源 focusId，因为本模块块 id 来自 `props['id']` 可空且不稳定）。
+  - `pos` = 块文本 offset：`CM6 selection.main.head - editorMarkerLen(b)`（与挂载编辑器时的 `+mlen` 换算对称）。
+- 采集与消费：`BlockEditorView.getState` 在 zoom 分支之外把 `captureFocusState()` 结果写入 `state.state.focus`（与 `scroll` 并列键；zoom 态跳过并清空 `pendingCursorRestore`）；`setState` 解析 focus 存 `pendingCursorRestore`，无滚动锚时尾部直接消费，有滚动锚则挂在 `applyPendingScroll` 就绪/超限两分支里 `consumePendingCursor()`；消费时按 `idx` 取可见块，`focusBlock(b, Math.min(pos, b.text.length))` 钳制超长偏移（例如 props 行编辑后文本变短），块不存在则静默放弃——保证只消费一次（不重复抢焦点）。
+
+**验收要点**
+
+- 批次 25 单测：`scrollRestore.test.ts` 16 项通过（含 `planFocusRestore` 5 项新增用例）。
+- 真机冒烟 **真实 quit→重启全链 10/10 PASS**：10 个列表项 fixture，点击 item 05 进入编辑并置光标到块文本 offset 3（CM6 head = 2+3 = 5）；`window.close()` 点「保存并关闭」退出 → 校验 workspace.json 含 cursor-smoke leaf 且 `focus` 精确为 `{idx:4,pos:3}` → 重新启动 Obsidian → 断言该 leaf 恢复且为活动叶、CM6 自动挂回编辑态、光标 head=5、文本属于 item 05。
+
+**边界与已知取舍**
+
+- **只覆盖从 workspace.json 重建 leaf 的路径**（reload / 重启）：同一 leaf 内换文件走 Obsidian `loadFile` 路径，不经 `setState`，不会触发恢复。
+- **持久化时点取舍**：实测运行中 `workspace.saveLayout()`（含手动调用）在测试环境不可靠（文件 mtime 不变），而正常退出（保存并关闭）的退场 flush 可靠写入；因此端到端验收以正常退出+重启为准，不承诺运行期随时落盘 workspace.json。
+- 光标映射容差：渲染态与编辑态原文间存在语法标记宽度差，点击进编辑的光标位置按 CM 坐标换算落点；折叠运行态（思源 `viewFoldRuntimeState.ts` 的折叠状态随重载恢复）本批未做，仍是重载恢复剩余部分。
+
+**代表性提交**：`f62c0fcc`（批次 22 滚动持久化）、`16cf71b4`（批次 25 光标恢复）。
+
+### REQ-EDITOR-09 callout 折叠头交互与类型切换
+
+**需求**
+
+- 块编辑器里的 Obsidian callout（`> [!kind]`）保持原生渲染外观，并具备：①折叠头（箭头）可点击展开/收起且不进入编辑；②在块类型菜单中切换 callout 类型（内置 kind 与自定义 kind），支持标题跟随语义。
+- 类型语义对齐思源 `protyle/wysiwyg/callout.ts` 的 `updateCalloutType` / `updateCustomCalloutType`。
+
+**实现**
+
+- 渲染基础（复用现状）：callout 在块模型里是 raw 块文本（含 `> [!kind]` 前缀），静态渲染整块交给 Obsidian `MarkdownRenderer`——原生 callout 外观（图标、颜色、标题、折叠头结构）天然生成，本批只补交互层。
+- `src/blocks/blockTypeConvert.ts`：
+  - `setCalloutKind` 扩展**标题跟随**：当标题文本就是旧 kind 名（大小写不敏感）时，换类型同步把标题改成新 kind 名（思源预设标题语义）；用户自定义标题逐字保留；fold 标记（`[!kind]` 令牌后的 `-`/`+`）显式传回保留；新增 kind 语法校验 `CALLOUT_KIND_RE = /^[a-zA-Z][\w-]*$/`，不合法返回 null。
+  - 新增 `setCalloutFold` 纯函数：改写首行 `[!kind]` 后的标记（`''`/`'-'`/`'+'`），非 callout 返回 null。
+- `src/blocks/blockTypeMenu.ts`：Callout kind 子菜单保留 12 个内置 kind 勾选，追加 `Custom…` 入口（`CalloutKindPromptModal` 自由输入；不合法 kind 弹 Notice 提示且不写入）。
+- `src/blocks/renderTree.ts` 新增 `enhanceCallouts` 接入静态内容后处理链：折叠头 `.callout-fold` 点击 `stopPropagation` + `preventDefault`（隔断 holder 上的 `wireContentEvents`，绝不进入编辑态），通过 `host.mutate` 改写块文本后经 subtree 重渲染——DOM 折叠状态由 MarkdownRenderer 按新 md 重设，不手写 DOM toggle。toggle 在**显式标记之间**往返：`-`（收起）↔ `+`（展开），不改写成无标记（无标记的 callout 原生就没有箭头，改空会导致箭头消失、无法再次点击折叠）。
+
+**验收要点**
+
+- 单测覆盖标题跟随（含大小写不敏感匹配与用户标题保留）、fold 标记存活、kind 校验拒绝非法值、`setCalloutFold` 三态设置（`blockTypes.test.ts`）。
+- 真机冒烟 13/13 PASS：四块 fixture（无标记 note、`[!tip]` 无标题、`[!warning]-` 折叠、`[!success]+` 展开）验证原生结构；点 warning 折叠头 `-`→`+` 且 md 改写、DOM 展开、不进编辑；再点 `+`→`-` 复原；success `+`→`-`；点击 callout 正文进编辑且看到原文；round-trip 纯净。
+
+**边界与已知取舍**
+
+- **Obsidian 原生行为**（实测记录，非缺陷）：只有显式写 `-`/`+` 的 callout 才有折叠头，普通 `[!note] Title` 无箭头（用户要可折叠需编辑 md 或转换时带 fold）；无标题 callout 的默认标题由原生渲染取 kind 首字母大写（如 `Tip`）。
+- 思源 `calloutClick.ts` 的 `isDirectCalloutStructureClick` 未移植：思源 wysiwyg 结构区不可编辑所以点击跳子块/标题，而我们点击 callout 结构进入整块 raw 编辑（标题与正文都在全文中可改），语义已覆盖。
+
+**代表性提交**：`9c60cf36`（批次 26）。
+
+### REQ-EDITOR-10 行内备注 Memo
+
+**需求**
+
+- 支持思源的行内备注（`InlineMemo.ts` 语义）在块编辑器里的表达：正文中 `((自由文本))` 显示为备注样式标记，可快速添加/取消；与块引用 `((UUID))` 同用一对括号语法而不冲突。
+- 思源的规则即「块引用与备注共享 `((...))` 语法对、按内容形态区分」；本模块既有块引用正则本来只匹配 UUID（8-4-4-4-12 hex），此前 `((自由文本))` 在编辑器里只是死文本，本批赋予完整语义。
+
+**实现**
+
+- `src/interactions/inlineMemo.ts`（纯判定源，CM 动作层/渲染层/测试共用）：
+  - `isBlockRefForm`：匹配标准 UUID 形态（大小写 hex 均认）——命中即归块引用，不当备注。
+  - `isMemoPayload`：非空、不含换行、不含 `(` `)`、非 UUID。
+  - `isMemoSpanAt(doc, from, to)`：给定选区前后紧邻 `((` 与 `))` 且内部 payload 合法（即精确选中某个备注的内容）。
+- `src/interactions/textSelectionMenu.ts` 新增 `memoToggleSelection`（复用既有 `wrapSelection` 的精确 pair 判定）：选区精确落在一个合法备注对内 → 去包裹还原文字；否则包裹 `((...))` 并保持内容选中。守卫：精确选中的 `((UUID))` 是块引用，memo 按钮不动它；选区紧邻半个括号（左侧以 `(` 结尾或右侧以 `)` 开头）不包裹以免造出残缺括号；payload 含括号/换行不包裹。
+- `src/interactions/formatToolbar.ts` 在 Block ref 按钮后增加 `Memo` 按钮（`lucide-sticky-note`，`kind='memo'`）：点击调 `memoToggleSelection`；刷新高亮态用 `isMemoSpanAt`（与 unwrap 判定同口径，保证“亮着就能取消”）。
+- `src/features/links.ts` 新增 `enhanceInlineMemos`（`renderTree` 在 `enhanceBlockRefs` 之后调用）：把非 UUID 的 `((text))` 包成 `<span class="inline-memo">text</span>`；排除 `code, pre, .lgp-code-block, .internal-embed, .block-ref, .inline-memo, .dataview-missing, .block-query-table-wrap` 内的文本；UUID 形态因块引用先渲染成 chip 且 payload 守卫双保险不会误包。chip **不设 click handler**：点击冒泡到 `.block-content-static` 的 `wireContentEvents`，进入块编辑且光标落在点击位置（对应思源点击备注即可编辑的语义）。样式 `.inline-memo`（淡黄底 + 虚线下划线）同步写入模块 `styles.css` 与仓库根 `styles.css`（模块 CSS 构建走 empty loader，根样式手工分段合并是本项目既定约定）。
+
+**验收要点**
+
+- 单测 `inlineMemo.test.ts` 9 项通过（UUID 判定正反例、payload 正反例、真 CM `Text` 文档的精确选中判定）。
+- 真机冒烟 8/8 PASS：自由文本渲染为 chip、UUID 仍是块引用 chip、行内代码内 `((...))` 不渲染；点击 chip 进入编辑看到原文且光标落在备注附近；格式栏按钮对精确选区先 unwrap 成纯文字、再 wrap 回 `((a memo note))` 往返成功；退出编辑后 round-trip 两种 `((...))` 原样保留。
+
+**边界与已知取舍**
+
+- 备注内容不支持内嵌括号或多行（保证 `((...))` 语法对简单可逆）；不引入思源工具栏备注弹窗编辑框（我们直接在 CM 原文中编辑内容，成本更低且无额外浮层状态）。
+- 点击 chip 进编辑时，光标在备注内容附近可能有 ±2 字符偏移——渲染态 chip 不显示 `((`/`))` 而编辑态原文含括号，坐标映射存在固有语法宽度差（与 bold 等包裹语法一致的水平）。
+- payload 写正文而非块属性，故块复制/跨块移动备注时文本自随，无孤儿属性问题。
+
+**代表性提交**：`812e42df`（批次 27）。
+
+---
+
+## 36. 2026-10-23 统一索引编辑卡顿（链接解析全表扫）修复会话补记（补记）
+
+> 本章补记 2026-10-23 22:41 会话「Obsidian索引卡顿问题排查」（会话 ID `12013228076302537`，2027-01-02 整理）。用户原话为：「E:\HOME\Code\obsidian\obsidian-my-obsidian\modules\index-core, obsidian添加了索引, 改一下内容就变得很卡顿」。会话内先用真库副本分段计时定位并落地 schema v3 迁移；随后正式提交 `4ac8a3bab`（2026-10-23 23:14）补齐了线上库离线补建复测、两条防回归测试与完整测试验证。按维护规则第 3、5 条，下文区分**当时 node:sqlite 渲染端写入路径的修复事实**与**现行 Rust Kernel 统一索引下的承载关系**。
+
+### REQ-INDEX-06 index-core 链接解析表达式索引与编辑卡顿治理
+
+**需求/触发条件**
+
+- 用户在 `modules/index-core`（当时自研统一索引内核，`node:sqlite` + FTS5，库文件在 `E:\HOME\Runtime\unified-index\<库名>-<hash>.db`）接入统一搜索后反馈：只要改一下笔记内容，Obsidian 就变得很卡顿。
+- 当时的增量写入链路位于**渲染进程主线程**：`vault.on('modify')` → 脏路径集合 2.5s 去抖 → `flushDirty` → `reindexPaths` → `IndexWriter.upsertFile`（由当时的 `modules/unified-search/src/indexer.ts` 调用）。`upsertFile` 在一个同步 SQLite 事务里按文件全删全插（删 `names`/反解 `links`/删 `items` 触发 FTS 退场/重插 items 触发 FTS 写入/`insertLinks` 逐条解析/`resolvePendingFor` 回挂悬空链接），而 `node:sqlite` 是同步 API，事务内重活直接冻结打字与绘制。
+
+**根因（实测定位）**
+
+- `links.ts` 有两处 `WHERE lower(path) = ?` 精确查询：`resolveTarget`（预编译 `byPath`，每条链接解析都执行）与 `resolvePendingFor`（每次 upsert 回查本文件相关悬空链接时执行）。
+- `files.path` 虽有 UNIQUE 索引，但普通 B-tree 索引服务不了函数表达式 `lower(path)`。EXPLAIN QUERY PLAN 显示 `SCAN files USING COVERING INDEX sqlite_autoindex_files_1`——每条链接都在扫遍全部 `files` 行。
+- 真库副本（68,662 `files` / 68,754 `items` / 库文件 1.6GB）分段计时（SQL 序列逐条照抄 `index-writer.ts`，tokenize 取内置 bigram 降级路径）：
+
+| 样本（模拟改 1 字触发 upsert） | 链接解析（insLinks+resolve） | tokenize 4 列 + FTS insert/delete 合计 |
+| --- | --- | --- |
+| 644KB / 2 链接（导航网站.md） | 40ms | 约 110ms |
+| 613KB / 230 链接（尚硅谷…副本.md） | 5,870ms | 约 120ms |
+| 591KB / 230 链接 | 6,954ms | 约 140ms |
+| 30KB / 9 链接（普通笔记） | 247~255ms | 约 35ms |
+
+- 单次 `lower(path)` 查询在副本上平均 19.3ms；链接数比文件字节数更决定卡顿——链接少的 644KB 文件只花 40ms，230 链接文件单次 upsert 总墙钟达 6.5~7.4s。线上库（7.3 万 `files`）复测实锤约 7.9ms/条，上百链接的文件一次 upsert 冻结近 1s（见 `4ac8a3bab` 提交说明）。持续打字时 2.5s 去抖周期触发 flush，主线程被反复冻结。
+- 两项**非根因**顺带排除：全文 tokenize 与 FTS 触发器删/插本身在 600KB 级文件上合计仅约百毫秒；库 1.6GB 是实心数据（freelist 仅 2,090 页约 8MB），属于分词 token 与 FTS 配置写放大（见「边界」），不是本次链接解析卡顿的原因。
+
+**实现**
+
+- `modules/index-core/src/schema.ts`：`SCHEMA_VERSION` 由 2 升 3，`MIGRATIONS` 追加 v3 单条语句：
+  `CREATE INDEX IF NOT EXISTS idx_files_path_lower ON files(lower(path));`
+  一个表达式索引同时覆盖 `resolveTarget` 与 `resolvePendingFor` 两处 `lower(path)` 查询；走既有 `SqliteService.migrate` 迁移链，存量 v2 库重开自动补建，**不触发分词指纹重建、不清库重索引**。
+- 线上库离线处理：对线上库离线补建索引并执行 `ANALYZE`（提交记录：建索引一次性 509ms），把迁移开销与用户操作错开。
+- 防回归测试：`modules/index-core/src/__tests__/index.test.ts` 新增 `describe("schema v3：files(lower(path)) 表达式索引（防链接解析全表扫）")` 两例（+52 行）：
+  1. 新库带索引（`sqlite_master` 恰 1 条 `idx_files_path_lower`）；灌 200 行 + `ANALYZE` 后 EXPLAIN `lower(path)` 计划包含 `idx_files_path_lower`（注释说明空表优化器计划不稳定，须先灌数据再 `ANALYZE`）；
+  2. v2 存量库重开自动补索引：DROP 该索引、`meta.schema_version` 改回 `'2'` 后重开 `SqliteService`，断言索引重建且 `schema_version` 升至 `String(SCHEMA_VERSION)`。断言统一引用 `SCHEMA_VERSION` 常量，不硬编码版本号。
+
+**验收要点（实测）**
+
+- 查询计划：副本 EXPLAIN 由 `SCAN files` 变为 `SEARCH files USING INDEX idx_files_path_lower (<expr>=?)`；单次 `lower(path)` 查询 19.3ms → 0.018ms（约千倍）。
+- 230 条悬空链接 resolve 循环：5,870ms → **5ms**。
+- 单文件改 1 字 upsert 复测（副本）：613KB / 230 链接文件总墙钟 6,511ms → 约 368ms（其中链接解析 5,870ms → 3ms）；644KB / 2 链接文件链接解析 40ms → 1ms；30KB / 9 链接普通笔记总墙钟 292~390ms → 约 107ms（剩余主要为 FTS 插入/删除与写事务固定开销）。
+- 线上库离线补建 + ANALYZE 后，50 条 `lower(path)` 查询 394ms → **1ms**（`4ac8a3bab` 提交记录）。
+- 迁移链冒烟：新库 v1→v3 顺序执行通过（v2 `resolve_key` 列与 v3 索引共存），副本 v2 库升级到 v3 后版本号与查询正确；v3 迁移 `IF NOT EXISTS` 幂等，已离线建过同名索引的库重跑不报错。
+- 提交 `4ac8a3bab` 记录：`index-core` **53 测全过**、根 `tsc` 干净。（过程备注：会话沙箱内 `cmd /c yarn` 被安全策略拦截、PnP zip 嵌套直跑 vitest 失败，当时以 Node 24 type-stripping 迁移冒烟 + 真库副本分段复测完成验证；完整 53 测与 `tsc` 在正式提交前正常环境跑通。）
+
+**边界/已知取舍**
+
+- 表达式索引只消除链接解析全表扫；当时 `node:sqlite` 路径对**巨型笔记（600KB+）全删全插**仍有约 285~370ms 的单次 upsert 固有成本（tokenize 50~60ms + FTS insert 46~74ms + delete 17~25ms），持续编辑超大文件时理论上仍可能偶感顿挫，但从秒级冻结降到了百毫秒级。进一步治理（增量 diff/块级写入或挪入 Worker 线程）本会话未拍板、未实施，不写成已完成。
+- 库体积放大（1.6GB 实心、平均每 item 摊约 24KB 索引空间而平均正文 3.5KB）来自 `t_*` 分词列（bigram 或 cm-chs-patch 真分词）与 `detail=full`、`prefix='2,3'` 的 FTS 配置，`VACUUM` 无法回收无 freelist 的实心页；本会话未改分词与 FTS 参数。
+- 维护通则：SQLite 查询中凡对列套函数（如 `lower(path)`）做等值匹配，必须配对应表达式索引或预计算小写列 + 普通索引；不能假定列上的 UNIQUE/普通索引会自动生效。
+
+**与现行实现的关系（2027-01-02 代码核对）**
+
+- **出问题的渲染端写入链路已退役**：当时的 `modules/unified-search/src/indexer.ts` 已不在当前代码中。2026-10-25 `edb8b2364` 按用户要求「新索引迁到 unified-search，旧索引去掉」重构，`unified-search` 改为 **daemon-only 查询面**（只保留搜索命令/弹窗 `matchBuilder` 查询编译、Everything/AnyTXT 外部源与 ext 域清单推送；daemon 不在时不做渲染端本地兜底）。2026-12-08 `484ac9358` 完成索引内核向 Rust 迁移（见第 10 章 REQ-INDEX-01：统一索引读面/写面由 `tine-kernel.exe` 内 Rust 内核独占，表为 `files`/`blocks`/`blocks_fts` 等，库文件后缀改为 `.sqlite`）。因此不能把本会话「渲染端 upsert 卡 6 秒」的链路描述直接当作现行统一搜索路径。
+- **`index-core` 本体、v3 索引与测试仍是当前代码事实**：`modules/index-core/src/` 保留，`schema.ts` 仍为 `SCHEMA_VERSION = 3`、含 `idx_files_path_lower` 迁移，`index.test.ts` 保留上述两例防回归测试；`links.ts` 第 107 行（`resolveTarget`）与第 206 行（`resolvePendingFor`）仍按 `lower(path)` 查询并受该索引保护（相关文件最近一次演进为 `bec92cd3f`，2026-12-16 按 Vault 隔离统一索引运行目录）。
+- `index-core` 还承担非内容检索用途：`plugin-kv-shim.ts` 供 FML/ERH 的 `LocalDataStore` 走本机 SQLite 账本后端（见 `src/main.ts` 说明）。此外 `sqliteIndexEnabled`（`md-editor` 档位 2 开关，默认关闭）属于第 31 章 REQ-INDEX-04，与本补记的 `files(lower(path))` 表达式索引不是同一对象，勿混淆。
+
+**代表性提交**：`4ac8a3bab`（`perf(index-core): v3 files(lower(path)) 表达式索引，根治大库链接解析全表扫`）。
+
+---
+
+## 37. 2026-10-12 Python 环境、代码运行、终端、LSP、扩展市场与 jupyter 入口会话补记（补记）
+
+> **适用仓库边界说明**：本批需求当时落地于独立插件仓库 `obsidian-logseq` 与 `obsidian-jupyter-notebook`（外迁 git），其后随历史嫁接/收编进入聚合仓。经核实，`8e80f1ae2`、`cafd09568`、`ee08e62c4`、`76bfd9c34`、`6ac0f7269`、`b9dafdd19`、`74efe623a` 均为当前 HEAD（`17447b1da`）祖先；代码落点现已分散到 `modules/md-editor`、`modules/code-editor`、`modules/jupyter`、`modules/virtual-tree`（跨模块相对引用）。下文分别记录会话落地形态、当时验证证据与现行聚合仓状态（以当前代码为准）。
+
+### REQ-PYR-01 Python 环境管理与统一切换
+
+**需求**
+
+- 统一探测 Python 环境（conda 环境含命名环境如 `ai`、venv、系统解释器），用户选定后在插件侧持久化（`pythonEnvId` / 解释器命令），供代码运行、代码块运行、pyright LSP 与 notebook 内核共用。
+- 支持显式解释器路径覆盖（`setPythonInterpreterOverride`），置空回到自动探测；切换环境后正在运行的 notebook 内核需按新环境重启。
+
+**实现**
+
+- 环境探测与选定：`pythonEnvs.ts`（conda `envs/` 扫描 + venv + 系统 PATH/py 启动器；`spawnEnvFor` 构造前置环境目录/`Scripts`/`Library/bin` 的子进程 env）、`activeEnv.ts`（`getActivePythonEnv()` 读取当前选定项）。聚合仓落点：`modules/code-editor/src/exec/pythonEnvs.ts`、`modules/jupyter/src/pythonEnvs.ts`。
+- 覆盖层：`src/pythonInterpreter.ts` 的 `setPythonInterpreterOverride` 让 `resolvePythonInterpreter` 优先返回用户选定路径（与 jupyter 环境切换衔接）。
+- 运行与 LSP 共用同一选定环境：代码运行 `runPythonCode({ env: getActivePythonEnv() })`；pyright 在 `ensureServer` 里以 `getActivePythonEnv()?.cmd` 为 `envKey`，环境变化自动重启 langserver。
+
+**验收要点**
+
+- conda `ai` 环境下代码块运行输出 `EXEC=D:\programs\anaconda3\envs\ai\python.exe`、numpy `2.5.1` 导入成功（实测值）。
+- 测试库 `data.json` `pythonEnvId` 指向 `D:\programs\anaconda3\envs\ai\python.exe`。
+
+**边界与已知取舍**
+
+- 环境只作用于代码执行与语言服务器；**终端刻意不注入环境 PATH**（见 REQ-TERM-01）。
+- 独立 `obsidian-jupyter-notebook` 仓库中 `pythonInterpreter.ts` 的覆盖层改动一度漏提交（被 `cafd09568` 功能依赖），在 `b9dafdd19` 补提交（现已在聚合仓历史内）。
+
+**代表性提交**：`cafd09568`、`8e80f1ae2`、`b9dafdd19`。
+
+### REQ-RUN-01 多语言代码文件运行与代码块运行
+
+**需求**
+
+- 运行代码文件：库外代码视图提供「▶ 运行」，按扩展名识别语言（py/js/ts/sh/ps1 等）执行，python 跟随所选环境。
+- 运行代码块：笔记内 fence 代码块（python/js/shell）可一键运行，输出内联在代码块下方，支持折叠、重跑、停止与 stdin 交互；块重渲染后输出状态不丢。
+
+**实现**
+
+- 统一执行器 `src/exec/runner.ts`（聚合仓 `modules/code-editor/src/exec/runner.ts`）：`runCode`（脚本落临时文件执行，可取消）与 `runFile`，`runPythonCode` 用选定环境解释器，python 侧采用 `-u` 无缓冲与 stdin 管道支撑交互输入；`RunHandle` 提供写 stdin 与终止。
+- 代码文件运行入口：`modules/md-editor/src/views/ExternalCodeView.ts` 顶栏「▶ 运行」（`runFile` + `langFromExt`）。
+- 代码块运行：`src/exec/codeBlockRun.ts`（`createRunButton` / `mountRunUi` / `registerCodeWrap`），在 `renderTree.ts` 代码块增强链挂载；语言门控 python/js/shell；输出面板状态用 `WeakMap` 按块记忆，重渲染经 `registerCodeWrap` 重挂，避免 DOM 重建丢输出；重跑读取块模型最新代码而非旧 DOM 文本。
+
+**验收要点**
+
+- 测试库笔记内 python 代码块 E2E：`.lgp-code-run` 按钮挂载成功，点击后输出面板出现 `CB_RUN_OK`、`EXEC=…\envs\ai\python.exe`、`NUMPY=2.5.1`（实测通过，截图核对「完成」标签与折叠/重跑按钮）。
+
+**边界与已知取舍**
+
+- 代码块运行支持语言按 `codeBlockRun` 门控（python/js/shell），不是所有 fence 语言都有运行按钮；后续聚合仓新增原生编辑器代码块运行（`af061e8c4`）属另一条链路。
+
+**代表性提交**：`8e80f1ae2`。
+
+### REQ-TERM-01 真 PTY 终端
+
+**需求**
+
+- 在插件内提供可用的交互式终端（输入回显、方向键/补全/颜色等 PTY 语义），可反复打开复用同一标签页。
+- 终端作为通用 shell 使用，不强绑所选 Python 环境。
+
+**实现**
+
+- **为什么不能用 `ELECTRON_RUN_AS_NODE`**：实测对 `Obsidian.exe` 设置 `ELECTRON_RUN_AS_NODE=1` 无效（仍启动整个 Obsidian 应用），因此 helper 进程改用**系统 `node.exe`** 运行。
+- 三层架构：
+  1. `tools/pty-helper.js`（聚合仓 `modules/md-editor/tools/pty-helper.js`）：独立 Node 子进程，require `node-pty`，与渲染进程以 **stdio 每行 JSON** 通信（spawn/input/resize/kill/shutdown ↔ ready/spawned/data/exit/error），启动后发 `{t:'ready'}` 就绪帧。
+  2. `src/terminal/ptyClient.ts`（聚合仓 `modules/code-editor/src/terminal/ptyClient.ts`）：helper 单例管理与 ready 等待、`findNodeExe` 系统 node 发现、`detectShell`/`listShells` 探测 shell 绝对路径、纯净 shell env 组装。
+  3. `src/terminal/terminalView.ts`（聚合仓 `modules/md-editor/src/terminal/terminalView.ts`）：ItemView + xterm.js + FitAddon 自适应；样式将 `xterm.css` 并入根 `styles.css`。
+- **五个实测踩坑与对策**（均为落地时已验证的根因）：
+  - helper 目录继承上层 `package.json` 的 `type: module` 导致 `require is not defined` → 部署目录单独放 `{"type":"commonjs"}` 的 `package.json`；
+  - `node-pty/lib` 只拷顶层文件报 `Cannot find module './shared/conout'` → **递归复制**（排除 `.test.js` 与 `.map`，同时避免测试目录进 vitest）；
+  - conpty 不做 PATH 搜索（`File not found: powershell.exe`）→ spawn shell 一律用**绝对路径**（pwsh7 → Windows PowerShell → cmd 探测）；
+  - 渲染进程动态 `import('fs')` 无法解析 → 顶部静态导入/Node require 模式；
+  - `manifest.dir` 是相对路径（`.obsidian/plugins/...`），传给 spawn 失败 → `absolutePluginDir(manifest.dir, vault.adapter)` 先转绝对路径；`findNodeExe` 兼顾正常分号 PATH 与 Git Bash 启动导致的 POSIX 冒号污染 PATH（分号段再拆冒号 + `/c/` 转盘符 + 常见安装位置兜底）。
+- **纯净 shell（用户拍板口径）**：终端 env 不注入所选 Python 环境 PATH。曾实测前置环境后，PowerShell 启动时 conda init 钩子用 `ai` 环境的 python 去跑 base 的 conda-script，报 `ModuleNotFoundError`；故终端与运行/LSP 解耦，用户在终端自行 `conda activate`。
+- 入口与现行增强：最初为 `open-terminal` 命令 + `terminal-square` ribbon 图标 + `activateTerminalView()` 直接复用已有标签；**聚合仓现行版本**（`modules/md-editor/src/main.ts` 173 行起）在无已打开终端时弹出 **shell 选择菜单**（Git Bash / pwsh / PowerShell / cmd，只列真实存在的，默认探测项标注「（默认）」，已有标签页直接聚焦）。
+
+**验收要点**
+
+- E2E：终端标签页渲染 xterm，点击聚焦后键盘输入有 PTY 回显、PS 提示符正常，双向 PTY 通畅。
+
+**边界与已知取舍**
+
+- 依赖系统 node 与插件目录完整部署 `pty-helper/`（含 `node-pty/prebuilds/win32-x64`、`build/Release/conpty/conpty.dll` 与 `OpenConsole.exe`）。
+- 不预激活 conda 环境是刻意取舍（见 TODO-TERMINAL-ENV）。
+
+**代表性提交**：`ee08e62c4`（源码；注：`4b0845e` 为外层 Code 仓库的阶段性记录提交，不在聚合仓 HEAD 祖先链上）。
+
+### REQ-LSP-01 pyright LSP 集成（补全/悬停/诊断）与环境跟随
+
+**需求**
+
+- 代码文件的智能补全、悬停提示与错误诊断（红色/黄色波浪线装饰）。
+- 语言服务器解析 Python 包必须跟随用户选定的环境（如 conda `ai`），能补出 `numpy` 成员、解析第三方类型，而不是只给 builtins。
+
+**实现**
+
+- 三件套：`lspClient.ts`（Content-Length 帧 JSON-RPC，区分服务器请求/通知/响应，`request` 带超时、`reply` 回复服务器请求、`notify` 发通知、`on('message')` 转发）、`pyrightHost`（后演进为 `lspHost`，见 REQ-LSP-02）、`cmLspBridge.ts`（聚合仓 `modules/md-editor/src/lsp/cmLspBridge.ts`：CodeMirror 补全 `autocompletion({override})` + `hoverTooltip` + `StateField<DecorationSet>` 诊断装饰 + ViewPlugin 同步 didOpen/didChange/didClose）。
+- 部署：pyright `dist`（含 `typeshed-fallback`，约 28MB）随插件部署，入口 `pyright/dist/pyright-langserver.js --stdio`（node.exe 跑）。设置开关 `lspEnabled`（默认 true）。
+- **环境跟随的关键层（实测排障结论）**：仅传 `initializationOptions.pythonPath` 和 `workspace/configuration` 不够，pyright 内部探测 python 用 **PATH 搜索**——必须把 langserver 子进程 env 用 `spawnEnvFor(getActivePythonEnv(), …)` 前置选定环境 PATH，否则被渲染进程 PATH 上的其他 python（如灵犀 python-env）带偏。三层合写：子进程 env PATH 前置 + initializationOptions.pythonPath + configuration 回复。
+- **协议层两个关键纪律**：
+  - `workspace/configuration` 回复**按 section 映射**（`python`→`{pythonPath}`、`pyright`→`{pythonPath, openFilesOnly:false, useLibraryCodeForTypes:true}`），不可一律回 null；
+  - 收到带 id 的**服务端请求**（如 `workspace/configuration`）必须交给宿主处理并 `reply`，client 不能自动 `reply(null)` 抢占 id（否则宿主二次回复失效）。
+- **诊断 uri 过滤修复（本批最大卡点）**：
+  - 现象：补全正常、诊断 marks 恒 0；协议层直连测试证明 pyright 正常推诊断。
+  - 根因：pyright 回传的 uri 是 vscode-uri 规范化形态 `file:///e%3A/HOME/...`（盘符小写 + 冒号 percent-encode），与客户端发送形态 `file:///E:/HOME/...` 不同；桥内按 `uriTail`（`e:/...`）做 `endsWith` 全部失配丢弃（`raw=1 kept=0`）。请求 uri 由 pyright 解析时规范化故能命中，推送 uri 形态不同——解释“补全通、诊断断”。
+  - 修复：过滤前 `decodeURIComponent(u)` 归一化（非法编码兜底保持原样）再转小写、反斜杠转正斜杠比对。
+- 补全排序优化：`np.` 成员补全原先把 `__name__` 等 dunder 排最前，一屏下划线。改为按前缀下划线数量**稳定排序降权**（`__`→2、`_`→1、其余→0），截断 `slice(0, 200)` 放在排序之后，普通成员保持 pyright 原序排前。
+
+**验收要点**
+
+- 协议级测试（`tests/lsp-protocol-test.cjs`）直连 langserver 验证 `undefined_fn_xyz` 诊断到达；探针实测冷启动 1.4s 返回 624 项补全（含 numpy 成员）——证明环境联动正常。
+- E2E 双绿：输入错误后 `diagMarks=2`（`lgp-lsp-diag-err` 装饰），didOpen 后 marks=1，关闭后清尾推送归零、无 PAGE ERROR；补全弹窗头部出现 `array`、`array_equal`、`array_equiv` 等 numpy 成员。
+
+**边界与已知取舍**
+
+- 排障期曾把“补全只见 builtins”误判为冷启动降级，后由协议探针与 E2E 脚本核查证明：原因是测试脚本光标落在文档末尾**空行**（模块级名称补全）而非 `np.` 后。此结论已记录，避免后续重复误修。
+- pyright 进程关闭依赖插件 `onunload` 调 `shutdownAllLsp()`；主库部署后需重载插件生效。
+
+**代表性提交**：`ee08e62c4`、`76bfd9c34`。
+
+### REQ-LSP-02 LSP 多语言通用化（语言 → 启动命令映射）
+
+**需求**
+
+- LSP 不写死 pyright：支持“语言（扩展名）→ 任意 stdio 语言服务器启动命令”的可配置映射，后续可接 typescript-language-server、clangd 等。
+- 通用化不破坏 pyright 已有的环境联动等专属语义；设置页可图形化管理。
+
+**实现**
+
+- 配置模型 `LspServerSpec`（`modules/code-editor/src/lsp/`、`serverSpecs.ts` 定义内置预设与路由）：
+  - 字段：`id`、`languages`（扩展名小写数组，按 `ExternalCodeView` 的 `languageId` 路由）、`launch`（`'node'` 用系统 node 跑 JS 脚本 / `'direct'` 直接 spawn 可执行文件）、`command`、`args`、`enabled`、`config`（generic 的静态 workspace/configuration 表）、`builtin`。
+  - 内置 pyright 不进 `settings.lspServers`（升级不丢用户配置），用户可用同 id 条目覆盖 `enabled`；`resolveLspSpec` 按扩展名匹配启用的服务器。
+- 通用宿主 `lspHost.ts`（取代并删除 `pyrightHost.ts`）：按 `serverId` 管理多个 `LspClient`（`Map`），pyright 保留专属分支（env 前置 + 动态 configuration + bundled 部署物定位，缺失时回退 PATH 上的 `pyright-langserver`）；generic 服务器 env 继承进程不注入、configuration 按 `spec.config` 静态回复。诊断从单 slot 改为**多播 Set**（`onLspDiagnostics` 返回取消函数），多 server 推送统一进 CM 桥按 uri 过滤。
+- 设置页 UI：设置页「LSP 语言服务器」分组——总开关 `lspEnabled`、服务器列表（启停/编辑/删除）、添加按钮与 `LspServerEditModal`（语言、启动方式、命令、参数表单）。
+
+**验收要点**
+
+- mock LSP E2E（最小 stdio LSP node 脚本 + `.txt` 扩展路由到 mock）：诊断装饰出现（`diagMarks=1`）+ 补全返回 `MOCK_COMPLETE` 双绿。
+- pyright 回归双绿：补全 numpy 打头 + 诊断 marks 1→2→0，vitest 942 例全过、构建零 TS 错误。
+
+**边界与已知取舍**
+
+- 未知扩展名（如自定义 `.mock`）会被虚拟文档树/外部视图的「二进制 → 系统打开」门控（`isTextFileName`）拦截，不属于 LSP 范畴；验证与接入需用文本白名单内扩展名。
+- 后续聚合仓对 LSP 有继续演进（如 `c21b5c623` 把挂载文件纳入 pyright workspace 以统一语义着色），与 `LspServerSpec` 配置层不冲突。
+
+**代表性提交**：`6ac0f7269`。
+
+### REQ-EXT-01 扩展市场
+
+**需求**
+
+- 参考 `siyuan-virtual-tree` 实现扩展市场：搜索、安装、卸载、启停、管理扩展。
+- 用户明确范围边界：中途质疑“要实现的是扩展市场，跟高亮有什么关系”，砍掉高亮；随后为兼容扩展市场里的语法扩展，拍板恢复高亮作为消费端（完整 TextMate 引擎）。
+
+**实现**
+
+- 模块位于 `src/extensions/`（聚合仓落点：`marketModal.ts`/`marketClient.ts`/`vsixLoader.ts` 在 `modules/md-editor/src/extensions/`，`tmEngine.ts` 在 `modules/code-editor/src/extensions/`）：
+  - `marketClient.ts`：Open VSX 与 VSCode Marketplace 双源搜索/下载（Obsidian `requestUrl` 发请求规避 CORS）。
+  - `vsixLoader.ts`：JSZip 解包 VSIX（`extension/` 内容提取），gzip magic 兜底（服务器返回 gzip 压缩流时先解压）。
+  - `extensionStore.ts`：扩展文件落盘 `ext-store/<id>.json`（或目录存储），`data.json` 维护 `ext-index` 索引（安装列表持久化）。
+  - `extensionManager.ts`：安装/卸载/启停/重装，消费端回调注册；`marketModal.ts` 提供市场 Modal UI（搜索、详情、安装按钮与已装列表管理）。
+- 入口（聚合仓 `modules/md-editor/src/main.ts`）：命令 `open-ext-market`（「打开扩展市场」）、`package` ribbon 图标、设置页「扩展市场」分组按钮（`modules/md-editor/src/settings/tab.ts`），插件启动时预热引擎并恢复已安装扩展消费端。
+
+**验收要点**
+
+- E2E 验证市场 Modal 打开、已装扩展持久化恢复与卸载启停；针对崩溃场景做过隔离测试（`_ext-crash-isolate`）定位坏扩展不影响宿主。
+
+**边界与已知取舍**
+
+- 支持纯 JS/配置类扩展的加载面有限；语法高亮类扩展经 TextMate 消费端生效（见 REQ-TM-01），不是 VS Code 全扩展宿主（不承诺 arbitrary VS Code API 扩展可运行）。
+
+**代表性提交**：`ee08e62c4`。
+
+### REQ-TM-01 TextMate 语法高亮消费端
+
+**需求**
+
+- 为兼容扩展市场里安装的语法（grammar）类扩展，代码块高亮需要能消费 TextMate 语法规则，而不局限于 Prism 内置语言。
+- 视觉体系统一：TextMate token 映射到现有 Prism 配色体系，避免两套配色风格割裂。
+
+**实现**
+
+- `tmEngine.ts`：`vscode-textmate` `Registry` + `grammarMap`（按 scopeName 注册已安装扩展 grammar）+ `fenceAlias`（代码围栏语言名 → scopeName 映射）；`oniguruma` wasm（`onig.wasm`）经 esbuild define 内联为 base64（`__ONIG_WASM_B64__`，仿项目内 wa-sqlite 既有模式，免运行时路径加载失败）。
+- `tmHighlight.ts`：`SCOPE_TO_PRISM` 把 TextMate scope 映射到 Prism token 类型（如 `['keyword.operator', 'operator']` 优先于 `keyword` 匹配，保证运算符走 operator 色而非关键字色）。
+- 消费端接入：代码块编辑态（`codeBlockEdit.ts` 等）在 fence 语言命中已安装 grammar 时走 TextMate 高亮，其余回落 Prism（聚合仓现行入口在 `modules/md-editor/src/main.ts` 通过 `hasGrammarForFence` / `registerGrammarFromExtension` 与 `code-editor` 的 `tmEngine` 跨模块联动）。
+
+**验收要点**
+
+- 安装语法扩展后对应 fence 编辑态出现 TextMate token 分类色；未安装 grammar 的语言回落 Prism 不报错；单元测试覆盖 scope 映射优先级。
+
+**边界与已知取舍**
+
+- 高亮作为扩展市场语法扩展的**消费端**，不是独立功能目标（用户先砍后恢复的范围决策已记录在案）。
+- 引擎与代码编辑器侧绑定：聚合仓现行结构中 TextMate 引擎位于 `code-editor` 模块，被 `md-editor` 跨模块引用；两个模块的启停边界需同时注意（不属于本批新引入的问题，按现状记录）。
+
+**代表性提交**：`ee08e62c4`。
+
+### REQ-JUP-01 jupyter 设置页与 `.ipynb` 默认插件打开
+
+**需求**
+
+- jupyter 插件要有自己的设置页（此前只有命令与默认行为，无设置入口）。
+- 文件浏览器点击 `.ipynb` 默认用 jupyter 插件打开，而不是纯 JSON 编辑器，且可用开关控制。
+
+**实现**
+
+- 设置项（聚合仓 `modules/jupyter/src/main.ts`）：`openIpynbWithPlugin`（默认 `true`）、`pythonEnvId`（默认 `''` 自动探测）；设置页开关文案「点击 .ipynb 文件用 Notebook 打开」，提示重载插件生效。
+- 打开链路：`onload` 中当 `openIpynbWithPlugin` 为真时调用 `app.registerExtensions(['ipynb'], VIEW_TYPE_NOTEBOOK)`，并做**防御式扩展名注册**（`registerFreeExtensions` 模式：已被其他插件占用的扩展名单独跳过，不让整批注册抛错打死整个插件）；视图 `setState` 兼容 Obsidian 打开文件时的 `FileState`（文件路径字段提取，而不是只吃自定义字段）。
+- 与设置页提示一致：切换开关后重载本插件生效。
+
+**验收要点**
+
+- 库内 `.ipynb` 点击直接进入 `jupyter-notebook-view`；开关关闭并热重载后不抢默认打开。
+
+**边界与已知取舍**
+
+- `registerExtensions` 是全局扩展名绑定，受 Obsidian「检测所有文件扩展名」与已占用方影响（提示文案已告知）。
+- 该规则针对**库内** `.ipynb`；虚拟文档树（库外）路径见 REQ-JUP-03。
+
+**代表性提交**：`cafd09568`（含防御式注册修正 `232e49760` 系列）。
+
+### REQ-JUP-02 jupyter Python 环境切换
+
+**需求**
+
+- notebook 支持切换 Python 环境（如切到 conda `ai` 环境），切换后新运行的单元格与内核进程使用该环境，而不是一直沿用启动时的默认 python。
+
+**实现**
+
+- 内核生命周期按环境隔离：`pythonEnvId` 记录所选环境命令，内核注册/缓存键含环境标识；切换时销毁当前 notebook 已运行的内核（`disposeKernel`），下次运行单元格按新环境重建。
+- 设置页「Python 环境」下拉：选项含 `自动探测(PATH → py.exe → Program Files)`、扫描到的 conda 环境（显示路径）、venv 与自定义解释器；描述显示当前环境路径。
+- 聚合仓后续修复（如实标注，非本批原始提交）：`9773df1e7`（视图内核缓存对齐注册表，修复切环境后无法运行单元格）与 `3a392aaa3`（聚合仓 jupyter 模块同步独立插件最新线：环境切换、挂载树 `.ipynb`、内核修复）——说明切环境后的内核缓存一致性在收编后又经历了一轮修复，现行代码已包含。
+
+**验收要点**
+
+- 切换 conda `ai` 后 notebook 内核用 `…\envs\ai\python.exe` 运行；旧内核进程被销毁不残留（会话用户确认记录：notebook 内核已用 conda ai 环境跑）。
+
+**边界与已知取舍**
+
+- 切环境重启内核会丢失原内核内存变量（与 Jupyter 语义一致）；缓存键必须含环境，否则会复用旧内核（后续 `9773df1e7` 正是修这一类问题）。
+
+**代表性提交**：`cafd09568`。
+
+### REQ-JUP-03 虚拟文档树（挂载树）`.ipynb` 用 Notebook 打开
+
+**需求**
+
+- 虚拟文档树（外部挂载面板）中的 `.ipynb` 文件点击后直接用 jupyter notebook 插件打开，而不是交给系统默认程序或纯文本代码编辑器。
+
+**实现**
+
+- **根因**：`openExternalEntry` 路由只有 markdown（块编辑器）/ 文本（代码编辑器）/ 二进制（系统打开）三类，没有 `.ipynb` 分支；`.ipynb` 不在文本扩展白名单 `isTextFileName` 中，被当二进制交 `openWithSystem`。库内 `.ipynb` 走 Obsidian 注册扩展不受影响。
+- 插件协作两侧修改：
+  - `obsidian-logseq`（`74efe623a`，聚合仓落点 `modules/virtual-tree/src` 的 `openExternalEntry`）：`extOfName(node.name) === 'ipynb'` 时优先取 `obsidian-jupyter-notebook` 插件实例（`App.plugins` 类型未声明，防御式 `(app as unknown as {plugins?…})` 访问），有 `openExternalNotebook` 方法则调用并 return；未装/未启用时保持原路由。
+  - `obsidian-jupyter-notebook`（`b9dafdd19`）：新增 `openExternalNotebook(absPath)`（路径统一 `replace(/\\/g,'/')` 正斜杠，避免视图内按 `'/'` 切分目录取 cwd 时反斜杠路径失效；同路径标签去重聚焦）；`notebookView` 的 `loadFromDisk`/`flush` 分流：vault 有 `TFile` 走 `vault.read`/`vault.modify`，否则绝对盘符路径走 `nodeRequire('fs')` 直读直写（`setState` 原本已支持 `{path}` 形态）。内核 cwd 链以 `path` 所在目录为 cwd，`path.isAbsolute` 对绝对路径直接命中，天然兼容。
+
+**验收要点**
+
+- E2E（测试库 CDP）：`openExternalEntry` 打开库外 `ext-nb-test.ipynb` → 叶子 viewType 为 `jupyter-notebook-view`、渲染 2 个单元格 → 运行全部输出含 `EXT_NB_OK`，PAGE ERRORS=0；临时文件与测试实例清理。
+
+**边界与已知取舍**
+
+- 未安装/未启用 jupyter 插件时，挂载树 `.ipynb` 回退原系统打开行为（软依赖，不强耦合）。
+- 同文件若既被链入库内又在挂载树点击，库内 `isLinkedInto` 分支优先走 `openLinkText`（也进 Notebook 视图）。
+
+**代表性提交**：`b9dafdd19`、`74efe623a`。
+
+### REQ-MDUI-01 jupyter markdown 单元格高度自适应与紧凑留白
+
+**需求**
+
+- jupyter notebook 的 markdown 单元格渲染区域大小随内容高度变化，不要有“很大一部分空白”；随后进一步要求“再改小一点，padding 也改小”。
+
+**实现**
+
+- **根因**：markdown 单元格内嵌块编辑器片段（`.lgp-fragment .block-editor-tree`）继承了块编辑器 `.block-editor-tree` 的 `padding-bottom: 45vh` 滚动舒适区——在独立笔记里这是方便末行上滚的设计，嵌进 notebook 单元格就成了块底部的大块空白。
+- 修复样式（根 `styles.css` 211 行起，`.lgp-fragment` 片段宿主规则组）：
+  - `.lgp-fragment .block-editor-tree { padding-bottom: 0 }` 去掉 45vh 留白；
+  - 进一步紧凑化：`.block-editor-scroller` 上下 padding 14/12 → `2px 2px`，`.block-editor-addblock` 占位行 `display: none`，jupyter `mdview` padding `8px 14px` → `2px 10px`。
+- 效果：短内容片段高度由约 94px 降到约 35px，且随内容增减自适应。
+
+**验收要点**
+
+- 打开含 markdown 单元格的 notebook，单元格高度贴合文字内容，无大块尾部空白；markdown 渲染、进入编辑与保存正常。
+
+**边界与已知取舍**
+
+- 规则限定在 `.lgp-fragment`（片段宿主，如 jupyter md 单元格），**不影响**正常笔记块编辑器自身的 45vh 滚动舒适区与 `addblock` 交互。
+- 早前未单独成 commit 的高度紧凑样式随 `ee08e62c4` 一并入库；`mdview` 的 `2px 10px` 紧凑值随 `b9dafdd19` 补提交。
+
+**代表性提交**：`ee08e62c4`、`b9dafdd19`。
+
+### REQ-IMG-01 阅读态原生图片渲染修复（NLP 笔记图片劫持）
+
+**需求**
+
+- 主库《尚硅谷大模型技术之NLP笔记.md》等长笔记渲染时图片显示异常（图片被劫持/替换），要求彻底修复，并明确**直接解决问题、不改用户内容**。
+
+**实现**
+
+- 定位问题为块编辑器自定义图片/媒体渲染与 Obsidian 原生图片渲染之间的劫持关系。修复采取**双管齐下**：
+  1. 渲染器锚定：明确自定义渲染的挂载目标与锚点边界，避免在非自定义节点上接管原生图片；
+  2. `nativeImgFix.ts`（现 `modules/md-editor/src/features/nativeImgFix.ts`）作为双保险兜底原生图片显示，不修改用户 markdown 文件内容。
+
+**验收要点**
+
+- 主库 NLP 笔记 142 张图片全部正常显示（会话记录“142 图全绿”），用户笔记内容 diff 未变。
+
+**边界与已知取舍**
+
+- 该文件是 workbuddy 时期特性与后续模块化的交叉点：源文件随 `8e80f1ae2` / `ee08e62c4` 历史保留，`modules/md-editor/src/features/nativeImgFix.ts` 当前在库（经模块目录更名提交 `daa98dac1` 移入现路径）。当前工作树如再出现图片显示异常，应先核对 Obsidian 原生嵌入与自定义媒体增强的顺序（参考 `notes/embeds.md` 的增强器顺序铁律）。
+
+**代表性提交**：`8e80f1ae2`、`ee08e62c4`（`nativeImgFix.ts` 跟踪归属）。
+
+---
+
+## 38. 2026-11-29 Monaco 滚动条光标位置标记恢复与竖条宽度对齐会话补记（补记）
+
+> 本章补记 2026-11-29 上午两轮短会话（10:33–10:47），主题为「原生 Monaco 滚动条与插件里 Monaco 滚动条的差异」。会话内迭代两次：第一轮恢复 2026-10-29 为消右缘空白带而关闭的概览标尺光标位置标记（`overviewRulerLanes` 0→1）；用户重载后反馈竖条比原生宽，第二轮按原生 `lanes=3` 车道对齐。最终落地提交 `0b339555b`（2026-11-29 11:30，`fix(code-editor): 恢复 Monaco 概览标尺光标位置标记并对齐原生宽度`）。本章记录当时的截图实测与代码依据。
+
+### REQ-EDITOR-01（补充）概览标尺光标位置标记与原生竖条宽度
+
+**需求/触发条件**
+
+- 用户并排对比截图后反馈：原生编辑器滚动条滑块上有一个小深色竖条（光标在全文中的位置指示），插件里的 Monaco 滑块是纯灰色、「少了一点东西」。
+- 第一轮修复重载后，用户再反馈：主题标记出现了，但插件里的竖条比原生「宽一点」。
+
+**根因**
+
+- 2026-10-29 为消除「代码视图最右侧一条 14px 空白带」，文件视图 `createEditor` 把概览标尺三连关掉：`overviewRulerLanes: 0` + `hideCursorInOverviewRuler: true` + `overviewRulerBorder: false`（第 10 章 REQ-EDITOR-01）。
+- Monaco 源码 `decorationsOverviewRuler.js`：`overviewRulerLanes === 0` 时把标尺 canvas `display:none`（`_render` 早退），光标位置绘制（`hideCursor=false` 时画在 Full 车道）一并消失；所以标记不是漏配，而是整条标尺被关掉的连带结果。
+- 第二轮竖条宽度：`overviewRulerLanes` 不只是开关，还决定装饰车道宽度（`_initLanes`）。`lanes=1` 时所有装饰占满唯一车道 → 竖条满宽；`lanes=3`（Monaco 默认）时中间车道装饰只占约 1/3 宽，而光标横线走 Full 车道仍满宽。截图实测：两边滚动条都 20px，原生竖条约 8px（≈1/3），插件 `lanes=1` 竖条 20px（满宽）。
+- 2026-10-29 空白带的真正来源是 `overviewRulerBorder` 边线；标尺背景本就透明（minimap 关闭，且主题未定义 `editorOverviewRulerBackground`），因此只需保持 `overviewRulerBorder: false`。
+
+**实现**
+
+- `modules/code-editor/src/editor/monaco.ts` 文件视图 `createEditor` 基础选项最终定为：
+  - `overviewRulerLanes: 3`（第一轮曾过渡为 `1`）；
+  - `hideCursorInOverviewRuler: false`；
+  - `overviewRulerBorder: false`。
+- 块内 pooled 分支（`overviewRulerLanes: 0` + `hideCursorInOverviewRuler: true`）保持不变：块内 autoHeight 没有竖向滚动条，也没有标尺消费者。
+- 源码注释保留 2026-10-29→2026-11-29 的取舍链，防止后续再按「空白带」把整条标尺关掉。
+
+**验收要点**
+
+- 文件视图滚动条滑块上出现小深色竖条（光标位置标记），位置随光标行移动；
+- 竖条宽度与原生观感一致（滚动条 20px 时约 8px），光标横线仍为满宽；
+- 最右侧无 14px 空白带回潮（仅关边框、背景透明）；
+- 两轮均通过 `pnpm typecheck` 与 `pnpm build:fast`（仅既有 warning），`--only main.js` 原子部署到主库与测试库并做 sha256 回读（终版 `149f7237`），构建产物确认 `overviewRulerLanes:3,hideCursorInOverviewRuler:!1,overviewRulerBorder:!1`；重载 Obsidian 后生效。
+
+**边界/已知取舍**
+
+- 车道数从 1 改 3 后，若未来开启 minimap 或主题定义 `editorOverviewRulerBackground`，标尺区可能重新出现背景/占位，需要重新评估；
+- 本次只动编辑器选项，`monaco.css` 的 `scrollbarStyle`（custom/native）开关与滑块样式不受影响。
+
+**代表性提交**：`0b339555b`。
+
+---
+
+## 39. 2026-11-28 README「待并入」章节清理（补记）
+
+> 本章补记 2026-11-28 的文档范围调整：根 `README.md` 删除「待并入」章节，My Terminal（obsidian-myterminal）第二阶段迁入计划移出。
+
+**需求变更**
+
+- 根 `README.md` 移除「待并入」章节。原条目为 **My Terminal**（obsidian-myterminal）：工具链是 bun + svelte + i18next + 原生 pty-helper + Python/uv，作为第二阶段单独迁入；删除后该条目不再作为后续并入计划保留。
+- 需求文档此前未将 My Terminal 列入已收编能力矩阵或遗留待办；本次同步确认不为其建立 REQ/TODO 条目，避免把已撤销的待并入计划当成现行范围。
+
+**代表性提交**：`922816c8d`（`docs(readme): 移除待并入章节（My Terminal）`，2026-11-28；仅改 README.md，已推送远端 main）。
+
+---
+
+## 40. 2026-11-26 移动端编辑工具栏、只读默认、代码面包屑与默认关闭项会话增补（补记）
+
+> 本章补记 2026-11-26 会话（2027-01-02 整理）：移动端块编辑器 / 代码编辑器顶部工具栏、只读按钮与「默认只读打开」设置、代码文件缩进面包屑、文件顶部提示栏与底部链接引用区默认关闭、发布 `v0.2.26-mobile-git-save`，以及调试 skill 的「新虚拟桌面停窗」规范。桌面以 CDP 9259 + 后台虚拟桌面验证，真机以 Android 15（adb）验证。
+
+### REQ-EDITOR-11 移动端编辑器顶部工具栏（块编辑器 / 代码编辑器）
+
+**需求**
+
+- 手机端没有 Tab / Ctrl 键，缩进、撤销、手动保存无处可点：块编辑器与代码文件编辑器（Monaco）都在标签内容顶部（面包屑下方）挂一条紧凑工具栏。
+- 工具栏内容：未保存圆点、`↶` 撤销、`↷` 重做、`⇤` 减少缩进、`⇥` 增加缩进、`A−` / 字号读数 / `A+`、折行、只读、保存。
+- 只在 `body.is-mobile` 下显示（桌面键盘齐全，工具栏是纯噪音）。
+- 块编辑器：撤销/重做走自身 undo 链（`undoBeyondText`/`redoBeyondText`），缩进作用于当前块或块选择集（`indentSelected`/`handleTabFromCommand`），字号按 `--font-text-size` 整树缩放（11–26px），折行给容器加 `.lgp-code-wrap`（代码块 `white-space: pre-wrap`），保存 `save(true)` 立即落盘并 Notice「已保存」。
+- 代码编辑器（`ExternalCodeView`）：撤销/重做/缩进走 Monaco 动作（`undo`/`redo`/`editor.action.indentLines`/`outdentLines`），字号改 Monaco `fontSize`（11–26），折行改 `wordWrap` `on/off`，保存 `flush(true)` 并 Notice「已保存」。
+- 工具栏 `pointerdown` 一律 `preventDefault()`：按钮抢走焦点会让块编辑器提交 `focusedBlock`、Monaco 收起软键盘丢光标。
+- 工具栏状态（只读 / 折行高亮、未保存圆点、字号读数）由 `syncMobileBar()` 统一同步；未保存圆点只在状态可能变化时重算。
+- 移动端库外块宿主 `.view-content` 的 `margin-top` 归零：Obsidian `.is-phone` 的 `--view-top-spacing`（实测 90px）命中嵌套托管编辑器，造成面包屑下方多出一条空白。
+
+**验收要点**
+
+- 移动端真机（Android 15，adb）：代码文件与 md 笔记顶部均出现工具栏，按钮可点；块编辑器缩进 / 撤销 / 折行生效；代码编辑器工具栏与面包屑下方无 90px 空白。
+- `pnpm typecheck` 通过；md-editor 1417 测试通过。
+
+**边界与已知取舍**
+
+- 工具栏只在移动端显示；桌面端没有等价工具栏，依靠键盘快捷键与命令。
+- 移动端包只产出 `main.js`，`styles.css` 需手动从根样式同步到 `dist-release/mobile-git-save/`。
+
+**代表性提交**：`70c7db4d`。
+
+### REQ-EDITOR-12 只读模式与「默认以只读模式打开文件」
+
+**需求**
+
+- 两个编辑器都支持「只读」：块编辑器禁止一切编辑入口（`focusBlock` / `focusBlockFromClick` / `mutate` / 全局快捷键 / 撤销重做 / 保存均空操作；仍可滚动、选中复制；隐藏文末添加块行）；代码编辑器用 Monaco `readOnly: true`（滚动 / 选中复制可用）。
+- 工具栏「只读」按钮一键锁定 / 解锁（`aria-pressed` + `.is-on` 高亮）。
+- 设置（设置 → 库外文件视图）新增「默认以只读模式打开文件」`defaultReadOnly`，**默认开**：笔记与代码文件打开即只读，需解锁才能输入；关闭则打开即可编辑，与旧行为一致。
+- 只读态是视图会话状态，不写回设置；视图构造时按 `settings.defaultReadOnly` 初始化（`loadSettings` 对非布尔值收敛到默认值）。
+- 桌面没有移动端工具栏，必须另有解锁入口：全局命令「切换只读/编辑」（命令 id `obsidian-my-obsidian:toggle-readonly`，模块命令 id 用宿主 `manifest.id`）+ 两个编辑器视图的 ⋮ 菜单项「退出只读（可编辑）/ 切换为只读」，两者都调用 `toggleReadOnlyFromCommand()`。
+
+**验收要点**
+
+- 真机 Android 15：代码文件打开即只读（按钮高亮），锁定态输入弹「Cannot edit in read-only editor」且文件不变；点只读解锁后输入生效并落盘；再锁又挡住。md 笔记同样：锁定态点块不挂编辑器，解锁后可编辑。
+- 桌面 CDP：默认只读 true；执行命令后 `readOnly` true→false→true；⋮ 菜单项可见。
+
+**边界与已知取舍**
+
+- 工具栏只在 `body.is-mobile` 显示，桌面端必须用命令 / ⋮ 菜单解锁。
+- 只作为新视图初值，不写进视图状态（`getState`），也不持久化用户切换结果。
+
+**代表性提交**：`70c7db4d`。
+
+### REQ-UI-09 代码文件面包屑（按缩进显示函数 / 循环层级）
+
+**需求**
+
+- 代码文件（`.py/.js/.ts` 等走 `logseq-external-code` 视图）顶部按**缩进**显示层级面包屑：`文件 › def alpha(): › for i in range(3):`，与笔记的标题面包屑同款交互：点击某段跳到对应行、悬浮看同级、末尾 `›` 看下一级。
+- 新增纯函数 `modules/breadcrumb/src/codeOutline.ts`：`indentWidth`（tab 记 4 列）、`isCodeBlockHeader`（行尾 `:` 或 `{` 作为块头）、`buildCodeOutline(lines)` 栈式扫描产出 `roots` 与每行祖先链 `chainAt`（空行沿用上一行链不断层）。
+- 面包屑模块新增 `codeBreadcrumb` 设置（默认开）与 `renderCodeBar`：读取 Monaco `getLinesContent()` 构建大纲，用 `getPosition()` 取当前行链；`ExternalCodeView` 的 `onDidChangeCursorPosition` → `contentEl` 派发 `lgp-code-cursor` 自定义事件 → 模块防抖重建；`jumpToCodeLine` 用 `setPosition` + `revealLineInCenter` 跳行且不抢焦点。
+- 关闭 `codeBreadcrumb` 设置或非代码文件时移除代码面包屑条；`pageInfo` 对代码文件取文件名 / abs 路径末段。
+
+**验收要点**
+
+- 桌面 CDP：第 6 行 `print(i)` → `file › def alpha(): › for i in range(3):`（active = 最深节点）；第 9 行 `def beta():` → `file › def beta():`；点 `def alpha` 跳回第 3 行；关闭 `codeBreadcrumb` 后 `.bcn-bar` 2→0、重开恢复。
+- `modules/breadcrumb` 12 个单测（`codeOutline.test.ts`）通过；`pnpm typecheck` 通过。
+
+**边界与已知取舍**
+
+- 块头判定仅认行尾 `:` / `{`，不把 `(` / `[` 当块头（避免多行调用误判层级）。
+- 面包屑跟随光标事件由 `ExternalCodeView` 派发，只在 `logseq-external-code` 视图生效。
+
+**代表性提交**：`70c7db4d`。
+
+### REQ-EDITOR-13 文件顶部提示栏与底部链接引用区默认关闭
+
+**需求**
+
+- **文件顶部提示栏**（`externalBanner`：文件名 / 库内库外标记 / 路径 / 同步状态 / 保存按钮）默认关闭（`DEFAULT_SETTINGS.externalBanner = false`）；设置项改名「显示文件顶部提示栏」，默认关闭但可手动开启；保存照常走自动保存，桌面 Ctrl+S、手机工具栏「保存」、⋮ 菜单仍可用。
+  - 老配置一次性迁移：旧版 `loadSettings` 回写过 `externalBanner: true`，无法区分旧默认值与用户显式开启；首启强制置 false 并落迁移标记 `externalBannerDefaultOffMigrated`；之后手动开关忠实保留。
+- **底部链接引用区**（`pageReferencesEnabled`：Linked / Unlinked references 整块）默认关闭（`DEFAULT_SETTINGS.pageReferencesEnabled = false`）；设置项描述改为默认关闭并提示侧栏命令入口；同样一次性迁移（`pageReferencesDefaultOffMigrated`）。
+- 渲染门控：`renderPageReferences` 在 `!currentPath` 或 `pageReferencesEnabled === false` 时整块不渲染；库外文件（`renderExternalBanner` 清空 refs host）与代码文件（`ExternalCodeView` 无引用区）本就不渲染。
+
+**验收要点**
+
+- 桌面 CDP：重载后 `externalBanner:false` + 标记、`pageReferencesEnabled:false` + 标记；打开笔记无 `.page-references`；手动开启恢复、关闭消失。
+- 真机 Android 15：打开代码文件，顶部工具栏与代码之间不再有提示栏；底部无 Linked / Unlinked 区。
+
+**边界与已知取舍**
+
+- 迁移只发生一次（标记落盘），之后用户可自由手动开关。
+- 底部引用区开关只管渲染；反链数据查询依赖索引内核（`sqliteIndexEnabled`，默认关闭）。
+
+**代表性提交**：`70c7db4d`。
+
+### REQ-DELIVERY-11 v0.2.26-mobile-git-save 发布
+
+**记录**
+
+- 提交 `70c7db4d`（17 文件 +1247/-28），annotated tag `v0.2.26-mobile-git-save`；推送 `origin main` 与 tag（直连需 `git -c http.sslBackend=openssl -c http.version=HTTP/1.1 ... push`）。
+- 移动端 manifest：`0.2.25-mobile-git-save` → `0.2.26-mobile-git-save`；桌面 `manifest.json` 保持 0.2.22 不动（移动端版本线独立递增）。
+- 产物：`dist-release/obsidian-my-obsidian-mobile-git-save-0.2.26-mobile-git-save.zip`（3 文件）+ `RELEASE_NOTES_MOBILE_0.2.26.md`；构建 `MOBILE_BUILD=git-save node esbuild.mjs production`。
+- GitHub prerelease `v0.2.26-mobile-git-save`，4 资产：zip + `main.js` / `manifest.json` / `styles.css`（供 BRAT）；Release notes 含 BRAT 三步 + 手动安装 + 移动端限制。
+- 回归：md-editor 1417 用例、breadcrumb 12 用例通过；真机与桌面 CDP 验证。
+
+**代表性提交/标签**：`70c7db4d`、`v0.2.26-mobile-git-save`。
+
+### REQ-DELIVERY-01（补充）调试规范：测试窗口停独立虚拟桌面、不切用户当前桌面
+
+**需求**
+
+- 修改调试 skill：测试 Obsidian 实例窗口应开在独立的虚拟桌面（`OBSIDIAN-DEBUG`），整个调试过程不切换用户当前虚拟桌面。
+- `win-bg-ui-debug` 的 `vdesk.py` 扩展 `list/create/move/park/remove`：`park <hwnd> --name X` 静默 `CreateDesktopW` + `MoveViewToDesktop`（内部 COM：ImmersiveShell → IServiceProvider → IVirtualDesktopManagerInternal，IID / 槽位按 Windows build 选：26100+ `{53F5CA0B-...}`、CreateDesktopW slot 11、RemoveDesktop slot 13、MoveViewToDesktop slot 4；`IApplicationViewCollection::GetViewsByZOrder` + `IApplicationView::GetThumbnailWindow` 用 hwnd 找 view）。不使用会切换桌面的 `goto`。
+- 项目 skill `obsidian-testvault-debug` 新增 `scripts/spawn-bg.mjs`：只杀命令行含 `logseq-e2e-obsidian-profile` 的测试实例（绝不动主库实例），CDP 9259 就绪后自动 `park` 窗口并校验 `on_current=false` / `user_current_unchanged=true`；`--kill` 收尾只清理测试实例。
+- 诊断结论（非需求）：测试库 `sqliteIndexEnabled=false`（默认）→ `daemonMode=false` → 索引内核不启动，`blockIndex` 为 null；反链只显示空标题。
+
+**验收要点**
+
+- 真机 / 桌面：`spawn-bg.mjs` 起实例 → 窗口在 `OBSIDIAN-DEBUG` 桌面、`on_current=false`，用户当前桌面未切换；`win_ui.py grab/shot/click/type` 在该窗口可用；主库 Obsidian 实例存活。
+- `--kill` 后测试实例退出、桌面保留；`vdesk.py remove <guid>` 可删。
+
+**代表性工具**：`vdesk.py`、`spawn-bg.mjs`。
+
+---
+
+## 41. 2026-11-24 属性浏览器打不开排障、标签即 tags 属性与 v0.2.17 发布会话（补记）
+
+> 本章补记 2026-11-24 上午的连续会话：先排障「虚拟文档树工具栏 → 文件属性浏览器打不开」，随后按用户口径落地「标签就是一种属性（属性名 `tags`，值自己填，树行显示，对接之前的标签）」，最后构建、双库部署、打 tag 发布 v0.2.17（并把工作区里既有的 HOME 保存历史两模式改动一并发布）。整理日期 2027-01-02。
+
+### REQ-FILEPROPS-01（补充）属性浏览器在右侧栏折叠时打不开（修复）
+
+**触发条件**
+
+- 点击虚拟文档树工具栏「更多 → 文件属性浏览器」（或 file-props 的 ribbon 图标、命令面板「打开文件属性浏览器」）后没有任何界面出现，用户观感为「打不开」。
+- 右侧栏处于折叠状态时必现；右侧栏展开时正常。
+
+**根因**
+
+- `FilePropsPlugin.openView()` 只做了 `getLeavesOfType(VIEW_TYPE_FILE_PROPS)[0] ?? getRightLeaf(false) ?? getLeaf(true)` 加 `leaf.setViewState({ type: VIEW_TYPE_FILE_PROPS, active: true })`。
+- 右侧栏折叠时 `setViewState` 只把视图挂进叶子、**不展开侧栏**：视图实际已创建（5 个筛选输入框 DOM 齐全、`getLeavesOfType` 能查到叶子），但叶子 `getBoundingClientRect()` 为 0×0，右分栏 class 含 `is-sidedock-collapsed`。
+- 顺带发现 `getRightLeaf(false)` 会复用当前格，顶掉用户右侧栏正在显示的标签（大纲/反链等）。
+
+**修复方式**
+
+- `setViewState` 之后补 `await workspace.revealLeaf(leaf)`（API 契约：叶子在 sidedock 里就展开它）；再按 `leaf.getRoot()` 的 `collapsed` 做一次 `toggle()` 兜底（实测该版本 `revealLeaf` 已足够展开，兜底分支未触发）。
+- `getRightLeaf(false)` → `getRightLeaf(true)`：已有本视图则复用，否则在右侧栏新开标签，不覆盖既有标签。
+- 工具栏 / ribbon / 命令面板三条入口共用 `openView()`，一处修复全部生效；2026-12-06 的 file-props 与 md-editor 生命周期解耦（见正文 REQ-FILEPROPS-01）没有改动这段打开逻辑。
+
+**验收要点**
+
+- 测试库 CDP（右侧栏折叠 + 右侧栏已有一个「大纲」标签）：点「更多 → 文件属性浏览器」→ 叶子 300×416 可见、`elementFromPoint` 命中叶子内、`rightSplit.collapsed=false`、右侧栏 2 个标签（大纲仍在）、5 个筛选框。
+- 再次打开复用同一叶子，不重复建叶。
+
+**代表性提交**：`7255fb499`（随 v0.2.17 发布）。
+
+### REQ-FILEPROPS-02 标签即 `tags` 属性（右键添加、树行徽标、标签筛选对接）
+
+**需求**
+
+- 标签统一按属性存（用户 2026-11-24 定调「标签也是一种属性，属性名 tags，属性值自己填的」）：属性键固定 `tags`，值 = 用户填写的标签名列表；解析接受逗号/顿号/分号/空白作分隔符，剥 `#` 前缀，去重保序；写入统一归一为 `, ` 连接；空列表 = 删除该行。权威数据落 `file_props` 表（`(path, key)` 唯一）。
+- 右键入口两处：虚拟文档树节点右键（库内挂载 / 库外挂载 / 远端挂载通用：顶层「添加标签…」+「标签…」子菜单）与 Obsidian 原生文件管理器 `TFile`/`TFolder` 右键「添加标签…」，读写同一行属性。
+- 录入弹窗 `TagsPromptModal`（`modules/file-props/src/tags.ts`）：标题「文件标签 / 文件夹标签」，提示「属性名固定为 tags，值就是标签名。路径：…」；上方已选 chips（点 × 移除）；中间「已有标签（点一下加入）」= 全库 `tags` 属性值汇总 ∪ 调用方补充的旧 TagDef 名；下方输入框（回车加入，逗号可一次多个，未回车直接点保存也会计入）；底部 清空 / 取消 / 保存。
+- 树行徽标：文件行、目录行行尾画 `#标签` 彩色 chip，最多 3 枚，超出显示 `+N`（悬停列出其余）；同名去重、属性优先；颜色取同名 `TagDef.color`，未登记按标签名散列到调色板（同名恒同色）。
+- 树行「标签…」子菜单改为属性驱动：列表 = 已登记 TagDef 名 ∪ 该节点当前标签名；勾选态 = `tags` 属性 ∪ 旧 `settings.fileTags` 映射（按名去重）；每次勾选/取消都把整行属性重写；库内挂载原先没有该子菜单，本次补齐（三类挂载同一套交互）。
+- 对接旧标签：旧 `settings.tags`（TagDef 调色板）与 `settings.fileTags`（abs → tagId）不迁移、不删除，作为**读侧兜底 + 配色表**；首次编辑某节点标签时先把旧映射落成属性再打开弹窗；写属性成功后清掉该路径旧映射（否则取消勾选会被旧数据顶回）。
+- 标签筛选面板：`refreshPropTags()` 时把属性里出现的新标签名自动登记为 TagDef（筛选 chips 与配色依赖这张表）；筛选判定 = 旧映射按 abs 命中 或 属性标签按名字命中任一激活标签（目录行始终保留）；空态提示改为指引「右键树行 →『添加标签…』」。
+- 路径主键与「文件属性…」同键：库内挂载用库内相对路径（`vaultJoinPath`），库外挂载用节点绝对路径，远端挂载用虚拟路径；比较时 `\` 归一为 `/`；因此原生文件菜单（`TFile.path`）与树行看到的是同一行数据。
+- 缓存与刷新：virtual-tree 插件实例持 `propTags: Map<归一化路径, 标签名[]>`（`features/propTags.ts` 的 `loadPropTags()` 以一次 `propsQuery({ key: 'tags', limit: 5000 })` 填充）；`refreshPropTags()` 单飞（重叠调用共用一次查询），在首屏 `onLayoutReady`、挂载面板 `onOpen`、标签筛选面板 `onOpen`、标签编辑完成后触发，随后 `redrawMountPanels()` 重绘。
+- 属性变更广播：file-props `refreshViews()` 额外派发窗口事件 `obsidian-my-obsidian:file-props-changed`；virtual-tree 监听后调用 `refreshPropTags()`——在属性浏览器 / 编辑弹窗 / 原生右键改了 `tags`，树行徽标不重开面板即更新。
+- file-props 模块未启用（`filePropsOf(app)` 为 null）时「添加标签…」入口不出现。
+
+**验收要点**
+
+- 测试库 CDP 全链路：库内文件右键出现「添加标签…」→ 弹窗 → 输入 `项目A, 项目B` → 保存后守护进程行 `"项目A, 项目B"`、该行两枚徽标 `#项目A` `#项目B`、TagDef 自动登记 `项目A`/`项目B`；标签筛选面板出现对应 chips，点选后 29 个文件行收敛为 1 个（27 个目录行保留作通路）。
+- 子菜单：库内行右键出现「标签…」子菜单（旧标签 `disk-test` 与新标签并列，`✓ 项目A`）；取消勾选 → 守护进程行删除、徽标消失、缓存移除。
+- 跨来源同步：外部直写 `propsSet(path,'tags','外部改动, 项目A')` 后调 `refreshViews()`，窗口事件命中 1 次，1.5s 内徽标自动变为 `#外部改动` `#项目A`。
+- 单标签 / 多标签（逗号、顿号、空白混合，`#` 前缀，重复名）、清空后删除行、旧 `fileTags` 首次编辑迁移均幂等；`pnpm typecheck` 与 virtual-tree 单测（28 文件 353 用例）通过。
+
+**边界**
+
+- 标签名里写不进逗号/空格（它们是分隔符）。
+- 文件改名不迁移 `file_props` 行（含 `tags`）→ 见 `TODO-PROP-RENAME`；标签会随旧路径留在库里。
+- 缓存是内存快照：daemon 不可用时为空表（树照常渲染，只是暂时没有属性徽标），等事件或重开面板再补。
+- 会话落地时 daemon 经 md-editor 的 daemonIndex 取用（`getDaemon()`，走 `propsSet/propsDelete/propsList/propsQuery`）；2026-12-06 起 file-props 改为 `ensureDaemon()` 惰性连接 MyKernel（`modules/file-props/src/kernel.ts`，见正文 REQ-FILEPROPS-01），标签读写随之走同一客户端。
+
+**代表性提交**：`37598248a`（随 v0.2.17 发布）。
+
+### REQ-LIFE-05 HOME 保存历史：列表 / 按文件夹两模式
+
+**需求**
+
+- HOME「保存历史」区块提供「列表」「按文件夹」两个常显模式按钮（当前模式高亮，与「库记录」同款交互），取代原先单按钮切换文案。
+- 列表模式只显示最近 10 个文件，超出追加一行「…还有 N 个文件（切到『按文件夹』查看全部）」；按文件夹模式把全部文件按目录路径逐级组织成目录树（目录行可收起，收起状态按完整目录路径记键），目录行加粗显示、层级用行内左内边距表达。
+- 文件可能 215+：列表区保持独立滚动，不把 HOME 拉成无限长；点击文件行仍进入对应文件的历史。
+
+**验收要点**
+
+- 215+ 文件实测：列表模式只渲染 10 行 + 余量提示；切到「按文件夹」显示完整目录树，收起/展开互不影响；两种模式切换后当前态按钮高亮正确。
+
+**代表性提交**：`fbbd257f1`（随 v0.2.17 发布）。
+
+### REQ-DELIVERY-12 v0.2.17 发布记录
+
+- 版本 `0.2.16` → `0.2.17`（只改 `manifest.json`）；`node scripts/build-parallel.mjs` 通过（tsc 9.2s 0 错、esbuild 9.5s，仅既有 40 条警告）。
+- `main.js` + `manifest.json` + `styles.css` 部署主库 `E:\HOME\BaiduSyncdisk` 与测试库 `E:\HOME\Local\logseq-e2e-vault`；两库 `main.js` md5 一致（`2d7add15610dbc16328c67549214d97d`），部署 manifest 版本 0.2.17。
+- 提交链：`fbbd257f1`（life 保存历史两模式，用户既有工作区改动随发布）→ `7255fb499`（属性浏览器打开修复）→ `37598248a`（标签即 tags 属性）→ `456c9ad6a`（`chore: 发布 v0.2.17`，只改 manifest）；annotated tag `v0.2.17` 推送 `origin`，`main` 推送 `7bbc4c83..456c9ad6`（走代理 `http://127.0.0.1:7897` + `http.sslBackend=openssl`）。
+- 只打 tag 不创建 GitHub Release（仓内唯一 Release 仍是 `v0.2.13-mobile` 预发布）；移动端版本线未跟随本次发布。发布时主库 Obsidian 实例未运行，下次启动即加载 0.2.17。
+
+---
+
+## 42. 文档维护规则
 
 1. 新增用户可见功能时，在对应需求编号下补充“需求描述”和“验收要点”，并在变更记录表追加提交。
 2. 修复用户明确反馈的问题时，记录触发条件、根因、修复方式、验证方式和代表性提交，避免后续回退。
