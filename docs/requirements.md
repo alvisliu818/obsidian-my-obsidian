@@ -1,11 +1,11 @@
 # obsidian-my-obsidian 需求文档
 
 > **适用仓库**：`E:\HOME\Code\obsidian\obsidian-my-obsidian`
-> **文档基线**：`0ed8f4423`（`docs: update requirements from session history`，2026-12-28）
+> **文档基线**：`8aa2cb8d6`（2027-01-02 文档提交）；本次增补见第 17 章末与第 20 章
 > **记录日期**：2027-01-02
-> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）
+> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）；2026-11-30 面包屑/查找条与 EasySync 设置页布局会话（见第 17 章末补记）；2026-11-24 会话历史对话（见第 20 章增补）
 > **状态**：持续维护。本仓库此前没有独立需求文档，本文件依据历史对话和仓库现状首次建立；后续功能、修复、验收口径和架构决策应同步更新。
-> **本轮增补**：2027-01-02，根据 2026-11-22 至 2026-11-23 会话历史对话补记第 19 章（sync-embeds 并入、启动期稳定性、EasySync V2/V3 同步协议迁移与侧栏图标回执）、需求总览条目、遗留待办与变更记录；第 20 章维护规则保持不变。此前 2026-12-28 一轮已补充第 17、18 章及既有章节细节。
+> **本轮增补**：2027-01-02，根据 2026-11-22 至 2026-11-23 会话历史对话补记第 19 章（sync-embeds 并入、启动期稳定性、EasySync V2/V3 同步协议迁移与侧栏图标回执）；同轮据 2026-11-30 会话补记原生视图吸顶面包屑与查找条、EasySync「库外同步根」整块布局（第 17 章末），并扩充 REQ-UI-02 / REQ-SYNC-03 与变更记录；并据 2026-11-24 会话新增第 20 章（Omnisearch 图片 AI 索引 sidecar 与搜索反查、HOME 大日历日期切换与文件变化、音频录制更新说明默认关闭、pnpm 工程基线与 npm 遗留清理、v0.2.19 发布）。文档维护规则顺延为第 21 章。此前 2026-12-28 一轮已补充第 17、18 章及既有章节细节。
 
 ---
 
@@ -48,11 +48,11 @@
 | REQ-HIST-01 | Git 历史 | 文件/文件夹 Git 历史、提交文件选择、补丁查看、VS Code 差异比较 |
 | REQ-HIST-02 | Save Control | 自动保存、写盘版本、快照历史、批量删除、恢复、比较和 VS Code diff |
 | REQ-UI-01 | 状态栏 | 状态栏提示统一向上弹出，方向和箭头正确，不遮挡、不重复堆叠 |
-| REQ-UI-02 | 面包屑 | 面包屑字体和图标紧凑，长标题省略号，悬浮层不超大，长路径可横向滚动 |
+| REQ-UI-02 | 面包屑 | 面包屑字体和图标紧凑，长标题省略号，悬浮层不超大，长路径可横向滚动；吸顶面包屑不被原生查找条遮挡 |
 | REQ-UI-03 | 弹窗与提示 | 弹窗宽度适配、内容不被裁切；虚拟树提示优先使用自绘卡片 |
 | REQ-SYNC-01 | 局域网同步 | 设备发现、热点自动切换、实时同步、暂停恢复、进度、冲突和回收站 |
 | REQ-SYNC-02 | 局域网传输 | 大文件和移动端二进制分块传输、暂存、哈希缓存、文件/文件夹发送 |
-| REQ-SYNC-03 | 云盘与对象存储 | EasySync OneDrive、Sync Engine、S3/R2/MinIO/WebDAV/GDrive/Dropbox 等能力共存 |
+| REQ-SYNC-03 | 云盘与对象存储 | EasySync OneDrive、Sync Engine、S3/R2/MinIO/WebDAV/GDrive/Dropbox 等能力共存；库外同步根总开关/范围/移动端映射与设置页整块布局 |
 | REQ-SYNC-04 | EasySync 协议迁移 | V2/V3 世代协议：迁移审阅只用 v3 加入，v2 仅作前驱字节证据；v2 scope 过期不再阻塞、不再清审阅 |
 | REQ-SYNC-05 | EasySync 计划审阅 | 重新暂存的 V2 激活审阅必定弹「同步计划已更新」，不被「计划未变」去重吞掉 |
 | REQ-TINE-01 | Tine 嵌入 | Tine 大纲编辑器、Kernel RPC、块链接、页面属性 YAML、资源路径、标签图标和后退历史 |
@@ -60,6 +60,7 @@
 | REQ-INDEX-01 | 统一索引 | Rust 常驻 Kernel、HTTP RPC/SSE、SQLite FTS/Dataview/ext、惰性队列、索引面板和右键重建 |
 | REQ-INDEX-02 | 索引边界 | 统一索引进 Rust Kernel 后的覆盖范围、渲染端/移动端回落与辅助索引缓存边界 |
 | REQ-SEARCH-01 | 搜索与查询 | 统一搜索、Omnisearch、Dataview、SQL/属性查询和索引结果融合 |
+| REQ-SEARCH-02 | 图片 AI 索引 | 索引 sidecar 与图片同目录、`{名}_{扩展名}_index.json`、按索引内容反查图片、旧命名迁移与统一索引桥修复 |
 | REQ-EDITOR-01 | 编辑器 | Monaco 代码视图、代码链接、外部代码打开、滚动条样式和编辑器扩展 |
 | REQ-MSG-01 | 消息与诊断 | 消息中心、运行状态栏、运行面板、更新检查失败降噪和错误诊断 |
 | REQ-ARCH-01 | 架构边界 | 明确 Obsidian 与思源架构差异，不把“复刻 UI”误判为“复刻内核” |
@@ -76,9 +77,11 @@
 | REQ-UI-05 | 侧栏滚动 | 点击侧栏图标冻结滚动、Ribbon 跟随鼠标滚动全局开关、菜单跟随鼠标滚动 |
 | REQ-UI-06 | 侧栏图标 | EasySync 云图标点击回执（面板已开时描边脉冲），冷启动点击不丢失 |
 | REQ-LIFE-01 | Life | 习惯系统、全日历、记账、倒数日、世界时钟、任务收件箱、库记录拆分 |
+| REQ-LIFE-02 | HOME 大日历 | 日期可点击切换、月导航、按日展示新增/修改文件与显示开关 |
 | REQ-EDITOR-02 | 原生编辑器增强 | 引述块渲染（表格/标题/代码块/折叠）、Live Preview 代码块折叠、collapsed:: 懒折叠、大纲代码块紧凑与缩进 |
 | REQ-EDITOR-03 | CSS 片段与 MyST | CSS 片段右键编辑、MyST 渲染、drawio 原生嵌入路由 |
 | REQ-MSG-02 | 消息与任务提醒 | Obsidian 消息中心、任务提醒双通道、红点与提醒修复 |
+| REQ-MSG-03 | 更新提示 | 音频录制 What's new 弹窗默认关闭，保留手动命令与版本记账 |
 | REQ-OPS-01 | 运维与维护中心 | 诊断、库巡检、版本冲突、待处理、回收站、安全模式、更新保险、保养、设备对齐、看门狗 |
 | REQ-MAINT-01 | 重复文件 | 重复扫描、体积/文件夹/正则筛选、按文件夹折叠、硬链接与性能 |
 | REQ-SHELL-01 | Shell Commands | 脚本命令菜单、扩展名过滤、CMD 输出 GBK 解码、docx 内嵌提取脚本 |
@@ -91,6 +94,8 @@
 | REQ-FILEPROPS-01 | 文件属性 | 文件属性浏览器与 md-editor 生命周期解耦，按需连接索引内核 |
 | REQ-DESIGN-01 | 设计范式 | AutoHideChrome 顶部栏自动收起共享范式与 Abstract Folder 接入 |
 | REQ-DELIVERY-04 | 会话交付约定 | 每次写完代码自动验证、部署主库、提交推送；主库/测试库哈希一致 |
+| REQ-DELIVERY-05 | 发布记录 | v0.2.19 构建、双库部署、annotated tag 推送；只打 tag 不创建 GitHub Release |
+| REQ-BUILD-01 | 工程基线 | 统一 pnpm、移除根 npm 锁文件/空 `.npmrc`、构建与部署命令改 pnpm |
 
 ---
 
@@ -259,6 +264,7 @@
 - 面包屑悬浮的同级文件夹/路径浮层应限制最大宽度和最大高度，超长路径可省略或滚动，不能撑出屏幕。
 - Tine 编辑器顶部面包屑当前块名称过长时显示省略号，不能把右侧操作按钮挤出视口。
 - 原生长标题面包屑支持横向滚动或平移，保证末尾路径可到达；吸顶布局不得遮挡编辑器内容。
+- 原生 Markdown 视图（source / reading）中，Ctrl+F 打开的页内查找条不得遮挡吸顶面包屑；查找条是宿主 `prepend` 到当前模式容器的流内元素，不是绝对定位浮层。`.view-content` 改为纵向 flex，面包屑占自然高度、编辑器 `flex:1 1 auto` 且 `min-height:0`，外层不再产生可滚动溢出，查找条始终排在面包屑下方。
 - 面包屑中的文件、标题、块层级链接应保持可点击；修饰键点击时遵循既有打开方式约定。
 
 **代表性提交**：`5723c0e5b`、`b38f1048b`、`2ca6f9163`。
@@ -326,6 +332,9 @@
 
 - EasySync 继续提供 OneDrive 双向同步、冲突保护、移动端支持、暂停/继续、配额展示、范围配置和设置/插件同步。
 - EasySync 支持库外文件与子目录范围；加入同步时需处理祖先排除、黑名单、白名单和大文件例外。
+- EasySync「库外同步根」提供总开关；关闭后所有根暂停参与扫描与计划、云端文件保留。每个根可把同步范围收窄到根内指定文件/子目录，空范围=整根，未选中的云端文件保留。
+- 移动端不扫描设备绝对路径；可把云端 `_external/...` 映射到库内文件夹（默认 `external`）参与双向同步，映射关闭时零动作且不删云端。
+- 设置页「库外同步根」是整块设置行：必须纵向全宽、内容左对齐，分组标题与行标题不重复；不得沿用宿主两栏 `.setting-item`（控件列会把 `.setting-item-info` 压成 0 宽，长说明折成隐形高列，整块贴右）。
 - Sync Engine 提供 S3、R2、MinIO、WebDAV、Google Drive、Dropbox 等兼容后端，支持端到端加密、智能合并、实时/定时同步和冲突处理。
 - 不同同步引擎之间不得同时写入同一文件而不做冲突检测；同步基线、运行历史和临时文件按 Vault 隔离。
 
@@ -379,7 +388,7 @@
 - **仍在内核外的辅助索引/缓存**：
   - Dataview 在桌面内核不可达或移动端环境回落到上游 worker 解析 + IndexedDB 缓存；
   - Omnisearch 在关闭 daemon 的兼容模式构建本地 MiniSearch + Dexie/IndexedDB；统一模式下 daemon 不在时不会悄悄重建本地索引；
-  - AI 图片分析仍使用图片旁 `*_index.json` sidecar，由渲染端 `getAllIndexEntries()` 读取并参与搜索；
+  - AI 图片分析仍使用图片旁 `{name}_{ext}_index.json` sidecar（旧 `*.ai-index.json` 只读兼容），由渲染端 `getAllIndexEntries()` 读取并参与搜索；
   - Text Extractor 的 `.text-extractor.json` 文件级提取缓存尚未进内核；
   - Frontmatter Markdown Links 等模块仍有自己的文件链接缓存；
   - Easy Sync 同步状态、external-rename inode 映射、分词 WASM 缓存、Excalidraw 图片缓存等属于模块运行态/资源缓存，不是内容索引。
@@ -608,7 +617,12 @@
 | 2026-12-01 | `9bac98315`、`552404548`、`ad5da92f6`、`df6e9456b`、`4978a26e6` | 自绘标题栏：最大化拖动还原、右键按住空白区拖窗、原生 PowerShell 窗口操作（撤销标签标题拖窗）；虚拟树新建文件聚焦；收编 drawio-editor |
 | 2026-12-01 | `06eb18cf6`、`1394a8bcb`、`6080937c0`、`94aaceee0`、`a12069cd4`、`c57165f5a`、`41d299a31` | 收编 current-view / FleurDict；新标签页完善与 HOME/未引用面板全宽、图标复用、网页搜索及纯图标按钮 |
 | 2026-12-01 | `bdce8cff8`、`29d69406b`、`abe5cc087`、`c056b2a7d` | 模块设置页每次进入重建；按文件夹存放附件规则、优先级（文件夹规则最高）与相对附件链接 |
+| 2026-11-30 | `09d0f1e6`、`a9e003d3` | 原生视图查找条不再遮挡吸顶面包屑；EasySync「库外同步根」设置页改为纵向全宽布局，消除左侧/下方大片空白 |
 | 2026-11-30 | `59f465087`、`3e32b7c0a`、`8af91dc7e`、`6f302ce21` | 收编 find-unlinked-files v1.11.0：未引用文件标签页面板、库内重叠挂载接入、库外扫描与整树链接索引 |
+| 2026-11-24 | `363a1b4e`、`bccaabec`、`a2a231e8` | Omnisearch 图片 AI 索引 sidecar 改为同目录 `{名}_{扩展名}_index.json`；搜索命中索引内容时展示/打开图片；统一索引桥按 `md-editor` 取 daemon（旧 `logseq` 回退） |
+| 2026-11-24 | `245a015d` | HOME 大日历支持点日期切换、月导航与按日新增/修改文件列表，并提供「显示新增/修改文件」开关 |
+| 2026-11-24 | `a2dd9247` | 音频录制 What's new 更新说明弹窗默认关闭，保留「Show what's new」手动命令与版本记账 |
+| 2026-11-24 | `33a1d756`、`bfb5a6ca`、`74ce7e25` | 统一 pnpm 工程基线：移除根 `package-lock.json` 与空 `.npmrc`，README/部署提示改 pnpm；发布 v0.2.19（构建、双库部署、tag 推送） |
 | 2026-11-23 | `1ef90a9b` | sync-embeds 并入后的嵌入可用性修复（围栏内嵌入语法保留、源笔记走原生 Markdown 视图、独立版回落 `openFile`）；启动期延迟视图超时不阻塞、占位叶跳过 Obsidian 延迟视图；srcdoc 相关防御性改动按用户要求回滚（标签 `backup/srcdoc-cleanup-20261123`） |
 | 2026-11-22 | `a3fb2c30`、`d561c01d` | sync-embeds 收入 `modules/sync-embeds`：补 `type: commonjs` 修复加载失败；`activeLeaf` 补丁兼容 data 描述符 |
 | 2026-11-22 | `a012581ae`、`6387063c0`、`d90d87587` | EasySync：侧栏云图标点击回执、V2 审阅弹框去重修复、迁移审阅改用 v3 加入（v2 scope 过期不再死循环） |
@@ -963,7 +977,44 @@
 
 - 每次写完代码后自动完成类型检查、相关单测、构建、测试库/隐藏桌面验证、主库部署、commit + push，不再逐次询问（用户 2026-12-04 明确要求）。
 - 测试统一在独立测试库 `E:\HOME\Local\logseq-e2e-vault` 和隐藏 Win32 桌面（`OBSIDIAN-NOFLASH-TEST` 等）进行，不切换用户当前虚拟桌面；隐藏实例只通过 CDP 验证/截帧；收尾只清理测试实例与临时 fixture。
+- 用户明确「部署推送、不发布」时，只做构建、部署、commit、push；不打 tag、不创建 GitHub Release，版本发布需单独确认。
 - 已知边界：OnlyOffice 与 Office Suite 各保留一套只读规则，尚未共享宿主级规则；`attachment-manager` 旧三插件配置未自动迁移；`editing-toolbar` 在 md-editor 块编辑器中不可用；`blue-topaz` 最初只收编 `theme.css`/manifest，后续提交 `5459200ae` 补充可选 CSS snippets；Sync Engine GDrive 运行时模块因 OAuth 凭据不入库；Obsidian 本体更新无前置钩子（由启动基线兜底）。
+
+### REQ-UI-02（补充）原生视图吸顶面包屑与页内查找条（2026-11-30）
+
+**需求**
+
+- 原生 Markdown 视图（source / reading）中，Ctrl+F 打开的页内查找条不得遮住吸顶面包屑；面包屑也不得为查找条预留右侧内边距。
+- 页内查找条由宿主 `prepend` 到当前模式容器（`.markdown-source-view` / `.markdown-reading-view`），是流内元素，不是绝对定位浮层。
+- 根因：原生 `.view-content` 非 flex，面包屑的 29px 高 + 6px margin 让内部 `height:100%` 编辑器产生 35px 可滚动溢出；查找输入聚焦时外层被滚下，sticky 面包屑被查找条覆盖。
+- 修法：`.view-content:has(> .bcn-bar.bcn-sticky):has(> .markdown-source-view, > .markdown-reading-view)` 改 `display:flex; flex-direction:column; overflow:hidden`，编辑器子项 `flex:1 1 auto; min-height:0`；规则同步写入 `modules/breadcrumb/styles.css` 与根 `styles.css`。
+- 旧规则 `.view-content:has(.document-search-container) > .bcn-bar { padding-right: min(340px, 50%) }` 只处理横向、无法解决纵向覆盖，已删除。
+
+**验收要点**
+
+- 测试库 source / preview / md-editor 三种视图：`viewContent.scrollHeight === clientHeight`，强行 `scrollTop` 仍为 0。
+- 打开查找条后 bcn 与 search 的 `getBoundingClientRect` 不重叠，`elementFromPoint` 命中面包屑项。
+- `sticky=false` 时不套用 flex（保持原布局）。
+
+**代表性提交**：`09d0f1e6`。
+
+### REQ-SYNC-03（补充）EasySync「库外同步根」设置页整块布局（2026-11-30）
+
+**需求**
+
+- 「同步范围」页的「库外同步根」区块（总开关 + 根列表 + 每根范围 + 添加表单）必须纵向全宽、内容左对齐，不出现左侧或下方大片空白。
+- 分组标题「库外同步根」只显示一次；行标题由 CSS 隐藏，避免与分组标题重复。
+- 嵌套行与块说明同轴，不再额外缩进；行距收一档；添加表单铺满整行、两个路径输入框等分剩余宽度、添加按钮贴右。
+- 不得沿用宿主默认的两栏 `.setting-item`：控件列按内容撑宽会把 `.setting-item-info` 压成 0 宽（1.15.1 实测 0×759px），长说明逐字折行成隐形高列；控件列 `text-align:end` 还会把整块推到右侧。
+- 实现：`setting.setClass("easy-sync-external-roots-setting")` + 根 `styles.css` 的 `.easy-sync-external-roots-setting` / `.easy-sync-external-roots` 规则；嵌套行内边距选择器需与宿主 `.setting-group .setting-item:not(.setting-item-heading)` 同强度（0,3,0）。
+
+**验收要点**
+
+- 设置页「同步范围 → 库外同步根」整块行高由 799px 降到约 225px（1.15.1 实测），页面 scrollHeight 由 2092 降到 1519。
+- 左对齐无空白，标题只出现一次，输入框随宽度伸缩。
+- 桌面与移动端均不出现横向溢出或内容被裁切。
+
+**代表性提交**：`a9e003d3`。
 
 ---
 
@@ -1000,7 +1051,7 @@
 ### REQ-INDEX-01/02（补充）索引全量进内核的范围与边界
 
 - 统一索引已由 `tine-kernel.exe --index --http` 独占，`MyKernel.cjs` 已删除；Dataview `dv_pages`、`file_props`、ext 域与 Tine `WholeGraph`/`PageHost` 均在同一 Rust 内核进程内。
-- 仍在内核外的为兼容回落与辅助缓存：Dataview worker/IndexedDB、Omnisearch 非统一模式 MiniSearch/Dexie、AI 图片分析 `*_index.json`、Text Extractor `.text-extractor.json`、Frontmatter Markdown Links 缓存及同步/UI 状态缓存。
+- 仍在内核外的为兼容回落与辅助缓存：Dataview worker/IndexedDB、Omnisearch 非统一模式 MiniSearch/Dexie、AI 图片分析 `{name}_{ext}_index.json`（旧 `*.ai-index.json` 兼容）、Text Extractor `.text-extractor.json`、Frontmatter Markdown Links 缓存及同步/UI 状态缓存。
 - 全部内容索引进内核在桌面端可行，但移动端 Obsidian 社区插件不能加载原生内核；执行策略见 `TODO-INDEX-MIGRATE` / `TODO-MOBILE-KERNEL`，未拍板前不实施。
 
 ### REQ-ARCH-02 移动端内核形态与能力边界
@@ -1101,7 +1152,98 @@
 
 ---
 
-## 20. 文档维护规则
+## 20. 2026-11-24 会话需求与交付增补
+
+> 本章补记 2026-11-24 会话（2027-01-02 整理）：Omnisearch 图片 AI 索引 sidecar 与搜索反查、HOME 大日历日期切换与文件变化、音频录制更新说明弹窗默认关闭、pnpm 工程基线与 npm 遗留清理，以及 v0.2.19 发布。Omnisearch 改造在真实测试库 `E:\HOME\Local\logseq-e2e-vault` 通过独立 CDP 实例验证；测试设置与 fixture 在收尾时恢复/删除。
+
+### REQ-SEARCH-02 图片 AI 索引 Sidecar 与搜索反查
+
+**需求**
+
+- AI 图片索引文件与图片同目录，文件名固定为 `{图片名}_{扩展名}_index.json`；例如 `test.png` → `test_png_index.json`。新写入不再使用 `test.png.ai-index.json`。
+- 旧命名 `*.ai-index.json` 保持只读兼容；插件加载后在后台迁移为新命名，写回新索引时删除同图旧文件，避免同一图片出现两份索引。
+- 搜索时从索引文件名还原图片路径并校验文件存在；命中的结果项是图片文件本身（缩略图/图片路径），点击打开图片，不把索引 JSON 当作独立结果展示。
+- Omnisearch 统一索引模式（`useIndexDaemon`）下，图片索引内容作为独立搜索域参与匹配：按索引 `text` 关键词命中，结果路径映射为图片；索引文件本身从文件名/内容/ext 域结果中排除。
+- 修复统一索引桥的 daemon 查找：模块键优先 `md-editor`、回退旧 `logseq`；此前只查 `logseq`，统一模式取不到 daemon，会落到空本地索引。
+- AI Image Analyzer 自身的关键词搜索复用同一份 `getAllIndexEntries()`，索引文件位置即图片位置。
+
+**验收要点**
+
+- 测试库创建 `quantum-banana.png` 与旧命名 `quantum-banana.png.ai-index.json`，插件加载后自动生成 `quantum-banana_png_index.json`，旧文件消失。
+- Omnisearch「Vault search」输入索引中的唯一关键词，仅返回图片结果（`ai-index-e2e/quantum-banana.png`），缩略图显示，结果中不出现 `_index.json`；点击后活动文件为图片。
+- 旧索引 1539 个文件的迁移映射只读校验：全部可映射、图片均存在、无重名冲突。
+- 统一索引桥在 daemon 就绪时走统一路径；daemon 不可用时回退原有本地索引逻辑。
+
+**边界**
+
+- 统一索引模式下只有存在 sidecar 的图片才有 AI 内容可搜；没有索引的图片不会在查询时自动调用 AI 分析。
+- 代表性提交：`363a1b4e`、`bccaabec`、`a2a231e8`；随 `74ce7e25` 发布 v0.2.19。
+
+### REQ-LIFE-02 HOME 大日历日期切换与文件变化
+
+**需求**
+
+- HOME「大日历」区块的日期格可点击；点击后切换选中日期并重绘当日明细，选中格高亮；点击前后月填充格时连同月份一起切换。
+- 增加月份导航「‹ / yyyy 年 m 月 / › / 今天」；切月时保持选中日的“几号”，超出当月天数收敛到月末。
+- 当日明细展示任务/计划（含已完成，已完成带 ✓ 与划线）和文件变化；文件变化来自 Life 库记录：历史日期聚合当天记录，今天使用当前库与启动日基线（`dayBaseline`）的实时 diff。
+- 同一天内既新增又修改的文件只按「新增」展示；新增/修改各自去重并按路径排序。
+- 设置页「HOME 大日历」提供「显示新增文件」「显示修改文件」两个开关，默认开启；修改后立即刷新 HOME。关闭后对应列表（含空态提示）不渲染。
+- 文件条目可点击：新增打开文件；修改复用库记录的修改装订/对比逻辑，并保留「对比」按钮。
+
+**验收要点**
+
+- 测试库点击 `2026-11-20`：明细标题切到该日，选中格 1 个；显示测试任务、已完成任务、计划，以及「新增(1) test/_selb-smoke.md」「修改(1) test/_tableops-smoke.md」。
+- 切到 10 月再切回：月份与选中日（20 号）正确恢复。
+- 关闭「显示新增文件」后只剩修改项；两个开关都关后「文件变化」整块隐藏。
+- 测试数据在验证后恢复，fixture 与探针脚本不进入交付。
+
+**边界**
+
+- 历史文件变化依赖库记录的存在与记录频率，受记录序列上限 200 条约束；删除文件不在当前展示范围。
+- 今天实时 diff 依赖启动日基线，无基线时回落当天记录。
+- 代表性提交：`245a015d`。
+
+### REQ-MSG-03 音频录制更新说明默认关闭
+
+**需求**
+
+- Advanced Audio Recorder 的「What's new」更新说明弹窗默认不自动弹出（`showReleaseNotes` 默认 `false`）。
+- 已有库配置中的 `showReleaseNotes` 置为 `false`；升级后不再因 `lastReleaseNotesVersion` 落后而弹窗。
+- 保留命令面板「Show what's new」手动查看全部更新说明；版本记账字段继续更新，避免用户以后打开开关时一次性看到历史全部版本。
+- 设置页「Release notes」描述改为“默认关闭，可手动命令查看”。
+
+**验收要点**
+
+- `pnpm run typecheck` 通过；audio-recorder `Settings` 单测通过，新增“默认安静”集成用例；整体 Jest 7370 个用例通过（14 个套件因既有 ESM/`expect-type` 环境问题无法加载，与本改动无关）。
+- 主库与测试库 `showReleaseNotes` 均为 `false`；重载插件后不再出现 What's new 弹窗。
+
+**代表性提交**：`a2dd9247`。
+
+### REQ-BUILD-01 pnpm 工程基线与 npm 遗留清理
+
+**需求**
+
+- 工程统一使用 pnpm（`packageManager: pnpm@12.6.0`，依赖以 `pnpm-lock.yaml` 为准）。
+- 移除根目录 npm 遗留：`package-lock.json` 与空 `.npmrc`；不删除各模块目录下上游自带的 `.npmrc` 和嵌套 `package-lock.json`（单独开发/上游构建仍可能需要）。
+- README 构建命令、`scripts/deploy.mjs` 缺少产物提示统一改为 pnpm；类型检查使用 `pnpm run typecheck`。
+
+**验收要点**
+
+- 删除根 npm 遗留文件后 `pnpm run typecheck` 通过；根目录无 npm CI/脚本依赖被删除文件。
+- 模块级 npm 配置保留，根 pnpm 构建不受影响。
+
+**代表性提交**：`33a1d756`、`bfb5a6ca`。
+
+### REQ-DELIVERY-05 v0.2.19 发布记录
+
+- 版本 `0.2.18` → `0.2.19`；`pnpm run build` 通过（tsc 9.1s、esbuild 14.9s，仅既有警告）。
+- `main.js` + `manifest.json` 部署到主库 `E:\HOME\BaiduSyncdisk` 与测试库 `E:\HOME\Local\logseq-e2e-vault`。
+- 提交 `74ce7e25`，annotated tag `v0.2.19` 推送 `origin`；`main` 推送 `4a308a09..74ce7e25`。
+- 该轮只打 tag，未创建 GitHub Release；后续 HOME 大日历与音频默认关闭改动已部署但未单独升版本（`245a015d`、`a2dd9247`）。
+
+---
+
+## 21. 文档维护规则
 
 1. 新增用户可见功能时，在对应需求编号下补充“需求描述”和“验收要点”，并在变更记录表追加提交。
 2. 修复用户明确反馈的问题时，记录触发条件、根因、修复方式、验证方式和代表性提交，避免后续回退。
