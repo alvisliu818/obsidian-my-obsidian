@@ -3,9 +3,9 @@
 > **适用仓库**：`E:\HOME\Code\obsidian\obsidian-my-obsidian`
 > **文档基线**：`949f73015`（2027-01-02 文档提交）；本次增补见第 24–27 章
 > **记录日期**：2027-01-02
-> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）；2026-11-30 面包屑/查找条与 EasySync 设置页布局会话（见第 17 章末补记）；2026-11-24 会话历史对话（见第 20 章增补）；2026-10-29 会话历史对话（见第 6、10 章补记与第 16 章变更记录）；2026-11-27 会话历史对话（见第 21 章补记）；2026-10-21 会话历史对话（见第 22 章补记：ARDH 收编与 Yarn PnP 工程迁移）；2026-10-18 会话历史对话（见第 23 章补记：混合编辑器注释区六项改造与库内外入口合流）；2026-12-10 会话历史对话（见第 24 章补记：Tine 页面属性 Obsidian 格式的设置开关、落盘格式与 Rust 内核/桌面端读写）；2026-11-23 插件社区/全局代理/设置复制/移动端包会话（见第 25 章补记）；2026-11-29 会话历史对话（正文补充 REQ-SYNC-06、REQ-VTREE-02 与第 16 章变更记录：EasySync 大文件例外、范围白名单例外与虚拟树右键同步到 OneDrive）；2026-11-30 至 2026-12-01 会话历史对话（见第 26 章补记：find-unlinked-files 并入、文件视图活动文件、库记录时间与基线、块索引链接语法与 Canvas）；2026-11-25 会话历史对话（见第 27 章补记：浏览器崩溃修复、虚拟树/编辑器修复与发布会话）
+> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）；2026-11-30 面包屑/查找条与 EasySync 设置页布局会话（见第 17 章末补记）；2026-11-24 会话历史对话（见第 20 章增补）；2026-10-29 会话历史对话（见第 6、10 章补记与第 16 章变更记录）；2026-11-27 会话历史对话（见第 21 章补记）；2026-10-21 会话历史对话（见第 22 章补记：ARDH 收编与 Yarn PnP 工程迁移）；2026-10-18 会话历史对话（见第 23 章补记：混合编辑器注释区六项改造与库内外入口合流）；2026-12-10 会话历史对话（见第 24 章补记：Tine 页面属性 Obsidian 格式的设置开关、落盘格式与 Rust 内核/桌面端读写）；2026-11-23 插件社区/全局代理/设置复制/移动端包会话（见第 25 章补记）；2026-11-29 会话历史对话（正文补充 REQ-SYNC-06、REQ-VTREE-02 与第 16 章变更记录：EasySync 大文件例外、范围白名单例外与虚拟树右键同步到 OneDrive）；2026-11-30 至 2026-12-01 会话历史对话（见第 26 章补记：find-unlinked-files 并入、文件视图活动文件、库记录时间与基线、块索引链接语法与 Canvas）；2026-11-25 会话历史对话（见第 27 章补记：浏览器崩溃修复、虚拟树/编辑器修复与发布会话）；2026-12-17 会话历史对话（见第 18 章 REQ-TINE-01（补充）：Tine fork 外迁到 `E:\HOME\Code\tine` 与插件构建产物边界）
 > **状态**：持续维护。本仓库此前没有独立需求文档，本文件依据历史对话和仓库现状首次建立；后续功能、修复、验收口径和架构决策应同步更新。
-> **本轮增补**：2027-01-02 第三轮，根据 2026-11-27 会话补记第 21 章：虚拟文档树「回收站位置」可配置并对库内删除生效、插件镜像命名与索引直接落位、旧 `.vt` 布局迁移；右键菜单不追光标、滚轮滚动、隐藏滚动条（后于 2026-12-03 提升为宿主「菜单跟随鼠标滚动」，默认关闭即该行为）。同步补充需求总览、变更记录与遗留风险，文档维护规则顺延为第 22 章。此前同轮已补记第 19、20 章，2026-12-28 一轮已补充第 17、18 章及既有章节细节。本轮（第四轮）据 2026-10-21 会话历史对话补记第 22 章：收编 Advanced Rename and Delete Handler v2.3.0 打通 Custom Attachment Location 依赖门禁（ModuleDescriptor manifest 覆盖机制）、上游 git 历史嫁接、Yarn 4 Plug'n'Play 工程迁移（该基线已于 2026-11-24 被 pnpm 取代，历史边界保留）；同步新增 REQ-BUILD-02、补充 REQ-BUILD-01、第 12 章矩阵与第 16 章变更记录，文档维护规则顺延为第 23 章。本轮（第五轮）据 2026-10-29 会话历史对话补记 REQ-UI-02（面包屑下一级 `›` 合一、`hoverDelayMs` 悬浮延时设置）与 REQ-EDITOR-01（代码视图右缘空白带定案——`.view-content` 12px 内边距归零、概览标尺三连关、`monaco.css` 滑块圆角细条、头部「切换为混合模式」按钮移除）及第 16 章变更记录（`69d847ccb`、`393edc601`）。本轮（第六轮）据 2026-10-18 会话历史对话新增第 23 章补记：REQ-EDITOR-01（补充）混合代码编辑器注释区六项体验改造（`d0143533`）与库内外代码文件入口合流（`e9340622`）；同步 REQ-EDITOR-01 正文补混合模式默认行为一句、第 16 章变更记录两行。本轮（第七轮）据 2026-11-23 插件社区/全局代理/设置复制/移动端包会话新增第 25 章补记：REQ-COMMUNITY-02 插件社区模块（克隆/模板复制/详情可选中、数据片迁移）、REQ-UI-07 设置页文字可选中复制、REQ-HOST-06 全局代理与 hostServices 注入、REQ-BUILD-01（补充）pnpm 全量构建复核、REQ-HOST-04（补充）移动端专用包与桌面模块跳过、REQ-DELIVERY-06 v0.2.11 发布与主库部署；同步需求总览、第 16 章变更记录与第 15 章待办。本轮（第八轮）据 2026-11-29 会话历史对话补充 REQ-SYNC-06 EasySync 大文件例外与范围白名单例外（大文件例外支持纯路径/正则模式并同时约束本地上传与云端下载；范围白名单例外命中即放行，并最终统一为同时越过范围过滤与大小闸门），以及 REQ-VTREE-02（补充）虚拟树文件/文件夹右键「同步到 OneDrive」/「已同步 OneDrive」（正文展开，不单列章节）；同步 REQ-SYNC-03、第 4 章、需求总览、第 16 章变更记录与第 15 章待办并保留本章下文编号。本轮（第九轮）据 2026-11-30 至 2026-12-01 会话历史对话新增第 26 章补记：REQ-VIEW-01 自定义文件视图继承 `FileView` 并暴露活动文件（图片/视频/Office/代码/Notebook；重叠 external mount 的 abs 反查库内 TFile）、REQ-LIFE-03 库记录本地时间显示与今日基线保护、REQ-INDEX-03 块索引补齐 Markdown 图片/引用式/HTML/含空格路径与 `.canvas` 解析及反链面板合并、REQ-UNLINK-01（补充）find-unlinked-files 模块并入；同步需求总览、第 16 章变更记录，文档维护规则顺延为第 28 章。
+> **本轮增补**：2027-01-02 第三轮，根据 2026-11-27 会话补记第 21 章：虚拟文档树「回收站位置」可配置并对库内删除生效、插件镜像命名与索引直接落位、旧 `.vt` 布局迁移；右键菜单不追光标、滚轮滚动、隐藏滚动条（后于 2026-12-03 提升为宿主「菜单跟随鼠标滚动」，默认关闭即该行为）。同步补充需求总览、变更记录与遗留风险，文档维护规则顺延为第 22 章。此前同轮已补记第 19、20 章，2026-12-28 一轮已补充第 17、18 章及既有章节细节。本轮（第四轮）据 2026-10-21 会话历史对话补记第 22 章：收编 Advanced Rename and Delete Handler v2.3.0 打通 Custom Attachment Location 依赖门禁（ModuleDescriptor manifest 覆盖机制）、上游 git 历史嫁接、Yarn 4 Plug'n'Play 工程迁移（该基线已于 2026-11-24 被 pnpm 取代，历史边界保留）；同步新增 REQ-BUILD-02、补充 REQ-BUILD-01、第 12 章矩阵与第 16 章变更记录，文档维护规则顺延为第 23 章。本轮（第五轮）据 2026-10-29 会话历史对话补记 REQ-UI-02（面包屑下一级 `›` 合一、`hoverDelayMs` 悬浮延时设置）与 REQ-EDITOR-01（代码视图右缘空白带定案——`.view-content` 12px 内边距归零、概览标尺三连关、`monaco.css` 滑块圆角细条、头部「切换为混合模式」按钮移除）及第 16 章变更记录（`69d847ccb`、`393edc601`）。本轮（第六轮）据 2026-10-18 会话历史对话新增第 23 章补记：REQ-EDITOR-01（补充）混合代码编辑器注释区六项体验改造（`d0143533`）与库内外代码文件入口合流（`e9340622`）；同步 REQ-EDITOR-01 正文补混合模式默认行为一句、第 16 章变更记录两行。本轮（第七轮）据 2026-11-23 插件社区/全局代理/设置复制/移动端包会话新增第 25 章补记：REQ-COMMUNITY-02 插件社区模块（克隆/模板复制/详情可选中、数据片迁移）、REQ-UI-07 设置页文字可选中复制、REQ-HOST-06 全局代理与 hostServices 注入、REQ-BUILD-01（补充）pnpm 全量构建复核、REQ-HOST-04（补充）移动端专用包与桌面模块跳过、REQ-DELIVERY-06 v0.2.11 发布与主库部署；同步需求总览、第 16 章变更记录与第 15 章待办。本轮（第八轮）据 2026-11-29 会话历史对话补充 REQ-SYNC-06 EasySync 大文件例外与范围白名单例外（大文件例外支持纯路径/正则模式并同时约束本地上传与云端下载；范围白名单例外命中即放行，并最终统一为同时越过范围过滤与大小闸门），以及 REQ-VTREE-02（补充）虚拟树文件/文件夹右键「同步到 OneDrive」/「已同步 OneDrive」（正文展开，不单列章节）；同步 REQ-SYNC-03、第 4 章、需求总览、第 16 章变更记录与第 15 章待办并保留本章下文编号。本轮（第九轮）据 2026-11-30 至 2026-12-01 会话历史对话新增第 26 章补记：REQ-VIEW-01 自定义文件视图继承 `FileView` 并暴露活动文件（图片/视频/Office/代码/Notebook；重叠 external mount 的 abs 反查库内 TFile）、REQ-LIFE-03 库记录本地时间显示与今日基线保护、REQ-INDEX-03 块索引补齐 Markdown 图片/引用式/HTML/含空格路径与 `.canvas` 解析及反链面板合并、REQ-UNLINK-01（补充）find-unlinked-files 模块并入；同步需求总览、第 16 章变更记录，文档维护规则顺延为第 28 章。本轮（第十轮）据 2026-12-17 会话历史对话补充第 18 章 REQ-TINE-01（补充）：Tine fork 源码、dev 构建产物（`target/`、`dist/`、`node_modules/`）与 `Tine Dev Fast.cmd` 迁出 `modules/`，集中到 `E:\HOME\Code\tine`；Obsidian 插件自身的构建产物（`modules/tine-kernel/target/`、`modules/tine-kernel/tools/tine-seen.exe`、`modules/tine-outline-editor/web-dist/`）仍保留在 `modules/`，同步更新构建/部署引用与第 16 章变更记录。
 
 ---
 
@@ -425,7 +425,7 @@
 - 链接窗口支持复制绝对路径、新建笔记并复制链接文件、全局热键和托盘入口。
 - Tine 标签页切换不得白屏闪烁：新路由加载期间保留上一个已加载页面，不卸载旧页面改显全屏“正在加载页面”；首次加载、切图/换图或加载失败仍显示对应加载/错误态。不得让旧标签页的异步渲染抢占共享编辑器；重复标签页需要去重。
 - Tine 标签页图标必须保持视图原生 `getIcon()`（通常为 `list-tree`），Material Icon Theme 与虚拟树 `tabIcon` 不得按 `leaf.view.file` 把 `tine-outline-editor-view` 误贴成 Markdown/主题图标；已误贴时保留/还原原生图标并清除候选标记，反复切换标签图标不得跳变。
-- Tine fork 源码和开发构建产物位于 `E:\HOME\Code\tine`；主仓只保留插件模块、宿主桥接和必要构建脚本，避免把嵌套 Git、`node_modules`、`target/`、`dist/` 提交进主仓。
+- Tine fork 源码、fork 自身 dev 构建产物（`target/`、`dist/`、`node_modules/`）与 `Tine Dev Fast.cmd` 位于 `E:\HOME\Code\tine`（独立 Git 工作树），不放进主仓 `modules/`，避免把嵌套 Git 与大体积构建目录提交进主仓；Obsidian 插件自身的模块源码和构建产物仍保留在 `modules/tine-kernel`、`modules/tine-outline-editor`（含 `target/`、`tools/tine-seen.exe`、`web-dist/`），部署时从插件目录读取，运行时路径不变。
 
 **代表性提交**：`3126872c8`、`5930b2ddc`、`603caddcf`、`61671ff64`、`262c6ea81`、`b5ed3f937`、`46fba6f46`、`99e8373a8`、`177bd00e7`、`b1d4270b3`、`4adcee447`；Tine fork `bd5b262`。
 
@@ -654,7 +654,7 @@
 | 2026-11-25 | `7caee430` | 移动端 git-save 组合包恢复 breadcrumb 模块、块编辑器 view-content padding 归零；发布 `v0.2.23-mobile-git-save` prerelease |
 | 2026-11-25 | `c5225c6b` | md-editor 原文保真：`srcLines`/`srcSig` 块级快路径，未编辑块逐字节保留、不动空格与列表标记；1396 测试通过 |
 | 2026-12-20 | `49c6f4bd3` | 手机开启热点时，桌面端可自动发现并连接手机 |
-| 2026-12-17 | `4adcee447`、`b1d4270b3` | Tine fork 与开发构建产物迁移到 `E:\HOME\Code\tine`，主仓保留插件桥接 |
+| 2026-12-17 | `b1d4270b3`、`4adcee447` | Tine fork 源码、dev 构建产物与 `Tine Dev Fast.cmd` 迁到 `E:\HOME\Code\tine`；插件模块与插件自身构建产物（kernel target/web-dist/tine-seen.exe）留在 `modules/`，构建引用随迁 |
 | 2026-12-16 | `3126872c8`、`5930b2ddc` | Tine 相对路径资源解析覆盖 `./`、`../`、`/root` 与 `assets/`，缺失资源错误可定位 |
 | 2026-12-16 | `44b6cc7c3` | Tine 内核 RPC 保活、瞬态网络重试与 `document.flush` 超时直写，修复保存慢/超时 |
 | 2026-12-16 | `4fc5d7a4d`（fork `8a3475c`） | Obsidian 嵌入模式滚动记忆不写笔记，切换软件/滚动不再产生脏标记 |
@@ -1169,6 +1169,35 @@
 - **原生 Tine 移动端**：Tauri 2，Rust `tine-core`/`tine-store` 以 `staticlib/cdylib` 编入 iOS/Android App，通过 Tauri IPC 在 App 进程内运行，不是独立 exe，也没有本地 HTTP 常驻内核；`lsdoc-wasm` 只做前端解析渲染。
 - **思源移动端**：Go Kernel 经 gomobile 打成 AAR/XCFramework 编入 APK/IPA，在 App 进程内运行，但仍启动本地 HTTP 服务供 WebView/局域网伺服访问；桌面端是 Electron + 独立 `SiYuan-Kernel` 子进程。与原生 Tine 的共同点是移动端内嵌原生核心，差别是 Tauri IPC 直连 vs Go 本地 HTTP B/S 层。
 - **结论**：桌面端继续外挂 Rust 内核；移动端要离线全内核只能另做内嵌 Rust 内核的独立 App 或 Fork Obsidian；仅把内核做成独立 App 供 Obsidian 连接不足以在 iOS/Android 上稳定解决后台/跨 App/权限问题；远程连接桌面内核是备选方向但尚未实现。
+
+
+### REQ-TINE-01（补充）Tine fork 外迁与插件构建产物边界（2026-12-17）
+
+**需求**
+
+- 用户要求：Tine fork 源码项目及其构建产物不再放在 `obsidian-my-obsidian/modules/` 下，整体移到 `E:\HOME\Code\tine`；`Tine Dev Fast.cmd` 一并移出。
+- 边界更正：只外迁 Tine fork 本体的源码、dev 构建产物（`target/`、`dist/`、`node_modules/`）与 `Tine Dev Fast.cmd`；**Obsidian 插件自身的模块与构建产物保留在主仓 `modules/`**——`modules/tine-kernel` 源码与 `target/`、`modules/tine-kernel/tools/tine-seen.exe`、`modules/tine-outline-editor` 源码与 `web-dist/`，避免破坏插件构建与部署链路。
+
+**实现**
+
+- `modules/tine-upstream` 整体迁到 `E:\HOME\Code\tine`（保留其独立 `.git`、fork 历史与 `Tine Dev Fast.cmd`）；`modules/` 下不再保留 `tine-upstream`。
+- 主仓构建引用同步改到新路径：`modules/tine-kernel/Cargo.toml` 的三个 Tine 依赖改为 `../../../../tine/crates/*`；`modules/tine-outline-editor/web/vite.config.ts` 的 `vendorSrc` 与 `mockGraph`/`mock.ts` 匹配改到 `../../../../../tine/src`，Vite `outDir` 仍为模块内 `../web-dist`；`scripts/setup-tine-upstream.ps1` 目标改 `..\..\tine`。`scripts/deploy.mjs`、`scripts/tine-verify.ps1`、内核冒烟/探针脚本指向的 `modules/` 内产物路径保持不变。
+- fork 侧适配提交 `a404e5d`：`src/nestedProperties.ts` 桥接改指向 `../../obsidian/obsidian-my-obsidian/modules/nested-properties/src/index`；`Tine Dev Fast.cmd` 首次运行提示改 `E:\HOME\Code\tine`；补 `pnpm-workspace.yaml` 的 `allowBuilds`（esbuild 允许，edgedriver/geckodriver 禁止）并重装依赖，修复迁移后的 pnpm 绝对 junction。
+- 根 `.gitignore` 移除 `modules/tine-upstream` 旧忽略条目，保留模块产物（`modules/tine-outline-editor/web-dist/`、`modules/tine-kernel/tools/*.exe`）的忽略规则。
+
+**验收要点**
+
+- `vite build` 成功且输出到 `modules/tine-outline-editor/web-dist/`；`cargo build --release` 成功且产物位于 `modules/tine-kernel/target/release/`。
+- `node tests/tine-kernel-smoke.mjs` 6 项通过；根项目 `tsc --noEmit` 通过。
+- Obsidian 运行时仍从部署插件目录读取 `tine-kernel.exe`、`tine-seen.exe` 与 `tine-outline-editor/web-dist/`，不依赖 `E:\HOME\Code\tine`；重新构建/部署链路正常。
+
+**边界**
+
+- `E:\HOME\Code\tine` 是独立 fork 工作树，不随主仓提交；主仓只保留 Tine 集成所需源码与插件构建产物。
+- `Tine Dev Fast.cmd` 随 fork 位于 `E:\HOME\Code\tine\Tine Dev Fast.cmd`，继续复用 fork 的 `target/debug/tine.exe` 与 `node_modules/vite`。
+- 插件构建产物与 Tine fork dev 构建产物归属分开：前者放 `modules/` 下各模块内（部署源），后者随 fork 放 `E:\HOME\Code\tine`；不得把插件 `target/`、`web-dist/`、`tine-seen.exe` 混入 fork 目录。
+
+**代表性提交**：`b1d4270b3`、`4adcee447`；Tine fork `a404e5d`。
 
 ---
 
