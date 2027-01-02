@@ -1,11 +1,11 @@
 # obsidian-my-obsidian 需求文档
 
 > **适用仓库**：`E:\HOME\Code\obsidian\obsidian-my-obsidian`
-> **文档基线**：`949f73015`（2027-01-02 文档提交）；本次增补见第 24–27 章
+> **文档基线**：`949f73015`（2027-01-02 文档提交）；本次增补见第 24–28 章
 > **记录日期**：2027-01-02
-> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）；2026-11-30 面包屑/查找条与 EasySync 设置页布局会话（见第 17 章末补记）；2026-11-24 会话历史对话（见第 20 章增补）；2026-10-29 会话历史对话（见第 6、10 章补记与第 16 章变更记录）；2026-11-27 会话历史对话（见第 21 章补记）；2026-10-21 会话历史对话（见第 22 章补记：ARDH 收编与 Yarn PnP 工程迁移）；2026-10-18 会话历史对话（见第 23 章补记：混合编辑器注释区六项改造与库内外入口合流）；2026-12-10 会话历史对话（见第 24 章补记：Tine 页面属性 Obsidian 格式的设置开关、落盘格式与 Rust 内核/桌面端读写）；2026-11-23 插件社区/全局代理/设置复制/移动端包会话（见第 25 章补记）；2026-11-29 会话历史对话（正文补充 REQ-SYNC-06、REQ-VTREE-02 与第 16 章变更记录：EasySync 大文件例外、范围白名单例外与虚拟树右键同步到 OneDrive）；2026-11-30 至 2026-12-01 会话历史对话（见第 26 章补记：find-unlinked-files 并入、文件视图活动文件、库记录时间与基线、块索引链接语法与 Canvas）；2026-11-25 会话历史对话（见第 27 章补记：浏览器崩溃修复、虚拟树/编辑器修复与发布会话）；2026-12-17 会话历史对话（见第 18 章 REQ-TINE-01（补充）：Tine fork 外迁到 `E:\HOME\Code\tine` 与插件构建产物边界）
+> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）；2026-11-30 面包屑/查找条与 EasySync 设置页布局会话（见第 17 章末补记）；2026-11-24 会话历史对话（见第 20 章增补）；2026-10-29 会话历史对话（见第 6、10 章补记与第 16 章变更记录）；2026-11-27 会话历史对话（见第 21 章补记）；2026-10-21 会话历史对话（见第 22 章补记：ARDH 收编与 Yarn PnP 工程迁移）；2026-10-18 会话历史对话（见第 23 章补记：混合编辑器注释区六项改造与库内外入口合流）；2026-12-10 会话历史对话（见第 24 章补记：Tine 页面属性 Obsidian 格式的设置开关、落盘格式与 Rust 内核/桌面端读写）；2026-11-23 插件社区/全局代理/设置复制/移动端包会话（见第 25 章补记）；2026-11-29 会话历史对话（正文补充 REQ-SYNC-06、REQ-VTREE-02 与第 16 章变更记录：EasySync 大文件例外、范围白名单例外与虚拟树右键同步到 OneDrive）；2026-11-30 至 2026-12-01 会话历史对话（见第 26 章补记：find-unlinked-files 并入、文件视图活动文件、库记录时间与基线、块索引链接语法与 Canvas）；2026-11-25 会话历史对话（见第 27 章补记：浏览器崩溃修复、虚拟树/编辑器修复与发布会话）；2026-12-17 会话历史对话（见第 18 章 REQ-TINE-01（补充）：Tine fork 外迁到 `E:\HOME\Code\tine` 与插件构建产物边界）；2026-11-29 至 2026-11-30 会话历史对话（见第 28 章补记：Life 任务七件套与重复规则、LMath 模块、代码块运行输出持久化、自绘标题栏拖窗与双击）
 > **状态**：持续维护。本仓库此前没有独立需求文档，本文件依据历史对话和仓库现状首次建立；后续功能、修复、验收口径和架构决策应同步更新。
-> **本轮增补**：2027-01-02 第三轮，根据 2026-11-27 会话补记第 21 章：虚拟文档树「回收站位置」可配置并对库内删除生效、插件镜像命名与索引直接落位、旧 `.vt` 布局迁移；右键菜单不追光标、滚轮滚动、隐藏滚动条（后于 2026-12-03 提升为宿主「菜单跟随鼠标滚动」，默认关闭即该行为）。同步补充需求总览、变更记录与遗留风险，文档维护规则顺延为第 22 章。此前同轮已补记第 19、20 章，2026-12-28 一轮已补充第 17、18 章及既有章节细节。本轮（第四轮）据 2026-10-21 会话历史对话补记第 22 章：收编 Advanced Rename and Delete Handler v2.3.0 打通 Custom Attachment Location 依赖门禁（ModuleDescriptor manifest 覆盖机制）、上游 git 历史嫁接、Yarn 4 Plug'n'Play 工程迁移（该基线已于 2026-11-24 被 pnpm 取代，历史边界保留）；同步新增 REQ-BUILD-02、补充 REQ-BUILD-01、第 12 章矩阵与第 16 章变更记录，文档维护规则顺延为第 23 章。本轮（第五轮）据 2026-10-29 会话历史对话补记 REQ-UI-02（面包屑下一级 `›` 合一、`hoverDelayMs` 悬浮延时设置）与 REQ-EDITOR-01（代码视图右缘空白带定案——`.view-content` 12px 内边距归零、概览标尺三连关、`monaco.css` 滑块圆角细条、头部「切换为混合模式」按钮移除）及第 16 章变更记录（`69d847ccb`、`393edc601`）。本轮（第六轮）据 2026-10-18 会话历史对话新增第 23 章补记：REQ-EDITOR-01（补充）混合代码编辑器注释区六项体验改造（`d0143533`）与库内外代码文件入口合流（`e9340622`）；同步 REQ-EDITOR-01 正文补混合模式默认行为一句、第 16 章变更记录两行。本轮（第七轮）据 2026-11-23 插件社区/全局代理/设置复制/移动端包会话新增第 25 章补记：REQ-COMMUNITY-02 插件社区模块（克隆/模板复制/详情可选中、数据片迁移）、REQ-UI-07 设置页文字可选中复制、REQ-HOST-06 全局代理与 hostServices 注入、REQ-BUILD-01（补充）pnpm 全量构建复核、REQ-HOST-04（补充）移动端专用包与桌面模块跳过、REQ-DELIVERY-06 v0.2.11 发布与主库部署；同步需求总览、第 16 章变更记录与第 15 章待办。本轮（第八轮）据 2026-11-29 会话历史对话补充 REQ-SYNC-06 EasySync 大文件例外与范围白名单例外（大文件例外支持纯路径/正则模式并同时约束本地上传与云端下载；范围白名单例外命中即放行，并最终统一为同时越过范围过滤与大小闸门），以及 REQ-VTREE-02（补充）虚拟树文件/文件夹右键「同步到 OneDrive」/「已同步 OneDrive」（正文展开，不单列章节）；同步 REQ-SYNC-03、第 4 章、需求总览、第 16 章变更记录与第 15 章待办并保留本章下文编号。本轮（第九轮）据 2026-11-30 至 2026-12-01 会话历史对话新增第 26 章补记：REQ-VIEW-01 自定义文件视图继承 `FileView` 并暴露活动文件（图片/视频/Office/代码/Notebook；重叠 external mount 的 abs 反查库内 TFile）、REQ-LIFE-03 库记录本地时间显示与今日基线保护、REQ-INDEX-03 块索引补齐 Markdown 图片/引用式/HTML/含空格路径与 `.canvas` 解析及反链面板合并、REQ-UNLINK-01（补充）find-unlinked-files 模块并入；同步需求总览、第 16 章变更记录，文档维护规则顺延为第 28 章。本轮（第十轮）据 2026-12-17 会话历史对话补充第 18 章 REQ-TINE-01（补充）：Tine fork 源码、dev 构建产物（`target/`、`dist/`、`node_modules/`）与 `Tine Dev Fast.cmd` 迁出 `modules/`，集中到 `E:\HOME\Code\tine`；Obsidian 插件自身的构建产物（`modules/tine-kernel/target/`、`modules/tine-kernel/tools/tine-seen.exe`、`modules/tine-outline-editor/web-dist/`）仍保留在 `modules/`，同步更新构建/部署引用与第 16 章变更记录。
+> **本轮增补**：2027-01-02 第三轮，根据 2026-11-27 会话补记第 21 章：虚拟文档树「回收站位置」可配置并对库内删除生效、插件镜像命名与索引直接落位、旧 `.vt` 布局迁移；右键菜单不追光标、滚轮滚动、隐藏滚动条（后于 2026-12-03 提升为宿主「菜单跟随鼠标滚动」，默认关闭即该行为）。同步补充需求总览、变更记录与遗留风险，文档维护规则顺延为第 22 章。此前同轮已补记第 19、20 章，2026-12-28 一轮已补充第 17、18 章及既有章节细节。本轮（第四轮）据 2026-10-21 会话历史对话补记第 22 章：收编 Advanced Rename and Delete Handler v2.3.0 打通 Custom Attachment Location 依赖门禁（ModuleDescriptor manifest 覆盖机制）、上游 git 历史嫁接、Yarn 4 Plug'n'Play 工程迁移（该基线已于 2026-11-24 被 pnpm 取代，历史边界保留）；同步新增 REQ-BUILD-02、补充 REQ-BUILD-01、第 12 章矩阵与第 16 章变更记录，文档维护规则顺延为第 23 章。本轮（第五轮）据 2026-10-29 会话历史对话补记 REQ-UI-02（面包屑下一级 `›` 合一、`hoverDelayMs` 悬浮延时设置）与 REQ-EDITOR-01（代码视图右缘空白带定案——`.view-content` 12px 内边距归零、概览标尺三连关、`monaco.css` 滑块圆角细条、头部「切换为混合模式」按钮移除）及第 16 章变更记录（`69d847ccb`、`393edc601`）。本轮（第六轮）据 2026-10-18 会话历史对话新增第 23 章补记：REQ-EDITOR-01（补充）混合代码编辑器注释区六项体验改造（`d0143533`）与库内外代码文件入口合流（`e9340622`）；同步 REQ-EDITOR-01 正文补混合模式默认行为一句、第 16 章变更记录两行。本轮（第七轮）据 2026-11-23 插件社区/全局代理/设置复制/移动端包会话新增第 25 章补记：REQ-COMMUNITY-02 插件社区模块（克隆/模板复制/详情可选中、数据片迁移）、REQ-UI-07 设置页文字可选中复制、REQ-HOST-06 全局代理与 hostServices 注入、REQ-BUILD-01（补充）pnpm 全量构建复核、REQ-HOST-04（补充）移动端专用包与桌面模块跳过、REQ-DELIVERY-06 v0.2.11 发布与主库部署；同步需求总览、第 16 章变更记录与第 15 章待办。本轮（第八轮）据 2026-11-29 会话历史对话补充 REQ-SYNC-06 EasySync 大文件例外与范围白名单例外（大文件例外支持纯路径/正则模式并同时约束本地上传与云端下载；范围白名单例外命中即放行，并最终统一为同时越过范围过滤与大小闸门），以及 REQ-VTREE-02（补充）虚拟树文件/文件夹右键「同步到 OneDrive」/「已同步 OneDrive」（正文展开，不单列章节）；同步 REQ-SYNC-03、第 4 章、需求总览、第 16 章变更记录与第 15 章待办并保留本章下文编号。本轮（第九轮）据 2026-11-30 至 2026-12-01 会话历史对话新增第 26 章补记：REQ-VIEW-01 自定义文件视图继承 `FileView` 并暴露活动文件（图片/视频/Office/代码/Notebook；重叠 external mount 的 abs 反查库内 TFile）、REQ-LIFE-03 库记录本地时间显示与今日基线保护、REQ-INDEX-03 块索引补齐 Markdown 图片/引用式/HTML/含空格路径与 `.canvas` 解析及反链面板合并、REQ-UNLINK-01（补充）find-unlinked-files 模块并入；同步需求总览、第 16 章变更记录，文档维护规则顺延为第 28 章。本轮（第十轮）据 2026-12-17 会话历史对话补充第 18 章 REQ-TINE-01（补充）：Tine fork 源码、dev 构建产物（`target/`、`dist/`、`node_modules/`）与 `Tine Dev Fast.cmd` 迁出 `modules/`，集中到 `E:\HOME\Code\tine`；Obsidian 插件自身的构建产物（`modules/tine-kernel/target/`、`modules/tine-kernel/tools/tine-seen.exe`、`modules/tine-outline-editor/web-dist/`）仍保留在 `modules/`，同步更新构建/部署引用与第 16 章变更记录。本轮（第十一轮）据 2026-11-29 至 2026-11-30 会话历史对话新增第 28 章补记：REQ-LIFE-01（补充）任务七件套、重复规则与提醒、大日历周期展开；REQ-EDITOR-04 代码块运行输出（matplotlib 出图、缩放/高度设置、同级 sidecar 持久化）；REQ-HOST-05（补充）LMath 模块并入与纵向布局；REQ-WINDOW-01（补充）自绘标题栏拖窗尺寸稳定/跟手与空白区双击最大化（后续 2026-12-01 由原生 PowerShell 窗口方案取代）；同步需求总览与第 16 章变更记录，文档维护规则顺延为第 29 章。
 
 ---
 
@@ -87,6 +87,7 @@
 | REQ-LIFE-03 | 库记录 | `at` 按本地时区显示 HH:mm；主快照缺失时回退今日基线不重置；刷新占位视图守卫 |
 | REQ-EDITOR-02 | 原生编辑器增强 | 引述块渲染（表格/标题/代码块/折叠）、Live Preview 代码块折叠、collapsed:: 懒折叠、大纲代码块紧凑与缩进 |
 | REQ-EDITOR-03 | CSS 片段与 MyST | CSS 片段右键编辑、MyST 渲染、drawio 原生嵌入路由 |
+| REQ-EDITOR-04 | 代码块运行输出 | matplotlib 出图（Agg + 哨兵）、输出图片缩放/高度设置、按笔记同级 `.run-output.json` 持久化与重启恢复 |
 | REQ-MSG-02 | 消息与任务提醒 | Obsidian 消息中心、任务提醒双通道、红点与提醒修复 |
 | REQ-MSG-03 | 更新提示 | 音频录制 What's new 弹窗默认关闭，保留手动命令与版本记账 |
 | REQ-OPS-01 | 运维与维护中心 | 诊断、库巡检、版本冲突、待处理、回收站、安全模式、更新保险、保养、设备对齐、看门狗 |
@@ -707,11 +708,15 @@
 | 2026-12-01 | `9bac98315`、`552404548`、`ad5da92f6`、`df6e9456b`、`4978a26e6` | 自绘标题栏：最大化拖动还原、右键按住空白区拖窗、原生 PowerShell 窗口操作（撤销标签标题拖窗）；虚拟树新建文件聚焦；收编 drawio-editor |
 | 2026-12-01 | `06eb18cf6`、`1394a8bcb`、`6080937c0`、`94aaceee0`、`a12069cd4`、`c57165f5a`、`41d299a31` | 收编 current-view / FleurDict；新标签页完善与 HOME/未引用面板全宽、图标复用、网页搜索及纯图标按钮 |
 | 2026-12-01 | `bdce8cff8`、`29d69406b`、`abe5cc087`、`c056b2a7d` | 模块设置页每次进入重建；按文件夹存放附件规则、优先级（文件夹规则最高）与相对附件链接 |
+| 2026-11-30 | `983b14d0b`、`5b13c9021`、`8352534c5` | 代码块运行输出：matplotlib 图转 PNG 哨兵输出；输出图片点击缩放与自动/最大高度设置；按笔记同级 `<笔记>.md.run-output.json` 持久化（重启自动恢复） |
+| 2026-11-30 | `24389c336`、`0d74c38d3`、`63a706743` | 自绘标题栏：拖窗固定尺寸偏差 `sizeBias` + 每帧最新鼠标坐标 + 末尾补帧；空白区双击最大化/还原（后续被 12-01 原生 PowerShell 窗口方案取代） |
 | 2026-11-30 | `09d0f1e6`、`a9e003d3` | 原生视图查找条不再遮挡吸顶面包屑；EasySync「库外同步根」设置页改为纵向全宽布局，消除左侧/下方大片空白 |
 | 2026-11-30 | `59f465087`、`3e32b7c0a`、`8af91dc7e`、`6f302ce21` | 收编 find-unlinked-files v1.11.0：未引用文件标签页面板、库内重叠挂载接入、库外扫描与整树链接索引 |
 | 2026-11-30 | `5624b4f0`、`c4082cba`、`537ca072`、`2844a7de` | 自定义文件视图改继承 `FileView` 并同步 `file`/`file-open`；重叠 external mount 的 abs 反查库内 TFile，图片/视频/Office/代码/Notebook 打开后反链/出链指向当前文件 |
 | 2026-11-30 | `f9e567b3`、`e2041e9c` | 库记录时间改本地 `HH:mm`；主快照缺失回退今日基线不重置；`refreshHomeViews` 占位视图守卫与单测 |
 | 2026-11-30 | `46098172`、`417528b4`、`ba3fc254` | 块索引补齐 Markdown 图片/引用式/HTML/含空格路径与 `.canvas` 节点解析；daemon 异步反链 + metadataCache 文件级合并 |
+| 2026-11-29 | `58b49406b`、`c51766b09`、`f6a8c3825`、`2ecefe6ca`、`478bf1c86` | Life 任务面板七件套（重复/提醒/看板/列表/子任务/备注/标签分组筛选）；重复任务日历周期展开与无 due 锚点、提醒键、长历史快进 |
+| 2026-11-29 | `3c90a61b9`、`1932be3ac`、`8352534c5` | LMath v2.0.1 并入模块（require 桥、样式合并、源码+main.js 纳入宿主 git）；公式/图像改上下布局并去掉启动提示 |
 | 2026-11-29 | `86841145` | 范围白名单例外同时越过大小闸门：本地 `isLargeFile` 与远端下载 `gatedDownload` 均认 `pathScopeExceptions`；虚拟树右键菜单不再写 `largeFileExceptions` |
 | 2026-11-29 | `08a76c2c` | 新增设备本地范围白名单例外 `sync-path-scope-exceptions`：扫描器命中即放行（越排除文件夹/黑名单/白名单），目录保守放行；菜单只补该列表，不再删改既有排除条目 |
 | 2026-11-29 | `b498a6d9` | 虚拟树文件/文件夹右键新增「同步到 OneDrive」/「已同步 OneDrive」入口（初版曾删除命中排除文件夹/黑名单并写大文件例外，已被 `08a76c2c`/`86841145` 取代，历史边界保留） |
@@ -1835,7 +1840,125 @@
 
 ---
 
-## 28. 文档维护规则
+## 28. 2026-11-29 – 2026-11-30 会话需求增补
+
+> 本章补记 2026-11-29 至 2026-11-30 会话（2027-01-02 整理）：Life 任务面板七件套与重复任务链路、LMath 作为模块并入与布局调整、代码块运行输出（matplotlib 出图/缩放/高度设置/同级 sidecar 持久化）、自绘标题栏拖窗尺寸稳定与双击最大化。标题栏 JS 拖窗方案后续于 2026-12-01 被原生 PowerShell 窗口方案取代，本章保留需求演进与历史边界。
+
+### REQ-LIFE-01（补充）任务七件套、重复规则与提醒
+
+**需求**
+
+- 任务面板支持：重复、提醒、看板/列表视图、子任务、备注、标签分组与筛选。
+- 数据模型 `TaskItem` 增加可选字段 `status/tags/note/parentId/recurrence/reminder/spawnedId`；`done` 仍是完成唯一权威，`status` 由 `setTaskDone/setTaskStatus` 同步，视图不得直接写。
+- 重复规则支持 `freq/interval/until` 以及按周几（`weekdays`，0=周一…6=周日）、按月号（`monthDays`，1–31）、按年月日（`yearDates`）。
+- 截止日 `due` 可为空：无 `due` + 有 `recurrence` 时以 `createdAt` 本地日期为锚点；`taskDatesInRange/taskOccursOn` 供大日历、HOME 小日历与明细统一判断某天是否有任务；`taskReminderKey` 供提醒区分“今天是否周期点”，空 `due` 不得导致同日反复提醒。
+- 重复任务完成时派生下一实例并用 `spawnedId` 精确记录，撤销完成回收；日历中勾选展开出的周期日时传 `anchorDate`，下一实例从该格日期推进，避免生成过期实例。
+- 长历史任务查询使用 `skipRecurrenceCursor` 对 daily/weekly 按整周期快进，避免 2000 次迭代上限导致旧任务日历全空；月/年规则因月末钳制不做算术跳跃。
+- 任务分组用 `nextTaskDate` 计算无 `due` 重复任务的下一次日期，任务行显示「下次 MM-DD」徽标，不再永远落到「稍后」。
+- 提醒由 `main.ts` 独立 30s ticker 驱动（不受库记录开关影响）；到期弹 Notice 并写 `firedFor`，同周期不重弹。
+
+**验收要点**
+
+- `modules/life/src/taskModel.ts` 纯逻辑单测覆盖：`nextOccurrence`（月末钳制、闰年 2/29、until、周几/月号/年月日指定天）、`completeTask`（派生/回收/`anchorDate`）、`reminderDue/markReminderFired`、`canSetParent` 防环、`deleteTask` 删父提升子、`groupTasks`、`parseTags/collectTags/matchTagFilter`。
+- 无 `due` 的「每周五」任务在后续周五格有圆点，周日创建不把当天算周五；长历史每日任务跨年查询仍能命中；无 `due` 21:00 提醒当天只弹一次；大日历与 HOME 小日历结果一致。
+- 验证时 `pnpm exec vitest run --root modules/life` 全绿；`pnpm typecheck` 通过；主库/测试库 `main.js` sha256 一致。
+
+**边界**
+
+- 老 `data.json` 通过 `normalizeTask` 逐字段清洗，保持向后兼容；`recurrence` 非法字段丢弃。
+- 重复规则铺日历仅用于未完成任务；已完成任务只在 `due` 显示，下一实例是独立记录，避免同周期双计。
+
+**代表性提交**：`58b49406b`、`c51766b09`、`f6a8c3825`、`2ecefe6ca`、`478bf1c86`。
+
+### REQ-EDITOR-04 代码块运行输出：matplotlib 出图、缩放与持久化
+
+**需求**
+
+- Markdown 代码块（logseq 块编辑器与原生编辑器）运行 Python 时，`matplotlib` 图即使子进程为 headless（Agg）也要把图输出到运行结果面板。
+- 运行输出图片可点击放大，支持滚轮缩放、拖拽平移、`1:1` 与 Esc/点背景关闭；输出高度支持两种模式：`auto` 自适应内容高度不滚动、`max` 最大高度加数值（默认 320px，80–4000）。
+- 运行结果跨重启保留：按来源笔记落同级文件 `<笔记>.md.run-output.json`，不限制条数/大小、不淘汰；重载后不点运行也恢复文本与图片。
+- 无 `sourcePath` 的片段渲染不落盘；重复运行/清除/代码指纹变化即删除旧条目。
+
+**实现**
+
+- 新增 `modules/code-editor/src/exec/pythonPlotHook.ts`：代码含 `matplotlib|pyplot|plt.` 时在用户代码前注入引导，强制 `MPLBACKEND=Agg`，替换 `pyplot.show` 为「保存当前所有 figure 为 PNG → stdout 输出 `<<<LGP_IMAGE:data:image/png;base64,...>>>` → close」，并 `atexit` 兜底一次（忘写 `show()` 也能出图）。
+- 新增 `exec/runOutput.ts`：`parseRunOutput` / `stripRunImages` 把哨兵解析为文本+图片，`appendRunOutput` 挂载 `<img class="lgp-cb-run__img">`；复制按钮复制去哨兵纯文本；输出缓冲从 200KB 提到 2MB，避免截断大 PNG 的 base64。
+- 高度设置落在 `settings.json`：`EditorSettings.runOutputHeightMode:'auto'|'max'`（默认 `max`）与 `runOutputMaxHeight`；`applyRunOutputStyle/refreshRunOutputStyles` 即时刷新已开面板并接入设置页与「重载」按钮。
+- 新增 `exec/runOutputCache.ts`：按 `sourcePath` 维护 `<笔记>.md.run-output.json`（`{version:1, entries:{key:{output,exitCode,at,codeHash}}}`），每笔记内存 Map 读一次、`onExit` 写入；logseq 块按代码文本指纹 key，原生按状态键；`ensureState` 从缓存补水恢复面板。
+- 图片放大浮层与图片样式写入根 `styles.css`（`.lgp-cb-run__lightbox*` 与 img `cursor:zoom-in`）。
+- 修 `md-editor` 的 `enhanceCodeBlocks` 重启恢复冲突：`renderTree.ts` 跳过 `.lgp-cb-run` 内的 `<pre>`（及带 `lgp-cb-run__output` 类的 pre），否则输出会被二次包成代码块并 colorize，图片丢失/文本变 mtk span。
+
+**验收要点**
+
+- `code-editor` 单测（runOutput 解析/高度清洗等）通过；`pnpm typecheck` 0。
+- 测试库 CDP：点运行得到 1 张 `img.naturalWidth>0`、无 Agg 警告；auto 模式 `maxHeight:none/overflow:visible/scrollHeight=clientHeight`；max(120) 模式 `maxHeight:120px/scrollHeight>clientHeight`；点图打开浮层、缩放、Esc 关闭。
+- 整页 reload 后不点运行，文本+图片自动恢复；`<笔记>.md.run-output.json` 含 `LGP_IMAGE` 哨兵；探针笔记/缓存/设置收尾还原或删除。
+
+**边界**
+
+- 旧全局 `run-output-cache.json` 不再读写；历史缓存不迁移。
+- 图片 base64 以 JSON 文本存放，文件体积会明显大于原始 PNG；暂不做压缩/清理。
+
+**代表性提交**：`983b14d0b`、`5b13c9021`、`8352534c5`。
+
+### REQ-HOST-05（补充）LMath 模块并入与纵向布局
+
+**需求**
+
+- LMath（MIT，v2.0.1）作为 `modules/lmath` 模块并入宿主：`descriptor.id="lmath"`、`manifest.version="2.0.1"`、`migrateFrom="lmath"`（继承独立版 `data.json`）、`desktopOnly:false`。
+- 宿主通过 `require("../modules/lmath/main.js")` 惰性桥接上游已构建产物（失败仅丢该行，不影响宿主其他模块）；LMath 的 28KB 样式合并进根 `styles.css`。
+- LMath 公式与图像改为上下排列，不再左右分栏：`.lmath-container` 纵向 flex、`.lmath-latex` 与 `.lmath-grafica` 各占 100% 宽、图像 `border-left` 改 `border-top`。
+- 去掉加载成功 Notice（`LMath loaded successfully!`），避免每次启动打扰。
+
+**实现**
+
+- 新增 `scripts/merge-lmath-styles.mjs`（按 MARKER 幂等切段追加），构建宿主前先在上游构建并合并样式。
+- `modules/lmath` 源码 + 已构建 `main.js` 全部随宿主 git 跟踪（不保留嵌套上游 `.git`）；之后 `llm-hub` 仍按旧约定不跟踪。
+- LMath 源改动链：`modules/lmath` 内 `npm ci --proxy=http://127.0.0.1:7897 --https-proxy=...` → `npm run build` → `node scripts/merge-lmath-styles.mjs` → 宿主 `node scripts/build-parallel.mjs`；只改宿主 `styles.css` 不算完成。
+- 布局：`ui/reparto.ts` 增加 `MODO_VERTICAL=true`，Motor/trig/vector 三分支的 `estrecho` 恒 false；`aplicarCajaPanel` 宽度 50%→100%。
+
+**验收要点**
+
+- 测试库 CDP：模块实例存在、`manifest.version=2.0.1`、设置页被宿主截获、CSS 规则加载；`_graph` 代码块渲染出 `.lmath-container` + canvas。
+- 布局探针：`.lmath-container` `flex-direction` 为 column、无 `.lmath-estrecho`、panel 与 graph 均占满容器宽度、panelTop < graphTop、`border-top` 生效、无加载成功 Notice。
+- 需重启/重载 Obsidian 生效。
+
+**边界**
+
+- 库外若同时安装独立 LMath，会争抢 `_graph` 等全局代码块名与 Lora 字体幂等，需要卸掉独立版；上游启动 Notice 已去除。
+- 上游源码含 `.ttf` dataurl loader 与 mathjs，宿主不能直接 bundle 源码，只能 require 其产物；改 LMath 必须先在子仓构建。
+
+**代表性提交**：`983b14d0b`、`3c90a61b9`、`1932be3ac`、`8352534c5`；Tine 外迁不涉及本节。
+
+### REQ-WINDOW-01（补充）自绘标题栏拖窗与双击最大化（历史方案）
+
+**需求**
+
+- 开启「顶栏右键窗口菜单」后，左键拖拽标签栏空白区移动窗口，不得改变窗口宽高；菜单「移动/大小」支持鼠标跟随调整。
+- 拖动要跟手：每帧使用最新鼠标位置、不滞后、不丢末尾位移；空白区双击最大化、再双击还原；标签本体与按钮不接管。
+- 拖窗/双击只在主窗口生效，设置页/新窗口弹窗保持原生系统菜单。
+
+**实现**
+
+- `src/windowFrame.ts` 新增一次性 `sizeBias` 标定：Electron/Obsidian 在 DPR 1.5 下 `setBounds/setPosition` 传入宽度 W 后 `getBounds()` 返回 W+1，逐帧回写会每帧 +1px；改用「当前尺寸 - bias」作为固定输入，移动时不再回读宽度。
+- `onMove` 合并为一个 mousemove 监听，先写 `lastMouse` 再调度 rAF；`applyMove` 用 `lastMouse` 而非旧事件对象；`onUp` 取消 pending rAF 后同步补调一次，末尾位移不丢；`onDown` 同时 `preventDefault + stopPropagation`，阻止原生拖窗并行改 bounds。
+- `onDblClick` 捕获监听复用 `inBlank()`：最小化先还原；已最大化 `unmaximize`，否则 `maximize`。标签/按钮的双击仍交给 Obsidian。
+
+**验收要点**
+
+- 新虚拟桌面 `OBSIDIAN-DRAG-TEST`（`vdesk.py park`，`on_current=false / user_current_unchanged=true`）CDP 实测：连续两次拖窗 `1446×911 → 1446×911`，`dw=dh=0`；位置随鼠标正确移动；双击 `false → true → false`。
+- `pnpm typecheck` 0；主库/测试库 `main.js` sha256 一致；主库需重载 Obsidian。
+
+**边界**
+
+- 本 JS 拖窗方案后续于 2026-12-01 `9bac98315` 被原生 PowerShell 窗口操作取代（最大化拖动还原、右键按住空白区拖窗、`SWP_NOSIZE` 等，见第 17 章 REQ-WINDOW-01）；本章保留的是尺寸偏移与跟手问题的历史根因，避免后续重复踩坑。
+- 后台虚拟桌面会节流 rAF，e2e 探针需临时将 `requestAnimationFrame` 换成 `setTimeout` 才能覆盖真实前台路径；正式实现不做此替换。
+
+**代表性提交**：`24389c336`、`0d74c38d3`、`63a706743`（后由 `9bac98315` 取代）。
+
+---
+
+## 29. 文档维护规则
 
 1. 新增用户可见功能时，在对应需求编号下补充“需求描述”和“验收要点”，并在变更记录表追加提交。
 2. 修复用户明确反馈的问题时，记录触发条件、根因、修复方式、验证方式和代表性提交，避免后续回退。
