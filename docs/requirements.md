@@ -58,6 +58,7 @@
 | REQ-SYNC-06 | EasySync 范围与大小例外 | 大文件例外支持路径/正则模式；范围白名单例外命中即越过范围过滤与大小闸门；右键菜单只写范围白名单例外 |
 | REQ-TINE-01 | Tine 嵌入 | Tine 大纲编辑器、Kernel RPC、块链接、页面属性 YAML、资源路径、标签图标和后退历史 |
 | REQ-TINE-02 | Tine 保存 | Ctrl+S、修改态、慢保存直写与超时重试、滚动不标脏、手动保存保持、Save Control 对接和切换前保存 |
+| REQ-TINE-03 | Tine 页面属性 | 写盘默认 Obsidian YAML frontmatter（`obsidian`/`tine` 两处设置入口同源）；Rust 内核/桌面端按文件自身语法读写 YAML 头，属性查询与别名同步可用 |
 | REQ-INDEX-01 | 统一索引 | Rust 常驻 Kernel、HTTP RPC/SSE、SQLite FTS/Dataview/ext、惰性队列、索引面板和右键重建 |
 | REQ-INDEX-02 | 索引边界 | 统一索引进 Rust Kernel 后的覆盖范围、渲染端/移动端回落与辅助索引缓存边界 |
 | REQ-INDEX-03 | 块索引 | Markdown 图片/引用式/HTML/含空格路径解析、`.canvas` 节点入索引、反链面板异步块级查询与 metadataCache 文件级合并 |
@@ -623,6 +624,7 @@
 | TODO-PERF-MEM | 插件性能与内存占用优化 | 任务 `#114` 未完成；已做启动懒加载、iframe 释放和 Kernel 按需启动 | 大库索引、多标签、同步和长时间运行后内存/CPU 有可量化改善，且无功能回归 |
 | TODO-CRDT-MOBILE | 大文本经 CRDT 同步导致手机 OOM 闪退；`260817` 全量同步 | 任务 `#116` 进行中 | 手机端大文件分块/限流、内存峰值可控，全量同步可完成并可恢复 |
 | TODO-TINE-TITLE | `kernelGraph=true` 时 YAML `title:` 与 Tine `title::` 页面身份冲突 | 已知边界 | 统一页面身份解析，避免重命名、属性保存和双链指向不一致 |
+| TODO-TINE-FMT-OPT | 常驻内核/桌面端模式下，`tine` 格式选项对已有 YAML 头的页面不生效（内核按文件自身语法保持 YAML） | 已按设计记录；`obsidian`（默认）方向无影响 | 若要把选项变成强制覆盖或在内核模式隐藏该选项，需另行拍板并在内核侧传入格式 |
 | TODO-CROSS-MOUNT | 跨挂载父级关系/parent mount | 设计级待用户拍板 | 明确多挂载副本的父级、属性、同步和删除语义后再实现 |
 | TODO-MOBILE-FULL | 移动端完整包各模块真机验证 | `v0.2.11-mobile` 已发布（完整包 + 跳过桌面模块），后续 `MOBILE_BUILD` 精简包见第 17 章；仍未逐模块真机验收 | 桌面专属模块正确隐藏，移动端同步、树、编辑器和保存链路通过真机测试 |
 | TODO-MOBILE-RELEASE | 移动端包是否取消独立 `mobile` 分支 | 用户已提出「只构建不单独开分支」；可行方案已给出（守卫合回 main、`mobile/manifest.json` 随 main、tag 直接打 main commit），未实施；当前 `v0.2.11-mobile` 基于独立 `mobile` 分支 | 后续移动端包发布不再新开分支，且桌面正式版 manifest/main.js 不受影响 |
@@ -685,7 +687,7 @@
 | 2026-12-13 | `2811cc4d2` | Better Manager 模块和多配置方案切换 |
 | 2026-12-12 | `ddbbd42cd`、`50d23837b`、`009fc8d52` | Save Control 文件/文件夹/全部历史、批量删除和全局历史入口 |
 | 2026-12-12 | `cc822daa4`、`aa807b409` | 局域网发送文件/文件夹、同步外部文件夹和同步历史 |
-| 2026-12-10 | `5c960b5`（Tine fork `2d32a88`） | Tine 页面属性 Obsidian YAML 读写：`pagePropertiesFormat` 设置三处同步；Rust 侧 YAML 头 ⇄ `key::` 前导转换、内核按文件语法读写、新建页属性丢失修复 |
+| 2026-12-10 | `f54d9e326`、`5c960b5`（Tine fork `2d32a88`） | Tine 页面属性 Obsidian YAML 读写：`pagePropertiesFormat` 设置三处同步；Rust 侧 YAML 头 ⇄ `key::` 前导转换、内核按文件语法读写、新建页属性丢失修复 |
 | 2026-12-06 | `5051b40ca`、`556ec6d0f`、`23c42ed39` | 原生编辑器：按 `collapsed::` 懒折叠大纲；大纲代码块紧凑渲染并按层级缩进 |
 | 2026-12-06 | `b56b7a988`、`173dc0aff`、`e9e9d654d`、`099d518dc`、`01e1d6114`、`22662b7b2`、`082b76661` | 维护中心「重复」：大小粗筛 + SHA-256、范围/文件夹/黑白名单筛选、按文件夹折叠、硬链接和性能/滚动优化 |
 | 2026-12-06 | `36f71273a`、`5459200ae`、`9e06482ce`、`2b80d45b7` | 收编 Style Settings / Editing Toolbar / Blue Topaz（含可选 snippets）；Ribbon 跟随鼠标滚动开关；修复更新集合和 vault-log 设置访问异常 |
@@ -1565,16 +1567,19 @@
 
 **验收要点**
 
-- `properties-format-probe.mjs` 19 项通过（含真实点击 Tine 设置页按钮切格式）；`tine-kernel-props-smoke.mjs` 无头内核断言 `pre_block` 为前导；`properties-probe.mjs` 的 metadataCache 断言改轮询。
+- `properties-format-probe.mjs` 20 项通过（含真实点击 Tine 设置页按钮切格式，以及 `tine` 模式矩阵：已有 YAML 头保持 YAML、无头页为 `key::`）；`tine-kernel-props-smoke.mjs` 无头内核 4 项（`tine.page` 断言 `pre_block` 为前导、嵌套 map / 带注释值不混入）；`properties-probe.mjs` 26 项通过，其 metadataCache 断言改为轮询（页面宿主直接写盘，Obsidian 缓存随 watcher 稍后刷新）。
+- Rust 单测：`cargo test -p tine-core --lib` 875 通过（`page_properties_yaml` 13 条 + `page_header` 4 条），`cargo test -p tine-store --lib` 1738 通过（`obsidian_properties` 5 条，含真 Store 的 DTO 读 + 保存字节断言：未改动保存字节级不变、改 `status` 后写回原头且嵌套 map / 注释键保留）。
 - 内核 release 重编并部署到测试库与主库（sha `286017e4…`）；新建页带 `alias::` 属性不丢（修复 `pre_block_for_disk` 在 `existing=None` 时吞前导的回归：`match existing { Some(has_header) => fold, _ => 原样 }`）。
+- 用户最终确认的口径：「读写都用 Obsidian 语法和格式」指**文件与内核**（含桌面端）一律以 Obsidian YAML 读写；Tine 编辑器内部的属性面板/属性行仍用 `key::` 视图（Tine 前端唯一的属性模型），只作为显示与编辑层，写回磁盘仍是 YAML。
 
 **边界/已知**
 
-- 桌面端 Tauri 壳写盘在 Rust 内核里只认 `key::`，`pagePropertiesFormat` 偏好桌面端目前只保存不生效（模块 README 已说明）。
-- 常驻内核模式下已有 YAML 头的页面即使选 `tine` 也保持 YAML（内核按文件语法）；`tine` 只对无头新页/Logseq 页生效。
+- 桌面端 Tauri 壳与常驻内核共用同一份 `tine-core`/`tine-store`：YAML 头的读写随内核 release 一并生效，桌面端无需单独实现；`pagePropertiesFormat` 偏好目前只由宿主桥接（TS `file.write` 路径）消费，Rust 写盘按文件自身语法决定。
+- 常驻内核模式下已有 YAML 头的页面即使选 `tine` 也保持 YAML（内核按文件语法）；`tine` 只对无头新页/Logseq 页生效（`TODO-TINE-FMT-OPT`）。
+- 属性块表达不了的键（嵌套 map、块标量、带注释值、list of lists）不进入编辑器属性视图，原样留在文件里；跨行 flow 列表、YAML 锚点/别名引用、`...` 文档结束符、带 BOM 的文件未做识别。
 - Windows 下直接 `node scripts/i18n-gen.mjs` 不执行（`import.meta.url === file://${argv[1]}` 路径不成立），需 `node --input-type=module -e "import('./scripts/i18n-gen.mjs').then(m => m.generate())"` 手动跑。
 
-**代表性提交**：主仓 `5c960b5`、Tine fork `2d32a88`。
+**代表性提交**：主仓 `f54d9e326`（设置开关与写盘格式）、`5c960b5`（Rust 内核读写），Tine fork `2d32a88`（Rust 内核读写）。
 
 ---
 
