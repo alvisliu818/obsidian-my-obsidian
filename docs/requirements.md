@@ -1,11 +1,11 @@
 # obsidian-my-obsidian 需求文档
 
 > **适用仓库**：`E:\HOME\Code\obsidian\obsidian-my-obsidian`
-> **文档基线**：`8aa2cb8d6`（2027-01-02 文档提交）；本次增补见第 21 章
+> **文档基线**：`f135720ef`（2027-01-02 文档提交）；本次增补见第 22 章
 > **记录日期**：2027-01-02
-> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）；2026-11-30 面包屑/查找条与 EasySync 设置页布局会话（见第 17 章末补记）；2026-11-24 会话历史对话（见第 20 章增补）；2026-11-27 会话历史对话（见第 21 章补记）
+> **来源**：本项目历史对话、Git 提交记录、`README.md`、`WIP-pending-*.md`、`docs/` 设计文档、`.workbuddy/memory/` 项目记录；2026-11-30 至 2026-12-06、2026-12-16 至 2026-12-28 会话历史对话（见第 17、18 章增补）；2026-11-22 至 2026-11-23 会话历史对话（见第 19 章补记）；2026-11-30 面包屑/查找条与 EasySync 设置页布局会话（见第 17 章末补记）；2026-11-24 会话历史对话（见第 20 章增补）；2026-10-29 会话历史对话（见第 6、10 章补记与第 16 章变更记录）；2026-11-27 会话历史对话（见第 21 章补记）；2026-10-21 会话历史对话（见第 22 章补记：ARDH 收编与 Yarn PnP 工程迁移）
 > **状态**：持续维护。本仓库此前没有独立需求文档，本文件依据历史对话和仓库现状首次建立；后续功能、修复、验收口径和架构决策应同步更新。
-> **本轮增补**：2027-01-02 第三轮，根据 2026-11-27 会话补记第 21 章：虚拟文档树「回收站位置」可配置并对库内删除生效、插件镜像命名与索引直接落位、旧 `.vt` 布局迁移；右键菜单不追光标、滚轮滚动、隐藏滚动条（后于 2026-12-03 提升为宿主「菜单跟随鼠标滚动」，默认关闭即该行为）。同步补充需求总览、变更记录与遗留风险，文档维护规则顺延为第 22 章。此前同轮已补记第 19、20 章，2026-12-28 一轮已补充第 17、18 章及既有章节细节。
+> **本轮增补**：2027-01-02 第三轮，根据 2026-11-27 会话补记第 21 章：虚拟文档树「回收站位置」可配置并对库内删除生效、插件镜像命名与索引直接落位、旧 `.vt` 布局迁移；右键菜单不追光标、滚轮滚动、隐藏滚动条（后于 2026-12-03 提升为宿主「菜单跟随鼠标滚动」，默认关闭即该行为）。同步补充需求总览、变更记录与遗留风险，文档维护规则顺延为第 22 章。此前同轮已补记第 19、20 章，2026-12-28 一轮已补充第 17、18 章及既有章节细节。本轮（第四轮）据 2026-10-21 会话历史对话补记第 22 章：收编 Advanced Rename and Delete Handler v2.3.0 打通 Custom Attachment Location 依赖门禁（ModuleDescriptor manifest 覆盖机制）、上游 git 历史嫁接、Yarn 4 Plug'n'Play 工程迁移（该基线已于 2026-11-24 被 pnpm 取代，历史边界保留）；同步新增 REQ-BUILD-02、补充 REQ-BUILD-01、第 12 章矩阵与第 16 章变更记录，文档维护规则顺延为第 23 章。
 
 ---
 
@@ -268,8 +268,10 @@
 - 原生长标题面包屑支持横向滚动或平移，保证末尾路径可到达；吸顶布局不得遮挡编辑器内容。
 - 原生 Markdown 视图（source / reading）中，Ctrl+F 打开的页内查找条不得遮挡吸顶面包屑；查找条是宿主 `prepend` 到当前模式容器的流内元素，不是绝对定位浮层。`.view-content` 改为纵向 flex，面包屑占自然高度、编辑器 `flex:1 1 auto` 且 `min-height:0`，外层不再产生可滚动溢出，查找条始终排在面包屑下方。
 - 面包屑中的文件、标题、块层级链接应保持可点击；修饰键点击时遵循既有打开方式约定。
+- **下一级入口与分隔箭头合一（2026-10-29）**：有下一级时不再叠加「分隔符 + `▸`」两个元素，由单个 `›`（`.bcn-next`）兼任分隔与下一级入口；「显示下一级图标」开关关闭时不渲染该元素。
+- **悬浮弹出延时可配置（2026-10-29）**：悬浮多少毫秒后弹出面板/菜单改为设置项 `hoverDelayMs`（默认 160，0 = 立即），非法值回落 160；桌面端悬浮提示与弹出行为均读取该值。
 
-**代表性提交**：`5723c0e5b`、`b38f1048b`、`2ca6f9163`。
+**代表性提交**：`5723c0e5b`、`b38f1048b`、`2ca6f9163`、`69d847ccb`。
 
 ### REQ-UI-04 自绘弹窗与悬浮卡片
 
@@ -409,6 +411,10 @@
 - Monaco 支持 VS Code 式配置面、字体、换行、缩进、光标、滚动条和主题；滚动条样式可在自定义细条与原生滚动条之间切换。
 - 代码链接模块支持符号、函数、方法和 tree-sitter 标签搜索；语言解析器、wasm 和离线资源按模块策略加载。
 - 编辑器打开外部文件时应保留绝对路径、编码、换行符和未保存状态；保存后同步回原文件或库内映射文件。
+- **代码视图右缘不得有空白带（2026-10-29 用户反馈定案）**：Obsidian 给 `.view-content` 的 12px 左右内边距会让 Monaco 滚动条右侧悬空一条白带；外部代码视图通过 `.view-content.logseq-external-code-view.view-content.…`（双类名提优先级）归零内边距并 `overflow:hidden`，滚动条贴边（VS Code 观感）。外部块视图早有同款处理，新增全出血编辑器视图必须显式归零，不得遗漏。
+- **概览标尺关闭（2026-10-29）**：文件视图 `createEditor` 基础选项统一 `overviewRulerLanes: 0` + `hideCursorInOverviewRuler: true` + `overviewRulerBorder: false`（块内 pooled 路径此前已具备），消除标尺边线与 14px 标尺画布叠在滚动条区上的空带；搜索命中仍在正文高亮，不损失功能。
+- **Monaco 滑块观感（2026-10-29，注入 `monaco.css`）**：滚动条滑块收窄为圆角细条（`border-radius:4px` + `opacity:.45`，垂直滑块 `left:4px; width:calc(100% - 8px)`），悬停/拖动恢复不透明；轨道本透明，浅色主题下不再呈现「贴边平直灰板」。
+- **视图头部「切换为混合模式」按钮移除（2026-10-29）**：ExternalCodeView 头部不再提供混合模式切换按钮及其高亮态（`.logseq-external-hybrid-on`）；混合默认值仍可在设置开启，打开入口的 `state.hybrid` 与布局恢复的持久化 `state` 继续生效，`hybridOverride` 语义不变。
 
 ---
 
@@ -631,6 +637,8 @@
 | 2026-11-23 | `1ef90a9b` | sync-embeds 并入后的嵌入可用性修复（围栏内嵌入语法保留、源笔记走原生 Markdown 视图、独立版回落 `openFile`）；启动期延迟视图超时不阻塞、占位叶跳过 Obsidian 延迟视图；srcdoc 相关防御性改动按用户要求回滚（标签 `backup/srcdoc-cleanup-20261123`） |
 | 2026-11-22 | `a3fb2c30`、`d561c01d` | sync-embeds 收入 `modules/sync-embeds`：补 `type: commonjs` 修复加载失败；`activeLeaf` 补丁兼容 data 描述符 |
 | 2026-11-22 | `a012581ae`、`6387063c0`、`d90d87587` | EasySync：侧栏云图标点击回执、V2 审阅弹框去重修复、迁移审阅改用 v3 加入（v2 scope 过期不再死循环） |
+| 2026-10-29 | `393edc601` | 代码编辑器右缘空白带定案修复：外部代码视图 `.view-content` 内边距归零（根因 = Obsidian 12px padding，CDP 活体测量定位）、概览标尺三连关（`overviewRulerLanes:0` 等）、`monaco.css` 滑块圆角细条半透明；ExternalCodeView 头部「切换为混合模式」按钮移除（混合默认仍可设置，state.hybrid 持久化不变） |
+| 2026-10-28 | `69d847ccb` | 面包屑下一级入口与分隔箭头合并为单个 `›`（兼任分隔与下一级入口，去掉独立 `▸`）；新增悬浮弹出延时设置 `hoverDelayMs`（默认 160ms，0 = 立即） |
 | 2026-10-21 | `fec48e274`、`2bee2ba4`、`5a3025665` | 收编 advanced-rename-and-delete-handler v2.3.0 打通 Custom Attachment Location 依赖门禁；ModuleDescriptor manifest 覆盖机制；上游 git 历史嫁接（219 提交血统保留） |
 | 2026-10-21 | `fdd31b05` | Yarn 4 Plug'n'Play 工程迁移：PnP 严格解析、unplug 清单、cm-bundle 类型面、依赖统一版本上提根（2026-11-24 起被 pnpm 基线取代，见 REQ-BUILD-01/02） |
 
@@ -1312,7 +1320,54 @@
 
 ---
 
-## 22. 文档维护规则
+## 22. 2026-10-21 会话需求与工程基线增补（补记）
+
+> 本章补记 2026-10-21 会话（2027-01-02 整理）：Advanced Rename and Delete Handler 收编与 Custom Attachment Location 依赖门禁打通，以及 Yarn 4 Plug'n'Play 工程迁移。后者作为工程基线已于 2026-11-24 被 pnpm 取代（见第 20 章 REQ-BUILD-01），但其中的 unplug 判定、类型面处理与收编 SOP 演进是后续工程决策的来源，按维护规则 3 保留历史边界。
+
+### REQ-HOST-05（补充）Advanced Rename and Delete Handler 收编与依赖门禁 manifest 覆盖
+
+**需求**
+
+- 将上游 Advanced Rename and Delete Handler（ARDH）v2.3.0 源码收编进宿主模块 `modules/advanced-rename-and-delete-handler`，平铺收编 + 独立 tsconfig（strictest 内联），上游 5.1.0/1.6.1 类型依赖并入根。
+- 打通 Custom Attachment Location（CAL）的依赖门禁：CAL 提示「does nothing until ARDH is installed and enabled」无法在聚合宿主下消失。根因有二——`publishPluginApi` 以 `plugin.manifest.id` 作注册键，而宿主模块描述符缺省沿用宿主 manifest；版本门禁读 `app.plugins.plugins[id].manifest.version`，宿主版本 0.1.0 低于 ARDH 要求的 CAL 12.0.0，构成双向死锁。
+- 引入 `ModuleDescriptor.manifest?: Partial<PluginManifest>`：`startModule` 以浅合并 `{ ...this.manifest, ...d.manifest, name: d.name }` 特制模块 manifest。ARDH 描述符覆盖 `id: "advanced-rename-and-delete-handler"`、`version: "2.3.0"`；CAL 描述符补 `version: "16.0.0"`。该机制是后续所有带依赖门禁的收编模块的统一解法。
+- 保留上游 git 历史血统：`git bundle create <ref>`（必须 ref 名）导出上游 tag 2.3.0 的 219 个提交，`bundle unbundle` 灌入对象库后以 `merge -s ours --allow-unrelated-histories`（树 = 父①，纯历史嫁接）接入收编提交；已知边界：`git log --follow` 在嫁接提交处断开。
+
+**验收要点**
+
+- CAL 不再弹依赖提示，重命名/删除增强在宿主内生效；ARDH 与 CAL 各自设置页可用。
+- 嫁接提交双父结构成立（父② = 上游 tag 2.3.0），NOTICE 记录追溯方式。
+- 独立 tsconfig `tsc --noEmit` 通过，模块随宿主构建出包。
+
+**边界**
+
+- ARDH 对旧于 12.0.0 的独立版 CAL 的 BLOCKING 冲突检查按上游语义保留；独立版插件如仍启用由 `skipWhenPluginEnabled` 让位。
+
+**代表性提交**：`fec48e274`、`2bee2ba4`（嫁接）、`5a3025665`（NOTICE）。
+
+### REQ-BUILD-02 Yarn 4 Plug'n'Play 工程基线（已被 pnpm 取代）
+
+**需求**
+
+- 全仓包管理从 npm + 21 处嵌套 `node_modules` 迁移到 Yarn 4 PnP（`nodeLinker: pnp`，`packageManager: yarn@4.18.1`）：依赖统一版本上提根（esbuild ^0.25、TypeScript ^5.9、vitest ^2、@types/node ^22、obsidian ^1.14.4），删除全部 `node_modules`，cache 落 `E:/HOME/Code/.yarn-global` 不进仓。
+- 「需要磁盘实目录」的包经 `dependenciesMeta.unplugged` 落盘，判定原则：esbuild 插件期 `readFileSync` 读包内文件（wa-sqlite / vscode-oniguruma 的 wasm、cm-bundle 内联的 13 个 `@codemirror`/`@lezer` 包）；原生模块（node-pty）；deploy 整目录复制（basedpyright 36MB 语言服务）；只取类型的包关闭 postinstall（electron `build: false`）。
+- `cm-bundle:` 前缀 import 的类型面：宿主 `src/cm-bundle.d.ts` 对整包做 `export * from` 重导出；`@codemirror/legacy-modes` 的 `mode/*` 子路径经 tsconfig paths 映射到 unplug 实路径（hash 写死，包升级需同步）。
+- 收编 SOP 随 PnP 演进：新模块 = 源码并入 + 上游 deps 合并根 + 删上游 `node_modules` 与 vendored `types/**.d.ts`（node10 解析失败会静默兜底到 vendored 声明报假错）。
+- 实测坑沉淀：i18next 26 selector 类型在 TS 5.9 下 augment 带 resources 即整体失配（`enableSelector: true` 显式声明 + 回调 `$` 显式标注）；测试读包内资源改 `createRequire(import.meta.url).resolve()`；obsidian ^1.14 typings 的 `View.titleEl` / `PluginSettingTab.plugin` 已 public，子类 `private` 覆写需删除。
+
+**验收要点**
+
+- `yarn typecheck`、多 root vitest（logseq 1066 + abstract-folder 26 + audio-player 19）、`yarn run build` 全链通过；部署主库成功，basedpyright 随 deploy 完整落位。
+
+**边界（已被取代）**
+
+- 2026-11-24 起工程统一 pnpm（REQ-BUILD-01），`yarn.lock` / `.yarnrc.yml` / `.pnp.cjs` 已移除；本章保留的是决策脉络与可迁移经验（unplug 四原则、类型面处理、SOP 演进），其中 yarn 专属命令与路径细节已过时，经验现沉淀于 skill `E:\HOME\Code\.agents\skill\myobsidian-yarn-pnp\SKILL.md`（部分条目随后续演进过时）。
+
+**代表性提交**：`fdd31b05`。
+
+---
+
+## 23. 文档维护规则
 
 1. 新增用户可见功能时，在对应需求编号下补充“需求描述”和“验收要点”，并在变更记录表追加提交。
 2. 修复用户明确反馈的问题时，记录触发条件、根因、修复方式、验证方式和代表性提交，避免后续回退。
